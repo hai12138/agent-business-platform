@@ -217,10 +217,20 @@ class InstanceAttachmentService:
             event_context(actor_id=actor.id, actor_kind=actor.kind.value, trace_id=trace),
             self.content.repository.transaction(),
         ):
-            self.context(instance, actor, trace, body.expected_instance_revision, "detach")
+            context = self.context(
+                instance, actor, trace, body.expected_instance_revision, "detach"
+            )
             record = self.get(instance, identity, actor, trace)
             if record.creator_id != actor.id:
                 raise AccessDeniedError()
+            blueprint = self.runtime.versions.version(
+                context.business_id, context.version_id
+            ).blueprint
+            if any(
+                field.field_type == "file" and context.fields.get(str(field.id)) == str(identity)
+                for field in blueprint.fields
+            ):
+                raise ContentError("attachment_referenced_by_field")
             request_digest = digest(
                 {"attachment_id": str(identity), **body.model_dump(mode="json")}
             )

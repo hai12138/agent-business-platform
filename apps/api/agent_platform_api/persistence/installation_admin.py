@@ -100,7 +100,8 @@ class InstallationAdminRepository:
                 ),
             )
             actions = [(a.resource_type, a.action) for a in ADMIN_ACTIONS] + [
-                ("installation_admin", "access")
+                ("installation_admin", "access"),
+                ("runtime_test_instance", "terminate"),
             ]
             rules = tuple(
                 PermissionPolicy(

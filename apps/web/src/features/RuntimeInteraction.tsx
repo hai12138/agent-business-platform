@@ -9,6 +9,7 @@ import type {RuntimeActionName,RuntimeCommand,RuntimeField,RuntimeValue,TaskInte
 import type {RuntimeSubmission} from '../data/workflow-runtime';
 import {Alert,Button,Card,Checkbox,ErrorState,Field,Input,Modal,Select,Skeleton,Status,Textarea} from '../ui/components';
 import {runtimeLabel,runtimeRecoveryLabel} from './runtime-labels';
+import {FileFieldInput} from './FileFieldInput';
 import {TaskKnowledgePanel} from './TaskKnowledgePanel';
 
 export const actionLabels:Record<RuntimeActionName,string>={claim:'认领',release:'释放',complete:'完成',submit:'提交',approve:'批准',reject:'驳回',return:'退回补录',transfer:'转交',delegate:'委派',add_participant:'加签',withdraw:'撤回',cancel:'取消实例'};
@@ -58,15 +59,15 @@ function useRuntimeGuard(key:unknown){
  };
  return {generation,epoch,current};
 }
-export function RuntimeFields({fields,values,onChange,disabled=false,readOnly=false}:{fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean;readOnly?:boolean}){
+export function RuntimeFields({fields,values,onChange,disabled=false,readOnly=false,instanceId}:{instanceId?:string;fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean;readOnly?:boolean}){
  return <div className="form-layout">{fields.map(field=>{
   const value=Object.hasOwn(values,field.id)?values[field.id]:field.value,readonly=field.readonly||!onChange,validation=field.validation;
   const change=(value:RuntimeValue)=>onChange?.(field.id,value);
   return <Field key={field.id} label={field.label} required={field.required} hint={field.section||undefined}>
-   {readonly?<Input readOnly value={value===null?'—':String(value)}/>:
+   {field.field_type==='file'?(instanceId?<FileFieldInput fieldName={field.label} instanceId={instanceId} value={value===null||value===undefined?null:String(value)} disabled={disabled} readOnly={readonly} onChange={readonly?undefined:next=>change(next)}/>:<Input readOnly value={value?'已附加文件':'发起后在待办中上传'}/>):
+   readonly?<Input readOnly value={value===null?'—':String(value)}/>:
     field.field_type==='boolean'?<Select disabled={disabled} value={value===null?'':String(value)} onChange={event=>change(event.target.value===''?null:event.target.value==='true')}><option value="">请选择</option><option value="true">是</option><option value="false">否</option></Select>:
     field.field_type==='choice'?<Select disabled={disabled} value={String(value??'')} onChange={event=>change(event.target.value||null)}><option value="">请选择</option>{validation.choices.map(choice=><option key={choice}>{choice}</option>)}</Select>:
-    field.field_type==='file'?<Input readOnly value="需要已批准的附件能力"/>:
     <Input disabled={disabled&&!readOnly} readOnly={readOnly} type={field.field_type==='integer'||field.field_type==='decimal'?'number':field.field_type==='date'?'date':'text'} placeholder={field.field_type==='datetime'?'ISO 8601，含时区（Z 或 +08:00）':undefined} value={String(value??'')} min={validation.minimum??undefined} max={validation.maximum??undefined} minLength={validation.min_length??undefined} maxLength={validation.max_length??undefined} step={field.field_type==='integer'?1:'any'} onChange={event=>change(event.target.value===''?null:field.field_type==='integer'||field.field_type==='decimal'?Number(event.target.value):event.target.value)}/>}
   </Field>;
  })}</div>;
@@ -133,7 +134,7 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
  }
  return <Modal open title={actionLabels[action]+' · '+view.node_name} onClose={close}>
   <div className="stack"><p className="muted">{view.summary.business_name} · 任务修订 {view.task.revision} · 固定版本 {view.summary.version_id}</p>
-  <RuntimeFields fields={view.fields} values={values} disabled={busy||!!submission.current||paused} readOnly={paused} onChange={(id,value)=>setValues({...values,[id]:value})}/>
+  <RuntimeFields instanceId={view.task.instance_id} fields={view.fields} values={values} disabled={busy||!!submission.current||paused} readOnly={paused} onChange={(id,value)=>setValues({...values,[id]:value})}/>
   {!!option?.eligible_target_ids.length&&<Field label="处理人" required><Select disabled={busy||!!submission.current||paused} value={target} onChange={event=>setTarget(event.target.value)}><option value="">请选择当前允许的人员</option>{option.eligible_target_ids.map(id=><option key={id} value={id}>{accountName(id,labels)} · {id}</option>)}</Select></Field>}
   <Field label={option?.requires_reason?'处理原因':'处理意见'} required={option?.requires_reason}><Textarea value={comment} maxLength={500} readOnly={paused} disabled={!paused&&(busy||!!submission.current)} onChange={event=>setComment(event.target.value)}/></Field>
 

@@ -4,9 +4,12 @@ import type { BusinessVersion } from '../data/business-modeling-contract';
 import {
   BusinessTestPublicationClient, businessPublicationError, publicationMapping, type BusinessTestCandidate,
 } from '../data/business-test-publication';
+import { AttachmentClient } from '../data/attachments';
+import { accessToken } from '../data/access';
+import { ContentClient } from '../data/content';
 import { DataError, HttpResponseError } from '../data/contracts';
 import {
-  ROW_STATUS_TEXT, dataRecord, interventionReason, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan,
+  ROW_STATUS_TEXT, TEST_FILE_CONTENT, dataRecord, testFileName, testFilePurpose, interventionReason, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TaskView, type TestDatum,
 } from '../data/publish-all';
 import { platform } from '../data/service';
@@ -54,7 +57,36 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
       task: { id: interaction.task.id, nodeId: interaction.task.node_id, state: interaction.task.state as 'unclaimed', revision: revisionHint ?? interaction.task.revision },
       actions: interaction.actions.map(item => ({ action: item.action, enabled: item.enabled })),
       editableFieldIds: interaction.fields.filter(field => !field.readonly).map(field => field.id),
+      instanceId: interaction.task.instance_id,
     };
+  };
+  const memory = new Map<string, string>();
+  const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); } };
+  const uploaded = new Map<string, string>();
+  const FILE_ACTIONS = new Set<RuntimeActionName>(['submit', 'approve', 'complete']);
+  /** Test files live only in memory-backed recovery storage; nothing is left in localStorage. */
+  const testFiles = async (current: TaskView, action: RuntimeActionName, ids: readonly string[]) => {
+    const out: Record<string, RuntimeValue> = {};
+    const fields = version.blueprint.fields.filter(field => field.field_type === 'file' && ids.includes(field.id));
+    if (!fields.length || !FILE_ACTIONS.has(action)) return out;
+    if (!current.instanceId) throw new Error('无法确定流程实例，不能上传测试附件。');
+    const caps = await new ContentClient(platform.http).capabilities();
+    for (const field of fields) {
+      const cacheKey = current.instanceId + ':' + field.id;
+      if (!uploaded.has(cacheKey)) {
+        if (!caps.media_types.includes('text/plain')) throw new Error('当前环境不允许上传纯文本测试文件，无法自动填写附件字段「' + field.name + '」。');
+        const attachments = new AttachmentClient(platform.http, current.instanceId, ownerId, storage, accessToken, 'instance');
+        const revision = await attachments.currentRevision();
+        if (revision === null) throw new Error('流程状态已变化，无法上传测试附件。');
+        await attachments.upload(new File([TEST_FILE_CONTENT], testFileName(field.name), { type: 'text/plain' }), caps, revision);
+        await attachments.attach(testFilePurpose(field.name));
+        const row = (await attachments.page()).find(item => item.purpose === testFilePurpose(field.name) && item.state === 'attached');
+        if (!row) throw new Error('测试附件未能关联到流程。');
+        uploaded.set(cacheKey, row.id);
+      }
+      out[field.id] = uploaded.get(cacheKey)!;
+    }
+    return out;
   };
   const startFields = async (deploymentId: string) => {
     const start = await runtimeClient.startInteraction(deploymentId);
@@ -104,7 +136,7 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
     async taskTest(candidate, current, action, key) {
       const item = candidateOf(candidate.id);
       const ids = item.declaration.input_fields.filter(id => current.editableFieldIds.includes(id));
-      const intent = await client.action(item, ownerId, { kind: 'task_action', task_id: current.task.id, ...taskBody(current, action, key, pick(ids)) }).submit();
+      const intent = await client.action(item, ownerId, { kind: 'task_action', task_id: current.task.id, ...taskBody(current, action, key, { ...pick(ids), ...(await testFiles(current, action, ids)) }) }).submit();
       await pollCommand(() => client.receipt(intent, item), 90, wait);
       const evidence = await client.evidence(intent, item);
       if (evidence.state !== 'passed') throw new Error('操作测试未通过。');
@@ -115,7 +147,7 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
       return { instanceId: command.target_id };
     },
     async plainTask(current, action, key) {
-      const command = await repository.action(current.task.id, taskBody(current, action, key, pick(current.editableFieldIds)));
+      const command = await repository.action(current.task.id, taskBody(current, action, key, { ...pick(current.editableFieldIds), ...(await testFiles(current, action, current.editableFieldIds)) }));
       await pollCommand(() => repository.receipt(command.id), 90, wait);
     },
     async openTask(instanceId) {

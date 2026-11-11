@@ -69,7 +69,7 @@ class CommandReceipt(Definition):
     business_id: UUID
     version_id: UUID
     actor_id: UUID
-    kind: Literal["deploy", "start", "task"]
+    kind: Literal["deploy", "start", "task", "terminate"]
     key: str
     request_hash: str
     state: Literal["pending", "dispatching", "succeeded", "failed", "outcome_unknown"]

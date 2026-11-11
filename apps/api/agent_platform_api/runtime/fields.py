@@ -1,7 +1,8 @@
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
+from uuid import UUID
 
 from agent_platform_api.business.domain import Blueprint, DataField
 
@@ -58,6 +59,7 @@ def validate_fields(
     values: Mapping[str, FieldValue],
     *,
     required_ids: frozenset[str] | None = None,
+    attachments: Callable[[str], bool] | None = None,
 ) -> None:
     if not set(values) <= {str(field.id) for field in definitions}:
         raise RuntimeValidationError("unknown_business_field")
@@ -113,5 +115,16 @@ def validate_fields(
                     raise ValueError
             except ValueError:
                 raise RuntimeValidationError("invalid_temporal_field") from None
+        elif field.field_type == "file":
+            if not isinstance(value, str):
+                raise RuntimeValidationError("invalid_field_type")
+            try:
+                UUID(value)
+            except ValueError:
+                raise RuntimeValidationError("invalid_field_type") from None
+            if attachments is None:
+                raise RuntimeValidationError("file_field_requires_instance")
+            if not attachments(value):
+                raise RuntimeValidationError("attachment_not_on_instance")
         else:
             raise RuntimeValidationError("field_type_not_supported")

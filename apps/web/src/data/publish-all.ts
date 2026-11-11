@@ -141,7 +141,7 @@ export function generateTestData(version: BusinessVersion, fieldIds: readonly st
     if (!field) return { fieldId, label: fieldId.slice(0, 8), value: undefined, skipped: '字段定义不存在，已跳过' };
     const label = labels.get(fieldId) ?? field.name;
     const value = testValueFor(field, today);
-    if (value === undefined) return { fieldId, label, value, skipped: field.field_type === 'file' ? '暂不支持自动填写附件，已留空' : '没有可用的测试值，已留空' };
+    if (value === undefined) return { fieldId, label, value, skipped: field.field_type === 'file' ? '将自动上传测试文件 ' + testFileName(label) : '没有可用的测试值，已留空' };
     return { fieldId, label, value, skipped: null };
   });
 }
@@ -160,7 +160,10 @@ export interface RowState { status: RowStatus; reason?: string }
 export interface PublishCandidate { id: string }
 export interface OpenTask { id: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; revision: number }
 export interface TaskOption { action: RuntimeActionName; enabled: boolean }
-export interface TaskView { task: OpenTask; actions: TaskOption[]; editableFieldIds: string[] }
+export interface TaskView { task: OpenTask; actions: TaskOption[]; editableFieldIds: string[]; instanceId?: string }
+export const TEST_FILE_CONTENT = 'Agent业务产出平台一键发布测试生成的示例文件，仅用于测试环境。';
+export const testFileName = (fieldName: string) => '测试-' + fieldName + '.txt';
+export const testFilePurpose = (fieldName: string) => '测试-' + fieldName;
 
 export interface PublishAllDeps {
   newKey(): string;

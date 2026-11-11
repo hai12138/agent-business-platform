@@ -37,6 +37,7 @@ from .service import RuntimeService
 from .task_action_service import TaskActionService
 from .task_dispatch import TaskDispatcher
 from .task_observer import TaskObserver
+from .termination import InstanceTerminationDispatcher
 
 
 class EngineHealthResult(Protocol):
@@ -203,6 +204,9 @@ class WorkflowRuntime:
             environment=service.binding.environment,
         )
         self.tasks = TaskDispatcher(tasks, config.task_actions, admission=admission)
+        self.terminations = InstanceTerminationDispatcher(
+            self.repository, self.tasks.commands, self.tasks.engine  # type: ignore[arg-type]
+        )
         self.monitor = RuntimeMonitor(
             TaskObserver(human, config.tasks),
             RuntimeObserver(
@@ -290,7 +294,13 @@ class WorkflowRuntime:
                     if not self._command_supported(receipt):
                         self.last_code = "workflow_plugin_runtime_unavailable"
                         continue
-                    dispatcher = self.tasks if receipt.kind == "task" else self.dispatcher
+                    dispatcher = (
+                        self.tasks
+                        if receipt.kind == "task"
+                        else self.terminations
+                        if receipt.kind == "terminate"
+                        else self.dispatcher
+                    )
                     if receipt.state == "pending":
                         dispatcher.dispatch(receipt.id)
                     else:

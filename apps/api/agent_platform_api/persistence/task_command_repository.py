@@ -3,9 +3,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from agent_platform_api.runtime.domain import (
+    BusinessInstance,
     CommandReceipt,
     RuntimeConflict,
     RuntimeEvent,
@@ -169,28 +171,7 @@ class PostgresTaskCommandRepository:
                 if changed.rowcount != 1:
                     raise RuntimeConflict("instance_revision_conflict")
             if cancelled:
-                remaining = connection.execute(
-                    """SELECT id FROM platform_runtime.human_tasks WHERE instance_id = %s
-                       AND state NOT IN ('completed', 'cancelled') ORDER BY id""",
-                    (instance.id,),
-                ).fetchall()
-                for row in remaining:
-                    before = self.tasks.task(row[0])
-                    after = before.model_copy(
-                        update={
-                            "state": "cancelled",
-                            "revision": before.revision + 1,
-                            "pending_command_id": None,
-                            "updated_at": final.updated_at,
-                            "participants": tuple(
-                                p.model_copy(update={"state": "closed"}) if p.state in OPEN else p
-                                for p in before.participants
-                            ),
-                        }
-                    )
-                    self.save_task(before, after)
-                    self.record_cancellation(updated, after.id, instance.id, after.revision)
-                self.record_cancellation(updated, instance.id, instance.id, instance.revision + 1)
+                self._cancel_instance_tasks(connection, updated, instance, final.updated_at)
             event = RuntimeEvent(
                 id=uuid4(),
                 aggregate_id=task.id,
@@ -219,6 +200,50 @@ class PostgresTaskCommandRepository:
                 events.append(action_event)
                 event = event.model_copy(update={"cause_event_id": action_event.id})
             events.append(event)
+            return updated
+
+    def _cancel_instance_tasks(
+        self, connection: Connection, updated: CommandReceipt, instance: BusinessInstance,
+        at: datetime,
+    ) -> None:
+        """Shared by the task `cancel` action and the admin terminate command."""
+        remaining = connection.execute(
+            """SELECT id FROM platform_runtime.human_tasks WHERE instance_id = %s
+               AND state NOT IN ('completed', 'cancelled') ORDER BY id""",
+            (instance.id,),
+        ).fetchall()
+        for row in remaining:
+            before = self.tasks.task(row[0])
+            after = before.model_copy(
+                update={
+                    "state": "cancelled",
+                    "revision": before.revision + 1,
+                    "pending_command_id": None,
+                    "updated_at": at,
+                    "participants": tuple(
+                        p.model_copy(update={"state": "closed"}) if p.state in OPEN else p
+                        for p in before.participants
+                    ),
+                }
+            )
+            self.save_task(before, after)
+            self.record_cancellation(updated, after.id, instance.id, after.revision)
+        self.record_cancellation(updated, instance.id, instance.id, instance.revision + 1)
+
+    def terminate_instance(self, receipt: CommandReceipt) -> CommandReceipt:
+        """Engine cancel is proven; close the instance and every non-terminal task."""
+        with platform_connection(self._dsn) as connection:
+            instance = self.runtime.instance(receipt.target_id)
+            updated = self.runtime.advance(receipt, "succeeded")
+            changed = connection.execute(
+                """UPDATE platform_runtime.instances SET workflow_state = 'cancelled',
+                   revision = revision + 1, updated_at = clock_timestamp()
+                   WHERE id = %s AND revision = %s""",
+                (instance.id, instance.revision),
+            )
+            if changed.rowcount != 1:
+                raise RuntimeConflict("instance_revision_conflict")
+            self._cancel_instance_tasks(connection, updated, instance, datetime.now(UTC))
             return updated
 
     def record_cancellation(

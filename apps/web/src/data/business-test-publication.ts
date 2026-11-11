@@ -211,7 +211,23 @@ export class BusinessActionSubmission {
     return this.pending;
   }
 }
+export const RUNTIME_REASON_TEXT: Record<string, string> = {
+  required_business_field: '必填字段未填写',
+  file_field_requires_instance: '附件字段需要在流程待办中上传，发起时不能填写',
+  attachment_not_on_instance: '所选附件不属于此流程或已移除',
+  attachment_referenced_by_field: '该附件已被字段引用，不能移除',
+  instance_already_ended: '该测试流程已经结束',
+  instance_not_terminable: '该测试流程当前不能终止',
+  instance_not_test_environment: '只能终止测试环境中的流程',
+  instance_command_pending: '该流程还有未完成的操作，请稍后重试',
+  instance_revision_conflict: '流程状态已变化，请刷新后重试',
+  invalid_field_type: '字段值类型不正确',
+  field_too_long: '字段内容过长',
+  field_too_short: '字段内容过短',
+  invalid_choice: '所选项不在可选范围内',
+};
 export function businessPublicationError(reason: unknown): string {
+  if (reason instanceof HttpResponseError && reason.reasonCode && RUNTIME_REASON_TEXT[reason.reasonCode]) return RUNTIME_REASON_TEXT[reason.reasonCode];
   if (reason instanceof HttpResponseError) {
     if (reason.status === 401 || reason.status === 403) return '当前身份未获此项独立测试环境权限或业务执行权限；未确认任何成功状态。';
     if (reason.status === 409) return '前置条件不满足或修订已变化。请核对精确版本、目标修订、当前依赖和保留证据；输入已保留。';

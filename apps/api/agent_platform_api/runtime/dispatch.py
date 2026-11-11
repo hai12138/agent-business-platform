@@ -38,7 +38,7 @@ class RuntimeDispatcher:
         self.repository.require_dispatch_boundary()
         with self.repository.transaction():
             receipt = self.repository.receipt(command_id)
-            if receipt.kind == "task" or receipt.state != "pending":
+            if receipt.kind in ("task", "terminate") or receipt.state != "pending":
                 return receipt
             self.binding.command(receipt, self.repository)
             try:
@@ -134,7 +134,10 @@ class RuntimeDispatcher:
         self.repository.require_dispatch_boundary()
         with self.repository.transaction():
             receipt = self.repository.receipt(command_id)
-            if receipt.kind == "task" or receipt.state not in ("dispatching", "outcome_unknown"):
+            if receipt.kind in ("task", "terminate") or receipt.state not in (
+                "dispatching",
+                "outcome_unknown",
+            ):
                 return receipt
             self.binding.command(receipt, self.repository)
             if receipt.kind == "start":

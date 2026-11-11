@@ -108,3 +108,19 @@ def test_each_resource_kind_is_an_exact_dependency_not_a_name_match(kind: Resour
     assert resolver.search(kind, "Shared").state == "candidate"
     assert resolver.confirm(kind, uuid4(), "1").state == "missing_dependency"
     assert resolver.confirm(kind, identifier, "1").state == "confirmed_binding"
+
+
+def test_required_file_field_cannot_be_collected_at_start() -> None:
+    data = structurally_ready_blueprint().model_dump()
+    data["fields"][0]["field_type"] = "file"
+    data["fields"][0]["required"] = True
+    data["fields"][0]["validation"] = {
+        "minimum": None, "maximum": None, "min_length": None, "max_length": None, "choices": [],
+    }
+    result = evaluate(Blueprint.model_validate(data), ResourceResolver(StaticResourceCatalog(())))
+    fact = next(f for f in result.facts if f.key.endswith("/file-start"))
+    assert fact.state == "NeedsConfirmation" and not result.design_ready
+    assert fact.detail == "File field cannot be required at start; collect it in a human task"
+    data["fields"][0]["required"] = False
+    optional = evaluate(Blueprint.model_validate(data), ResourceResolver(StaticResourceCatalog(())))
+    assert not any(f.key.endswith("/file-start") for f in optional.facts)

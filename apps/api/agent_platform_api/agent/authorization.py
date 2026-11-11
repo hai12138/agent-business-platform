@@ -33,7 +33,12 @@ class AgentAuthorization:
     def require_platform(
         self, subject: Subject, resource: str, action: str, target: UUID | None, trace: UUID
     ) -> AuthorizationDecision:
-        if resource not in ("business_publication", "agent_definition", "agent_test_runtime"):
+        if resource not in (
+            "business_publication",
+            "agent_definition",
+            "agent_test_runtime",
+            "runtime_test_instance",
+        ):
             raise AccessDeniedError()
         with self.repository.transaction():
             snapshot = self.repository.policy_snapshot()

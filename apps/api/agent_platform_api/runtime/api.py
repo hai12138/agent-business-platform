@@ -5,8 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
+from agent_platform_api.agent.authorization import AgentAuthorization
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
 
 from .application import RuntimeApplication
 from .compiler import DeploymentNotReady
@@ -33,6 +35,7 @@ from .query_models import (
 from .service import RuntimeService
 from .task_action_service import TaskActionService
 from .tasks import HumanTask, TaskActionRequest
+from .termination import InstanceTermination, TerminateRequest
 
 router = APIRouter(prefix="/v1", tags=["workflow-runtime"])
 
@@ -173,6 +176,25 @@ def start_interaction(
     deployment_id: UUID, app: RuntimeDependency, queries: QueryDependency
 ) -> StartInteraction:
     return queries.start_interaction(deployment_id, app.access.current_subject())
+
+
+@router.post(
+    "/business-instances/{instance_id}/terminate", status_code=202, response_model=CommandView
+)
+def terminate_instance(
+    instance_id: UUID, body: TerminateRequest, app: RuntimeDependency
+) -> CommandView:
+    if app.tasks is None or not isinstance(app.service.repository, PostgresRuntimeRepository):
+        raise HTTPException(503, "task service is not configured")
+    access = app.access
+    service = InstanceTermination(
+        app.service.repository,
+        app.tasks.commands,  # type: ignore[arg-type]
+        AgentAuthorization(access.repository, access.directory, access.authorization),
+    )
+    return CommandView.from_receipt(
+        service.request(instance_id, body, subject=access.current_subject(), trace_id=uuid4())
+    )
 
 
 @router.post("/human-tasks/{task_id}/actions", status_code=202, response_model=CommandView)

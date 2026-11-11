@@ -321,6 +321,10 @@
     {
       "path": "migrations/platform/0084_agent_routing_case_generation.up.sql",
       "sha256": "e3cb8abbaf4c24206adfb8bb80783f7868fa0d5ef62c1603b61e5db9d2a91c7c"
+    },
+    {
+      "path": "migrations/platform/0085_runtime_test_instance_terminate.up.sql",
+      "sha256": "3fe2c85d29376bbefdb5645722c34b60f052238eb8ffe44a209fec8e277c3020"
     }
   ]
 }

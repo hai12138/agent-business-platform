@@ -245,6 +245,15 @@ def evaluate(
                 field.egress_policy is not None,
                 "Classified data requires an explicit egress policy reference",
             )
+    from agent_platform_api.runtime.fields import start_required_ids
+
+    for field_id in sorted(start_required_ids(blueprint)):
+        if any(str(f.id) == field_id and f.field_type == "file" for f in blueprint.fields):
+            fact(
+                f"field/{field_id}/file-start",
+                False,
+                "File field cannot be required at start; collect it in a human task",
+            )
     for requirement in blueprint.requirements:
         if not requirement.confirmed:
             facts.append(

@@ -166,6 +166,17 @@ class PostgresRuntimeRepository:
             raise RuntimeNotFound("instance_not_found")
         return BusinessInstance.model_validate(row)
 
+    def instance_attachment_attached(self, instance_id: UUID, attachment_id: UUID) -> bool:
+        """Read-only: the attachment belongs to this instance and has no removal row."""
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM platform_content.instance_attachment a "
+                "LEFT JOIN platform_content.instance_attachment_removal r ON r.attachment_id=a.id "
+                "WHERE a.instance_id=%s AND a.id=%s AND r.attachment_id IS NULL",
+                (instance_id, attachment_id),
+            ).fetchone()
+        return row is not None
+
     def active_instances(self, *, after_id: UUID | None = None) -> tuple[BusinessInstance, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             rows = connection.execute(
@@ -237,7 +248,7 @@ class PostgresRuntimeRepository:
             RuntimeEvent(
                 id=uuid4(),
                 aggregate_id=receipt.target_id,
-                instance_id=receipt.target_id if receipt.kind == "start" else None,
+                instance_id=receipt.target_id if receipt.kind in ("start", "terminate") else None,
                 business_id=receipt.business_id,
                 version_id=receipt.version_id,
                 actor_id=None if automated else receipt.actor_id,

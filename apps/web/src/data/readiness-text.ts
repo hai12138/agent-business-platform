@@ -9,6 +9,7 @@ const FIXED: Record<string, string> = {
   'Capability node needs a confirmed Enterprise Capability requirement': '能力步骤需要已确认的企业能力',
   'Knowledge need must pass analysis and human confirmation': '资料需求需经分析并由人工确认',
   'Classified data requires an explicit egress policy reference': '包含敏感信息的字段必须指定外发规则',
+  'File field cannot be required at start; collect it in a human task': '附件字段不能在发起时必填，请在人工步骤中收集',
   'No modeled resource requirement': '没有需要的外部资源',
   'Exact tested published contract and current real Service Identity': '能力契约已发布并通过测试，且服务身份有效',
   'Installed exact plugin profile qualified': '已安装的插件配置通过资格检查',

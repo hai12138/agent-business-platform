@@ -327,10 +327,17 @@ class TaskActionService:
             raise RuntimeValidationError("field_not_editable_at_node")
         fields = {**instance.fields, **request.fields}
         required_ids = phase_required_ids(blueprint, definition.editable_field_ids, request.action)
+        lookup = getattr(self.human.runtime, "instance_attachment_attached", None)
+
+        def attached(value: str) -> bool:
+            return bool(lookup and lookup(instance.id, UUID(value)))
+
         if required_ids is None:
-            validate_fields(blueprint.fields, fields)
+            validate_fields(blueprint.fields, fields, attachments=attached)
         else:
-            validate_fields(blueprint.fields, fields, required_ids=required_ids)
+            validate_fields(
+                blueprint.fields, fields, required_ids=required_ids, attachments=attached
+            )
         node = next(n for n in blueprint.workflow.nodes if n.id == task.node_id)
         by_id = {rule.id: rule for rule in blueprint.rules}
         for rule_id, values in (

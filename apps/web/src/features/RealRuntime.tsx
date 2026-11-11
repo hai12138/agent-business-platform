@@ -11,6 +11,7 @@ import './runtime-security.css';
 import {runtimeEventLabel,runtimeLabel,runtimeNodeLabel,runtimeRecoveryLabel,runtimeScopeLabel} from './runtime-labels';
 import {userError} from '../data/user-display';
 import {InstanceAttachments} from './InstanceAttachments';
+import {TerminateTestInstance} from './TerminateTestInstances';
 import {CapabilityExecutions} from './CapabilityExecutions';
 
 export function RuntimeTimeline({value}:{value:Timeline}){
@@ -28,7 +29,7 @@ export function RealRuntimeDetail({id,endUser=false,mobile=false}:{id:string;end
  const applicant=!state.loading&&!state.error?state.data?.summary.applicant_id:undefined;const labels=useAccountLabels(applicant?[applicant]:[],!!applicant);
  if(state.loading)return <Skeleton/>;if(state.error)return <ErrorState message={userError(state.error)} onRetry={state.reload}/>;
  const detail=state.data;if(!detail)return null;const {summary,tasks}=detail;
- return <><PageHeader title={summary.business_name+' · '+summary.id.slice(0,8)} description={'测试环境 · 固定版本 '+summary.version_id} actions={<><Button variant="secondary" onClick={state.reload}>刷新事实</Button><Button variant="secondary" onClick={()=>setTab('records')}>查看相关记录</Button><Link className="button button-primary" href={endUser?globalWorkHref(mobile,{view:'tasks'}):'/runtime/approvals'}>处理待办</Link></>}/>
+ return <><PageHeader title={summary.business_name+' · '+summary.id.slice(0,8)} description={'测试环境 · 固定版本 '+summary.version_id} actions={<><Button variant="secondary" onClick={state.reload}>刷新事实</Button><TerminateTestInstance instance={summary} onDone={state.reload}/><Button variant="secondary" onClick={()=>setTab('records')}>查看相关记录</Button><Link className="button button-primary" href={endUser?globalWorkHref(mobile,{view:'tasks'}):'/runtime/approvals'}>处理待办</Link></>}/>
   <Tabs value={tab} onChange={setTab} tabs={[{id:'overview',label:'概览'},{id:'workflow',label:'运行流程'},{id:'tasks',label:'任务'},{id:'events',label:'事件'},{id:'records',label:'关联记录'},{id:'capabilities',label:'外部能力'}]}/>
   <RuntimeStateCards summary={summary} tasks={tasks}/><div className="detail-layout spaced"><Card title={tab==='workflow'?'只读运行流程':tab==='tasks'?'任务记录':tab==='records'?'关联记录':tab==='capabilities'?'外部能力':'业务时间线'}>
    {tab==='capabilities'?<CapabilityExecutions instance={id} nodes={detail.workflow_nodes} onChanged={state.reload}/>:tab==='workflow'?<><ol className="runtime-flow">{detail.workflow_nodes.map((node,index)=>{const occurrences=tasks.filter(t=>t.node_id===node.id);return <li className="runtime-step" key={node.id}><span className="runtime-step-dot">{index+1}</span><div><strong>{node.name}</strong><p className="muted">{runtimeNodeLabel(node.kind)} · {occurrences.length?occurrences.map(t=>runtimeLabel(t.state)).join(' / '):'无可见任务执行事实'}</p></div></li>;})}</ol></>:

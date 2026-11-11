@@ -30,7 +30,9 @@ export const releaseConflictCodes = ['release_channel_not_declared', 'release_ch
 export type ReleaseConflictCode = typeof releaseConflictCodes[number];
 export const accountReasonCodes = ['account_username_exists','account_binding_unconfirmed','account_not_found','identity_admin_unavailable','last_administrator','account_role_unavailable'] as const;
 export type AccountReasonCode = typeof accountReasonCodes[number];
-export type HttpReasonCode='authoritative_dependencies_required'|'analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|'connection_test_busy'|ReleaseConflictCode|AccountReasonCode;
+export const runtimeReasonCodes=['required_business_field','file_field_requires_instance','attachment_not_on_instance','attachment_referenced_by_field','instance_already_ended','instance_not_terminable','instance_not_test_environment','instance_command_pending','instance_revision_conflict','invalid_field_type','field_too_long','field_too_short','invalid_choice'] as const;
+export type RuntimeReasonCode=typeof runtimeReasonCodes[number];
+export type HttpReasonCode=RuntimeReasonCode|'authoritative_dependencies_required'|'analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|'connection_test_busy'|ReleaseConflictCode|AccountReasonCode;
 export class HttpResponseError extends DataError {
   constructor(public readonly status:number,code:DataError['code'],message:string,public readonly reasonCode?:HttpReasonCode){super(code,message);this.name='HttpResponseError';}
 }
