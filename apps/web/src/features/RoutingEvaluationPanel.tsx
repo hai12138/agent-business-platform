@@ -407,13 +407,15 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         </>}
       </div>}
       {resultRows.length > 0 && <Table caption="全部用例结果" rows={resultRows} rowKey={row => String(row.caseIndex)} columns={[
-        { key: 'utterance', title: '用户话术', render: row => active.run.cases[row.caseIndex].utterance },
-        { key: 'expected', title: '预期', render: row => label(active.run.cases[row.caseIndex].expectedPublicationId) },
-        { key: 'actual', title: '实际', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') + (row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
-        { key: 'category', title: '原因', render: row => ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed' ? CATEGORY_TEXT[row.category].reason : '—' },
-        { key: 'suggestion', title: '建议', render: row => ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed' ? CATEGORY_TEXT[row.category].suggestion : '—' },
-        { key: 'verdict', title: '判定', render: row => <Status value={VERDICT_TEXT[effectiveVerdict(row)]} /> },
-        { key: 'chat', title: '对话', render: row => <Button variant="secondary" onClick={() => setViewing(row.caseIndex)}>查看对话</Button> },
+        { key: 'utterance', title: '用户话术', className: 'case-cell case-wide', render: row => active.run.cases[row.caseIndex].utterance },
+        { key: 'verdict', title: '判定', className: 'case-cell case-verdict', render: row => <Status value={VERDICT_TEXT[effectiveVerdict(row)]} /> },
+        { key: 'expected', title: '预期', className: 'case-cell', render: row => label(active.run.cases[row.caseIndex].expectedPublicationId) },
+        { key: 'actual', title: '实际', className: 'case-cell case-wide', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') + (row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
+        { key: 'reason', title: '原因与建议', className: 'case-cell case-wide', render: row => {
+          const failing = ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed';
+          return failing ? <><div>{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].reason}</div><div className="muted">{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].suggestion}</div></> : '—';
+        } },
+        { key: 'chat', title: '操作', className: 'case-cell case-sticky', render: row => <Button variant="secondary" onClick={() => setViewing(row.caseIndex)}>查看对话</Button> },
       ]} />}
     </div>}
     {previous.length > 0 && <Table caption="历史自动测试" rows={previous} rowKey={row => row.run.id} columns={[

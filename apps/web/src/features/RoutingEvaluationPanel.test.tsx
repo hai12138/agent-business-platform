@@ -106,6 +106,12 @@ it('submits confirmed cases, polls to completion and lists failed rows with expe
   const page = html(render());
   expect(page).toContain('总体通过率 50%');
   expect(page).toContain('全部用例结果');
+  const results = page.slice(page.indexOf('全部用例结果'));
+  const heads = ['用户话术', '判定', '预期', '实际', '原因与建议', '操作'].map(title => results.indexOf('>' + title + '</th>'));
+  expect(heads.every(index => index > 0) && [...heads].sort((a, b) => a - b).join() === heads.join()).toBe(true);
+  expect(results).not.toContain('>建议</th>');
+  expect(results).toContain('case-sticky');
+  expect(results).toContain('class="muted"');
   expect(page).toContain('今天天气怎么样');
   expect(page).toContain('查询招聘进度');
   expect(page).toContain('选中了能力');

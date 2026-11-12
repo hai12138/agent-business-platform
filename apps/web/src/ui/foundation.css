@@ -239,3 +239,7 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .modal-scroll-body > .modal-body::-webkit-scrollbar { width: 8px; height: 8px; }
 .modal-scroll-body > .modal-body::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 8px; }
 .modal-scroll-body > .modal-body::-webkit-scrollbar-track { background: var(--canvas); border-radius: 8px; }
+.table-scroll td.case-cell,.table-scroll th.case-cell { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.table-scroll .case-wide { min-width: 160px; max-width: 280px; }
+.table-scroll .case-verdict { min-width: 88px; white-space: nowrap; }
+.table-scroll td.case-sticky,.table-scroll th.case-sticky { position: sticky; right: 0; background: var(--surface, #fff); white-space: nowrap; box-shadow: -1px 0 0 var(--line, #e3e9f2); }
