@@ -233,13 +233,17 @@ class PostgresAgentRuntimeEvidenceRepository:
     def add_result(self, result: AgentRuntimeTestResult) -> None:
         result = AgentRuntimeTestResult.model_validate(result.model_dump(mode="json"))
         self._verify(result, result.integrity_hash)
+        session = result.tool_call_id is not None
         with platform_connection(self._dsn) as connection:
             connection.execute(
                 "INSERT INTO platform_agent.runtime_test_results "
                 "(id,claim_id,claim_hash,attempt_id,conversation_id,turn_id,response_id,response_hash,"
-                "invocation_id,invocation_hash,execution_id,receipt_ref,receipt_hash,model_evidence_hash,"
-                "actor_id,trace_id,created_at,integrity_hash,payload) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                + ("source_kind,tool_call_id," if session else "")
+                + "invocation_id,invocation_hash,execution_id,receipt_ref,receipt_hash,"
+                "model_evidence_hash,actor_id,trace_id,created_at,integrity_hash,payload) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,"
+                + ("%s,%s," if session else "")
+                + "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     result.id,
                     result.claim_id,
@@ -249,6 +253,7 @@ class PostgresAgentRuntimeEvidenceRepository:
                     result.turn_id,
                     result.response_id,
                     result.response_hash,
+                    *(("agent_session", result.tool_call_id) if session else ()),
                     result.invocation_id,
                     result.invocation_hash,
                     result.execution_id,

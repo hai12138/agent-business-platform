@@ -105,6 +105,10 @@ class AgentRoutingEvaluationResult(Definition):
     response_hash: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     outcome: RoutingOutcome | None = None
     selected_publication_ids: tuple[UUID, ...] = ()
+    tool_call_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    follow_up_tool_call_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     follow_up_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     follow_up_response_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     follow_up_response_hash: str | None = Field(
@@ -391,6 +395,10 @@ class AgentRoutingEvaluationRepository(Protocol):
         self, configuration_id: UUID, actor_id: UUID, key: str
     ) -> AgentRoutingEvaluationRun | None: ...
     def add_run(self, run: AgentRoutingEvaluationRun) -> None: ...
+    def add_conversation_link(
+        self, run: AgentRoutingEvaluationRun, index: int, conversation: UUID
+    ) -> None: ...
+    def conversation_link(self, conversation: UUID) -> tuple[UUID, int] | None: ...
     def runs(
         self, configuration_id: UUID, actor_id: UUID, limit: int, offset: int
     ) -> tuple[AgentRoutingEvaluationRun, ...]: ...

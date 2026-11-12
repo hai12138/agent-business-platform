@@ -19,7 +19,10 @@ from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.agent_session_repository import PostgresAgentSessionRepository
-from agent_platform_api.persistence.connection import require_standalone_dispatch
+from agent_platform_api.persistence.connection import (
+    platform_shared_latch,
+    require_standalone_dispatch,
+)
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
 
 from .action_confirmation_domain import (
@@ -115,6 +118,9 @@ def action_preparation(
     )
 
 
+EVALUATION_ACTION_MESSAGE = "评估不生成待确认操作"
+
+
 def next_seq(state: dict[str, Any]) -> int:
     state["seq"] += 1
     return int(state["seq"])
@@ -124,7 +130,7 @@ class DshAgentSessionWorker:
     def __init__(
         self,
         *,
-        enabled: frozenset[UUID],
+        enabled: frozenset[UUID] | None,
         routing: ConversationRouting,
         repository: PostgresAgentSessionRepository,
         host: AgentSessionHost,
@@ -136,6 +142,7 @@ class DshAgentSessionWorker:
         egress: ResultFilter | None,
         offers: ConversationActions | None = None,
         cancelled: Callable[[UUID], bool] | None = None,
+        evaluation_link: Callable[[UUID], bool] | None = None,
     ) -> None:
         self.enabled, self.routing, self.repository = enabled, routing, repository
         self.host, self.steps, self.invocations, self.dispatcher = (
@@ -146,6 +153,7 @@ class DshAgentSessionWorker:
         )
         self.model, self.entry, self.egress = model, entry, egress
         self.offers = offers
+        self.evaluation_link = evaluation_link
         self.cancelled = cancelled or self._turn_cancelled
 
     def _turn_cancelled(self, turn_id: UUID) -> bool:
@@ -155,9 +163,26 @@ class DshAgentSessionWorker:
     def run(self, turn_id: UUID) -> None:
         require_standalone_dispatch()
         turns = self.routing.turns
+        prebuilt: LayeredContext | None = None
+        if getattr(self.routing, "read_latch", "exclusive") == "shared":
+            with platform_shared_latch(), self.routing.repository.transaction():
+                early = turns.repository.get(turn_id)
+                early_text = (
+                    turns.repository.message(early.message_id).text
+                    if early.status == "accepted"
+                    else None
+                )
+            if early_text is not None:
+                prebuilt = self.routing._context_under_shared_latch(
+                    early.conversation_id,
+                    early_text,
+                    Subject(early.owner_id, SubjectKind.HUMAN),
+                    early.trace_id,
+                    cached=True,
+                )
         with self.routing.repository.transaction():
             accepted = turns.repository.get(turn_id)
-            if accepted.conversation_id not in self.enabled:
+            if self.enabled is not None and accepted.conversation_id not in self.enabled:
                 raise AgentError("agent_session_not_enabled")
             if accepted.status != "accepted" or self.routing.repository.claim_for_turn(turn_id):
                 raise AgentError("agent_session_turn_unavailable")
@@ -168,9 +193,14 @@ class DshAgentSessionWorker:
             if conversation.revision != accepted.conversation_revision:
                 raise AgentError("conversation_revision_conflict")
             message = turns.repository.message(accepted.message_id)
-            context = self.routing.router.prepare(
-                conversation.id, message.text, subject=subject, trace_id=accepted.trace_id
+            context = (
+                prebuilt
+                if prebuilt is not None
+                else self.routing.router.prepare(
+                    conversation.id, message.text, subject=subject, trace_id=accepted.trace_id
+                )
             )
+            evaluating = bool(self.evaluation_link and self.evaluation_link(conversation.id))
             if context.layers[6].items:
                 raise AgentError("agent_knowledge_policy_unresolved")
             tools = build_tools(context)
@@ -201,7 +231,14 @@ class DshAgentSessionWorker:
             )
             history = self.repository.history(conversation.id, accepted.created_at)
         schemas = tuple(tool_schema(t.name, t.description, t.parameters) for t in tools)
-        state: dict[str, Any] = {"step": 0, "calls": 0, "seq": 0, "texts": [], "actions": []}
+        state: dict[str, Any] = {
+            "step": 0,
+            "calls": 0,
+            "seq": 0,
+            "texts": [],
+            "actions": [],
+            "evaluation": evaluating,
+        }
         status, error = "completed", None
         try:
             self._drive(
@@ -385,6 +422,16 @@ class DshAgentSessionWorker:
             update={"integrity_hash": snapshot_hash(call.model_dump(mode="json"))}
         )
         self.repository.add_tool_call(call)
+        if tool.kind == "Action" and state["evaluation"]:
+            self.repository.add_tool_result(
+                {
+                    "tool_call_id": str(call.id),
+                    "created_at": datetime.now(UTC).isoformat(),
+                    "status": "ok",
+                    "result": {"message": EVALUATION_ACTION_MESSAGE},
+                }
+            )
+            return {"result": {"message": EVALUATION_ACTION_MESSAGE}}
         if tool.kind == "Action":
             state["actions"].append((call, tool))
             return {"result": {"message": ACTION_TOOL_MESSAGE}}

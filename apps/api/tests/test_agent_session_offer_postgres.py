@@ -360,3 +360,91 @@ def test_cancelling_the_turn_stops_the_run_and_creates_no_offer(
         ("cancelled",)
     ]
     assert rows(dsn, "SELECT count(*) FROM platform_agent.action_offers") == [(0,)]
+
+
+def test_evaluation_conversation_records_action_calls_without_offers(
+    session_offer_database: str,
+) -> None:
+    dsn = session_offer_database
+    scenario = build_start_action_scenario(dsn)
+    host = ActionHost()
+    worker, _actions = make_worker(scenario, host)
+    worker.evaluation_link = lambda conversation: conversation == scenario.conversation.id
+    worker.run(scenario.turn.id)
+    assert host.result == {"result": {"message": "评估不生成待确认操作"}}
+    assert rows(dsn, "SELECT count(*) FROM platform_agent.action_offers") == [(0,)]
+    stored = rows(dsn, "SELECT status,result FROM platform_conversation.session_tool_results")
+    assert stored == [("ok", {"message": "评估不生成待确认操作"})]
+    assert rows(
+        dsn, "SELECT status FROM platform_conversation.turns WHERE id=%s", scenario.turn.id
+    ) == [("completed",)]
+
+
+def test_replay_of_an_action_call_carries_the_offer_status(session_offer_database: str) -> None:
+    dsn = session_offer_database
+    scenario = build_start_action_scenario(dsn)
+    worker, actions = make_worker(scenario, ActionHost())
+    worker.run(scenario.turn.id)
+    repository = PostgresAgentSessionRepository(dsn)
+    later = scenario.turn.created_at.replace(year=2100)
+
+    def replayed() -> dict[str, Any]:
+        entries = repository.history(scenario.conversation.id, later)
+        return next(e for e in entries if e["kind"] == "tool_result")["payload"]
+
+    assert replayed()["offer_status"] == "pending" and "待确认" in replayed()["message"]
+    offer_id = rows(dsn, "SELECT id FROM platform_agent.action_offers")[0][0]
+    stored = actions.read_offer(offer_id, subject=scenario.source.other, trace_id=uuid4())
+    actions.confirm(
+        stored.id,
+        ActionConfirmationRequest(
+            offer_hash=stored.integrity_hash,
+            expected_conversation_revision=stored.conversation_revision,
+            confirmed=True,
+            idempotency_key="replay-confirm",
+        ),
+        subject=scenario.source.other,
+        trace_id=uuid4(),
+    )
+    assert replayed()["offer_status"] == "confirmed"
+
+
+def test_session_offer_selection_checks_the_stored_call_target_in_python() -> None:
+    from types import SimpleNamespace
+
+    from agent_platform_api.agent.action_confirmation_domain import TaskActionPreparation
+    from agent_platform_api.agent.action_projection import TaskTarget
+    from agent_platform_api.agent.errors import AgentError
+
+    call = SimpleNamespace(
+        id=uuid4(),
+        kind="Action",
+        owner_id=uuid4(),
+        conversation_id=uuid4(),
+        turn_id=uuid4(),
+        capability=SimpleNamespace(publication_id=uuid4()),
+        target_id=uuid4(),
+    )
+    repository = SimpleNamespace(session_tool_call=lambda _id: call)
+    conversation = SimpleNamespace(status="active", revision=1)
+    routing = SimpleNamespace(
+        turns=SimpleNamespace(conversations=SimpleNamespace(get=lambda *_a, **_k: conversation))
+    )
+    service = ConversationActions(repository, routing, SimpleNamespace())  # type: ignore[arg-type]
+    request = TaskActionPreparation(
+        publication_id=call.capability.publication_id,
+        target=TaskTarget(task_id=uuid4()),
+        expected_task_revision=1,
+        expected_conversation_revision=1,
+        idempotency_key="k",
+    )
+    subject = SimpleNamespace(id=call.owner_id)
+    with pytest.raises(AgentError, match="action_selection_invalid"):
+        service._selection(  # noqa: SLF001
+            call.conversation_id,
+            call.turn_id,
+            request,
+            subject,
+            uuid4(),
+            call=call,  # type: ignore[arg-type]
+        )

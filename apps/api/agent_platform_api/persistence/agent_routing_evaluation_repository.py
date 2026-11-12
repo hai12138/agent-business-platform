@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
@@ -195,17 +196,46 @@ class PostgresAgentRoutingEvaluationRepository:
             items.append(item)
         return tuple(items)
 
+    def add_conversation_link(
+        self, run: AgentRoutingEvaluationRun, index: int, conversation: UUID
+    ) -> None:
+        """Trusted worker linkage that marks a conversation as an evaluation case conversation."""
+        created = datetime.now(UTC)
+        digest = snapshot_hash(
+            {"conversation_id": str(conversation), "run_id": str(run.id), "case_index": index}
+        )
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_agent.routing_evaluation_conversations "
+                "(conversation_id,run_id,run_hash,case_index,actor_id,created_at,integrity_hash) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (conversation_id) DO NOTHING",
+                (conversation, run.id, run.integrity_hash, index, run.actor_id, created, digest),
+            )
+
+    def conversation_link(self, conversation: UUID) -> tuple[UUID, int] | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT run_id,case_index FROM platform_agent.routing_evaluation_conversations "
+                "WHERE conversation_id=%s",
+                (conversation,),
+            ).fetchone()
+        return None if row is None else (UUID(str(row[0])), int(row[1]))
+
     def add_result(self, result: AgentRoutingEvaluationResult) -> None:
         result = AgentRoutingEvaluationResult.model_validate(result.model_dump(mode="json"))
         self._verify(result, result.integrity_hash)
+        session = result.tool_call_id is not None or result.follow_up_tool_call_id is not None
         with platform_connection(self._dsn) as connection:
             run = self.run(result.run_id)
             connection.execute(
                 "INSERT INTO platform_agent.routing_evaluation_results "
                 "(id,run_id,run_hash,case_index,conversation_id,turn_id,response_id,"
                 "response_hash,verdict,actor_id,trace_id,created_at,integrity_hash,payload,"
-                "follow_up_turn_id,follow_up_response_id,follow_up_response_hash) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                "follow_up_turn_id,follow_up_response_id,follow_up_response_hash"
+                + (",tool_call_id,follow_up_tool_call_id" if session else "")
+                + ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s"
+                + (",%s,%s" if session else "")
+                + ")",
                 (
                     result.id,
                     result.run_id,
@@ -224,6 +254,7 @@ class PostgresAgentRoutingEvaluationRepository:
                     result.follow_up_turn_id,
                     result.follow_up_response_id,
                     result.follow_up_response_hash,
+                    *((result.tool_call_id, result.follow_up_tool_call_id) if session else ()),
                 ),
             )
             self._event(

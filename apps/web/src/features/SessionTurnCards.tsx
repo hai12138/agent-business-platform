@@ -29,10 +29,10 @@ export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onC
 
 function SessionItemCard({ item, runtime, busy, onConfirmed }: { item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   if (item.kind === 'text') return <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
-  if (item.toolKind === 'Query') return <Card title="查询结果">
+  if (item.toolKind === 'Query') return <Card title={'查询结果：' + item.capabilityName}>
     {item.status === 'ok' ? <QueryResult result={item.result} /> : <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '查询未完成：' + (item.errorCode ?? '等待结果')}</Alert>}
   </Card>;
-  return <Card title="待确认的操作">
+  return <Card title={'待确认的操作：' + item.capabilityName}>
     {item.offerId ? <OfferCard offerId={item.offerId} state={item.offerState} runtime={runtime} busy={busy} onConfirmed={onConfirmed} />
       : item.status === 'error' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '未能生成操作提议：' + (item.errorCode ?? '')}</Alert>
       : <p className="muted">正在生成待确认的操作…</p>}

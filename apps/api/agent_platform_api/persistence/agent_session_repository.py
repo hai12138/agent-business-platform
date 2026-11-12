@@ -14,6 +14,12 @@ from agent_platform_api.business.version import snapshot_hash
 
 from .connection import platform_connection
 
+CAPABILITY_NAME_SQL = (
+    "(SELECT x.payload->'declaration'->>'name' FROM platform_publication.candidates x "
+    "WHERE x.id=(c.payload->'capability'->>'candidate_id')::uuid) "
+)
+ACTION_REPLAY_MESSAGE = "已生成待确认的操作，需用户在页面确认后才会执行。"
+
 
 def sealed(payload: dict[str, Any]) -> dict[str, Any]:
     body = {key: value for key, value in payload.items() if key != "integrity_hash"}
@@ -173,6 +179,11 @@ class PostgresAgentSessionRepository:
     def view(self, turn_id: UUID) -> dict[str, Any] | None:
         """Ordered read model of one session turn; None for a turn without a session run."""
         with platform_connection(self._dsn) as connection:
+            present = connection.execute(
+                "SELECT to_regclass('platform_conversation.session_runs') IS NOT NULL"
+            ).fetchone()
+            if not present or not present[0]:
+                return None
             run = connection.execute(
                 "SELECT r.id,e.status,e.error_code FROM platform_conversation.session_runs r "
                 "LEFT JOIN platform_conversation.session_run_endings e ON e.run_id=r.id "
@@ -183,13 +194,14 @@ class PostgresAgentSessionRepository:
                 return None
             rows = connection.execute(
                 "SELECT m.seq,'text',m.text,NULL::text,NULL::text,NULL::text,NULL::text,"
-                "NULL::jsonb,NULL::text,NULL::uuid,NULL::text "
+                "NULL::jsonb,NULL::text,NULL::uuid,NULL::text,NULL::text "
                 "FROM platform_conversation.session_messages m WHERE m.run_id=%s "
                 "UNION ALL SELECT c.seq,'tool',NULL,c.tool_name,c.kind,"
                 "c.payload->'capability'->>'capability_id',r.status,r.result,r.error_code,"
                 "r.offer_id,CASE WHEN o.id IS NULL THEN NULL WHEN k.id IS NULL "
-                "THEN 'pending_confirmation' ELSE 'confirmed' END "
-                "FROM platform_conversation.session_tool_calls c "
+                "THEN 'pending_confirmation' ELSE 'confirmed' END,"
+                + CAPABILITY_NAME_SQL
+                + "FROM platform_conversation.session_tool_calls c "
                 "LEFT JOIN platform_conversation.session_tool_results r ON r.tool_call_id=c.id "
                 "LEFT JOIN platform_agent.action_offers o ON o.id=r.offer_id "
                 "LEFT JOIN platform_agent.action_confirmations k ON k.offer_id=o.id "
@@ -209,6 +221,7 @@ class PostgresAgentSessionRepository:
             code,
             offer,
             state,
+            capability_name,
         ) in rows:
             if kind == "text":
                 items.append({"kind": "text", "text": text})
@@ -219,6 +232,7 @@ class PostgresAgentSessionRepository:
                     "tool_name": name,
                     "tool_kind": tool_kind,
                     "capability_id": capability,
+                    "capability_name": capability_name,
                     "status": status or "pending",
                     "result": result,
                     "error_code": code,
@@ -231,6 +245,51 @@ class PostgresAgentSessionRepository:
             "run_status": run[1] or "running",
             "error_code": run[2],
             "items": items,
+        }
+
+    def agent_model_policy(self, agent_version_id: UUID) -> dict[str, Any] | None:
+        """Model policy reference recorded in the frozen agent version."""
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT payload->'configuration'->'model_policy' FROM platform_agent.versions "
+                "WHERE id=%s",
+                (agent_version_id,),
+            ).fetchone()
+        return None if row is None else row[0]
+
+    def turn_evidence(self, turn_id: UUID) -> dict[str, Any] | None:
+        """Ending status and ordered tool calls (with result and invocation) of one session turn."""
+        with platform_connection(self._dsn) as connection:
+            run = connection.execute(
+                "SELECT r.id,e.status FROM platform_conversation.session_runs r "
+                "LEFT JOIN platform_conversation.session_run_endings e ON e.run_id=r.id "
+                "WHERE r.turn_id=%s",
+                (turn_id,),
+            ).fetchone()
+            if run is None:
+                return None
+            rows = connection.execute(
+                "SELECT c.id,c.kind,c.payload->'capability',c.target_id,r.status,r.invocation_id,"
+                + CAPABILITY_NAME_SQL
+                + "FROM platform_conversation.session_tool_calls c "
+                "LEFT JOIN platform_conversation.session_tool_results r ON r.tool_call_id=c.id "
+                "WHERE c.run_id=%s ORDER BY c.seq",
+                (run[0],),
+            ).fetchall()
+        return {
+            "ending": run[1],
+            "calls": [
+                {
+                    "id": row[0],
+                    "kind": row[1],
+                    "capability": row[2],
+                    "target_id": row[3],
+                    "status": row[4],
+                    "invocation_id": row[5],
+                    "capability_name": row[6],
+                }
+                for row in rows
+            ],
         }
 
     def history(self, conversation_id: UUID, before: datetime) -> list[dict[str, Any]]:
@@ -253,16 +312,50 @@ class PostgresAgentSessionRepository:
                     if reply:
                         entries.append({"kind": "assistant", "text": reply})
                     continue
+                present = connection.execute(
+                    "SELECT to_regclass('platform_agent.action_executions') IS NOT NULL "
+                    "AND to_regclass('platform_agent.action_offers') IS NOT NULL "
+                    "AND to_regclass('platform_agent.action_confirmations') IS NOT NULL"
+                ).fetchone()
+                has_offers = bool(present and present[0])
+                state = (
+                    "CASE WHEN o.id IS NULL THEN NULL WHEN k.id IS NULL THEN 'pending' "
+                    "WHEN e.id IS NULL THEN 'confirmed' ELSE 'executed' END"
+                    if has_offers
+                    else "NULL::text"
+                )
+                joins = (
+                    "LEFT JOIN platform_agent.action_offers o ON o.id=r.offer_id "
+                    "LEFT JOIN platform_agent.action_confirmations k ON k.offer_id=o.id "
+                    "LEFT JOIN platform_agent.action_executions e ON e.invocation_id=k.id "
+                    if has_offers
+                    else ""
+                )
                 rows = connection.execute(
-                    "SELECT m.seq,'m',m.text,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb "
+                    "SELECT m.seq,'m',m.text,NULL::text,NULL::text,NULL::jsonb,NULL::jsonb,"
+                    "NULL::text,NULL::text,NULL::text,NULL::text "
                     "FROM platform_conversation.session_messages m WHERE m.run_id=%s "
-                    "UNION ALL SELECT c.seq,'c',NULL,c.dsh_call_id,c.tool_name,c.input,r.result "
+                    "UNION ALL SELECT c.seq,'c',NULL,c.dsh_call_id,c.tool_name,c.input,r.result,"
+                    "c.kind,r.error_code," + state + ",r.status "
                     "FROM platform_conversation.session_tool_calls c "
                     "LEFT JOIN platform_conversation.session_tool_results r ON r.tool_call_id=c.id "
-                    "WHERE c.run_id=%s ORDER BY 1",
+                    + joins
+                    + "WHERE c.run_id=%s ORDER BY 1",
                     (run_id, run_id),
                 ).fetchall()
-                for _seq, kind, text, call_id, name, call_input, call_result in rows:
+                for (
+                    _seq,
+                    kind,
+                    text,
+                    call_id,
+                    name,
+                    call_input,
+                    call_result,
+                    tool_kind,
+                    error_code,
+                    offer_state,
+                    _status,
+                ) in rows:
                     if kind == "m":
                         entries.append({"kind": "assistant", "text": text})
                         continue
@@ -274,8 +367,20 @@ class PostgresAgentSessionRepository:
                             "payload": call_input,
                         }
                     )
+                    payload: Any = call_result
+                    if tool_kind == "Action" and (
+                        not isinstance(call_result, dict)
+                        or "offer_id" in call_result
+                        or error_code
+                        or call_result is None
+                    ):
+                        payload = {
+                            "message": ACTION_REPLAY_MESSAGE,
+                            "offer_status": offer_state or ("error" if error_code else "none"),
+                            **({"error_code": error_code} if error_code else {}),
+                        }
                     entries.append(
-                        {"kind": "tool_result", "call_id": call_id, "payload": call_result or {}}
+                        {"kind": "tool_result", "call_id": call_id, "payload": payload or {}}
                     )
         return entries
 

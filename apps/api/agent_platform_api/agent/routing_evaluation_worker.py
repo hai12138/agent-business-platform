@@ -8,6 +8,7 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
+from .agent_session_worker import DshAgentSessionWorker
 from .conversation_domain import ConversationRequest
 from .errors import AgentError
 from .router import AgentRouter, CapabilityLayerCache
@@ -27,7 +28,13 @@ _FAILED = "routing_failed"
 class AgentRoutingEvaluationWorker:
     """Operator composition owns the loop; run accepts only a persisted run ID."""
 
-    def __init__(self, evaluations: AgentRoutingEvaluations, routing: ConversationRouting) -> None:
+    def __init__(
+        self,
+        evaluations: AgentRoutingEvaluations,
+        routing: ConversationRouting,
+        sessions: DshAgentSessionWorker | None = None,
+    ) -> None:
+        self.sessions = sessions
         self.evaluations, self.base = evaluations, routing
         self.repository = evaluations.repository
         self.capability_cache: CapabilityLayerCache | None = None
@@ -36,6 +43,8 @@ class AgentRoutingEvaluationWorker:
         require_standalone_dispatch()
         run = self.evaluations.admit(identifier)
         self.capability_cache = CapabilityLayerCache()
+        if self.sessions is not None:
+            self.sessions.routing.router.capability_cache = self.capability_cache
         recorded = {item.case_index for item in self.repository.results(run.id)}
         for index in range(len(run.cases)):
             if index not in recorded:
@@ -71,6 +80,8 @@ class AgentRoutingEvaluationWorker:
                 subject=subject,
                 trace_id=run.trace_id,
             )
+            if self.sessions is not None:
+                self.repository.add_conversation_link(run, index, conversation.id)
             turn = turns.send(
                 conversation.id,
                 MessageRequest(
@@ -82,6 +93,8 @@ class AgentRoutingEvaluationWorker:
                 trace_id=run.trace_id,
             )
         ids["conversation_id"], ids["turn_id"] = conversation.id, turn.id
+        if self.sessions is not None:
+            return self._classify_session(run, index, ids, conversation.id, turn.id, key)
         routing = self._routing(run)
         response = routing.run(turn.id)
         decision = response.decision
@@ -136,6 +149,84 @@ class AgentRoutingEvaluationWorker:
             **ids,
         }
 
+    def _session_outcome(self, turn_id: UUID) -> tuple[str, tuple[UUID, ...], UUID | None]:
+        """Outcome of one completed session turn by its first capability tool call."""
+        assert self.sessions is not None
+        evidence = self.sessions.repository.turn_evidence(turn_id)
+        if evidence is None or evidence["ending"] != "completed":
+            raise AgentError("routing_evaluation_session_not_completed")
+        for call in evidence["calls"]:
+            return (
+                "single_match",
+                (UUID(str(call["capability"]["publication_id"])),),
+                UUID(str(call["id"])),
+            )
+        return "no_match", (), None
+
+    def _classify_session(
+        self,
+        run: AgentRoutingEvaluationRun,
+        index: int,
+        ids: dict[str, UUID],
+        conversation_id: UUID,
+        turn_id: UUID,
+        key: str,
+    ) -> dict[str, object]:
+        assert self.sessions is not None
+        subject = Subject(run.actor_id, SubjectKind.HUMAN)
+        turns = self.base.turns
+        recorded = self.sessions.repository.agent_model_policy(run.agent_version_id)
+        expected = run.model_evidence.policy
+        if recorded != {"resource_id": str(expected.resource_id), "version": expected.version}:
+            raise AgentError("routing_evaluation_model_mismatch")
+        self.sessions.run(turn_id)
+        outcome, selected, call_id = self._session_outcome(turn_id)
+        case = run.cases[index]
+        verdict: str = routing_verdict(case.expected_publication_id, outcome, selected)  # type: ignore[arg-type]
+        result: dict[str, object] = {
+            "verdict": verdict,
+            "outcome": outcome,
+            "selected_publication_ids": selected,
+            **({"tool_call_id": call_id} if call_id else {}),
+            **ids,
+        }
+        if case.expected_publication_id is not None and not selected and case.follow_up:
+            with (
+                event_context(actor_id=run.actor_id, actor_kind="human", trace_id=run.trace_id),
+                self.repository.transaction(),
+            ):
+                current = turns.conversations.get(
+                    conversation_id, subject=subject, trace_id=run.trace_id
+                )
+                follow = turns.send(
+                    conversation_id,
+                    MessageRequest(
+                        expected_conversation_revision=current.revision,
+                        idempotency_key=f"{key}:follow-up",
+                        text=case.follow_up,
+                    ),
+                    subject=subject,
+                    trace_id=run.trace_id,
+                )
+            self.sessions.run(follow.id)
+            second, second_selected, second_call = self._session_outcome(follow.id)
+            if not second_selected:
+                second = "clarification_required"
+            result |= {
+                "verdict": follow_up_verdict(
+                    case.expected_publication_id,
+                    second,  # type: ignore[arg-type]
+                    second_selected,
+                ),
+                "follow_up_turn_id": follow.id,
+                "follow_up_outcome": second,
+                "follow_up_selected_publication_ids": second_selected,
+                **({"follow_up_tool_call_id": second_call} if second_call else {}),
+            }
+            if not second_selected:
+                result["outcome"] = "clarification_required"
+        return result
+
     def _routing(self, run: AgentRoutingEvaluationRun) -> ConversationRouting:
         model = self.evaluations.model_policies.resolve(
             run.model_evidence.policy,
@@ -171,6 +262,9 @@ class AgentRoutingEvaluationWorker:
         run = self.repository.run(link.run_id)
         self.capability_cache = None
         try:
+            if self.sessions is not None:
+                self.sessions.run(link.turn_id)
+                return
             self._routing(run).run(link.turn_id)
         except Exception:  # noqa: BLE001 -- the turn is marked failed by routing; no provider text kept
             return

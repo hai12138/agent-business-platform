@@ -345,6 +345,10 @@
     {
       "path": "migrations/platform/0090_agent_session_offers.up.sql",
       "sha256": "9c2ddd719ef756e4388958103aec24ee5430e76d34de9fd8128155d3aa2d5b66"
+    },
+    {
+      "path": "migrations/platform/0091_agent_session_evidence.up.sql",
+      "sha256": "7dae5b1124657161344a79673d1fef9ce5c6f684ddf8b5fb032beccca8f940a3"
     }
   ]
 }

@@ -26,7 +26,7 @@ from .action_confirmation_domain import (
     StartActionPreparation,
     TaskActionPreparation,
 )
-from .action_projection import BusinessActionProjection
+from .action_projection import BusinessActionProjection, TaskTarget
 from .conversation_domain import Conversation
 from .domain import AssembledCapability
 from .errors import AgentError
@@ -296,6 +296,8 @@ class ConversationActions:
                 or call.owner_id != subject.id
                 or (call.conversation_id, call.turn_id) != (conversation_id, turn_id)
                 or call.capability.publication_id != request.publication_id
+                or call.target_id
+                != (request.target.task_id if isinstance(request.target, TaskTarget) else None)
             ):
                 raise AgentError("action_selection_invalid")
             reference = call.capability

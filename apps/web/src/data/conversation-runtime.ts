@@ -21,7 +21,7 @@ export interface RuntimeActionReceipt {
 }
 export type SessionItem =
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; toolName: string; toolKind: 'Query' | 'Action'; status: 'ok' | 'error' | 'denied' | 'pending'; result: unknown; errorCode?: string; offerId?: string; offerState?: 'pending_confirmation' | 'confirmed' };
+  | { kind: 'tool'; toolName: string; capabilityName: string; toolKind: 'Query' | 'Action'; status: 'ok' | 'error' | 'denied' | 'pending'; result: unknown; errorCode?: string; offerId?: string; offerState?: 'pending_confirmation' | 'confirmed' };
 export interface SessionTurnView { isSession: boolean; runStatus: 'running' | 'completed' | 'cancelled' | 'failed'; errorCode?: string; items: SessionItem[] }
 export interface SessionOffer { id: string; integrityHash: string; conversationRevision: number; fields: Record<string, unknown>; comment: string }
 
@@ -301,7 +301,7 @@ function decodeSessionItem(value: unknown): SessionItem {
   if (row.kind === 'text' && typeof row.text === 'string') return { kind: 'text', text: row.text };
   if (row.kind === 'tool' && typeof row.tool_name === 'string' && (row.tool_kind === 'Query' || row.tool_kind === 'Action')) {
     const status = ['ok', 'error', 'denied', 'pending'].includes(String(row.status)) ? row.status as 'ok' | 'error' | 'denied' | 'pending' : 'pending';
-    return { kind: 'tool', toolName: row.tool_name, toolKind: row.tool_kind, status, result: row.result ?? undefined,
+    return { kind: 'tool', toolName: row.tool_name, capabilityName: typeof row.capability_name === 'string' && row.capability_name ? row.capability_name : '业务能力', toolKind: row.tool_kind, status, result: row.result ?? undefined,
       errorCode: typeof row.error_code === 'string' ? row.error_code : undefined,
       offerId: typeof row.offer_id === 'string' ? platformId(row.offer_id) : undefined,
       offerState: row.offer_state === 'pending_confirmation' || row.offer_state === 'confirmed' ? row.offer_state : undefined };

@@ -9,6 +9,7 @@ from agent_platform_api.dsh.profile import DshGatewayProfile, forwarding_payload
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
+from .agent_session_worker import DshAgentSessionWorker
 from .conversation_domain import ConversationRequest
 from .errors import AgentError
 from .invocation_dispatch import AgentInvocationDispatcher
@@ -38,7 +39,9 @@ class AgentRuntimeTestWorker:
         context_key: bytes,
         *,
         profile: DshGatewayProfile = DshGatewayProfile.PLATFORM_FORWARDING,
+        sessions: DshAgentSessionWorker | None = None,
     ) -> None:
+        self.sessions = sessions
         self.testing, self.invocations = testing, invocations
         self.repository = testing.repository
         self._gateway_payload = forwarding_payload(profile)
@@ -55,6 +58,8 @@ class AgentRuntimeTestWorker:
                 self._visible_result(claim, previous)
                 return previous
             attempt = self._attempt(claim)
+        if self.sessions is not None:
+            return self._run_session(identifier, claim, attempt)
         model = self.testing.model_policies.resolve(
             claim.model_evidence.policy,
             pool="agent_runtime",
@@ -169,6 +174,93 @@ class AgentRuntimeTestWorker:
                 gateway_payload_sha256=self._gateway_payload,
                 gateway_result_hash=snapshot_hash(delivered.model_dump(mode="json")),
                 coverage=AgentRuntimeQueryCoverage(capability=selected, channel=claim.channel),
+                actor_id=claim.actor_id,
+                trace_id=claim.trace_id,
+                created_at=datetime.now(UTC),
+                integrity_hash="0" * 64,
+            )
+            result = result.model_copy(
+                update={"integrity_hash": snapshot_hash(result.model_dump(mode="json"))}
+            )
+            self.repository.add_result(result)
+            return result
+
+    def _run_session(
+        self, identifier: UUID, claim: AgentRuntimeTestClaim, attempt: AgentRuntimeTestAttempt
+    ) -> AgentRuntimeTestResult:
+        """Evidence is a successful Query tool call of one session turn for a claimed capability."""
+        assert self.sessions is not None
+        subject = Subject(claim.actor_id, SubjectKind.HUMAN)
+        evidence = self.sessions.repository.turn_evidence(attempt.turn_id)
+        if evidence is None:
+            self.sessions.run(attempt.turn_id)
+            evidence = self.sessions.repository.turn_evidence(attempt.turn_id)
+        if evidence is None or evidence["ending"] != "completed":
+            raise AgentError("agent_runtime_test_session_not_completed")
+        allowed = [item.model_dump(mode="json") for item in claim.capabilities]
+        call = next(
+            (
+                item
+                for item in evidence["calls"]
+                if item["kind"] == "Query"
+                and item["status"] == "ok"
+                and item["invocation_id"] is not None
+                and item["capability"] in allowed
+            ),
+            None,
+        )
+        if call is None:
+            raise AgentError("agent_runtime_test_query_selection_required")
+        with (
+            event_context(actor_id=claim.actor_id, actor_kind="human", trace_id=claim.trace_id),
+            self.repository.transaction(),
+        ):
+            self.testing.admit(identifier)
+            invocation = self.invocations.repository.get(call["invocation_id"])
+            if invocation.tool_call_id != call["id"] or invocation.owner_id != claim.actor_id:
+                raise AgentError("agent_runtime_test_source_mismatch")
+            receipt = self.invocations.receipt(
+                invocation.id, subject=subject, trace_id=claim.trace_id
+            )
+            dispatch = self.repository.dispatch(identifier)
+            if dispatch is None:
+                dispatch = AgentRuntimeTestDispatch(
+                    claim_id=claim.id,
+                    attempt_id=attempt.id,
+                    invocation_id=invocation.id,
+                    invocation_hash=invocation.integrity_hash,
+                    actor_id=claim.actor_id,
+                    trace_id=claim.trace_id,
+                    created_at=datetime.now(UTC),
+                    integrity_hash="0" * 64,
+                )
+                dispatch = dispatch.model_copy(
+                    update={"integrity_hash": snapshot_hash(dispatch.model_dump(mode="json"))}
+                )
+                self.repository.add_dispatch(dispatch)
+            previous = self.repository.result(identifier)
+            if previous is not None:
+                self._visible_result(claim, previous)
+                return previous
+            result = AgentRuntimeTestResult(
+                id=uuid4(),
+                claim_id=claim.id,
+                claim_hash=claim.integrity_hash,
+                attempt_id=attempt.id,
+                conversation_id=attempt.conversation_id,
+                turn_id=attempt.turn_id,
+                tool_call_id=call["id"],
+                invocation_id=invocation.id,
+                invocation_hash=invocation.integrity_hash,
+                execution_id=invocation.execution_id,
+                receipt_ref=receipt.result_ref,
+                receipt_hash=snapshot_hash(receipt.model_dump(mode="json")),
+                model_evidence_hash=claim.model_evidence_hash,
+                gateway_payload_sha256=self._gateway_payload,
+                gateway_result_hash=snapshot_hash(receipt.model_dump(mode="json")),
+                coverage=AgentRuntimeQueryCoverage(
+                    capability=invocation.capability, channel=claim.channel
+                ),
                 actor_id=claim.actor_id,
                 trace_id=claim.trace_id,
                 created_at=datetime.now(UTC),

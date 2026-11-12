@@ -1,6 +1,8 @@
 """Exact-source TEST routing evaluations; intent classification only, never invokes a capability."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -51,7 +53,9 @@ class AgentRoutingEvaluations:
         knowledge: AgentKnowledge | None = None,
         routing: RoutingRepository | None = None,
         turns: ConversationTurns | None = None,
+        session_view: Callable[[UUID], dict[str, Any] | None] | None = None,
     ) -> None:
+        self.session_view = session_view
         self.repository, self.entry = repository, entry
         self.routing, self.turns = routing, turns
         self.publications = publications
@@ -308,6 +312,31 @@ class AgentRoutingEvaluations:
             for turn_id, kind in order:
                 message = messages.get(turn_id)
                 turn = self.turns.repository.get(turn_id)
+                session = self.session_view(turn_id) if self.session_view else None
+                if session is not None:
+                    texts = [i["text"] for i in session["items"] if i["kind"] == "text"]
+                    tools = [
+                        i.get("capability_name") or "业务能力"
+                        for i in session["items"]
+                        if i["kind"] == "tool"
+                    ]
+                    items.append(
+                        CaseConversationItem(
+                            turn_id=turn_id,
+                            kind=kind,  # type: ignore[arg-type]
+                            user_text=message.text if message else "",
+                            state="completed"
+                            if session["run_status"] == "completed"
+                            else turn.status
+                            if turn.status in ("failed", "cancelled")
+                            else "pending",
+                            response_text="\n".join(texts) or None,
+                            outcome="single_match" if tools else "no_match",
+                            selected_names=tuple(tools[:1]),
+                            clarification=None,
+                        )
+                    )
+                    continue
                 response = self.routing.response(turn_id)
                 items.append(
                     CaseConversationItem(

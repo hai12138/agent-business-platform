@@ -32,6 +32,7 @@ from agent_platform_api.persistence.agent_runtime_action_test_repository import 
 from agent_platform_api.persistence.agent_runtime_evidence_repository import (
     PostgresAgentRuntimeEvidenceRepository,
 )
+from agent_platform_api.persistence.agent_session_repository import PostgresAgentSessionRepository
 from agent_platform_api.persistence.conversation_operations_repository import (
     PostgresConversationOperationsRepository,
 )
@@ -175,6 +176,7 @@ def build_agent_runtime_services(
         knowledge=knowledge,
         routing=routing_repository,
         turns=turns,
+        session_view=PostgresAgentSessionRepository(dsn).view,
     )
     routing_case_generations = AgentRoutingCaseGenerations(
         PostgresAgentRoutingCaseRepository(dsn),

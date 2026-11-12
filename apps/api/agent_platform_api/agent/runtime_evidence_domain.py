@@ -2,10 +2,10 @@
 
 from contextlib import AbstractContextManager
 from datetime import datetime
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal, Protocol, Self
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.dsh.profile import ForwardingPayload
@@ -90,8 +90,11 @@ class AgentRuntimeTestResult(Definition):
     attempt_id: UUID
     conversation_id: UUID
     turn_id: UUID
-    response_id: UUID
-    response_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    response_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    response_hash: str | None = Field(
+        default=None, pattern="^[a-f0-9]{64}$", exclude_if=lambda value: value is None
+    )
+    tool_call_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     invocation_id: UUID
     invocation_hash: str = Field(pattern="^[a-f0-9]{64}$")
     execution_id: UUID
@@ -109,6 +112,15 @@ class AgentRuntimeTestResult(Definition):
     trace_id: UUID
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def exactly_one_source(self) -> Self:
+        routed = self.response_id is not None and self.response_hash is not None
+        if routed == (self.tool_call_id is not None) or (
+            (self.response_id is None) != (self.response_hash is None)
+        ):
+            raise ValueError("agent_runtime_test_source_invalid")
+        return self
 
 
 type AgentRuntimeEvidenceOperation = Literal[
