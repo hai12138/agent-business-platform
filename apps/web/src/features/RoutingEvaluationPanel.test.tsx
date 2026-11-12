@@ -105,7 +105,7 @@ it('submits confirmed cases, polls to completion and lists failed rows with expe
   expect(read).toHaveBeenCalledTimes(2);
   const page = html(render());
   expect(page).toContain('总体通过率 50%');
-  expect(page).toContain('未通过与出错的用例');
+  expect(page).toContain('全部用例结果');
   expect(page).toContain('今天天气怎么样');
   expect(page).toContain('查询招聘进度');
   expect(page).toContain('选中了能力');

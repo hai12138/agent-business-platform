@@ -8,17 +8,21 @@ export interface PollOptions { timeoutMs?: number; onSlow?: () => void }
 interface Transport { request(path: string, method?: string, body?: unknown, responseType?: 'json', signal?: AbortSignal, options?: PollOptions): Promise<unknown> }
 
 export const MAX_EVALUATION_CASES = 50;
-export type EvaluationVerdict = 'passed' | 'failed' | 'error';
+export type EvaluationVerdict = 'passed' | 'passed_after_follow_up' | 'failed' | 'error';
+export type EffectiveVerdict = EvaluationVerdict | 'manual_passed';
 export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';
 export type EvaluationState = 'pending' | 'running' | 'completed';
 export type EvaluationCategory = 'passed' | 'capability_unavailable' | 'not_recognized' | 'clarification' | 'wrong_capability' | 'negative_matched' | 'error';
-export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; rewrittenFrom?: string }
+export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; rewrittenFrom?: string; followUp?: string }
+export interface EvaluationOverride { id: string; caseIndex: number; reason: string; createdAt: string; actorId: string }
 export interface EvaluationResult {
   caseIndex: number; verdict: EvaluationVerdict; outcome: EvaluationOutcome | null; selectedPublicationIds: string[]; errorCode: string | null;
   presentedPublicationIds: string[]; category: EvaluationCategory;
+  verdictEffective?: EffectiveVerdict; override?: EvaluationOverride | null;
+  followUpOutcome?: EvaluationOutcome | null; followUpSelectedPublicationIds?: string[];
 }
 export interface EvaluationSummary {
-  total: number; passed: number; failed: number; error: number; pending: number;
+  total: number; passed: number; failed: number; error: number; pending: number; passedAfterFollowUp?: number; manualPassed?: number;
   byCapability: { publicationId: string; total: number; passed: number }[]; negatives: { total: number; passed: number };
 }
 export interface EvaluationRun { id: string; configurationId: string; channel: 'web' | 'h5'; cases: EvaluationCase[]; createdAt: string }
@@ -32,7 +36,8 @@ const object = (value: unknown): Record<string, unknown> => {
 };
 const count = (value: unknown) => { if (!Number.isSafeInteger(value) || Number(value) < 0) throw invalid(); return Number(value); };
 const states: EvaluationState[] = ['pending', 'running', 'completed'];
-const verdicts: EvaluationVerdict[] = ['passed', 'failed', 'error'];
+const verdicts: EvaluationVerdict[] = ['passed', 'passed_after_follow_up', 'failed', 'error'];
+const effective: EffectiveVerdict[] = [...verdicts, 'manual_passed'];
 const categories: EvaluationCategory[] = ['passed', 'capability_unavailable', 'not_recognized', 'clarification', 'wrong_capability', 'negative_matched', 'error'];
 const outcomes: EvaluationOutcome[] = ['single_match', 'ambiguous', 'no_match', 'clarification_required'];
 
@@ -47,6 +52,7 @@ export function decodeRun(value: unknown): EvaluationRun {
       return {
         utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id),
         ...(typeof entry.rewritten_from === 'string' ? { rewrittenFrom: entry.rewritten_from } : {}),
+        ...(typeof entry.follow_up === 'string' ? { followUp: entry.follow_up } : {}),
       };
     }),
   };
@@ -57,11 +63,20 @@ export function decodeSummary(value: unknown, run: EvaluationRun): EvaluationSum
   if (!Array.isArray(row.by_capability)) throw invalid();
   const summary: EvaluationSummary = {
     total: count(row.total), passed: count(row.passed), failed: count(row.failed), error: count(row.error), pending: count(row.pending),
+    passedAfterFollowUp: row.passed_after_follow_up === undefined ? 0 : count(row.passed_after_follow_up),
+    manualPassed: row.manual_passed === undefined ? 0 : count(row.manual_passed),
     byCapability: row.by_capability.map(item => { const entry = object(item); return { publicationId: platformId(entry.publication_id), total: count(entry.total), passed: count(entry.passed) }; }),
     negatives: { total: count(negatives.total), passed: count(negatives.passed) },
   };
   if (summary.total !== run.cases.length || summary.passed + summary.failed + summary.error + summary.pending !== summary.total) throw invalid();
   return summary;
+}
+
+function decodeOverride(value: unknown): EvaluationOverride | null {
+  if (value === null || value === undefined) return null;
+  const row = object(value);
+  if (row.action !== 'pass' || typeof row.reason !== 'string' || typeof row.created_at !== 'string') throw invalid();
+  return { id: platformId(row.id), caseIndex: count(row.case_index), reason: row.reason, createdAt: row.created_at, actorId: platformId(row.actor_id) };
 }
 
 function decodeResult(value: unknown, run: EvaluationRun): EvaluationResult {
@@ -71,10 +86,16 @@ function decodeResult(value: unknown, run: EvaluationRun): EvaluationResult {
   if (row.outcome !== null && !outcomes.includes(row.outcome as EvaluationOutcome)) throw invalid();
   if ((row.verdict === 'error') !== (typeof row.error_code === 'string')) throw invalid();
   if (!categories.includes(row.category as EvaluationCategory) || !Array.isArray(row.presented_publication_ids)) throw invalid();
+  const verdictEffective = (row.verdict_effective === undefined ? row.verdict : row.verdict_effective) as EffectiveVerdict;
+  if (!effective.includes(verdictEffective)) throw invalid();
+  if (row.follow_up_outcome !== undefined && !outcomes.includes(row.follow_up_outcome as EvaluationOutcome)) throw invalid();
   return {
     caseIndex: index, verdict: row.verdict as EvaluationVerdict, outcome: row.outcome as EvaluationOutcome | null,
     selectedPublicationIds: row.selected_publication_ids.map(platformId), errorCode: typeof row.error_code === 'string' ? row.error_code : null,
     presentedPublicationIds: row.presented_publication_ids.map(platformId), category: row.category as EvaluationCategory,
+    verdictEffective, override: decodeOverride(row.override),
+    followUpOutcome: (row.follow_up_outcome as EvaluationOutcome | undefined) ?? null,
+    followUpSelectedPublicationIds: Array.isArray(row.follow_up_selected_publication_ids) ? row.follow_up_selected_publication_ids.map(platformId) : [],
   };
 }
 
@@ -89,11 +110,11 @@ export class RoutingEvaluationClient {
     const allowed = new Set(configuration.version.configuration.publication_ids);
     const texts = cases.map(item => item.utterance.trim());
     if (!configuration.channels.includes(channel) || !cases.length || cases.length > MAX_EVALUATION_CASES || !/^[A-Za-z0-9.:-]{1,160}$/.test(key) ||
-      texts.some(text => !text || text.length > 2000) || new Set(texts).size !== texts.length ||
+      texts.some(text => !text || text.length > 2000) || cases.some(item => (item.followUp?.trim().length ?? 0) > 2000) || new Set(texts).size !== texts.length ||
       cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) || cases.every(item => item.expectedPublicationId === null)) throw invalid();
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
-      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}) })),
+      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}), ...(item.followUp?.trim() ? { follow_up: item.followUp.trim() } : {}) })),
     }));
     if (run.configurationId !== configuration.id || run.cases.length !== cases.length) throw invalid();
     return run;
@@ -108,6 +129,33 @@ export class RoutingEvaluationClient {
     if (summary.pending !== run.cases.length - results.length) throw invalid();
     return { run, results, summary, state: decodeState(row.state) };
   }
+  async conversation(id: string, caseIndex: number, options?: PollOptions): Promise<CaseConversationItem[]> {
+    const path = '/routing-evaluations/' + platformId(id) + '/cases/' + count(caseIndex) + '/conversation';
+    const row = object(options ? await this.transport.request(path, 'GET', undefined, 'json', undefined, options) : await this.transport.request(path));
+    if (!Array.isArray(row.items)) throw invalid();
+    return row.items.map(item => {
+      const entry = object(item);
+      if (!['initial', 'follow_up', 'chat'].includes(String(entry.kind)) || !['pending', 'completed', 'failed', 'cancelled'].includes(String(entry.state)) || typeof entry.user_text !== 'string') throw invalid();
+      if (entry.outcome !== null && entry.outcome !== undefined && !outcomes.includes(entry.outcome as EvaluationOutcome)) throw invalid();
+      return {
+        turnId: platformId(entry.turn_id), kind: entry.kind as CaseConversationItem['kind'], userText: entry.user_text, state: entry.state as CaseConversationItem['state'],
+        responseText: typeof entry.response_text === 'string' ? entry.response_text : null, outcome: (entry.outcome as EvaluationOutcome | null | undefined) ?? null,
+        selectedNames: Array.isArray(entry.selected_names) ? entry.selected_names.filter((name): name is string => typeof name === 'string') : [],
+        clarification: typeof entry.clarification === 'string' ? entry.clarification : null,
+      };
+    });
+  }
+  async postMessage(id: string, caseIndex: number, text: string, key: string): Promise<string> {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.length > 2000 || !/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw invalid();
+    const row = object(await this.transport.request('/routing-evaluations/' + platformId(id) + '/cases/' + count(caseIndex) + '/messages', 'POST', { text: trimmed, idempotency_key: key }));
+    return platformId(row.turn_id);
+  }
+  async override(id: string, caseIndex: number, action: 'pass' | 'revoke', reason: string, key: string): Promise<void> {
+    const trimmed = reason.trim();
+    if (!trimmed || trimmed.length > 500 || !/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw invalid();
+    object(await this.transport.request('/routing-evaluations/' + platformId(id) + '/cases/' + count(caseIndex) + '/override', 'POST', { action, reason: trimmed, idempotency_key: key }));
+  }
   async list(configuration: AgentTestConfiguration, limit = 10, options?: PollOptions): Promise<EvaluationListItem[]> {
     const path = '/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations?limit=' + limit + '&offset=0';
     const rows = options ? await this.transport.request(path, 'GET', undefined, 'json', undefined, options) : await this.transport.request(path);
@@ -118,6 +166,11 @@ export class RoutingEvaluationClient {
       return { run, summary: decodeSummary(row.summary, run), state: decodeState(row.state) };
     });
   }
+}
+
+export interface CaseConversationItem {
+  turnId: string; kind: 'initial' | 'follow_up' | 'chat'; userText: string; state: 'pending' | 'completed' | 'failed' | 'cancelled';
+  responseText: string | null; outcome: EvaluationOutcome | null; selectedNames: string[]; clarification: string | null;
 }
 
 export type TaskActionKind = 'claim' | 'approve' | 'reject' | 'complete' | 'submit';
@@ -159,23 +212,33 @@ export function seedCapabilities(version: { capabilities: readonly AssembledCapa
   });
 }
 
+const ACTION_VERB: Record<TaskActionKind, string> = { claim: '认领', approve: '批准', reject: '驳回', complete: '完成', submit: '提交' };
+export function followUpFor(businessName: string, capability: SeedCapability): string | undefined {
+  if (capability.kind === 'Query') return '查一下我提交的' + businessName + '现在到哪一步了';
+  if (capability.operation === 'start') return '我要新建一个' + businessName + '申请';
+  if (capability.taskAction && capability.stepName) return '「' + capability.stepName + '」这一步我要' + ACTION_VERB[capability.taskAction] + '，处理我当前的这条待办';
+  return undefined;
+}
+
 export const NEGATIVE_UTTERANCES = ['今天天气怎么样', '帮我写一首诗'];
 
 export function seedCases(businessName: string, capabilities: readonly SeedCapability[]): EvaluationCase[] {
   const cases: EvaluationCase[] = [];
-  const add = (utterance: string, expectedPublicationId: string | null) => {
-    if (!cases.some(item => item.utterance === utterance)) cases.push({ utterance, expectedPublicationId });
+  const add = (utterance: string, expectedPublicationId: string | null, followUp?: string) => {
+    if (!cases.some(item => item.utterance === utterance)) cases.push({ utterance, expectedPublicationId, ...(followUp ? { followUp } : {}) });
   };
   for (const capability of capabilities) {
-    if (capability.kind === 'Query') add('查一下' + businessName + '的进度', capability.publicationId);
-    else if (capability.operation === 'start') { add('我要发起' + businessName, capability.publicationId); add('帮我新建一个' + businessName, capability.publicationId); }
-    else if (capability.taskAction && capability.stepName) add(TASK_TEMPLATES[capability.taskAction](capability.stepName), capability.publicationId);
+    const followUp = followUpFor(businessName, capability);
+    if (capability.kind === 'Query') add('查一下' + businessName + '的进度', capability.publicationId, followUp);
+    else if (capability.operation === 'start') { add('我要发起' + businessName, capability.publicationId, followUp); add('帮我新建一个' + businessName, capability.publicationId, followUp); }
+    else if (capability.taskAction && capability.stepName) add(TASK_TEMPLATES[capability.taskAction](capability.stepName), capability.publicationId, followUp);
     else add(capability.name, capability.publicationId);
   }
   NEGATIVE_UTTERANCES.forEach(text => add(text, null));
   return cases.slice(0, MAX_EVALUATION_CASES);
 }
 
+export const effectiveVerdict = (result: EvaluationResult): EffectiveVerdict => result.verdictEffective ?? result.verdict;
 export const passRate = (summary: EvaluationSummary) => summary.total - summary.pending ? Math.round(summary.passed * 100 / (summary.total - summary.pending)) : 0;
 
 const ERROR_TEXT: Record<string, string> = {

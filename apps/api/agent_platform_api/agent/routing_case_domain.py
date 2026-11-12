@@ -56,9 +56,13 @@ class AgentRoutingCaseGeneration(Definition):
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
 
 
+FOLLOW_UP_MAX = 2000
+
+
 class GeneratedPositive(Definition):
     publication_id: UUID
     utterance: str = Field(min_length=UTTERANCE_MIN, max_length=UTTERANCE_MAX)
+    follow_up: str | None = Field(default=None, min_length=1, max_length=2000)
 
 
 class AgentRoutingCaseGenerationResult(Definition):
@@ -94,6 +98,7 @@ class AgentRoutingCaseGenerationReadback(Definition):
 class RoutingCaseOutputPositive(Definition):
     publication_id: UUID
     utterance: str = Field(max_length=2000)
+    follow_up: str | None = Field(default=None, max_length=20000)
 
 
 class RoutingCaseOutput(Definition):
@@ -141,7 +146,7 @@ def check_generated(
     """Platform validation; a returned string is the rejecting rule."""
     allowed = [item.publication_id for item in capabilities]
     seen: set[str] = set()
-    kept: dict[UUID, list[str]] = {identifier: [] for identifier in allowed}
+    kept: dict[UUID, list[tuple[str, str | None]]] = {identifier: [] for identifier in allowed}
 
     def usable(text: str) -> str | None:
         value = text.strip()
@@ -156,7 +161,11 @@ def check_generated(
         if value is None or len(kept[item.publication_id]) >= positives_per_capability:
             continue
         seen.add(value)
-        kept[item.publication_id].append(value)
+        follow_up = (item.follow_up or "").strip()
+        usable_follow_up = (
+            follow_up if 1 <= len(follow_up) <= FOLLOW_UP_MAX and follow_up != value else None
+        )
+        kept[item.publication_id].append((value, usable_follow_up))
     negatives: list[str] = []
     for text in output.negatives:
         value = usable(text)
@@ -169,9 +178,9 @@ def check_generated(
     ):
         return "coverage"
     positives = tuple(
-        GeneratedPositive(publication_id=identifier, utterance=value)
+        GeneratedPositive(publication_id=identifier, utterance=value, follow_up=follow_up)
         for identifier in allowed
-        for value in kept[identifier]
+        for value, follow_up in kept[identifier]
     )
     return positives, tuple(negatives)
 

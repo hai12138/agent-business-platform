@@ -5,6 +5,10 @@ export interface RenewalBinding {issuer:string;clientId:string;allowInsecureLoop
 export type RenewalResult={kind:'renewed';expiresAt:number;renewable:boolean}|{kind:'ended';expiresAt:number}|{kind:'cancelled'};
 interface Chain {human:string;generation:number;credential:number;expiresAt:number;renewAt:number;refresh:string}
 const invalid=()=>new DataError('permission','认证续期失败，请重新登录');
+/** Policy (deliberate): the refresh exchange is never retried, but verifying the NEW token has its own 60 s per
+ * attempt and, when slow or unavailable, is retried 2 s, 5 s, 10 s, then every 15 s until the token expires.
+ * Only an explicit 401/403 (or a different identity) ends the session. */
+const VERIFY_MS=60000,VERIFY_BACKOFF=[2000,5000,10000],VERIFY_REPEAT=15000;
 function opaque(value:unknown):value is string{return typeof value==='string'&&value.length>0&&value.length<=32768&&!/\s/.test(value);}
 async function boundedBody(response:Response,signal:AbortSignal,deadline:number,now:()=>number):Promise<unknown>{
   if(!response.body)throw invalid();
@@ -25,7 +29,7 @@ async function boundedBody(response:Response,signal:AbortSignal,deadline:number,
 export class OidcRenewal {
   #access:AccessService;#transport:typeof fetch;#now:()=>number;#current:()=>boolean;
   #endpoint:string;#clientId:string;#chain:Chain|undefined;#controller:AbortController|undefined;#unsubscribe:(()=>void)|undefined;
-  #timer:ReturnType<typeof setTimeout>|undefined;#pending:Promise<RenewalResult>|undefined;#lifecycle=0;
+  #timer:ReturnType<typeof setTimeout>|undefined;#pending:Promise<RenewalResult>|undefined;#lifecycle=0;#verifier:AbortController|undefined;
   constructor(binding:RenewalBinding,access:AccessService,transport:typeof fetch=(input,init)=>fetch(input,init),now:()=>number=Date.now){
     const issuer=new URL(binding.issuer);
     if(issuer.username||issuer.password||issuer.hash||issuer.search||binding.issuer.endsWith('/')||!binding.clientId||
@@ -48,6 +52,7 @@ export class OidcRenewal {
   cancel(){
     this.#lifecycle++;
     const controller=this.#controller;this.#controller=undefined;this.#pending=undefined;
+    const verifier=this.#verifier;this.#verifier=undefined;verifier?.abort();
     clearTimeout(this.#timer);this.#timer=undefined;
     if(this.#chain)this.#chain.refresh='';this.#chain=undefined;
     this.#unsubscribe?.();this.#unsubscribe=undefined;controller?.abort();
@@ -91,6 +96,25 @@ export class OidcRenewal {
     if(row.generation!==token.sessionSnapshot()||row.credential!==token.credentialSnapshot()||token.unavailableSnapshot()){this.cancel();return false;}
     if(!current){this.cancel();if(this.#owns(row))token.clear();return false;}return true;
   }
+  async #verify(row:Chain,accessToken:string,expiresAt:number):Promise<void>{
+    const token=this.#access.token,lifecycle=this.#lifecycle;let attempt=0;
+    for(;;){
+      const wait=attempt<VERIFY_BACKOFF.length?VERIFY_BACKOFF[attempt]:VERIFY_REPEAT;attempt++;
+      if(this.#now()+wait>=expiresAt)return;
+      await new Promise<void>(resolve=>setTimeout(resolve,wait));
+      if(this.#chain!==row||row.expiresAt!==expiresAt||lifecycle!==this.#lifecycle)return;
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),VERIFY_MS);this.#verifier=controller;
+      try{
+        const human=await this.#access.verifyCandidate(accessToken,Math.max(1,(expiresAt-this.#now())/1000),controller.signal,this.#now,VERIFY_MS);
+        if(!this.#guard(row)||lifecycle!==this.#lifecycle)return;
+        if(human.subject_type!=='human'||human.subject_id!==row.human){this.cancel();if(this.#owns(row))token.clear();}
+        return;
+      }catch(error){
+        if(!this.#guard(row)||lifecycle!==this.#lifecycle)return;
+        if(error instanceof AccessHttpError&&(error.status===401||error.status===403)){this.cancel();if(this.#owns(row))token.invalidate();return;}
+      }finally{clearTimeout(timer);if(this.#verifier===controller)this.#verifier=undefined;}
+    }
+  }
   async #exchange():Promise<RenewalResult>{
     const row=this.#chain,token=this.#access.token;
     if(!row||this.#controller)return {kind:'cancelled'};
@@ -111,20 +135,30 @@ export class OidcRenewal {
       try{result=await boundedBody(response,controller.signal,deadline,this.#now);}catch(error){if(!controller.signal.aborted&&!(error instanceof DataError&&error.code==='network'))fatal=true;throw invalid();}
       if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
       if(this.#now()>=deadline){controller.abort();throw invalid();}
-      fatal=true; // A received but unusable response, or rejected candidate, ends authentication.
+      fatal=true; // A received but unusable response ends authentication.
+      if(timer!==undefined){clearTimeout(timer);timer=undefined;} // the exchange deadline covers the token fetch only
       if(!result||typeof result!=='object'||Array.isArray(result))throw invalid();const values=result as Record<string,unknown>;
       if(!opaque(values.access_token)||typeof values.token_type!=='string'||values.token_type.toLowerCase()!=='bearer'||
         typeof values.expires_in!=='number'||!Number.isFinite(values.expires_in)||values.expires_in<=0||
         values.refresh_token!==undefined&&!opaque(values.refresh_token))throw invalid();
       const expiresAt=receivedAt+values.expires_in*1000;if(!Number.isFinite(expiresAt)||expiresAt<=this.#now())throw invalid();
       if(this.#now()>=deadline)throw invalid();
-      const human=await this.#access.verifyCandidate(values.access_token,(expiresAt-this.#now())/1000,controller.signal,this.#now);
+      const verification=new AbortController(),oldExpiry=row.expiresAt;this.#verifier=verification;
+      const limit=setTimeout(()=>verification.abort(),Math.max(1000,Math.min(VERIFY_MS,oldExpiry-this.#now()-2000)));
+      let human:AccessSession|undefined;
+      try{human=await this.#access.verifyCandidate(values.access_token,(expiresAt-this.#now())/1000,verification.signal,this.#now,VERIFY_MS);}
+      catch(error){
+        if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
+        if(error instanceof AccessHttpError&&(error.status===401||error.status===403)){fatal=true;throw error;}
+        human=undefined; // slow, unreachable or 5xx: adopt provisionally and keep verifying below
+      }finally{clearTimeout(limit);if(this.#verifier===verification)this.#verifier=undefined;}
       if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
-      if(human.subject_type!=='human'||human.subject_id!==row.human){this.cancel();if(this.#owns(row))token.clear();return {kind:'cancelled'};}
-      if(this.#now()>=deadline||expiresAt<=this.#now())throw invalid();
+      if(human&&(human.subject_type!=='human'||human.subject_id!==row.human)){this.cancel();if(this.#owns(row))token.clear();return {kind:'cancelled'};}
+      if(expiresAt<=this.#now())throw invalid();
       if(!token.rotate(values.access_token,(expiresAt-this.#now())/1000,row.credential)){this.cancel();return {kind:'cancelled'};}
       row.credential++;if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
       row.expiresAt=expiresAt;row.renewAt=this.#renewAt(expiresAt);row.refresh=opaque(values.refresh_token)?values.refresh_token:'';
+      if(!human)void this.#verify(row,values.access_token,expiresAt);
       return {kind:'renewed',expiresAt,renewable:!!row.refresh};
     };
     try{

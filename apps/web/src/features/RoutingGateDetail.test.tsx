@@ -39,3 +39,9 @@ it('shows uncovered capabilities by name and falls back to the short id when unr
   const html = renderToStaticMarkup(<RoutingGateDetail check={check({ rate_percent: 80, observed_at: '2026-11-11T08:54:17Z', uncovered_publication_ids: [u(5), u(6)], has_negative: true })} businessIds={[]} names={new Map([[u(5), '办理「初试」·批准']])} />);
   expect(html).toContain('未覆盖能力：办理「初试」·批准、' + u(6).slice(0, 8));
 });
+
+it('shows how many cases passed by manual judgement in the release row', () => {
+  const html = renderToStaticMarkup(<RoutingGateDetail check={{ code: 'routing_evaluation_passed', passed: true, source_id: null, source_hash: null, rate_percent: 95, manual_passed: 2 }} businessIds={[]} />);
+  expect(html).toContain('人工通过 2 条');
+  expect(renderToStaticMarkup(<RoutingGateDetail check={{ code: 'routing_evaluation_passed', passed: true, source_id: null, source_hash: null, rate_percent: 95 }} businessIds={[]} />)).not.toContain('人工通过');
+});

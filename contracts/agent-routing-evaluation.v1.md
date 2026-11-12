@@ -143,3 +143,30 @@ profile check, openai-compatible chat context allow-list, source/profile pairing
 - Evaluation cases accept an optional `rewritten_from` (original utterance; absent from stored payloads when
   null). The release gate's "every capability has a positive case" counts only cases without it; the pass rate
   counts all cases.
+
+## Follow-up, conversation view and manual judgement (CR 5m, migration 0088)
+
+- Cases accept an optional `follow_up` (<=2000, trimmed; absent from stored payloads when null, so existing run
+  hashes are unchanged). When a positive case's first outcome is `clarification_required` and `follow_up` is
+  present, the worker sends it as the next message of the same test conversation (turn key
+  `routing-eval:{run}:{index}:follow-up`), routes it in the same evaluation mode and records
+  `follow_up_turn_id`, `follow_up_response_id`, `follow_up_response_hash`, `follow_up_outcome`,
+  `follow_up_selected_publication_ids`. Verdict `passed_after_follow_up` iff the second turn is a unique
+  `single_match` of the expected capability; otherwise `failed` (category stays `clarification`). One extra model
+  call at most.
+- Readback per result: `verdict_effective` in `passed | passed_after_follow_up | manual_passed | failed | error`
+  and the active `override`. Summary adds `passed_after_follow_up` and `manual_passed`; `passed` includes both.
+  The release gate uses effective verdicts (the coverage rule is unchanged) and its check payload carries
+  `manual_passed` when it is non-zero.
+- `GET /v1/routing-evaluations/{id}/cases/{index}/conversation`: initial, follow-up and chat turns in order
+  (`kind`, `user_text`, `state`, `response_text`, `outcome`, `selected_names`, `clarification`). Run actor only,
+  run completed.
+- `POST .../cases/{index}/messages {text, idempotency_key}` (202): creates a turn in the case conversation plus an
+  immutable link row (`routing_evaluation_chat_turns`); the worker kind `evaluation_chat` routes it (one model
+  call, intent only, shared-latch evaluation mode). A second message while a chat turn of the case is pending is
+  rejected (`routing_evaluation_chat_pending`, 409). It never changes a verdict.
+- `POST .../cases/{index}/override {action: pass|revoke, reason<=500, idempotency_key}` (201): immutable records in
+  `routing_evaluation_overrides`; `pass` only for a case whose automatic verdict is `failed`/`error` and that has no
+  active pass, `revoke` only an active pass (`routing_evaluation_override_not_allowed`, 409). A revoke restores
+  the automatic verdict. Outbox operations `runtime.routing_evaluation_override_recorded` and
+  `runtime.routing_evaluation_chat_turn_added`.

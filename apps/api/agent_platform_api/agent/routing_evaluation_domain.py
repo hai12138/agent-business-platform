@@ -15,7 +15,11 @@ from .model_policy import AgentTestModelEvidence
 MAX_CASES = 50
 
 type RoutingOutcome = Literal["single_match", "ambiguous", "no_match", "clarification_required"]
-type RoutingVerdict = Literal["passed", "failed", "error"]
+type RoutingVerdict = Literal["passed", "passed_after_follow_up", "failed", "error"]
+type EffectiveVerdict = Literal[
+    "passed", "passed_after_follow_up", "manual_passed", "failed", "error"
+]
+PASSING_VERDICTS = ("passed", "passed_after_follow_up")
 type RoutingCategory = Literal[
     "passed",
     "capability_unavailable",
@@ -29,6 +33,8 @@ type RoutingEvaluationOperation = Literal[
     "runtime.routing_evaluation_requested",
     "runtime.routing_evaluation_case_recorded",
     "runtime.routing_evaluation_completed",
+    "runtime.routing_evaluation_override_recorded",
+    "runtime.routing_evaluation_chat_turn_added",
 ]
 
 
@@ -41,6 +47,13 @@ class AgentRoutingEvaluationCase(Definition):
     ]
     expected_publication_id: UUID | None = None
     rewritten_from: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
+    follow_up: (
         Annotated[
             str,
             StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
@@ -92,12 +105,101 @@ class AgentRoutingEvaluationResult(Definition):
     response_hash: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     outcome: RoutingOutcome | None = None
     selected_publication_ids: tuple[UUID, ...] = ()
+    follow_up_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    follow_up_response_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    follow_up_response_hash: str | None = Field(
+        default=None, pattern="^[a-f0-9]{64}$", exclude_if=lambda value: value is None
+    )
+    follow_up_outcome: RoutingOutcome | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    follow_up_selected_publication_ids: tuple[UUID, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     verdict: RoutingVerdict
     error_code: str | None = Field(default=None, min_length=1, max_length=120)
     actor_id: UUID
     trace_id: UUID
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class AgentRoutingEvaluationOverride(Definition):
+    """Immutable manual judgement; a later `revoke` record restores the automatic verdict."""
+
+    id: UUID
+    run_id: UUID
+    run_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    case_index: int = Field(ge=0, lt=MAX_CASES)
+    action: Literal["pass", "revoke"]
+    reason: str = Field(min_length=1, max_length=500)
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
+    actor_id: UUID
+    trace_id: UUID
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class AgentRoutingEvaluationChatTurn(Definition):
+    """Link of an extra turn in a case's test conversation; never changes a verdict."""
+
+    id: UUID
+    run_id: UUID
+    case_index: int = Field(ge=0, lt=MAX_CASES)
+    conversation_id: UUID
+    turn_id: UUID
+    actor_id: UUID
+    trace_id: UUID
+    created_at: datetime
+
+
+class CaseConversationItem(Definition):
+    turn_id: UUID
+    kind: Literal["initial", "follow_up", "chat"]
+    user_text: str
+    state: Literal["pending", "completed", "failed", "cancelled"]
+    response_text: str | None = None
+    outcome: RoutingOutcome | None = None
+    selected_names: tuple[str, ...] = ()
+    clarification: str | None = None
+
+
+class AgentRoutingEvaluationCaseConversation(Definition):
+    run_id: UUID
+    case_index: int
+    items: tuple[CaseConversationItem, ...]
+
+
+class CaseMessageRequest(Definition):
+    text: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=2000, pattern=r"[^\s]"),
+    ]
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
+
+
+class CaseOverrideRequest(Definition):
+    action: Literal["pass", "revoke"]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
+
+
+def active_overrides(
+    overrides: tuple[AgentRoutingEvaluationOverride, ...],
+) -> dict[int, AgentRoutingEvaluationOverride]:
+    """The latest record per case, kept only while it is a `pass`."""
+    latest: dict[int, AgentRoutingEvaluationOverride] = {}
+    for item in sorted(overrides, key=lambda value: value.created_at):
+        latest[item.case_index] = item
+    return {index: item for index, item in latest.items() if item.action == "pass"}
+
+
+def effective_verdict(
+    verdict: RoutingVerdict, override: AgentRoutingEvaluationOverride | None
+) -> EffectiveVerdict:
+    if verdict in PASSING_VERDICTS or override is None:
+        return verdict
+    return "manual_passed"
 
 
 class AgentRoutingEvaluationEvent(Definition):
@@ -129,6 +231,8 @@ class AgentRoutingEvaluationSummary(Definition):
     pending: int
     by_capability: tuple[RoutingCapabilitySummary, ...]
     negatives: RoutingNegativeSummary
+    passed_after_follow_up: int = 0
+    manual_passed: int = 0
 
 
 class AgentRoutingEvaluationResultView(AgentRoutingEvaluationResult):
@@ -136,6 +240,8 @@ class AgentRoutingEvaluationResultView(AgentRoutingEvaluationResult):
 
     presented_publication_ids: tuple[UUID, ...] = ()
     category: RoutingCategory
+    verdict_effective: EffectiveVerdict
+    override: AgentRoutingEvaluationOverride | None = None
 
 
 def result_category(
@@ -145,7 +251,7 @@ def result_category(
 ) -> RoutingCategory:
     if result.verdict == "error":
         return "error"
-    if result.verdict == "passed":
+    if result.verdict in PASSING_VERDICTS:
         return "passed"
     if expected is None:
         return "negative_matched"
@@ -163,6 +269,7 @@ class AgentRoutingEvaluationReadback(Definition):
     results: tuple[AgentRoutingEvaluationResultView, ...]
     summary: AgentRoutingEvaluationSummary
     state: Literal["pending", "running", "completed"]
+    overrides: tuple[AgentRoutingEvaluationOverride, ...] = ()
 
 
 class AgentRoutingEvaluationListItem(Definition):
@@ -180,14 +287,31 @@ def routing_verdict(
     return "passed" if negative_outcome and not selected else "failed"
 
 
+def follow_up_verdict(
+    expected: UUID, outcome: RoutingOutcome, selected: tuple[UUID, ...]
+) -> Literal["passed_after_follow_up", "failed"]:
+    """Second turn of a positive case: only a unique expected selection passes."""
+    return (
+        "passed_after_follow_up"
+        if outcome == "single_match" and selected == (expected,)
+        else "failed"
+    )
+
+
 def summarize(
-    run: AgentRoutingEvaluationRun, results: tuple[AgentRoutingEvaluationResult, ...]
+    run: AgentRoutingEvaluationRun,
+    results: tuple[AgentRoutingEvaluationResult, ...],
+    overrides: tuple[AgentRoutingEvaluationOverride, ...] = (),
 ) -> AgentRoutingEvaluationSummary:
-    verdicts = {item.case_index: item.verdict for item in results}
+    active = active_overrides(overrides)
+    verdicts: dict[int, str] = {
+        item.case_index: effective_verdict(item.verdict, active.get(item.case_index))
+        for item in results
+    }
     by_capability: dict[UUID, list[int]] = {}
     negatives = [0, 0]
     for index, case in enumerate(run.cases):
-        passed = verdicts.get(index) == "passed"
+        passed = verdicts.get(index) in (*PASSING_VERDICTS, "manual_passed")
         if case.expected_publication_id is None:
             negatives[0] += 1
             negatives[1] += int(passed)
@@ -198,7 +322,9 @@ def summarize(
     values = list(verdicts.values())
     return AgentRoutingEvaluationSummary(
         total=len(run.cases),
-        passed=values.count("passed"),
+        passed=sum(values.count(item) for item in (*PASSING_VERDICTS, "manual_passed")),
+        passed_after_follow_up=values.count("passed_after_follow_up"),
+        manual_passed=values.count("manual_passed"),
         failed=values.count("failed"),
         error=values.count("error"),
         pending=len(run.cases) - len(values),
@@ -219,13 +345,16 @@ class RoutingGate(Definition):
     observed_at: datetime
     uncovered_publication_ids: tuple[UUID, ...]
     has_negative: bool
+    manual_passed: int = 0
 
 
 def routing_gate(
-    run: AgentRoutingEvaluationRun, results: tuple[AgentRoutingEvaluationResult, ...]
+    run: AgentRoutingEvaluationRun,
+    results: tuple[AgentRoutingEvaluationResult, ...],
+    overrides: tuple[AgentRoutingEvaluationOverride, ...] = (),
 ) -> RoutingGate:
     """Pass rate >= threshold, every capability has a positive case, at least one negative."""
-    summary = summarize(run, results)
+    summary = summarize(run, results, overrides)
     covered = {
         case.expected_publication_id
         for case in run.cases
@@ -243,6 +372,7 @@ def routing_gate(
         observed_at=run.created_at,
         uncovered_publication_ids=uncovered,
         has_negative=has_negative,
+        manual_passed=summary.manual_passed,
     )
 
 
@@ -270,3 +400,13 @@ class AgentRoutingEvaluationRepository(Protocol):
     def has_incomplete(self, configuration_id: UUID, actor_id: UUID) -> bool: ...
     def results(self, run_id: UUID) -> tuple[AgentRoutingEvaluationResult, ...]: ...
     def add_result(self, result: AgentRoutingEvaluationResult) -> None: ...
+    def overrides(self, run_id: UUID) -> tuple[AgentRoutingEvaluationOverride, ...]: ...
+    def add_override(self, override: AgentRoutingEvaluationOverride) -> None: ...
+    def existing_override(
+        self, run_id: UUID, actor_id: UUID, key: str
+    ) -> AgentRoutingEvaluationOverride | None: ...
+    def chat_turns(
+        self, run_id: UUID, case_index: int
+    ) -> tuple[AgentRoutingEvaluationChatTurn, ...]: ...
+    def add_chat_turn(self, link: AgentRoutingEvaluationChatTurn) -> None: ...
+    def pending_chat_turns(self) -> tuple[AgentRoutingEvaluationChatTurn, ...]: ...

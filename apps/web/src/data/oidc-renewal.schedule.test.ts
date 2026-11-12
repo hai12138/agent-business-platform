@@ -38,14 +38,16 @@ it('checks the real clock on background recovery before verifying a new bearer',
   await pending;expect(f.token.read()).toBe('candidate-1');expect(f.token.sessionSnapshot()).toBe(identity);
   expect(f.transport).toHaveBeenCalledTimes(2);expect(vi.getTimerCount()).toBe(1);
 });
-it('notifies old expiry while verification is in flight without cancelling the candidate',async()=>{
+it('adopts the candidate before old expiry while verification is in flight (policy change)',async()=>{
   const f=fixture(),late=deferred<Response>(),epoch=f.token.availabilitySnapshot();
   f.transport.mockResolvedValueOnce(Response.json({access_token:'candidate',refresh_token:'next',token_type:'Bearer',expires_in:60})).mockReturnValueOnce(late.promise);
   await vi.advanceTimersByTimeAsync(54000);const pending=f.renewal.wake();
   await vi.advanceTimersByTimeAsync(6001);
-  expect(f.token.read()).toBe('');expect(f.token.availabilitySnapshot()).toBeGreaterThan(epoch);expect(f.token.unavailableSnapshot()).toBe(false);
-  expect(f.transport).toHaveBeenCalledTimes(2);late.resolve(Response.json(human));await pending;
-  expect(f.token.read()).toBe('candidate');expect(f.token.unavailableSnapshot()).toBe(false);expect(vi.getTimerCount()).toBe(1);
+  // POLICY CHANGE (deliberate): a slow verification no longer lets the old token lapse; the candidate is adopted
+  // provisionally before the old expiry and verification continues in the background.
+  expect(f.token.read()).toBe('candidate');expect(f.token.availabilitySnapshot()).toBe(epoch);expect(f.token.unavailableSnapshot()).toBe(false);
+  expect(f.transport.mock.calls.length).toBeGreaterThanOrEqual(2);late.resolve(Response.json(human));await pending;
+  expect(f.token.read()).toBe('candidate');expect(f.token.unavailableSnapshot()).toBe(false);
 });
 it('maintains the original expiry watchdog when login has no refresh token',async()=>{
   const f=fixture(60,null),identity=f.token.sessionSnapshot();

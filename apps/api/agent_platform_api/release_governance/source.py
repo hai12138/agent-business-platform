@@ -138,7 +138,7 @@ class PlatformReleaseSource:
             run = repository.latest_completed(version.id, version.integrity_hash)
             if run is None:
                 return Check(code="routing_evaluation_passed", passed=False)
-            gate = routing_gate(run, repository.results(run.id))
+            gate = routing_gate(run, repository.results(run.id), repository.overrides(run.id))
         return Check(
             code="routing_evaluation_passed",
             passed=gate.passed,
@@ -148,6 +148,7 @@ class PlatformReleaseSource:
             observed_at=gate.observed_at,
             uncovered_publication_ids=gate.uncovered_publication_ids,
             has_negative=gate.has_negative,
+            manual_passed=gate.manual_passed or None,
         )
 
     def verify_channel(self, channel: Channel) -> tuple[Check, ...]:

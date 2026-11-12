@@ -16,6 +16,7 @@ from .routing_evaluation import AgentRoutingEvaluations
 from .routing_evaluation_domain import (
     AgentRoutingEvaluationResult,
     AgentRoutingEvaluationRun,
+    follow_up_verdict,
     routing_verdict,
 )
 from .turn_domain import MessageRequest
@@ -81,6 +82,61 @@ class AgentRoutingEvaluationWorker:
                 trace_id=run.trace_id,
             )
         ids["conversation_id"], ids["turn_id"] = conversation.id, turn.id
+        routing = self._routing(run)
+        response = routing.run(turn.id)
+        decision = response.decision
+        selected = tuple(item.reference.publication_id for item in decision.choices)
+        case = run.cases[index]
+        verdict: str = routing_verdict(case.expected_publication_id, decision.outcome, selected)
+        extra: dict[str, object] = {}
+        if (
+            case.expected_publication_id is not None
+            and decision.outcome == "clarification_required"
+            and case.follow_up
+        ):
+            # One extra model call: the same conversation receives the complete follow-up message.
+            with (
+                event_context(actor_id=run.actor_id, actor_kind="human", trace_id=run.trace_id),
+                self.repository.transaction(),
+            ):
+                current = turns.conversations.get(
+                    conversation.id, subject=subject, trace_id=run.trace_id
+                )
+                follow = turns.send(
+                    conversation.id,
+                    MessageRequest(
+                        expected_conversation_revision=current.revision,
+                        idempotency_key=f"{key}:follow-up",
+                        text=case.follow_up,
+                    ),
+                    subject=subject,
+                    trace_id=run.trace_id,
+                )
+            second = routing.run(follow.id)
+            second_selected = tuple(
+                item.reference.publication_id for item in second.decision.choices
+            )
+            verdict = follow_up_verdict(
+                case.expected_publication_id, second.decision.outcome, second_selected
+            )
+            extra = {
+                "follow_up_turn_id": follow.id,
+                "follow_up_response_id": second.id,
+                "follow_up_response_hash": second.integrity_hash,
+                "follow_up_outcome": second.decision.outcome,
+                "follow_up_selected_publication_ids": second_selected,
+            }
+        return {
+            "verdict": verdict,
+            "response_id": response.id,
+            "response_hash": response.integrity_hash,
+            "outcome": decision.outcome,
+            "selected_publication_ids": selected,
+            **extra,
+            **ids,
+        }
+
+    def _routing(self, run: AgentRoutingEvaluationRun) -> ConversationRouting:
         model = self.evaluations.model_policies.resolve(
             run.model_evidence.policy,
             pool="agent_runtime",
@@ -89,7 +145,7 @@ class AgentRoutingEvaluationWorker:
         )
         if model.evidence != run.model_evidence:
             raise AgentError("routing_evaluation_source_mismatch")
-        routing = ConversationRouting(
+        return ConversationRouting(
             self.base.repository,
             self.base.turns,
             AgentRouter(
@@ -103,19 +159,21 @@ class AgentRoutingEvaluationWorker:
             model_evidence=model.evidence.evidence_kind,
             read_latch="shared",
         )
-        response = routing.run(turn.id)
-        decision = response.decision
-        selected = tuple(item.reference.publication_id for item in decision.choices)
-        return {
-            "verdict": routing_verdict(
-                run.cases[index].expected_publication_id, decision.outcome, selected
-            ),
-            "response_id": response.id,
-            "response_hash": response.integrity_hash,
-            "outcome": decision.outcome,
-            "selected_publication_ids": selected,
-            **ids,
-        }
+
+    def run_chat(self, identifier: UUID) -> None:
+        """Routes one pending extra chat turn of a case conversation (intent only)."""
+        require_standalone_dispatch()
+        link = next(
+            (item for item in self.repository.pending_chat_turns() if item.id == identifier), None
+        )
+        if link is None:
+            return
+        run = self.repository.run(link.run_id)
+        self.capability_cache = None
+        try:
+            self._routing(run).run(link.turn_id)
+        except Exception:  # noqa: BLE001 -- the turn is marked failed by routing; no provider text kept
+            return
 
     def _record(self, run: AgentRoutingEvaluationRun, index: int, **fields: object) -> None:
         with (

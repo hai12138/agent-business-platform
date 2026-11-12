@@ -70,7 +70,14 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
     recorded = " ".join(
         line.removeprefix("  >").strip() for line in block.splitlines() if line.startswith("  >")
     )
-    assert routing_cases.TASK == recorded
+    appended = (
+        "For each positive also return follow_up: one complete message the user would send if the "
+        "assistant asked for more details, restating the request with the missing specifics; the "
+        "assistant does not see earlier messages."
+    )
+    normalised = " ".join(document.split())
+    assert "routing-case-prompt/2" in normalised and appended in normalised
+    assert routing_cases.TASK == recorded + " " + appended
     prompt = routing_case_prompt(
         [{"name": "招聘", "description": "招聘流程"}],
         [
@@ -87,7 +94,7 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
         4,
     )
     assert prompt == {
-        "schema": "routing-case-prompt/1",
+        "schema": "routing-case-prompt/2",
         "task": routing_cases.TASK,
         "businesses": [{"name": "招聘", "description": "招聘流程"}],
         "capabilities": [

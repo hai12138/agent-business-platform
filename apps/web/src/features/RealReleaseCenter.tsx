@@ -112,6 +112,7 @@ export function RoutingGateDetail({ check, businessIds, names = new Map() }: { c
     {check.rate_percent === null || check.rate_percent === undefined ? ' · 该智能体版本还没有已完成的自动测试' : ' · 通过率 ' + check.rate_percent + '%（需达到 ' + ROUTING_GATE_PERCENT + '%）· 测试时间 ' + (check.observed_at ? time(check.observed_at) : '—')}
     {uncovered.length > 0 && ' · 未覆盖能力：' + uncovered.map(id => names.get(id) ?? short(id)).join('、')}
     {check.has_negative === false && ' · 缺少反例'}
+    {!!check.manual_passed && ' · 人工通过 ' + check.manual_passed + ' 条'}
     {businessIds.map(id => <span key={id}> · <Link href={'/testing/businesses/' + id}>去业务测试页</Link></span>)}
   </small>;
 }

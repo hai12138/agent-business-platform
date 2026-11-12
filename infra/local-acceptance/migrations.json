@@ -333,6 +333,10 @@
     {
       "path": "migrations/platform/0087_agent_failure_diagnosis.up.sql",
       "sha256": "161e18d00de1cf5db002efa452f3b141f39b555edb8b51da1831e5c08b1c2b55"
+    },
+    {
+      "path": "migrations/platform/0088_agent_routing_follow_up.up.sql",
+      "sha256": "c059107e3bfef231db32bcd1c67a137ab8732a2b2d0abc3536891501795ff710"
     }
   ]
 }

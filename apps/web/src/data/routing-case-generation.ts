@@ -10,7 +10,7 @@ export const POSITIVES_RANGE = { min: 1, max: 5, initial: 3 };
 export const NEGATIVES_RANGE = { min: 0, max: 10, initial: 4 };
 export type GenerationState = 'pending' | 'completed' | 'failed';
 export interface GenerationRun { id: string; configurationId: string; positivesPerCapability: number; negativeCount: number }
-export interface GeneratedCases { positives: { publicationId: string; utterance: string }[]; negatives: string[] }
+export interface GeneratedCases { positives: { publicationId: string; utterance: string; followUp?: string }[]; negatives: string[] }
 export interface GenerationReadback { run: GenerationRun; state: GenerationState; cases: GeneratedCases | null; errorCode: string | null }
 
 const invalid = () => new DataError('validation', '用例生成返回的数据无效');
@@ -46,7 +46,7 @@ export function decodeGeneration(value: unknown, allowed: ReadonlySet<string>): 
   const positives = result.positives.map(item => {
     const entry = object(item);
     if (typeof entry.utterance !== 'string' || !entry.utterance.trim() || !allowed.has(platformId(entry.publication_id))) throw invalid();
-    return { publicationId: platformId(entry.publication_id), utterance: entry.utterance };
+    return { publicationId: platformId(entry.publication_id), utterance: entry.utterance, ...(typeof entry.follow_up === 'string' && entry.follow_up.trim() ? { followUp: entry.follow_up } : {}) };
   });
   const negatives = result.negatives.map(item => { if (typeof item !== 'string' || !item.trim()) throw invalid(); return item; });
   if (!positives.length || positives.length + negatives.length > MAX_EVALUATION_CASES) throw invalid();
@@ -73,7 +73,7 @@ export class RoutingCaseGenerationClient {
 
 export function casesFromGeneration(cases: GeneratedCases): EvaluationCase[] {
   return [
-    ...cases.positives.map(item => ({ utterance: item.utterance, expectedPublicationId: item.publicationId })),
+    ...cases.positives.map(item => ({ utterance: item.utterance, expectedPublicationId: item.publicationId, ...(item.followUp ? { followUp: item.followUp } : {}) })),
     ...cases.negatives.map(utterance => ({ utterance, expectedPublicationId: null })),
   ];
 }

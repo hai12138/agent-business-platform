@@ -8,6 +8,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 
+from .conversation_domain import ConversationRequest  # noqa: F401
 from .domain import AssembledCapability
 from .entry import AgentEntryService
 from .errors import AgentError
@@ -16,17 +17,27 @@ from .model_policy import AgentTestModelPolicies
 from .publication import BusinessPublicationService
 from .routing_domain import RoutingRepository
 from .routing_evaluation_domain import (
+    AgentRoutingEvaluationCaseConversation,
+    AgentRoutingEvaluationChatTurn,
     AgentRoutingEvaluationListItem,
+    AgentRoutingEvaluationOverride,
     AgentRoutingEvaluationReadback,
     AgentRoutingEvaluationRepository,
     AgentRoutingEvaluationRequest,
     AgentRoutingEvaluationResult,
     AgentRoutingEvaluationResultView,
     AgentRoutingEvaluationRun,
+    CaseConversationItem,
+    CaseMessageRequest,
+    CaseOverrideRequest,
+    active_overrides,
+    effective_verdict,
     evaluation_state,
     result_category,
     summarize,
 )
+from .turn import ConversationTurns
+from .turn_domain import MessageRequest
 
 
 class AgentRoutingEvaluations:
@@ -39,9 +50,10 @@ class AgentRoutingEvaluations:
         *,
         knowledge: AgentKnowledge | None = None,
         routing: RoutingRepository | None = None,
+        turns: ConversationTurns | None = None,
     ) -> None:
         self.repository, self.entry = repository, entry
-        self.routing = routing
+        self.routing, self.turns = routing, turns
         self.publications = publications
         self.knowledge = knowledge
         self.model_policies = model_policies.with_knowledge(knowledge)
@@ -159,16 +171,22 @@ class AgentRoutingEvaluations:
         with self.repository.transaction():
             run = self._owned(identifier, subject=subject, trace_id=trace_id)
             results = self.repository.results(run.id)
+            overrides = self.repository.overrides(run.id)
             return AgentRoutingEvaluationReadback(
                 run=run,
-                results=self.analysed(run, results),
-                summary=summarize(run, results),
+                results=self.analysed(run, results, overrides),
+                summary=summarize(run, results, overrides),
                 state=evaluation_state(run, results),
+                overrides=tuple(active_overrides(overrides).values()),
             )
 
     def analysed(
-        self, run: AgentRoutingEvaluationRun, results: tuple[AgentRoutingEvaluationResult, ...]
+        self,
+        run: AgentRoutingEvaluationRun,
+        results: tuple[AgentRoutingEvaluationResult, ...],
+        overrides: tuple[AgentRoutingEvaluationOverride, ...] = (),
     ) -> tuple[AgentRoutingEvaluationResultView, ...]:
+        active = active_overrides(overrides)
         views = []
         for result in results:
             claim = (
@@ -183,6 +201,10 @@ class AgentRoutingEvaluations:
                     **result.model_dump(),
                     presented_publication_ids=presented,
                     category=result_category(expected, result, presented),
+                    verdict_effective=effective_verdict(
+                        result.verdict, active.get(result.case_index)
+                    ),
+                    override=active.get(result.case_index),
                 )
             )
         return tuple(views)
@@ -209,7 +231,7 @@ class AgentRoutingEvaluations:
                 items.append(
                     AgentRoutingEvaluationListItem(
                         run=run,
-                        summary=summarize(run, results),
+                        summary=summarize(run, results, self.repository.overrides(run.id)),
                         state=evaluation_state(run, results),
                     )
                 )
@@ -244,3 +266,187 @@ class AgentRoutingEvaluations:
         if run.actor_id != subject.id:
             raise AccessDeniedError()
         return run
+
+    def _completed_case(
+        self, identifier: UUID, index: int, *, subject: Subject, trace_id: UUID
+    ) -> tuple[AgentRoutingEvaluationRun, AgentRoutingEvaluationResult]:
+        run = self._owned(identifier, subject=subject, trace_id=trace_id)
+        results = self.repository.results(run.id)
+        if evaluation_state(run, results) != "completed":
+            raise AgentError("routing_evaluation_run_incomplete")
+        result = next((item for item in results if item.case_index == index), None)
+        if result is None or not 0 <= index < len(run.cases):
+            raise AgentError("routing_evaluation_case_not_found")
+        return run, result
+
+    def case_conversation(
+        self, identifier: UUID, index: int, *, subject: Subject, trace_id: UUID
+    ) -> AgentRoutingEvaluationCaseConversation:
+        with self.repository.transaction():
+            run, result = self._completed_case(
+                identifier, index, subject=subject, trace_id=trace_id
+            )
+            if self.turns is None or self.routing is None or result.conversation_id is None:
+                return AgentRoutingEvaluationCaseConversation(
+                    run_id=run.id, case_index=index, items=()
+                )
+            messages = {
+                item.turn_id: item
+                for item in self.turns.messages(
+                    result.conversation_id, subject=subject, trace_id=trace_id
+                )
+            }
+            order: list[tuple[UUID, str]] = []
+            if result.turn_id is not None:
+                order.append((result.turn_id, "initial"))
+            if result.follow_up_turn_id is not None:
+                order.append((result.follow_up_turn_id, "follow_up"))
+            order.extend(
+                (link.turn_id, "chat") for link in self.repository.chat_turns(run.id, index)
+            )
+            items = []
+            for turn_id, kind in order:
+                message = messages.get(turn_id)
+                turn = self.turns.repository.get(turn_id)
+                response = self.routing.response(turn_id)
+                items.append(
+                    CaseConversationItem(
+                        turn_id=turn_id,
+                        kind=kind,  # type: ignore[arg-type]
+                        user_text=message.text if message else "",
+                        state="completed"
+                        if response
+                        else turn.status
+                        if turn.status in ("failed", "cancelled")
+                        else "pending",
+                        response_text=response.text if response else None,
+                        outcome=response.decision.outcome if response else None,
+                        selected_names=tuple(c.name for c in response.decision.choices)
+                        if response
+                        else (),
+                        clarification=response.decision.clarification if response else None,
+                    )
+                )
+            return AgentRoutingEvaluationCaseConversation(
+                run_id=run.id, case_index=index, items=tuple(items)
+            )
+
+    def post_message(
+        self,
+        identifier: UUID,
+        index: int,
+        request: CaseMessageRequest,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> AgentRoutingEvaluationChatTurn:
+        request = CaseMessageRequest.model_validate(request.model_dump(mode="json"))
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            run, result = self._completed_case(
+                identifier, index, subject=subject, trace_id=trace_id
+            )
+            if self.turns is None or result.conversation_id is None:
+                raise AgentError("routing_evaluation_case_has_no_conversation")
+            key = f"routing-eval-chat:{run.id}:{index}:{request.idempotency_key}"
+            conversation = self.turns.conversations.get(
+                result.conversation_id, subject=subject, trace_id=trace_id
+            )
+            existing = self.turns.repository.existing(conversation.id, key)
+            if existing is None and self.repository_pending(run.id, index):
+                raise AgentError("routing_evaluation_chat_pending")
+            turn = self.turns.send(
+                conversation.id,
+                MessageRequest(
+                    expected_conversation_revision=conversation.revision,
+                    idempotency_key=key,
+                    text=request.text,
+                ),
+                subject=subject,
+                trace_id=trace_id,
+            )
+            known = next(
+                (
+                    item
+                    for item in self.repository.chat_turns(run.id, index)
+                    if item.turn_id == turn.id
+                ),
+                None,
+            )
+            if known is not None:
+                return known
+            link = AgentRoutingEvaluationChatTurn(
+                id=uuid4(),
+                run_id=run.id,
+                case_index=index,
+                conversation_id=conversation.id,
+                turn_id=turn.id,
+                actor_id=subject.id,
+                trace_id=trace_id,
+                created_at=datetime.now(UTC),
+            )
+            self.repository.add_chat_turn(link)
+            return link
+
+    def repository_pending(self, run_id: UUID, index: int) -> bool:
+        assert self.turns is not None
+        return any(
+            self.turns.repository.get(link.turn_id).status in ("accepted", "routing")
+            for link in self.repository.chat_turns(run_id, index)
+        )
+
+    def override(
+        self,
+        identifier: UUID,
+        index: int,
+        request: CaseOverrideRequest,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> AgentRoutingEvaluationOverride:
+        request = CaseOverrideRequest.model_validate(request.model_dump(mode="json"))
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            run, result = self._completed_case(
+                identifier, index, subject=subject, trace_id=trace_id
+            )
+            previous = self.repository.existing_override(
+                run.id, subject.id, request.idempotency_key
+            )
+            if previous is not None:
+                if (previous.case_index, previous.action, previous.reason) != (
+                    index,
+                    request.action,
+                    request.reason,
+                ):
+                    raise AgentError("routing_evaluation_override_idempotency_conflict")
+                return previous
+            active = active_overrides(self.repository.overrides(run.id))
+            if request.action == "pass" and (
+                result.verdict not in ("failed", "error") or index in active
+            ):
+                raise AgentError("routing_evaluation_override_not_allowed")
+            if request.action == "revoke" and index not in active:
+                raise AgentError("routing_evaluation_override_not_allowed")
+            item = AgentRoutingEvaluationOverride(
+                id=uuid4(),
+                run_id=run.id,
+                run_hash=run.integrity_hash,
+                case_index=index,
+                action=request.action,
+                reason=request.reason,
+                idempotency_key=request.idempotency_key,
+                actor_id=subject.id,
+                trace_id=trace_id,
+                created_at=datetime.now(UTC),
+                integrity_hash="0" * 64,
+            )
+            item = item.model_copy(
+                update={"integrity_hash": snapshot_hash(item.model_dump(mode="json"))}
+            )
+            self.repository.add_override(item)
+            return item

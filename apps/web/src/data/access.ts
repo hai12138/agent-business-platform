@@ -117,11 +117,11 @@ export class AccessService {
   }
   async session():Promise<AccessSession>{return session(await this.request('/session'));}
   /** Candidate verification never publishes a credential or changes the current session. */
-  async verifyCandidate(bearer:string,expiresIn:number,signal?:AbortSignal,now:()=>number=Date.now):Promise<AccessSession>{
+  async verifyCandidate(bearer:string,expiresIn:number,signal?:AbortSignal,now:()=>number=Date.now,timeoutMs=15000):Promise<AccessSession>{
     const cancelled=()=>new DataError('permission','会话核验已取消，请重新登录');
     const timedOut=()=>new DataError('network','会话核验超时，请重新登录');
     if(signal?.aborted)throw cancelled();
-    const temporary=new MemoryAccessToken(now),controller=new AbortController(),deadline=now()+15000;
+    const temporary=new MemoryAccessToken(now),controller=new AbortController(),deadline=now()+timeoutMs;
     let timer:ReturnType<typeof setTimeout>|undefined,onAbort:(()=>void)|undefined;
     try{
       temporary.accept(bearer,expiresIn);

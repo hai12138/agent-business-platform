@@ -7,7 +7,7 @@ export type Environment = 'TEST' | 'PROD';
 export type Operation = 'capture' | 'preflight' | 'promote' | 'pause' | 'resume' | 'disable' | 'rollback' | 'channel_create' | 'channel_update' | 'channel_verify' | 'channel_bind';
 export type Kind = 'candidate' | 'deployment' | 'channel';
 export type ChannelKind = 'web' | 'h5' | 'wecom' | 'feishu' | 'api';
-export interface Check { code: string; passed: boolean; source_id: string | null; source_hash: string | null; rate_percent?: number | null; observed_at?: string | null; uncovered_publication_ids?: string[]; has_negative?: boolean | null }
+export interface Check { code: string; passed: boolean; source_id: string | null; source_hash: string | null; rate_percent?: number | null; observed_at?: string | null; uncovered_publication_ids?: string[]; has_negative?: boolean | null; manual_passed?: number | null }
 export interface Source { version: FrozenAgentVersion; configuration: { id: string; revision: number; policy: AgentEntryPolicy }; availability: { revision: number; enabled: boolean } | null }
 export interface TestVersion extends Source { state: 'enabled' | 'disabled' | 'stale' | 'unavailable' }
 export interface Candidate { id: string; owner_id: string; environment: Environment; source: Source; content_hash: string; captured_at: string }
@@ -32,7 +32,7 @@ const env = (v: unknown) => choice(v, ['TEST', 'PROD'] as const);
 const array = <T>(v: unknown, decode: (v: unknown) => T, max = 100): T[] => { if (!Array.isArray(v) || v.length > max) throw invalid(); return v.map(decode); };
 const nullableId = (v: unknown) => v === null ? null : platformId(v);
 const operations: readonly Operation[] = ['capture', 'preflight', 'promote', 'pause', 'resume', 'disable', 'rollback', 'channel_create', 'channel_update', 'channel_verify', 'channel_bind'];
-const check = (v: unknown): Check => { const r = obj(v); return { code: str(r.code), passed: bool(r.passed), source_id: nullableId(r.source_id), source_hash: r.source_hash === null ? null : hash(r.source_hash), rate_percent: Number.isInteger(r.rate_percent) ? Number(r.rate_percent) : null, observed_at: typeof r.observed_at === 'string' ? r.observed_at : null, uncovered_publication_ids: Array.isArray(r.uncovered_publication_ids) ? r.uncovered_publication_ids.map(platformId) : [], has_negative: typeof r.has_negative === 'boolean' ? r.has_negative : null }; };
+const check = (v: unknown): Check => { const r = obj(v); return { code: str(r.code), passed: bool(r.passed), source_id: nullableId(r.source_id), source_hash: r.source_hash === null ? null : hash(r.source_hash), rate_percent: Number.isInteger(r.rate_percent) ? Number(r.rate_percent) : null, observed_at: typeof r.observed_at === 'string' ? r.observed_at : null, uncovered_publication_ids: Array.isArray(r.uncovered_publication_ids) ? r.uncovered_publication_ids.map(platformId) : [], has_negative: typeof r.has_negative === 'boolean' ? r.has_negative : null, manual_passed: Number.isInteger(r.manual_passed) ? Number(r.manual_passed) : null }; };
 function source(value: unknown): Source {
   const r = obj(value), version = decodeVersion(r.version), c = obj(r.configuration), a = r.availability === null ? null : obj(r.availability);
   if (c.agent_id !== version.agent_id || c.agent_version_id !== version.id || c.agent_hash !== version.integrity_hash || c.environment !== 'TEST') throw invalid();

@@ -174,6 +174,7 @@ def build_agent_runtime_services(
         model_policies,
         knowledge=knowledge,
         routing=routing_repository,
+        turns=turns,
     )
     routing_case_generations = AgentRoutingCaseGenerations(
         PostgresAgentRoutingCaseRepository(dsn),

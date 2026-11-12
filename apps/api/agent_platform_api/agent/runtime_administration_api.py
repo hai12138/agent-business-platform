@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 
 from agent_platform_api.authorization.api import get_access
 
@@ -37,10 +37,15 @@ from .routing_case_domain import (
     AgentRoutingCaseGenerationRequest,
 )
 from .routing_evaluation_domain import (
+    AgentRoutingEvaluationCaseConversation,
+    AgentRoutingEvaluationChatTurn,
     AgentRoutingEvaluationListItem,
+    AgentRoutingEvaluationOverride,
     AgentRoutingEvaluationReadback,
     AgentRoutingEvaluationRequest,
     AgentRoutingEvaluationRun,
+    CaseMessageRequest,
+    CaseOverrideRequest,
 )
 from .runtime_composition import AgentRuntimeServices
 from .runtime_evidence_domain import AgentRuntimeTestClaim, AgentRuntimeTestRequest
@@ -140,6 +145,52 @@ def read_routing_evaluation(
     identifier: UUID, services: Services, actor: Actor
 ) -> AgentRoutingEvaluationReadback:
     return services.routing_evaluations.read(identifier, subject=actor, trace_id=uuid4())
+
+
+@router.get(
+    "/v1/routing-evaluations/{identifier}/cases/{index}/conversation",
+    response_model=AgentRoutingEvaluationCaseConversation,
+)
+def read_case_conversation(
+    identifier: UUID, index: Annotated[int, Path(ge=0, lt=50)], services: Services, actor: Actor
+) -> AgentRoutingEvaluationCaseConversation:
+    return services.routing_evaluations.case_conversation(
+        identifier, index, subject=actor, trace_id=uuid4()
+    )
+
+
+@router.post(
+    "/v1/routing-evaluations/{identifier}/cases/{index}/messages",
+    response_model=AgentRoutingEvaluationChatTurn,
+    status_code=202,
+)
+def post_case_message(
+    identifier: UUID,
+    index: Annotated[int, Path(ge=0, lt=50)],
+    body: CaseMessageRequest,
+    services: Services,
+    actor: Actor,
+) -> AgentRoutingEvaluationChatTurn:
+    return services.routing_evaluations.post_message(
+        identifier, index, body, subject=actor, trace_id=uuid4()
+    )
+
+
+@router.post(
+    "/v1/routing-evaluations/{identifier}/cases/{index}/override",
+    response_model=AgentRoutingEvaluationOverride,
+    status_code=201,
+)
+def override_case(
+    identifier: UUID,
+    index: Annotated[int, Path(ge=0, lt=50)],
+    body: CaseOverrideRequest,
+    services: Services,
+    actor: Actor,
+) -> AgentRoutingEvaluationOverride:
+    return services.routing_evaluations.override(
+        identifier, index, body, subject=actor, trace_id=uuid4()
+    )
 
 
 @router.post(

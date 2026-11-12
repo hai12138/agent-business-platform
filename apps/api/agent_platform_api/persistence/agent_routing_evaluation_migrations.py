@@ -11,9 +11,11 @@ class AgentRoutingEvaluationMigrationRunner:
 
     def up(self) -> None:
         self._execute("0083_agent_routing_evaluation.up.sql")
+        self._execute("0088_agent_routing_follow_up.up.sql")
 
     def down(self) -> None:
         """Disposable fixture only; operational rollback retains evaluation evidence."""
+        self._execute("0088_agent_routing_follow_up.down.sql")
         self._execute("0083_agent_routing_evaluation.down.sql")
 
     def is_applied(self) -> bool:

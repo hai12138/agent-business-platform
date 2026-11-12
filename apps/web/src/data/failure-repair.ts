@@ -3,7 +3,9 @@ import { platformId } from './access';
 import type { AgentDraft, FrozenAgentVersion } from './agent-assembly';
 import type { AgentTestConfiguration } from './agent-runtime-test';
 import { DataError } from './contracts';
-import type { EvaluationCase, EvaluationCategory, EvaluationReadback, EvaluationResult } from './routing-evaluation';
+import { effectiveVerdict, type EvaluationCase, type EvaluationCategory, type EvaluationReadback, type EvaluationResult } from './routing-evaluation';
+
+const isPassing = (result: EvaluationResult) => effectiveVerdict(result) !== 'failed' && effectiveVerdict(result) !== 'error';
 import { REPAIRABLE } from './instruction-repair';
 import type { UnresolvedCapability } from './routing-preparation';
 
@@ -114,13 +116,13 @@ export function groupFailures(readback: EvaluationReadback, diagnosis: Diagnosis
   const diagnosed = new Map((diagnosis?.state === 'completed' ? diagnosis.cases : []).map(item => [item.caseIndex, item.klass]));
   const codes = new Map(entries.map(item => [item.case_index, item.code]));
   for (const result of readback.results) {
-    if (result.verdict === 'passed') continue;
+    if (isPassing(result)) continue;
     const klass = diagnosed.get(result.caseIndex) ?? provisionalClass(result, codes.get(result.caseIndex) ?? 'environment');
     if (klass !== 'passed') grouped[klass].push(result);
   }
   return grouped;
 }
-export const hasFailure = (readback: EvaluationReadback | undefined) => !!readback && readback.state === 'completed' && readback.results.some(item => item.verdict !== 'passed');
+export const hasFailure = (readback: EvaluationReadback | undefined) => !!readback && readback.state === 'completed' && readback.results.some(item => !isPassing(item));
 /** Only environment problems: rerun after preparing again, no model call. */
 export function environmentOnly(readback: EvaluationReadback, entries: readonly PreparationEntry[]): boolean {
   const groups = groupFailures(readback, undefined, entries);

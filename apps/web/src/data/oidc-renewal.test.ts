@@ -49,12 +49,45 @@ it.each(['network','expired-network','http','malformed','oversize','candidate'])
   expect(f.token.read()).toBe(kind==='network'?'original':'');expect(f.token.sessionSnapshot()).toBe(identity);
   const calls=f.transport.mock.calls.length;await f.renewal.renew();expect(f.transport).toHaveBeenCalledTimes(calls);
 });
-it('keeps the session on a transient provider 503 during candidate verification',async()=>{
-  const f=fixture(),identity=f.token.sessionSnapshot();
-  f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockResolvedValueOnce(new Response(JSON.stringify({code:'identity_provider_unavailable'}),{status:503,headers:{'Content-Type':'application/json'}}));
-  expect((await f.renewal.renew()).kind).toBe('ended');
-  expect(f.token.read()).toBe('original');expect(f.token.sessionSnapshot()).toBe(identity);expect(f.token.unavailableSnapshot()).toBe(false);
-  const calls=f.transport.mock.calls.length;expect((await f.renewal.renew()).kind).toBe('ended');expect(f.transport).toHaveBeenCalledTimes(calls);
+// POLICY CHANGE (deliberate): the refresh exchange is still never retried, but verifying the NEW token is no
+// longer fatal when slow/unavailable: the token is adopted provisionally and verification is retried.
+it('adopts the new token and retries verification after a transient provider 503 (policy change)',async()=>{
+  vi.useFakeTimers();const f=fixture(),identity=f.token.sessionSnapshot();
+  const unavailable=()=>new Response(JSON.stringify({code:'identity_provider_unavailable'}),{status:503,headers:{'Content-Type':'application/json'}});
+  f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(Response.json(human));
+  expect(await f.renewal.renew()).toEqual({kind:'renewed',expiresAt:60000,renewable:true});
+  expect(f.token.read()).toBe('candidate');expect(f.token.sessionSnapshot()).toBe(identity);expect(f.token.unavailableSnapshot()).toBe(false);
+  expect(f.transport).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(f.transport).toHaveBeenCalledTimes(3);expect(new Headers(f.transport.mock.calls[2][1]?.headers).get('Authorization')).toBe('Bearer candidate');
+  await vi.advanceTimersByTimeAsync(20000);expect(f.transport).toHaveBeenCalledTimes(3);expect(f.token.read()).toBe('candidate');
+});
+it('retries verification 2 s, 5 s, 10 s then every 15 s until the token expires, keeping it meanwhile (policy change)',async()=>{
+  vi.useFakeTimers();const f=fixture();
+  f.transport.mockResolvedValueOnce(Response.json({...refreshed,expires_in:120})).mockImplementation(async()=>new Response('{}',{status:503}));
+  await f.renewal.renew();const calls=()=>f.transport.mock.calls.filter(call=>new Headers(call[1]?.headers).get('Authorization')==='Bearer candidate').length;
+  expect(calls()).toBe(1);
+  await vi.advanceTimersByTimeAsync(2000);expect(calls()).toBe(2);
+  await vi.advanceTimersByTimeAsync(5000);expect(calls()).toBe(3);
+  await vi.advanceTimersByTimeAsync(10000);expect(calls()).toBe(4);
+  await vi.advanceTimersByTimeAsync(14999);expect(calls()).toBe(4);
+  await vi.advanceTimersByTimeAsync(1);expect(calls()).toBe(5);
+  expect(f.token.read()).toBe('candidate');
+  f.setNow(110000);await vi.advanceTimersByTimeAsync(15000);expect(calls()).toBe(6);
+  f.setNow(118000);await vi.advanceTimersByTimeAsync(15000*4);expect(calls()).toBe(6);
+  f.setNow(121000);expect(f.token.read()).toBe('');
+});
+it('treats a 401 on a retried verification as fatal (policy change: only 401/403 end the session)',async()=>{
+  vi.useFakeTimers();const f=fixture(),identity=f.token.sessionSnapshot();
+  f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockResolvedValueOnce(new Response('{}',{status:503})).mockResolvedValueOnce(new Response('{}',{status:401}));
+  await f.renewal.renew();expect(f.token.read()).toBe('candidate');
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(f.token.read()).toBe('');expect(f.token.sessionSnapshot()).toBeGreaterThanOrEqual(identity);expect(f.transport).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(60000);expect(f.transport).toHaveBeenCalledTimes(3);
+});
+it('does not retry the refresh exchange itself when the token response is rejected',async()=>{
+  vi.useFakeTimers();const f=fixture();f.transport.mockResolvedValue(new Response('{}',{status:400}));
+  expect((await f.renewal.renew()).kind).toBe('ended');await vi.advanceTimersByTimeAsync(30000);expect(f.transport).toHaveBeenCalledOnce();
 });
 it.each(['human','service'])('clears the old identity for a different %s candidate',async subjectType=>{
   const f=fixture(),identity=f.token.sessionSnapshot();
@@ -74,14 +107,13 @@ it.each(['cancel','identity','credential','binding','throw'])('does not publish 
   if(['binding','throw'].includes(kind))expect(f.token.sessionSnapshot()).toBeGreaterThan(identity);
   expect(f.transport).toHaveBeenCalledTimes(1);f.renewal.cancel();
 });
-it.each(['fetch','body','verification'])('bounds a hanging %s by one total fifteen-second deadline',async phase=>{
+it.each(['fetch','body'])('bounds a hanging %s by one total fifteen-second deadline',async phase=>{
   vi.useFakeTimers();const f=fixture();
   if(phase==='fetch')f.transport.mockReturnValue(new Promise(()=>{}));
   if(phase==='body')f.transport.mockResolvedValue(new Response(new ReadableStream({start(){}})));
-  if(phase==='verification')f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockReturnValueOnce(new Promise(()=>{}));
   const pending=f.renewal.renew();await vi.advanceTimersByTimeAsync(14999);expect(f.token.read()).toBe('original');
   f.setNow(15000);await vi.advanceTimersByTimeAsync(1);expect((await pending).kind).toBe('ended');
-  expect(f.token.read()).toBe(phase==='verification'?'':'original');expect(vi.getTimerCount()).toBe(phase==='verification'?0:1);
+  expect(f.token.read()).toBe('original');expect(vi.getTimerCount()).toBe(1);
   f.setNow(60000);await vi.advanceTimersByTimeAsync(45000);
   expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(true);expect(vi.getTimerCount()).toBe(0);
 });
@@ -138,4 +170,15 @@ it.each(['binding','candidate'])('does not clear a replacement created during %s
   f.transport.mockImplementationOnce((_input,init)=>{init?.signal?.addEventListener('abort',()=>f.token.accept('replacement',60),{once:true});return late.promise;}).mockResolvedValueOnce(new Response(null,{status:403}));
   const pending=f.renewal.renew();if(phase==='binding')f.invalidateBinding();late.resolve(Response.json(refreshed));
   await pending;expect(f.token.read()).toBe('replacement');expect(f.transport).toHaveBeenCalledTimes(phase==='binding'?1:2);
+});
+
+// POLICY CHANGE (deliberate): a hanging verification has its own 60 s per attempt (shortened to end before the old
+// token expires) and is no longer bound by the 15 s exchange deadline; the new token is adopted when it times out.
+it('gives a hanging verification its own budget and adopts the new token afterwards (policy change)',async()=>{
+  vi.useFakeTimers();const f=fixture();
+  f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockReturnValueOnce(new Promise(()=>{})).mockResolvedValue(Response.json(human));
+  let result:string|undefined;void f.renewal.renew().then(value=>{result=value.kind;});
+  await vi.advanceTimersByTimeAsync(15001);expect(result).toBeUndefined();expect(f.token.read()).toBe('original');
+  await vi.advanceTimersByTimeAsync(43000);expect(result).toBe('renewed');expect(f.token.read()).toBe('candidate');
+  await vi.advanceTimersByTimeAsync(2000);expect(f.transport.mock.calls.length).toBeGreaterThanOrEqual(3);
 });

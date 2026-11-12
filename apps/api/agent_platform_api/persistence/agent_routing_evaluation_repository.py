@@ -6,7 +6,9 @@ from psycopg.types.json import Jsonb
 
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.routing_evaluation_domain import (
+    AgentRoutingEvaluationChatTurn,
     AgentRoutingEvaluationEvent,
+    AgentRoutingEvaluationOverride,
     AgentRoutingEvaluationResult,
     AgentRoutingEvaluationRun,
     RoutingEvaluationOperation,
@@ -169,8 +171,13 @@ class PostgresAgentRoutingEvaluationRepository:
                 ),
             )
             self._event(
-                connection, run.id, -1, "runtime.routing_evaluation_requested",
-                run.actor_id, run.trace_id, run.created_at,
+                connection,
+                run.id,
+                -1,
+                "runtime.routing_evaluation_requested",
+                run.actor_id,
+                run.trace_id,
+                run.created_at,
             )
 
     def results(self, run_id: UUID) -> tuple[AgentRoutingEvaluationResult, ...]:
@@ -196,8 +203,9 @@ class PostgresAgentRoutingEvaluationRepository:
             connection.execute(
                 "INSERT INTO platform_agent.routing_evaluation_results "
                 "(id,run_id,run_hash,case_index,conversation_id,turn_id,response_id,"
-                "response_hash,verdict,actor_id,trace_id,created_at,integrity_hash,payload) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                "response_hash,verdict,actor_id,trace_id,created_at,integrity_hash,payload,"
+                "follow_up_turn_id,follow_up_response_id,follow_up_response_hash) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     result.id,
                     result.run_id,
@@ -213,12 +221,19 @@ class PostgresAgentRoutingEvaluationRepository:
                     result.created_at,
                     result.integrity_hash,
                     Jsonb(result.model_dump(mode="json")),
+                    result.follow_up_turn_id,
+                    result.follow_up_response_id,
+                    result.follow_up_response_hash,
                 ),
             )
             self._event(
-                connection, run.id, result.case_index,
+                connection,
+                run.id,
+                result.case_index,
                 "runtime.routing_evaluation_case_recorded",
-                result.actor_id, result.trace_id, result.created_at,
+                result.actor_id,
+                result.trace_id,
+                result.created_at,
             )
             row = connection.execute(
                 "SELECT count(*) FROM platform_agent.routing_evaluation_results WHERE run_id=%s",
@@ -226,6 +241,135 @@ class PostgresAgentRoutingEvaluationRepository:
             ).fetchone()
             if row and row[0] == len(run.cases):
                 self._event(
-                    connection, run.id, -1, "runtime.routing_evaluation_completed",
-                    result.actor_id, result.trace_id, result.created_at,
+                    connection,
+                    run.id,
+                    -1,
+                    "runtime.routing_evaluation_completed",
+                    result.actor_id,
+                    result.trace_id,
+                    result.created_at,
                 )
+
+    def overrides(self, run_id: UUID) -> tuple[AgentRoutingEvaluationOverride, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT payload,integrity_hash FROM platform_agent.routing_evaluation_overrides "
+                "WHERE run_id=%s ORDER BY created_at,id",
+                (run_id,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = AgentRoutingEvaluationOverride.model_validate(row[0])
+            self._verify(item, row[1])
+            items.append(item)
+        return tuple(items)
+
+    def existing_override(
+        self, run_id: UUID, actor_id: UUID, key: str
+    ) -> AgentRoutingEvaluationOverride | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT payload,integrity_hash FROM platform_agent.routing_evaluation_overrides "
+                "WHERE run_id=%s AND actor_id=%s AND key=%s",
+                (run_id, actor_id, key),
+            ).fetchone()
+        if row is None:
+            return None
+        item = AgentRoutingEvaluationOverride.model_validate(row[0])
+        self._verify(item, row[1])
+        return item
+
+    def add_override(self, override: AgentRoutingEvaluationOverride) -> None:
+        override = AgentRoutingEvaluationOverride.model_validate(override.model_dump(mode="json"))
+        self._verify(override, override.integrity_hash)
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_agent.routing_evaluation_overrides "
+                "(id,run_id,run_hash,case_index,action,reason,key,actor_id,trace_id,created_at,"
+                "integrity_hash,payload) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    override.id,
+                    override.run_id,
+                    override.run_hash,
+                    override.case_index,
+                    override.action,
+                    override.reason,
+                    override.idempotency_key,
+                    override.actor_id,
+                    override.trace_id,
+                    override.created_at,
+                    override.integrity_hash,
+                    Jsonb(override.model_dump(mode="json")),
+                ),
+            )
+            self._event(
+                connection,
+                override.run_id,
+                override.case_index,
+                "runtime.routing_evaluation_override_recorded",
+                override.actor_id,
+                override.trace_id,
+                override.created_at,
+            )
+
+    def chat_turns(
+        self, run_id: UUID, case_index: int
+    ) -> tuple[AgentRoutingEvaluationChatTurn, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT id,run_id,case_index,conversation_id,turn_id,actor_id,trace_id,created_at "
+                "FROM platform_agent.routing_evaluation_chat_turns "
+                "WHERE run_id=%s AND case_index=%s ORDER BY created_at,id",
+                (run_id, case_index),
+            ).fetchall()
+        return tuple(self._chat(row) for row in rows)
+
+    @staticmethod
+    def _chat(row: tuple) -> AgentRoutingEvaluationChatTurn:  # type: ignore[type-arg]
+        return AgentRoutingEvaluationChatTurn(
+            id=row[0],
+            run_id=row[1],
+            case_index=row[2],
+            conversation_id=row[3],
+            turn_id=row[4],
+            actor_id=row[5],
+            trace_id=row[6],
+            created_at=row[7],
+        )
+
+    def add_chat_turn(self, link: AgentRoutingEvaluationChatTurn) -> None:
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_agent.routing_evaluation_chat_turns "
+                "(id,run_id,case_index,conversation_id,turn_id,actor_id,trace_id,created_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    link.id,
+                    link.run_id,
+                    link.case_index,
+                    link.conversation_id,
+                    link.turn_id,
+                    link.actor_id,
+                    link.trace_id,
+                    link.created_at,
+                ),
+            )
+            self._event(
+                connection,
+                link.run_id,
+                link.case_index,
+                "runtime.routing_evaluation_chat_turn_added",
+                link.actor_id,
+                link.trace_id,
+                link.created_at,
+            )
+
+    def pending_chat_turns(self) -> tuple[AgentRoutingEvaluationChatTurn, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT l.id,l.run_id,l.case_index,l.conversation_id,l.turn_id,l.actor_id,"
+                "l.trace_id,l.created_at FROM platform_agent.routing_evaluation_chat_turns l "
+                "JOIN platform_conversation.turns t ON t.id=l.turn_id "
+                "WHERE t.status='accepted' ORDER BY l.created_at"
+            ).fetchall()
+        return tuple(self._chat(row) for row in rows)

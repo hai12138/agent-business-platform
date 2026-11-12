@@ -4,8 +4,7 @@ import type { AgentTestConfiguration } from './agent-runtime-test';
 import type { CapabilityResultRow } from './business-testing';
 import { DataError } from './contracts';
 import {
-  RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, seedCapabilities, seedCases,
-} from './routing-evaluation';
+  RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, seedCapabilities, seedCases, effectiveVerdict, followUpFor } from './routing-evaluation';
 
 const u = (n: number) => 'a7700000-0000-4000-8000-' + String(n).padStart(12, '0');
 const digest = 'ab'.repeat(32);
@@ -25,9 +24,9 @@ it('seeds positive cases per capability kind plus negatives with distinct uttera
   expect(capabilities.map(item => item.name)).toEqual(['发起招聘', '查询招聘进度', '初试面试']);
   const cases = seedCases('招聘', capabilities);
   expect(cases).toEqual([
-    { utterance: '我要发起招聘', expectedPublicationId: u(10) },
-    { utterance: '帮我新建一个招聘', expectedPublicationId: u(10) },
-    { utterance: '查一下招聘的进度', expectedPublicationId: u(11) },
+    { utterance: '我要发起招聘', expectedPublicationId: u(10), followUp: '我要新建一个招聘申请' },
+    { utterance: '帮我新建一个招聘', expectedPublicationId: u(10), followUp: '我要新建一个招聘申请' },
+    { utterance: '查一下招聘的进度', expectedPublicationId: u(11), followUp: '查一下我提交的招聘现在到哪一步了' },
     { utterance: '初试面试', expectedPublicationId: u(12) },
     { utterance: '今天天气怎么样', expectedPublicationId: null },
     { utterance: '帮我写一首诗', expectedPublicationId: null },
@@ -92,4 +91,35 @@ it('lists runs of this configuration only and maps error codes to Chinese', asyn
   expect(evaluationErrorText('whatever_unknown')).toBe('识别过程出错');
   expect(evaluationRequestError(new Error('routing_evaluation_duplicate_utterance'))).toBe('用例话术不能重复');
   expect(evaluationRequestError(new Error('boom'))).toBe('自动测试未能提交，请稍后重试');
+});
+
+it('builds follow-ups per CR 5m templates and sends them with the request', async () => {
+  expect(followUpFor('招聘', { publicationId: u(1), name: 'x', kind: 'Action', operation: 'task_action', stepName: '初试', taskAction: 'approve' })).toBe('「初试」这一步我要批准，处理我当前的这条待办');
+  expect(followUpFor('招聘', { publicationId: u(1), name: 'x', kind: 'Action', operation: 'task_action', stepName: '初试', taskAction: 'claim' })).toBe('「初试」这一步我要认领，处理我当前的这条待办');
+  expect(followUpFor('招聘', { publicationId: u(1), name: 'x', kind: 'Action', operation: 'task_action', stepName: '初试', taskAction: 'submit' })).toBe('「初试」这一步我要提交，处理我当前的这条待办');
+  expect(followUpFor('招聘', { publicationId: u(1), name: 'x', kind: 'Action', operation: 'instances' })).toBeUndefined();
+});
+
+it('decodes effective verdicts, overrides and follow-up fields and keeps old payloads valid', () => {
+  expect(effectiveVerdict({ caseIndex: 0, verdict: 'failed', outcome: null, selectedPublicationIds: [], errorCode: null, presentedPublicationIds: [], category: 'not_recognized' })).toBe('failed');
+  expect(effectiveVerdict({ caseIndex: 0, verdict: 'failed', verdictEffective: 'manual_passed', outcome: null, selectedPublicationIds: [], errorCode: null, presentedPublicationIds: [], category: 'not_recognized' })).toBe('manual_passed');
+});
+
+it('reads a case conversation and posts a message and an override with exact paths and bodies', async () => {
+  const calls: { path: string; method?: string; body?: unknown }[] = [];
+  const client = new RoutingEvaluationClient({ request: async (path, method, body) => {
+    calls.push({ path, method, body });
+    if (path.endsWith('/conversation')) return { items: [{ turn_id: u(70), kind: 'initial', user_text: '你好', state: 'completed', response_text: '请补充', outcome: 'clarification_required', selected_names: [], clarification: '哪一步？' }, { turn_id: u(71), kind: 'chat', user_text: '再来', state: 'pending' }] };
+    if (path.endsWith('/messages')) return { turn_id: u(71) };
+    return { id: u(72) };
+  } });
+  const items = await client.conversation(u(50), 2);
+  expect(items.map(item => [item.kind, item.state, item.outcome, item.clarification])).toEqual([['initial', 'completed', 'clarification_required', '哪一步？'], ['chat', 'pending', null, null]]);
+  expect(await client.postMessage(u(50), 2, ' 再来 ', 'k1')).toBe(u(71));
+  await client.override(u(50), 2, 'pass', ' 理由 ', 'k2');
+  expect(calls.map(call => [call.method ?? 'GET', call.path.replace(u(50), 'RUN')])).toEqual([['GET', '/routing-evaluations/RUN/cases/2/conversation'], ['POST', '/routing-evaluations/RUN/cases/2/messages'], ['POST', '/routing-evaluations/RUN/cases/2/override']]);
+  expect(calls[1].body).toEqual({ text: '再来', idempotency_key: 'k1' });
+  expect(calls[2].body).toEqual({ action: 'pass', reason: '理由', idempotency_key: 'k2' });
+  await expect(client.override(u(50), 2, 'pass', '   ', 'k3')).rejects.toThrow();
+  await expect(client.postMessage(u(50), 2, '', 'k4')).rejects.toThrow();
 });

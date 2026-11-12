@@ -4,7 +4,7 @@ import type { FrozenAgentVersion } from '../data/agent-assembly';
 import { AgentRuntimeTestClient, type AgentTestConfiguration } from '../data/agent-runtime-test';
 import type { CapabilityResultRow } from '../data/business-testing';
 import {
-  MAX_EVALUATION_CASES, RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, seedCapabilities, seedCases,
+  MAX_EVALUATION_CASES, RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, effectiveVerdict, seedCapabilities, seedCases,
   CATEGORY_TEXT, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
 } from '../data/routing-evaluation';
 import {
@@ -13,6 +13,7 @@ import {
 import { platform } from '../data/service';
 import { access } from '../data/access';
 import { ProgressBlock, type ProgressInfo } from '../ui/Progress';
+import { EvaluationCaseConversation } from './EvaluationCaseConversation';
 import { Link } from '../ui/router';
 import { DataError } from '../data/contracts';
 import { BACKGROUND_TIMEOUT_MS } from '../data/http';
@@ -32,6 +33,7 @@ import { assignMissingRoles, buildTestRuntimeDriver, listExistingTasks, readRole
 import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
 
 const POLL_MS = 2000;
+const VERDICT_TEXT = { passed: '通过', passed_after_follow_up: '补充后通过', manual_passed: '人工通过', failed: '未通过', error: '出错' } as const;
 const BACKGROUND = { timeoutMs: BACKGROUND_TIMEOUT_MS };
 const STALL_MS = 300000;
 const NONE = '';
@@ -66,6 +68,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [progress, setProgress] = useState<ProgressInfo>();
   const [prepFailed, setPrepFailed] = useState<PreparationResult>();
   const [slowReply, setSlowReply] = useState(false);
+  const [viewing, setViewing] = useState<number>();
   const [stalledRun, setStalledRun] = useState<string>();
   const progressMark = useRef<{ count: number; at: number }>({ count: -1, at: 0 });
   const [data, setData] = useState<TestDatum[]>(() => businessVersion?.blueprint.fields ? generateTestData(businessVersion, businessVersion.blueprint.fields.map(field => field.id)) : []);
@@ -319,7 +322,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : '读取测试失败'); }
   };
   const label = (id: string | null) => id === null ? '不应匹配任何能力' : (names.get(id) ?? '未知能力');
-  const failures = active ? active.results.filter(item => item.verdict !== 'passed') : [];
+  const resultRows = active ? [...active.results].sort((a, b) => a.caseIndex - b.caseIndex) : [];
 
   return <div className="stack">
     <Alert tone="amber">每条用例会调用一次模型做意图识别（产生费用），只判断是否选中预期能力，不会执行任何查询或操作。</Alert>
@@ -336,6 +339,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     </div>
     <Table caption="自动测试用例" rows={cases.map((item, index) => ({ ...item, index }))} rowKey={row => String(row.index)} columns={[
       { key: 'utterance', title: '用户话术', render: row => <Input aria-label={'话术 ' + (row.index + 1)} value={row.utterance} maxLength={2000} onChange={event => update(row.index, { utterance: event.target.value })} /> },
+      { key: 'followUp', title: '补充（追问时发送）', render: row => <Input aria-label={'补充 ' + (row.index + 1)} value={row.followUp ?? ''} maxLength={2000} disabled={row.expectedPublicationId === null} onChange={event => update(row.index, { followUp: event.target.value || undefined })} /> },
       { key: 'expected', title: '预期能力', render: row => <Select aria-label={'预期能力 ' + (row.index + 1)} value={row.expectedPublicationId ?? NONE} onChange={event => update(row.index, { expectedPublicationId: event.target.value || null })}>
         {capabilities.map(item => <option key={item.publicationId} value={item.publicationId}>{item.name}</option>)}<option value={NONE}>不应匹配任何能力</option></Select> },
       { key: 'remove', title: '操作', render: row => <Button variant="secondary" onClick={() => setCases(list => list.filter((_, position) => position !== row.index))}>删除</Button> },
@@ -377,10 +381,11 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       {Object.keys({ ...comparison.before.byCategory, ...comparison.after.byCategory }).filter(key => key !== 'passed').map(key => <p key={key}>{CATEGORY_TEXT[key as keyof typeof CATEGORY_TEXT].reason}：{comparison.before.byCategory[key] ?? 0} → {comparison.after.byCategory[key] ?? 0}</p>)}
       <p>新版本已冻结，尚未发布；发布前请刷新页面并选择新版本。</p>
     </Alert>}
+    {active && viewing !== undefined && active.results.some(item => item.caseIndex === viewing) && <EvaluationCaseConversation client={client} runId={active.run.id} caseIndex={viewing} utterance={active.run.cases[viewing].utterance} result={active.results.find(item => item.caseIndex === viewing)!} onClose={() => setViewing(undefined)} onChanged={() => void open(active.run.id)} />}
     {active && <div ref={resultsRef}>
       <p><strong>正在查看：{formatTime(active.run.createdAt)}</strong></p>
       <h4>{active.state === 'completed' ? '测试结果' : '测试进行中：已完成 ' + (active.summary.total - active.summary.pending) + ' / ' + active.summary.total}</h4>
-      <p>总体通过率 {passRate(active.summary)}%（通过 {active.summary.passed}，未通过 {active.summary.failed}，出错 {active.summary.error}，等待 {active.summary.pending}）</p>
+      <p>总体通过率 {passRate(active.summary)}%（通过 {active.summary.passed}{(active.summary.passedAfterFollowUp ?? 0) > 0 && '，其中补充后通过 ' + active.summary.passedAfterFollowUp}{(active.summary.manualPassed ?? 0) > 0 && '，人工通过 ' + active.summary.manualPassed}，未通过 {active.summary.failed}，出错 {active.summary.error}，等待 {active.summary.pending}）</p>
       <Table caption="按能力通过率" rows={[...active.summary.byCapability.map(item => ({ key: item.publicationId, name: label(item.publicationId), total: item.total, passed: item.passed })), ...(active.summary.negatives.total ? [{ key: 'negatives', name: '反例（不应匹配）', total: active.summary.negatives.total, passed: active.summary.negatives.passed }] : [])]} rowKey={row => row.key} columns={[
         { key: 'name', title: '能力', render: row => row.name },
         { key: 'passed', title: '通过', render: row => row.passed + ' / ' + row.total },
@@ -401,13 +406,14 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
           <Button disabled={anyRunning} onClick={() => void applyAndRerun()}>{applying ? '应用中…' : applyResults.some(item => !item.ok) ? '重试应用并重跑' : '应用并重跑'}</Button>
         </>}
       </div>}
-      {failures.length > 0 && <Table caption="未通过与出错的用例" rows={failures} rowKey={row => String(row.caseIndex)} columns={[
+      {resultRows.length > 0 && <Table caption="全部用例结果" rows={resultRows} rowKey={row => String(row.caseIndex)} columns={[
         { key: 'utterance', title: '用户话术', render: row => active.run.cases[row.caseIndex].utterance },
         { key: 'expected', title: '预期', render: row => label(active.run.cases[row.caseIndex].expectedPublicationId) },
-        { key: 'actual', title: '实际', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') },
-        { key: 'category', title: '原因', render: row => row.category === 'passed' ? '—' : CATEGORY_TEXT[row.category].reason },
-        { key: 'suggestion', title: '建议', render: row => row.category === 'passed' ? '—' : CATEGORY_TEXT[row.category].suggestion },
-        { key: 'verdict', title: '判定', render: row => <Status value={row.verdict === 'error' ? '出错' : '未通过'} /> },
+        { key: 'actual', title: '实际', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') + (row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
+        { key: 'category', title: '原因', render: row => ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed' ? CATEGORY_TEXT[row.category].reason : '—' },
+        { key: 'suggestion', title: '建议', render: row => ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed' ? CATEGORY_TEXT[row.category].suggestion : '—' },
+        { key: 'verdict', title: '判定', render: row => <Status value={VERDICT_TEXT[effectiveVerdict(row)]} /> },
+        { key: 'chat', title: '对话', render: row => <Button variant="secondary" onClick={() => setViewing(row.caseIndex)}>查看对话</Button> },
       ]} />}
     </div>}
     {previous.length > 0 && <Table caption="历史自动测试" rows={previous} rowKey={row => row.run.id} columns={[
