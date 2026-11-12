@@ -411,3 +411,54 @@ def test_decision_type_is_unchanged() -> None:
         "requires_confirmation",
         "clarification",
     }
+
+
+def test_short_transactions_skip_the_outer_transaction_and_give_the_same_context() -> None:
+    router, counts, _ = make_router()
+    opened = []
+
+    class Counted:
+        def __enter__(self) -> None:
+            opened.append(1)
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+    router.conversations.repository.transaction = Counted  # type: ignore[assignment]
+    full = router.prepare(uuid4(), "x", subject=SUBJECT, trace_id=uuid4())
+    assert opened == [1]
+    short = router.prepare(uuid4(), "x", subject=SUBJECT, trace_id=uuid4(), short_transactions=True)
+    assert opened == [1]
+    ids = lambda ctx: [i.reference.publication_id for i in ctx.layers[2].items]  # noqa: E731
+    assert ids(short) == ids(full) and counts.inspect == 2 * CAPABILITIES * PER_NODE
+
+
+def test_a_clarification_uses_the_prebuilt_context_instead_of_a_full_reprepare() -> None:
+    router, counts, _ = make_router()
+    prepared = router.prepare(uuid4(), "x", subject=SUBJECT, trace_id=uuid4())
+    before = counts.inspect
+    fresh = router.prepare(uuid4(), "x", subject=SUBJECT, trace_id=uuid4(), short_transactions=True)
+    after_build = counts.inspect
+    decision = router.complete(
+        uuid4(),
+        "x",
+        prepared,
+        IntentClassification(clarification="哪一个？"),
+        subject=SUBJECT,
+        trace_id=uuid4(),
+        current_context=fresh,
+    )
+    assert counts.inspect == after_build and after_build - before == CAPABILITIES * PER_NODE
+    assert decision.outcome == "clarification_required"
+    counts.revoked.add(IDS[4])
+    stale = router.prepare(uuid4(), "x", subject=SUBJECT, trace_id=uuid4(), short_transactions=True)
+    revoked = router.complete(
+        uuid4(),
+        "x",
+        prepared,
+        IntentClassification(clarification="哪一个？"),
+        subject=SUBJECT,
+        trace_id=uuid4(),
+        current_context=stale,
+    )
+    assert revoked.clarification is None and revoked.outcome == "no_match"

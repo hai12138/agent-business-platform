@@ -202,3 +202,149 @@ def test_only_the_evaluation_worker_selects_the_shared_read_latch() -> None:
         except ModuleNotFoundError:
             continue
         assert "read_latch" not in inspect.getsource(module)
+
+
+def test_a_plain_no_match_does_not_rebuild_the_full_context_under_the_write_latch(
+    routing_database: str, entry_authority: EntryAuthorityScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario, source = entry_authority, entry_authority.assembly.source
+    owner = source.subject
+    configuration = scenario.configure(
+        AgentEntryPolicy(
+            access=HumanEntrySelector(user_ids=(owner.id,)),
+            test_audience_user_ids=(owner.id,),
+            channels=("web",),
+        )
+    )
+    conversations = ConversationService(
+        PostgresConversationRepository(routing_database), scenario.entry
+    )
+    turns = ConversationTurns(PostgresTurnRepository(routing_database), conversations)
+    repository = PostgresRoutingRepository(routing_database)
+    queries = BusinessCapabilityQueries(
+        source.services.publications,
+        source.services.testing.queries,
+        source.services.testing.authorization,
+    )
+
+    class NoMatch:
+        def classify(self, context: LayeredContext) -> IntentClassification:
+            return IntentClassification()
+
+    full_exclusive: list[str] = []
+    original = AgentRouter.prepare
+
+    def spy(self: AgentRouter, *args: object, **kwargs: object):  # type: ignore[no-untyped-def]
+        if kwargs.get("only") is None:
+            full_exclusive.append(connection_module._latch_mode.get())  # noqa: SLF001
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(AgentRouter, "prepare", spy)
+    counts = {}
+    for mode in ("exclusive", "shared"):
+        conversation = conversations.create_test(
+            ConversationRequest(
+                configuration_id=configuration.id,
+                channel="web",
+                title=mode,
+                idempotency_key="nm-conversation-" + mode,
+            ),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+        turn = turns.send(
+            conversation.id,
+            MessageRequest(
+                expected_conversation_revision=conversation.revision,
+                idempotency_key="nm-message-" + mode,
+                text="something unrelated " + mode,
+            ),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+        service = ConversationRouting(
+            repository,
+            turns,
+            AgentRouter(conversations, queries, NoMatch()),
+            model_evidence="test_adapter",
+            read_latch=mode,  # type: ignore[arg-type]
+        )
+        full_exclusive.clear()
+        response = service.run(turn.id)
+        assert response.decision.outcome == "no_match"
+        counts[mode] = list(full_exclusive)
+    assert counts["exclusive"] == ["exclusive", "exclusive"]
+    assert counts["shared"] == ["share"]
+
+
+def test_a_clarification_builds_its_full_context_under_the_shared_latch(
+    routing_database: str, entry_authority: EntryAuthorityScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario, source = entry_authority, entry_authority.assembly.source
+    owner = source.subject
+    configuration = scenario.configure(
+        AgentEntryPolicy(
+            access=HumanEntrySelector(user_ids=(owner.id,)),
+            test_audience_user_ids=(owner.id,),
+            channels=("web",),
+        )
+    )
+    conversations = ConversationService(
+        PostgresConversationRepository(routing_database), scenario.entry
+    )
+    turns = ConversationTurns(PostgresTurnRepository(routing_database), conversations)
+    repository = PostgresRoutingRepository(routing_database)
+    queries = BusinessCapabilityQueries(
+        source.services.publications,
+        source.services.testing.queries,
+        source.services.testing.authorization,
+    )
+
+    class NoMatch:
+        def classify(self, context: LayeredContext) -> IntentClassification:
+            return IntentClassification(clarification="哪一个？")
+
+    full_exclusive: list[str] = []
+    original = AgentRouter.prepare
+
+    def spy(self: AgentRouter, *args: object, **kwargs: object):  # type: ignore[no-untyped-def]
+        if kwargs.get("only") is None:
+            full_exclusive.append(connection_module._latch_mode.get())  # noqa: SLF001
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(AgentRouter, "prepare", spy)
+    counts = {}
+    for mode in ("exclusive", "shared"):
+        conversation = conversations.create_test(
+            ConversationRequest(
+                configuration_id=configuration.id,
+                channel="web",
+                title=mode,
+                idempotency_key="cl-conversation-" + mode,
+            ),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+        turn = turns.send(
+            conversation.id,
+            MessageRequest(
+                expected_conversation_revision=conversation.revision,
+                idempotency_key="cl-message-" + mode,
+                text="clarify please " + mode,
+            ),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+        service = ConversationRouting(
+            repository,
+            turns,
+            AgentRouter(conversations, queries, NoMatch()),
+            model_evidence="test_adapter",
+            read_latch=mode,  # type: ignore[arg-type]
+        )
+        full_exclusive.clear()
+        response = service.run(turn.id)
+        assert response.decision.outcome == "clarification_required"
+        counts[mode] = list(full_exclusive)
+    assert counts["exclusive"] == ["exclusive", "exclusive"]
+    assert counts["shared"] == ["share", "share"]

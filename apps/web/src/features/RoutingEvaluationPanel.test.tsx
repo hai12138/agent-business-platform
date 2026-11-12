@@ -248,3 +248,41 @@ it('lists unfinished runs with their i / N progress and refreshes the history wh
   expect(list.mock.calls.length).toBe(after);
   vi.useRealTimers();
 });
+
+it('keeps polling after a dropped or slow reply without an error banner, and flags a run that stops progressing', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([]);
+  const running = { ...completed('failed'), state: 'running', results: completed('failed').results.slice(0, 1), summary: { ...completed('failed').summary, pending: 1, passed: 1, failed: 0, negatives: { total: 1, passed: 0 } } };
+  const decoded = await new RoutingEvaluationClient({ request: async () => running }).read(u(50));
+  vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
+  const { DataError } = await import('../data/contracts');
+  let calls = 0;
+  const read = vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockImplementation(async (_id, options) => {
+    calls += 1;
+    if (calls === 1) throw new DataError('network', '请求超时，平台服务可能正忙，请稍后重试');
+    options?.onSlow?.();
+    return decoded;
+  });
+  let tree = await mount();
+  const checkbox = [...raw(tree)].find(element => typeof element.props.label === 'string' && element.props.label.startsWith('我确认运行'))!;
+  (checkbox.props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  tree = render();
+  const start = [...raw(tree)].find(element => JSON.stringify(element.props.children) === '"开始自动测试"')!;
+  await (start.props.onClick as () => Promise<void>)();
+  await flush();
+  let page = html(render());
+  expect(page).toContain('服务器响应较慢，仍在等待…');
+  expect(page).not.toContain('请求超时');
+  await vi.advanceTimersByTimeAsync(2000);
+  await flush();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(html(render())).not.toContain('评估长时间没有进展');
+  vi.setSystemTime(Date.now() + 301000);
+  await vi.advanceTimersByTimeAsync(2000);
+  await flush();
+  page = html(render());
+  expect(page).toContain('评估长时间没有进展');
+  expect(page).toContain(u(50));
+  expect(page).not.toContain('请求超时');
+});

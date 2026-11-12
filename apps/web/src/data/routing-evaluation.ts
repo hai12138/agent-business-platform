@@ -4,7 +4,8 @@ import type { AssembledCapability } from './agent-assembly';
 import type { CapabilityResultRow } from './business-testing';
 import type { AgentTestConfiguration } from './agent-runtime-test';
 
-interface Transport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
+export interface PollOptions { timeoutMs?: number; onSlow?: () => void }
+interface Transport { request(path: string, method?: string, body?: unknown, responseType?: 'json', signal?: AbortSignal, options?: PollOptions): Promise<unknown> }
 
 export const MAX_EVALUATION_CASES = 50;
 export type EvaluationVerdict = 'passed' | 'failed' | 'error';
@@ -97,8 +98,8 @@ export class RoutingEvaluationClient {
     if (run.configurationId !== configuration.id || run.cases.length !== cases.length) throw invalid();
     return run;
   }
-  async read(id: string): Promise<EvaluationReadback> {
-    const row = object(await this.transport.request('/routing-evaluations/' + platformId(id)));
+  async read(id: string, options?: PollOptions): Promise<EvaluationReadback> {
+    const row = object(options ? await this.transport.request('/routing-evaluations/' + platformId(id), 'GET', undefined, 'json', undefined, options) : await this.transport.request('/routing-evaluations/' + platformId(id)));
     const run = decodeRun(row.run);
     if (run.id !== id || !Array.isArray(row.results)) throw invalid();
     const results = row.results.map(item => decodeResult(item, run));
@@ -107,8 +108,9 @@ export class RoutingEvaluationClient {
     if (summary.pending !== run.cases.length - results.length) throw invalid();
     return { run, results, summary, state: decodeState(row.state) };
   }
-  async list(configuration: AgentTestConfiguration, limit = 10): Promise<EvaluationListItem[]> {
-    const rows = await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations?limit=' + limit + '&offset=0');
+  async list(configuration: AgentTestConfiguration, limit = 10, options?: PollOptions): Promise<EvaluationListItem[]> {
+    const path = '/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations?limit=' + limit + '&offset=0';
+    const rows = options ? await this.transport.request(path, 'GET', undefined, 'json', undefined, options) : await this.transport.request(path);
     if (!Array.isArray(rows)) throw invalid();
     return rows.map(item => {
       const row = object(item), run = decodeRun(row.run);

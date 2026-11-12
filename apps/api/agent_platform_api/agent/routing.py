@@ -47,13 +47,16 @@ class ConversationRouting:
     def _context_under_shared_latch(
         self, conversation_id: UUID, text: str, subject: Subject, trace_id: UUID, *, cached: bool
     ) -> LayeredContext:
-        with platform_shared_latch(), self.repository.transaction():
+        # No outer transaction: every service call inside prepare() is its own short shared-latch
+        # transaction, so the latch is released between calls instead of held for the whole build.
+        with platform_shared_latch():
             return self.router.prepare(
                 conversation_id,
                 text,
                 subject=subject,
                 trace_id=trace_id,
                 capability_cache=self.router.capability_cache if cached else None,
+                short_transactions=True,
             )
 
     def run(self, turn_id: UUID) -> AssistantResponse:
@@ -152,6 +155,13 @@ class ConversationRouting:
                 reply_context = self._context_under_shared_latch(
                     conversation.id, message.text, subject, claim.trace_id, cached=False
                 )
+            clarification_context: LayeredContext | None = None
+            if self.read_latch == "shared" and classification.clarification:
+                # The clarification rule needs the full current set; build it under the shared
+                # latch right before the write transaction instead of inside it.
+                clarification_context = self._context_under_shared_latch(
+                    conversation.id, message.text, subject, claim.trace_id, cached=False
+                )
             with (
                 event_context(actor_id=subject.id, actor_kind="human", trace_id=claim.trace_id),
                 self.repository.transaction(),
@@ -173,18 +183,25 @@ class ConversationRouting:
                     classification,
                     subject=subject,
                     trace_id=claim.trace_id,
+                    current_context=clarification_context,
                 )
                 text = _RESPONSE_TEXT[decision.outcome]
                 if decision.outcome == "no_match":
                     # Re-resolve source and current authority before retaining any free text.
-                    current_context = (
-                        reply_context
-                        if reply_context is not None
-                        else self.router.prepare(
+                    uses_context = (
+                        knowledge_text is not None or classification.dialogue_reply is not None
+                    )
+                    if reply_context is not None:
+                        current_context = reply_context
+                    elif self.read_latch == "shared" and not uses_context:
+                        # Nothing below reads it; do not rebuild the context under the write latch.
+                        current_context = None
+                    else:
+                        current_context = self.router.prepare(
                             conversation.id, message.text, subject=subject, trace_id=claim.trace_id
                         )
-                    )
                     if knowledge_text is not None:
+                        assert current_context is not None
                         text = (
                             self.router.knowledge_answer(
                                 current_context, subject=subject, trace_id=claim.trace_id
@@ -192,6 +209,7 @@ class ConversationRouting:
                             or text
                         )
                     elif classification.dialogue_reply is not None:
+                        assert current_context is not None
                         visible = {item.reference for item in current_context.layers[2].items}
                         if all(reference in visible for reference in claim.allowed):
                             text = classification.dialogue_reply

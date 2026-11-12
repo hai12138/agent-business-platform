@@ -1,5 +1,6 @@
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Any, Literal, Protocol, Self
 from uuid import UUID
 
@@ -137,8 +138,13 @@ class AgentRouter:
         *,
         subject: Subject,
         trace_id: UUID,
+        current_context: LayeredContext | None = None,
     ) -> RoutingDecision:
-        """Trusted application completion, not authorization inferred from model output."""
+        """Trusted application completion, not authorization inferred from model output.
+
+        `current_context` (evaluation worker only) is a full context built just before this call
+        under the shared latch; it replaces the full re-prepare of the clarification path.
+        """
         response = IntentClassification.model_validate(response.model_dump())
         allowed = {item.reference.publication_id: item for item in prepared.layers[2].items}
         if any(identifier not in allowed for identifier in response.matching_publication_ids):
@@ -153,13 +159,16 @@ class AgentRouter:
                     conversation_id, text, subject=subject, trace_id=trace_id, only=selected
                 )
                 return RoutingDecision(outcome="no_match", choices=(), requires_confirmation=False)
-            current = self.prepare(
-                conversation_id,
-                text,
-                subject=subject,
-                trace_id=trace_id,
-                only=None if response.clarification else selected,
-            )
+            if response.clarification and current_context is not None:
+                current = current_context
+            else:
+                current = self.prepare(
+                    conversation_id,
+                    text,
+                    subject=subject,
+                    trace_id=trace_id,
+                    only=None if response.clarification else selected,
+                )
             available = {item.reference.publication_id: item for item in current.layers[2].items}
             choices = tuple(
                 available[identifier]
@@ -201,11 +210,12 @@ class AgentRouter:
         require_active: bool = True,
         only: frozenset[UUID] | None = None,
         capability_cache: "CapabilityLayerCache | None" = None,
+        short_transactions: bool = False,
     ) -> LayeredContext:
         """Trusted prefilter; historical reads may retain archived, currently authorized context."""
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
-            self.conversations.repository.transaction(),
+            nullcontext() if short_transactions else self.conversations.repository.transaction(),
             publication_resolution_cache(),
         ):
             conversation = self.conversations.get(

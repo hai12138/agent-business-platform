@@ -32,6 +32,9 @@ function raceCallerAbort<T>(pending:Promise<T>,signal:AbortSignal|undefined):Pro
     void pending.then(value=>{signal.removeEventListener('abort',onAbort);resolve(value);},reason=>{signal.removeEventListener('abort',onAbort);reject(reason);});
   });
 }
+export interface RequestOptions {timeoutMs?:number;onSlow?:()=>void}
+/** Interactive actions wait 60 s; background polling passes a longer budget and a soft slow-response hook. */
+export const INTERACTIVE_TIMEOUT_MS=60000,BACKGROUND_TIMEOUT_MS=120000,SLOW_NOTICE_MS=15000;
 export type RoleModule='platform-roles'|'business-roles';
 export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}
 /** The only fetch boundary. It sends only fields accepted by existing S1 contracts. */
@@ -40,15 +43,17 @@ export class HttpRepository implements Repository {
   readonly integrations=new IntegrationRepository(this);
   constructor(private base = '/api', private transport: FetchPort = (input,init)=>fetch(input,init),private token:MemoryAccessToken=accessToken) {}
   private inFlightGets=new Map<string,Promise<unknown>>();
-  async request(path: string, method = 'GET', body?: unknown, responseType: 'json'|'blob' = 'json', signal?: AbortSignal): Promise<unknown> {
-    return this.exchange(path,method,body===undefined?undefined:JSON.stringify(body),responseType,signal);
+  async request(path: string, method = 'GET', body?: unknown, responseType: 'json'|'blob' = 'json', signal?: AbortSignal, options?: RequestOptions): Promise<unknown> {
+    const slow=options?.onSlow?setTimeout(options.onSlow,SLOW_NOTICE_MS):undefined;
+    try{return await this.exchange(path,method,body===undefined?undefined:JSON.stringify(body),responseType,signal,undefined,options?.timeoutMs??INTERACTIVE_TIMEOUT_MS);}
+    finally{if(slow!==undefined)clearTimeout(slow);}
   }
   async sendEventSpecimen(runId:string,body:string,timestamp:string,signature:string):Promise<unknown>{
     platformId(runId);
     if(!body||new TextEncoder().encode(body).length>1048576||!/^\d{10,12}$/.test(timestamp)||!/^[a-f0-9]{64}$/.test(signature))throw new DataError('validation','签名样本格式无效');
     return this.exchange('/capability-tests/'+runId+'/event','POST',body,'json',undefined,{'X-Event-Timestamp':timestamp,'X-Event-Signature':signature});
   }
-  private async exchange(path:string,method:string,body:string|undefined,responseType:'json'|'blob',signal?:AbortSignal,eventHeaders?:{'X-Event-Timestamp':string;'X-Event-Signature':string}):Promise<unknown>{
+  private async exchange(path:string,method:string,body:string|undefined,responseType:'json'|'blob',signal?:AbortSignal,eventHeaders?:{'X-Event-Timestamp':string;'X-Event-Signature':string},timeoutMs=INTERACTIVE_TIMEOUT_MS):Promise<unknown>{
     if(!this.token.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
     const bearer=this.token.read(),credential=this.token.credentialSnapshot(),epoch=this.token.availabilitySnapshot();
     if(!bearer&&!this.token.checkAvailability())throw new DataError('permission','会话已过期，请重新登录');
@@ -58,14 +63,14 @@ export class HttpRepository implements Repository {
       const key=JSON.stringify([method,this.base+'/v1'+path,credential,epoch,this.token.sessionSnapshot()]);
       let shared=this.inFlightGets.get(key);
       if(shared===undefined){
-        shared=this.perform(path,method,body,responseType,AbortSignal.timeout(15000),eventHeaders,bearer,credential);
+        shared=this.perform(path,method,body,responseType,AbortSignal.timeout(timeoutMs),eventHeaders,bearer,credential);
         this.inFlightGets.set(key,shared);
         const clear=()=>{if(this.inFlightGets.get(key)===shared)this.inFlightGets.delete(key);};
         void shared.then(clear,clear);
       }
       result=await raceCallerAbort(shared,signal);
     }else{
-      result=await this.perform(path,method,body,responseType,signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000),eventHeaders,bearer,credential);
+      result=await this.perform(path,method,body,responseType,signal?AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]):AbortSignal.timeout(timeoutMs),eventHeaders,bearer,credential);
     }
     if(!this.token.checkAvailability()||epoch!==this.token.availabilitySnapshot())throw new DataError('permission','会话已过期，请重新登录');
     return dedupable?structuredClone(result):result;

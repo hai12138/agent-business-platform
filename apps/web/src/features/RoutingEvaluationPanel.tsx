@@ -14,6 +14,8 @@ import { platform } from '../data/service';
 import { access } from '../data/access';
 import { ProgressBlock, type ProgressInfo } from '../ui/Progress';
 import { Link } from '../ui/router';
+import { DataError } from '../data/contracts';
+import { BACKGROUND_TIMEOUT_MS } from '../data/http';
 import { addLeftover, removeLeftovers } from '../data/prep-leftovers';
 import { PreparationLeftovers } from './PreparationLeftovers';
 import { dataRecord, generateTestData, type TestDatum } from '../data/publish-all';
@@ -30,6 +32,8 @@ import { assignMissingRoles, buildTestRuntimeDriver, listExistingTasks, readRole
 import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
 
 const POLL_MS = 2000;
+const BACKGROUND = { timeoutMs: BACKGROUND_TIMEOUT_MS };
+const STALL_MS = 300000;
 const NONE = '';
 const OUTCOME_TEXT: Record<EvaluationOutcome, string> = {
   single_match: '选中了能力', ambiguous: '识别为多个能力', no_match: '没有匹配任何能力', clarification_required: '要求补充信息',
@@ -61,6 +65,9 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [phase, setPhase] = useState('');
   const [progress, setProgress] = useState<ProgressInfo>();
   const [prepFailed, setPrepFailed] = useState<PreparationResult>();
+  const [slowReply, setSlowReply] = useState(false);
+  const [stalledRun, setStalledRun] = useState<string>();
+  const progressMark = useRef<{ count: number; at: number }>({ count: -1, at: 0 });
   const [data, setData] = useState<TestDatum[]>(() => businessVersion?.blueprint.fields ? generateTestData(businessVersion, businessVersion.blueprint.fields.map(field => field.id)) : []);
   const pendingRun = useRef<{ target: AgentTestConfiguration; runCases: EvaluationCase[] } | undefined>(undefined);
   const [cleanup, setCleanup] = useState<BatchResult[]>([]);
@@ -112,8 +119,8 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const missingRoles = roles.filter(role => !role.held);
 
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
-    const items = await client.list(value).catch(() => []);
-    if (mounted.current) setPrevious([...items].sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt)));
+    const items = await client.list(value, 10, BACKGROUND).catch(() => undefined);
+    if (items && mounted.current) setPrevious([...items].sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt)));
   }, [client]);
 
   useEffect(() => {
@@ -148,15 +155,23 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
 
   const follow = useCallback((id: string, value: AgentTestConfiguration) => {
     clearTimeout(polling.current);
+    progressMark.current = { count: -1, at: Date.now() };
+    setStalledRun(undefined);
     const tick = async () => {
       try {
-        const readback = await client.read(id);
+        const readback = await client.read(id, { ...BACKGROUND, onSlow: () => { if (mounted.current) setSlowReply(true); } });
         if (!mounted.current) return;
+        setSlowReply(false);
         setActive(readback);
+        const finished = readback.summary.total - readback.summary.pending;
+        if (finished !== progressMark.current.count) { progressMark.current = { count: finished, at: Date.now() }; setStalledRun(undefined); }
+        else if (readback.state !== 'completed' && Date.now() - progressMark.current.at > STALL_MS) setStalledRun(id);
         if (readback.state === 'completed') { setBusy(false); await refreshList(value); await finish(); return; }
       } catch (reason) {
         if (!mounted.current) return;
-        setError(reason instanceof Error ? reason.message : '读取测试进度失败');
+        // A slow or dropped poll is not a failure: keep waiting; stalling progress is judged separately.
+        if (reason instanceof DataError && reason.code === 'network') setSlowReply(true);
+        else setError(reason instanceof Error ? reason.message : '读取测试进度失败');
       }
       polling.current = setTimeout(() => void tick(), POLL_MS);
     };
@@ -344,6 +359,8 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     </div>}
     {businessVersion && <PreparationLeftovers businessId={businessVersion.business_id} disabled={busy || !!phase} />}
     {shownProgress && <ProgressBlock {...shownProgress} />}
+    {slowReply && <p className="muted">服务器响应较慢，仍在等待…</p>}
+    {stalledRun && <Alert tone="amber" title="评估长时间没有进展">运行 {stalledRun} 超过 5 分钟没有新的结果。可以继续等待，或稍后到历史自动测试中查看。</Alert>}
     {prepFailed && <Alert tone="red" title="部分待办未能准备">
       <p>未准备好的能力在评估里会被判为“能力不可用”。尚未调用任何模型。</p>
       <div className="actions"><Button onClick={() => void stopAfterPreparationFailure()}>终止已新建的流程并停止</Button><Button variant="secondary" onClick={() => void runAnyway()}>仍然运行（这些用例将判为能力不可用）</Button></div>
