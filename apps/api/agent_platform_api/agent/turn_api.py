@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -7,6 +7,7 @@ from pydantic import Field
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.business.domain import Definition
 
+from .agent_session_read import AgentSessionReader
 from .api import Actor
 from .turn import ConversationTurns
 from .turn_domain import ConversationMessage, ConversationTurn, MessageRequest
@@ -52,6 +53,15 @@ def messages(
 @router.get("/turns/{turn_id}", response_model=ConversationTurn)
 def turn(conversation_id: UUID, turn_id: UUID, service: Service, actor: Actor) -> ConversationTurn:
     return service.get(conversation_id, turn_id, subject=actor, trace_id=uuid4())
+
+
+@router.get("/turns/{turn_id}/session")
+def session(conversation_id: UUID, turn_id: UUID, request: Request, actor: Actor) -> dict[str, Any]:
+    get_access(request)
+    reader = getattr(request.app.state, "agent_session_reader", None)
+    if not isinstance(reader, AgentSessionReader):
+        raise HTTPException(503, "agent sessions are not configured")
+    return reader.view(conversation_id, turn_id, subject=actor, trace_id=uuid4())
 
 
 @router.post("/turns/{turn_id}/cancel", response_model=ConversationTurn)

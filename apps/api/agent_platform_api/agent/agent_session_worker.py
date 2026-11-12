@@ -22,7 +22,15 @@ from agent_platform_api.persistence.agent_session_repository import PostgresAgen
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
 
+from .action_confirmation_domain import (
+    ActionPreparation,
+    StartActionPreparation,
+    TaskActionPreparation,
+)
+from .action_confirmations import ConversationActions
+from .action_projection import StartTarget, TaskTarget
 from .agent_session import (
+    ACTION_TOOL_MESSAGE,
     ResultFilter,
     SessionTool,
     TranscriptRecord,
@@ -76,6 +84,37 @@ class QueryDispatcher(Protocol):
     def dispatch(self, invocation_id: UUID) -> object: ...
 
 
+def action_preparation(
+    call: SessionToolCall, tool: SessionTool, conversation_revision: int
+) -> ActionPreparation:
+    """Preparation the existing offer path expects, from the stored tool call and its tool."""
+    arguments = call.input
+    key = f"session-offer-{call.id}"
+    fields = arguments.get("fields", {})
+    assert isinstance(fields, dict)
+    if call.target_id is None:
+        assert tool.deployment_id is not None
+        return StartActionPreparation(
+            publication_id=call.capability.publication_id,
+            target=StartTarget(deployment_id=tool.deployment_id),
+            fields=fields,
+            expected_conversation_revision=conversation_revision,
+            idempotency_key=key,
+        )
+    revisions = dict(tool.task_revisions)
+    user = arguments.get("target_user_id")
+    return TaskActionPreparation(
+        publication_id=call.capability.publication_id,
+        target=TaskTarget(task_id=call.target_id),
+        expected_task_revision=revisions[str(call.target_id)],
+        fields=fields,
+        target_user_id=UUID(str(user)) if user else None,
+        comment=str(arguments.get("comment", "")),
+        expected_conversation_revision=conversation_revision,
+        idempotency_key=key,
+    )
+
+
 def next_seq(state: dict[str, Any]) -> int:
     state["seq"] += 1
     return int(state["seq"])
@@ -95,8 +134,8 @@ class DshAgentSessionWorker:
         model: Callable[[LayeredContext], SessionModel],
         entry: Callable[[UUID], tuple[UUID, int, str]],
         egress: ResultFilter | None,
-        cancelled: Callable[[UUID], bool] = lambda _turn: False,
-        index_path: str = "/tmp/agent-session-index.json",
+        offers: ConversationActions | None = None,
+        cancelled: Callable[[UUID], bool] | None = None,
     ) -> None:
         self.enabled, self.routing, self.repository = enabled, routing, repository
         self.host, self.steps, self.invocations, self.dispatcher = (
@@ -106,7 +145,12 @@ class DshAgentSessionWorker:
             dispatcher,
         )
         self.model, self.entry, self.egress = model, entry, egress
-        self.cancelled, self.index_path = cancelled, index_path
+        self.offers = offers
+        self.cancelled = cancelled or self._turn_cancelled
+
+    def _turn_cancelled(self, turn_id: UUID) -> bool:
+        with self.routing.repository.transaction():
+            return bool(self.routing.turns.repository.get(turn_id).status == "cancelled")
 
     def run(self, turn_id: UUID) -> None:
         require_standalone_dispatch()
@@ -157,7 +201,7 @@ class DshAgentSessionWorker:
             )
             history = self.repository.history(conversation.id, accepted.created_at)
         schemas = tuple(tool_schema(t.name, t.description, t.parameters) for t in tools)
-        state: dict[str, Any] = {"step": 0, "calls": 0, "seq": 0, "texts": []}
+        state: dict[str, Any] = {"step": 0, "calls": 0, "seq": 0, "texts": [], "actions": []}
         status, error = "completed", None
         try:
             self._drive(
@@ -182,9 +226,40 @@ class DshAgentSessionWorker:
             )
         except Exception:  # noqa: BLE001 -- finite code only; details stay out of the record
             status, error = "failed", "agent_session_failed"
-        self._finish(
+        final = self._finish(
             turn_id, run_id, subject, accepted.trace_id, status, error, bool(state["texts"])
         )
+        if final == "completed" and self.offers is not None:
+            self._offer_actions(subject, accepted.trace_id, state["actions"])
+
+    def _offer_actions(
+        self, subject: Subject, trace: UUID, actions: list[tuple[SessionToolCall, SessionTool]]
+    ) -> None:
+        """After the turn completed: one offer per Action call, result or error code per call."""
+        assert self.offers is not None
+        for call, tool in actions:
+            result: dict[str, Any] = {
+                "tool_call_id": str(call.id),
+                "created_at": datetime.now(UTC).isoformat(),
+            }
+            try:
+                conversation = self.routing.turns.conversations.get(
+                    call.conversation_id, subject=subject, trace_id=trace
+                )
+                preparation = action_preparation(call, tool, conversation.revision)
+                offer = self.offers.prepare_session(
+                    call, preparation, subject=subject, trace_id=trace
+                )
+                result |= {
+                    "status": "ok",
+                    "result": {"message": ACTION_TOOL_MESSAGE, "offer_id": str(offer.id)},
+                    "offer_id": str(offer.id),
+                }
+            except AgentError as failure:
+                result |= {"status": "error", "error_code": str(failure)[:120]}
+            except Exception:  # noqa: BLE001 -- finite code only
+                result |= {"status": "error", "error_code": "session_offer_failed"}
+            self.repository.add_tool_result(result)
 
     def _drive(
         self,
@@ -215,7 +290,6 @@ class DshAgentSessionWorker:
             "seed": [],
             "transcript": neutral_transcript(records),
             "text": text,
-            "index_path": self.index_path,
         }
 
         def cancelled() -> bool:
@@ -301,7 +375,7 @@ class DshAgentSessionWorker:
             dsh_call_id=str(frame["id"]),
             tool_name=tool.name,
             capability=tool.capability.reference,
-            kind="Query",
+            kind=tool.kind,
             target_id=target,
             input=dict(frame["args"]),
             created_at=now,
@@ -311,6 +385,9 @@ class DshAgentSessionWorker:
             update={"integrity_hash": snapshot_hash(call.model_dump(mode="json"))}
         )
         self.repository.add_tool_call(call)
+        if tool.kind == "Action":
+            state["actions"].append((call, tool))
+            return {"result": {"message": ACTION_TOOL_MESSAGE}}
         request: QueryInvocationRequest = (
             TargetedQueryInvocationRequest(
                 publication_id=call.capability.publication_id,
@@ -353,7 +430,7 @@ class DshAgentSessionWorker:
         status: str,
         error: str | None,
         had_text: bool,
-    ) -> None:
+    ) -> str:
         turns = self.routing.turns
         final = status if status != "completed" or had_text else "failed"
         error = error if final == status else "agent_session_empty"
@@ -362,8 +439,18 @@ class DshAgentSessionWorker:
             self.routing.repository.transaction(),
         ):
             current = turns.repository.get(turn_id)
+            if current.status == "cancelled":
+                self.repository.add_ending(
+                    {
+                        "run_id": str(run_id),
+                        "status": "cancelled",
+                        "error_code": None,
+                        "created_at": current.updated_at.isoformat(),
+                    }
+                )
+                return "cancelled"
             if current.status != "routing":
-                return
+                return current.status
             now = datetime.now(UTC)
             turns.repository.save(
                 current.model_copy(update={"status": final, "revision": 3, "updated_at": now}),
@@ -377,3 +464,4 @@ class DshAgentSessionWorker:
                     "created_at": now.isoformat(),
                 }
             )
+        return final

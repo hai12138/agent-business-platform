@@ -60,6 +60,11 @@ def offer(
     return service.prepare(conversation_id, turn_id, body, subject=actor, trace_id=uuid4())
 
 
+@router.get("/v1/conversation-action-offers/{offer_id}", response_model=ActionOffer)
+def read_offer(offer_id: UUID, service: Confirmations, actor: Actor) -> ActionOffer:
+    return service.read_offer(offer_id, subject=actor, trace_id=uuid4())
+
+
 @router.post(
     "/v1/conversation-action-offers/{offer_id}/confirm",
     response_model=ConfirmedActionInvocation,

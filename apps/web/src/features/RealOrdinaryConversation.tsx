@@ -1,5 +1,6 @@
 import { submitOnEnter } from '../ui/submit-on-enter';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { SessionTurnView } from '../data/conversation-runtime';
 import { ConversationActionSubmission, ConversationRuntimeClient, completedActionReceipt, type OrdinaryInteraction, type PreparedActionOffer, type RuntimeActionReceipt, type RuntimeConversation, type RuntimeTurn, type RuntimeAgentEntry } from '../data/conversation-runtime';
 import { accessToken } from '../data/access';
 import { accountName } from '../data/account-labels';
@@ -20,6 +21,7 @@ import { RuntimeEndUserFrame } from './RuntimeEndUserFrame';
 import { ConversationActionPanel } from './ConversationActionPanel';
 import { ConversationQueryResult } from './ConversationQueryResult';
 import { ConversationAttachments } from './ConversationAttachments';
+import { SessionTurnCards } from './SessionTurnCards';
 
 const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
 const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
@@ -151,6 +153,8 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   const [historyRead, setHistoryRead] = useState(0);
   const recoveryGeneration = useRef(0);
   const [turn, setTurn] = useState<RuntimeTurn>();
+  const [session, setSession] = useState<SessionTurnView>();
+  const [turnRevision, setTurnRevision] = useState(0);
   const [interaction, setInteraction] = useState<OrdinaryInteraction>();
   const [view, setView] = useState<ConversationInteractionView>();
   const [queryResult, setQueryResult] = useState<RuntimeProjection>();
@@ -227,6 +231,17 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       try {
         const current = await runtime.turnStatus(turn.conversationId, turn.id);
         if (!valid) return;
+        setTurnRevision(current.turnRevision);
+        const live = await runtime.sessionView(turn.conversationId, turn.id).catch(() => undefined);
+        if (!valid) return;
+        setSession(live?.isSession ? live : undefined);
+        if (live?.isSession) {
+          setView(undefined); setInteraction(undefined); setInteractionError('');
+          if (current.status === 'completed' || current.status === 'failed' || current.status === 'cancelled') { setResponseWaiting(false); return; }
+          if (++attempts >= 900) { setResponseWaiting(false); setInteractionError('本轮仍在处理中，可重新读取同一会话轮次；不会自动重新提交消息或模型调用'); return; }
+          timer = window.setTimeout(() => void read(), 1000);
+          return;
+        }
         if (current.status === 'failed' || current.status === 'cancelled') {
           setResponseWaiting(false); setView(undefined); setInteraction(undefined);
           setInteractionError(current.status === 'failed' ? '本轮回复失败，不会自动重试模型调用' : '本轮回复已取消；不撤销已提交的业务事实');
@@ -311,6 +326,11 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       if (active.current) setPendingInvocation(invocation.id);
     } catch (reason) { if (active.current) setError(messageOf(reason) + '；输入已锁定，只可恢复同一确认，不会生成新动作。'); } finally { if (active.current) setBusy(false); }
   }
+  async function cancelSession() {
+    if (!turn || !turnRevision || busy) return; setBusy(true); setError('');
+    try { await runtime.cancelTurn(turn.conversationId, turn.id, turnRevision); if (active.current) setResponseRead(value => value + 1); }
+    catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
+  }
   async function readTimeline() {
     if (!interaction?.instanceId || busy) return; setBusy(true); setError('');
     try { const current = await runtime.timeline(interaction.instanceId); if (active.current) setTimeline(current.instanceId + ' · ' + current.eventCount + ' 条事件'); }
@@ -319,6 +339,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   return <RuntimeEndUserFrame mobile={mobile} title="智能体对话" subjectId={subjectId} subjectLabel={subjectLabel} agentId={conversation?.agentId}><header className="user-heading"><div><h1>{conversation?.title || '智能体对话'}</h1><p>业务操作需单独确认。</p></div></header>
     {!conversationId ? <Empty title="请从门户进入"  action={<Link href={mobile ? '/h5' : '/portal'}>返回门户</Link>} /> : !conversation && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-conversation" title={conversation?.title || '会话'}>
       <div className="user-message-list">{history.map(item => <div className="user-message from-user" key={item.id}><strong>你</strong><p>{item.text}</p><Button variant="ghost" disabled={busy || actionOpen} onClick={() => void restoreTurn(item.turnId)}>查看本轮记录</Button></div>)}{sent.map((item, index) => <div className="user-message from-user" key={index}><strong>你</strong><p>{item}</p></div>)}
+      {session && turn && <SessionTurnCards view={session} runtime={runtime} busy={busy} canCancel={turnRevision > 0} onCancel={() => void cancelSession()} onConfirmed={id => setPendingInvocation(id)} />}
       {view && <div className="user-message"><strong>智能体</strong><p>{view.response.text}</p>{view.response.clarification && view.response.clarification !== view.response.text && <p>{view.response.clarification}</p>}</div>}</div>
       {view && <div className="user-task-actions">{view.choices.flatMap(choice => choice.projections.map((projection, index) => <Button key={choice.publicationId + ':' + index} variant="secondary" disabled={busy || actionOpen} onClick={() => void select(choice, index)}>{choice.name} · {projection.kind === 'instances' ? '查询记录' : projection.kind === 'instance' ? projection.value.summary.id : projection.kind === 'task' ? projection.value.task.id : projection.value.deployment.id}</Button>))}</div>}
       {queryResult && <ConversationQueryResult projection={queryResult} />}

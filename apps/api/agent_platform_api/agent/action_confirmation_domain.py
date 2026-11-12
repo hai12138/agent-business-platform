@@ -2,10 +2,10 @@
 
 from contextlib import AbstractContextManager
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import Literal, Protocol, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
@@ -13,6 +13,7 @@ from agent_platform_api.runtime.domain import FieldValue
 
 from .action_projection import StartTarget, TaskTarget
 from .domain import AssembledCapability
+from .invocation_domain import SessionToolCall
 
 
 class StartActionPreparation(Definition):
@@ -42,8 +43,11 @@ class ActionOffer(Definition):
     conversation_id: UUID
     conversation_revision: int = Field(ge=1)
     turn_id: UUID
-    response_id: UUID
-    response_hash: str = Field(pattern="^[a-f0-9]{64}$")
+    response_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    response_hash: str | None = Field(
+        default=None, pattern="^[a-f0-9]{64}$", exclude_if=lambda value: value is None
+    )
+    tool_call_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     owner_id: UUID
     agent_version_id: UUID
     agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
@@ -54,6 +58,15 @@ class ActionOffer(Definition):
     trace_id: UUID
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def exactly_one_source(self) -> Self:
+        routed = self.response_id is not None and self.response_hash is not None
+        if routed == (self.tool_call_id is not None) or (
+            (self.response_id is None) != (self.response_hash is None)
+        ):
+            raise ValueError("action_offer_source_invalid")
+        return self
 
 
 class ActionConfirmationRequest(Definition):
@@ -100,6 +113,7 @@ class ActionConfirmationRepository(Protocol):
     def offer(self, identifier: UUID) -> ActionOffer: ...
     def existing_offer(self, conversation_id: UUID, key: str) -> ActionOffer | None: ...
     def add_offer(self, offer: ActionOffer) -> None: ...
+    def session_tool_call(self, identifier: UUID) -> SessionToolCall | None: ...
     def get(self, identifier: UUID) -> ConfirmedActionInvocation: ...
     def confirmation(self, offer_id: UUID) -> ConfirmedActionInvocation | None: ...
     def existing(self, conversation_id: UUID, key: str) -> ConfirmedActionInvocation | None: ...

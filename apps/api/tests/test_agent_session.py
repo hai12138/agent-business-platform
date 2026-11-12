@@ -241,7 +241,6 @@ def test_host_runs_two_turns_with_neutral_history_and_one_http_callback_per_step
             "seed": [],
             "transcript": transcript,
             "text": text,
-            "index_path": "/tmp/agent-session-index.json",
         }
 
     def http(frame: dict[str, Any]) -> dict[str, Any]:
@@ -503,3 +502,62 @@ def test_two_builds_from_the_locked_inputs_produce_the_same_bundle(tmp_path: Pat
     first = module.build(node, dsh, tools, tmp_path / "a")
     second = module.build(node, dsh, tools, tmp_path / "b")
     assert first["bundle_sha256"] == second["bundle_sha256"]
+
+
+def _field(label: str, field_type: str, *, required: bool = False, readonly: bool = False) -> Any:
+    return SimpleNamespace(
+        id=uuid4(), label=label, field_type=field_type, required=required, readonly=readonly
+    )
+
+
+def test_action_tools_come_from_the_start_and_task_projections_and_validate_input() -> None:
+    start, task = capability("Action", "发起"), capability("Action", "处理")
+    name, amount, locked = (
+        _field("名称", "text", required=True),
+        _field("金额", "decimal"),
+        _field("只读", "text", readonly=True),
+    )
+    user, task_id = uuid4(), uuid4()
+    runtime = [
+        SimpleNamespace(
+            publication_id=start.reference.publication_id,
+            projection=SimpleNamespace(
+                deployment=SimpleNamespace(id=uuid4()), fields=(name, amount, locked)
+            ),
+        ),
+        SimpleNamespace(
+            publication_id=task.reference.publication_id,
+            projection=SimpleNamespace(
+                task=SimpleNamespace(id=task_id, revision=3),
+                fields=(amount,),
+                actions=(SimpleNamespace(eligible_target_ids=(user,)),),
+            ),
+        ),
+    ]
+    tools = build_tools(context([start, task], runtime))
+    assert [t.name for t in tools] == ["offer_1", "offer_2"] and all(
+        t.kind == "Action" for t in tools
+    )
+    fields: Any = tools[0].parameters["properties"]["fields"]  # type: ignore[index]
+    assert set(fields["properties"]) == {str(name.id), str(amount.id)} and fields["required"] == [
+        str(name.id)
+    ]
+    assert tools[0].deployment_id is not None and tools[1].task_revisions == ((str(task_id), 3),)
+    assert (
+        resolve_tool(tools, "offer_1", {"fields": {str(name.id): "x", str(amount.id): 1.5}})[1]
+        is None
+    )
+    assert (
+        resolve_tool(tools, "offer_2", {"target_id": str(task_id), "target_user_id": str(user)})[1]
+        == task_id
+    )
+    for bad in (
+        {"fields": {str(name.id): 5}},
+        {"fields": {}},
+        {"fields": {str(locked.id): "x", str(name.id): "x"}},
+        {"fields": {str(name.id): "x"}, "extra": 1},
+    ):
+        with pytest.raises(AgentError):
+            resolve_tool(tools, "offer_1", bad)
+    with pytest.raises(AgentError):
+        resolve_tool(tools, "offer_2", {"target_id": str(task_id), "target_user_id": str(uuid4())})

@@ -19,6 +19,12 @@ export interface RuntimeActionReceipt {
   invocationId: string;
   state: 'pending' | 'dispatching' | 'succeeded' | 'failed' | 'outcome_unknown';
 }
+export type SessionItem =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; toolName: string; toolKind: 'Query' | 'Action'; status: 'ok' | 'error' | 'denied' | 'pending'; result: unknown; errorCode?: string; offerId?: string; offerState?: 'pending_confirmation' | 'confirmed' };
+export interface SessionTurnView { isSession: boolean; runStatus: 'running' | 'completed' | 'cancelled' | 'failed'; errorCode?: string; items: SessionItem[] }
+export interface SessionOffer { id: string; integrityHash: string; conversationRevision: number; fields: Record<string, unknown>; comment: string }
+
 export interface RuntimeTurn { id: string; conversationId: string; revision: number }
 export interface RuntimeTurnStatus extends RuntimeTurn {
   turnRevision: number; status: 'accepted' | 'routing' | 'completed' | 'failed' | 'cancelled';
@@ -123,6 +129,21 @@ export class ConversationRuntimeClient {
     const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId)));
     if (row.id !== turnId || row.conversation_id !== conversationId || !Number.isSafeInteger(row.revision) || Number(row.revision) < 1 || !Number.isSafeInteger(row.conversation_revision) || Number(row.conversation_revision) < 1 || !['accepted', 'routing', 'completed', 'failed', 'cancelled'].includes(String(row.status))) throw new DataError('validation', '当前会话轮次状态来源无效');
     return { id: turnId, conversationId, revision: Number(row.conversation_revision), turnRevision: Number(row.revision), status: row.status as RuntimeTurnStatus['status'] };
+  }
+  async sessionView(conversationId: string, turnId: string): Promise<SessionTurnView> {
+    const row = object(await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/session'));
+    if (row.is_session !== true) return { isSession: false, runStatus: 'running', items: [] };
+    const items = Array.isArray(row.items) ? row.items.map(decodeSessionItem) : [];
+    return { isSession: true, runStatus: row.run_status as SessionTurnView['runStatus'], errorCode: typeof row.error_code === 'string' ? row.error_code : undefined, items };
+  }
+  async sessionOffer(offerId: string): Promise<SessionOffer> {
+    const row = object(await this.transport.request('/conversation-action-offers/' + platformId(offerId)));
+    const request = object(row.request);
+    if (row.id !== offerId || typeof row.integrity_hash !== 'string' || !Number.isSafeInteger(row.conversation_revision)) throw new DataError('validation', '操作提议无效');
+    return { id: offerId, integrityHash: row.integrity_hash, conversationRevision: Number(row.conversation_revision), fields: object(request.fields), comment: typeof request.comment === 'string' ? request.comment : '' };
+  }
+  async cancelTurn(conversationId: string, turnId: string, turnRevision: number) {
+    await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/cancel', 'POST', { expected_revision: turnRevision });
   }
   actionSelection(choice: ConversationInteractionChoice, projectionIndex: number): OrdinaryInteraction {
     const projection = choice.projections[projectionIndex];
@@ -273,6 +294,19 @@ export class ConversationActionSubmission {
     return this.pending;
   }
   close(): void { this.active = false; }
+}
+
+function decodeSessionItem(value: unknown): SessionItem {
+  const row = object(value);
+  if (row.kind === 'text' && typeof row.text === 'string') return { kind: 'text', text: row.text };
+  if (row.kind === 'tool' && typeof row.tool_name === 'string' && (row.tool_kind === 'Query' || row.tool_kind === 'Action')) {
+    const status = ['ok', 'error', 'denied', 'pending'].includes(String(row.status)) ? row.status as 'ok' | 'error' | 'denied' | 'pending' : 'pending';
+    return { kind: 'tool', toolName: row.tool_name, toolKind: row.tool_kind, status, result: row.result ?? undefined,
+      errorCode: typeof row.error_code === 'string' ? row.error_code : undefined,
+      offerId: typeof row.offer_id === 'string' ? platformId(row.offer_id) : undefined,
+      offerState: row.offer_state === 'pending_confirmation' || row.offer_state === 'confirmed' ? row.offer_state : undefined };
+  }
+  throw new DataError('validation', '会话记录无效');
 }
 
 function readFields(value: unknown) {

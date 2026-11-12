@@ -1,0 +1,75 @@
+import { useEffect, useState } from 'react';
+import { userError } from '../data/user-display';
+import type { ConversationRuntimeClient, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
+import { Alert, Button, Card } from '../ui/components';
+
+const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
+const errorLabels: Record<string, string> = {
+  session_tool_input_invalid: '智能体给出的办理信息不符合要求，未生成提议',
+  session_tool_target_unavailable: '所选办理对象当前不可用，未生成提议',
+  action_offer_source_conflict: '业务状态已变化，未生成提议，请重新说明需求',
+  action_task_revision_conflict: '任务已被更新，未生成提议，请重新说明需求',
+  session_result_egress_unconfigured: '查询结果暂不允许发送给模型',
+};
+
+export const SESSION_FAILED = '本轮回复失败，不会自动重试模型调用';
+
+/** Ordered agent text, query result cards and pending-action cards of one DSH session turn. */
+export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed }: {
+  view: SessionTurnView; runtime: ConversationRuntimeClient; busy: boolean; canCancel: boolean;
+  onCancel(): void; onConfirmed(invocationId: string): void;
+}) {
+  return <div className="session-turn">
+    {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} />)}
+    {view.runStatus === 'running' && <Alert><p>智能体正在处理本轮…</p>{canCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>取消本轮</Button>}</Alert>}
+    {view.runStatus === 'cancelled' && <Alert tone="amber">本轮已取消；不撤销已提交的业务事实</Alert>}
+    {view.runStatus === 'failed' && <Alert tone="amber">{SESSION_FAILED}</Alert>}
+  </div>;
+}
+
+function SessionItemCard({ item, runtime, busy, onConfirmed }: { item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
+  if (item.kind === 'text') return <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
+  if (item.toolKind === 'Query') return <Card title="查询结果">
+    {item.status === 'ok' ? <QueryResult result={item.result} /> : <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '查询未完成：' + (item.errorCode ?? '等待结果')}</Alert>}
+  </Card>;
+  return <Card title="待确认的操作">
+    {item.offerId ? <OfferCard offerId={item.offerId} state={item.offerState} runtime={runtime} busy={busy} onConfirmed={onConfirmed} />
+      : item.status === 'error' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '未能生成操作提议：' + (item.errorCode ?? '')}</Alert>
+      : <p className="muted">正在生成待确认的操作…</p>}
+  </Card>;
+}
+
+function QueryResult({ result }: { result: unknown }) {
+  const data = (result && typeof result === 'object' ? result : {}) as { fields?: { id: string; label: string; value: unknown }[]; withheld?: string[] };
+  const rows = Array.isArray(data.fields) ? data.fields : [];
+  return <div>
+    {rows.length > 0 ? <dl>{rows.map(field => <div key={field.id}><dt>{field.label}</dt><dd>{field.value === null || field.value === undefined ? '—' : String(field.value)}</dd></div>)}</dl> : <pre>{JSON.stringify(result, null, 1)}</pre>}
+    {!!data.withheld?.length && <p className="muted">已屏蔽字段：{data.withheld.join('、')}</p>}
+  </div>;
+}
+
+function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: string; state?: 'pending_confirmation' | 'confirmed'; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
+  const [offer, setOffer] = useState<SessionOffer>();
+  const [error, setError] = useState('');
+  const [working, setWorking] = useState(false);
+  const [done, setDone] = useState(state === 'confirmed');
+  useEffect(() => {
+    let valid = true;
+    void runtime.sessionOffer(offerId).then(value => { if (valid) setOffer(value); }, reason => { if (valid) setError(messageOf(reason)); });
+    return () => { valid = false; };
+  }, [runtime, offerId]);
+  async function confirm() {
+    if (!offer || working || done) return; setWorking(true); setError('');
+    try {
+      const invocation = await runtime.confirm(offer.id, { offerHash: offer.integrityHash, expectedConversationRevision: offer.conversationRevision, idempotencyKey: 'confirm-' + offer.id + '-' + offer.integrityHash });
+      setDone(true); onConfirmed(invocation.id);
+    } catch (reason) { setError(messageOf(reason)); } finally { setWorking(false); }
+  }
+  return <div>
+    <p>智能体已生成待确认的操作，需你在此确认后才会执行。</p>
+    {offer && <dl>{Object.entries(offer.fields).map(([id, value]) => <div key={id}><dt>{id}</dt><dd>{value === null ? '—' : String(value)}</dd></div>)}</dl>}
+    {offer?.comment && <p>处理意见：{offer.comment}</p>}
+    {error && <Alert tone="red">{error}</Alert>}
+    <Button disabled={!offer || busy || working || done} onClick={() => void confirm()}>{done ? '已确认' : '确认办理'}</Button>
+  </div>;
+}

@@ -13,6 +13,7 @@ from agent_platform_api.agent.action_confirmation_domain import (
     TaskActionPreparation,
 )
 from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.agent.invocation_domain import SessionToolCall
 from agent_platform_api.business.version import snapshot_hash
 
 from .connection import platform_connection
@@ -34,6 +35,12 @@ class PostgresActionConfirmationRepository:
             {
                 "turn_id": str(offer.turn_id),
                 "response_hash": offer.response_hash,
+                "request": offer.request.model_dump(mode="json"),
+            }
+            if offer.tool_call_id is None
+            else {
+                "turn_id": str(offer.turn_id),
+                "tool_call_id": str(offer.tool_call_id),
                 "request": offer.request.model_dump(mode="json"),
             }
         )
@@ -86,6 +93,7 @@ class PostgresActionConfirmationRepository:
 
     def add_offer(self, offer: ActionOffer) -> None:
         offer = self._offer(offer.model_dump(mode="json"), offer.integrity_hash)
+        session = offer.tool_call_id is not None
         with platform_connection(self._dsn) as connection:
             if self.existing_offer(offer.conversation_id, offer.request.idempotency_key):
                 raise AgentError("action_offer_idempotency_conflict")
@@ -93,9 +101,13 @@ class PostgresActionConfirmationRepository:
                 row = connection.execute(
                     "INSERT INTO platform_agent.action_offers "
                     "(id,conversation_id,conversation_revision,turn_id,response_id,response_hash,"
-                    "owner_id,agent_version_id,agent_hash,publication_id,deployment_id,task_id,key,"
+                    + ("source_kind,tool_call_id," if session else "")
+                    + "owner_id,agent_version_id,agent_hash,publication_id,deployment_id,"
+                    "task_id,key,"
                     "integrity_hash,payload) "
-                    "SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,instance.deployment_id,task.id,%s,%s,%s "
+                    "SELECT %s,%s,%s,%s,%s,%s,"
+                    + ("%s,%s," if session else "")
+                    + "%s,%s,%s,%s,instance.deployment_id,task.id,%s,%s,%s "
                     "FROM platform_runtime.human_tasks task "
                     "JOIN platform_runtime.instances instance ON instance.id=task.instance_id "
                     "WHERE task.id=%s RETURNING id",
@@ -106,6 +118,7 @@ class PostgresActionConfirmationRepository:
                         offer.turn_id,
                         offer.response_id,
                         offer.response_hash,
+                        *(("agent_session", offer.tool_call_id) if session else ()),
                         offer.owner_id,
                         offer.agent_version_id,
                         offer.agent_hash,
@@ -123,8 +136,11 @@ class PostgresActionConfirmationRepository:
             connection.execute(
                 "INSERT INTO platform_agent.action_offers "
                 "(id,conversation_id,conversation_revision,turn_id,response_id,response_hash,"
-                "owner_id,agent_version_id,agent_hash,publication_id,deployment_id,key,"
-                "integrity_hash,payload) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                + ("source_kind,tool_call_id," if session else "")
+                + "owner_id,agent_version_id,agent_hash,publication_id,deployment_id,key,"
+                "integrity_hash,payload) VALUES (%s,%s,%s,%s,%s,%s,"
+                + ("%s,%s," if session else "")
+                + "%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     offer.id,
                     offer.conversation_id,
@@ -132,6 +148,7 @@ class PostgresActionConfirmationRepository:
                     offer.turn_id,
                     offer.response_id,
                     offer.response_hash,
+                    *(("agent_session", offer.tool_call_id) if session else ()),
                     offer.owner_id,
                     offer.agent_version_id,
                     offer.agent_hash,
@@ -143,6 +160,20 @@ class PostgresActionConfirmationRepository:
                 ),
             )
             self._event(offer, "conversation_action.offered", trace_id=offer.trace_id)
+
+    def session_tool_call(self, identifier: UUID) -> SessionToolCall | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT payload,integrity_hash FROM platform_conversation.session_tool_calls "
+                "WHERE id=%s",
+                (identifier,),
+            ).fetchone()
+        if row is None:
+            return None
+        call = SessionToolCall.model_validate(row[0])
+        if call.integrity_hash != row[1] or call.id != identifier:
+            raise AgentError("session_tool_call_integrity_conflict")
+        return call
 
     def get(self, identifier: UUID) -> ConfirmedActionInvocation:
         with platform_connection(self._dsn) as connection:

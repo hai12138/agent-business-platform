@@ -170,6 +170,69 @@ class PostgresAgentSessionRepository:
                 ),
             )
 
+    def view(self, turn_id: UUID) -> dict[str, Any] | None:
+        """Ordered read model of one session turn; None for a turn without a session run."""
+        with platform_connection(self._dsn) as connection:
+            run = connection.execute(
+                "SELECT r.id,e.status,e.error_code FROM platform_conversation.session_runs r "
+                "LEFT JOIN platform_conversation.session_run_endings e ON e.run_id=r.id "
+                "WHERE r.turn_id=%s",
+                (turn_id,),
+            ).fetchone()
+            if run is None:
+                return None
+            rows = connection.execute(
+                "SELECT m.seq,'text',m.text,NULL::text,NULL::text,NULL::text,NULL::text,"
+                "NULL::jsonb,NULL::text,NULL::uuid,NULL::text "
+                "FROM platform_conversation.session_messages m WHERE m.run_id=%s "
+                "UNION ALL SELECT c.seq,'tool',NULL,c.tool_name,c.kind,"
+                "c.payload->'capability'->>'capability_id',r.status,r.result,r.error_code,"
+                "r.offer_id,CASE WHEN o.id IS NULL THEN NULL WHEN k.id IS NULL "
+                "THEN 'pending_confirmation' ELSE 'confirmed' END "
+                "FROM platform_conversation.session_tool_calls c "
+                "LEFT JOIN platform_conversation.session_tool_results r ON r.tool_call_id=c.id "
+                "LEFT JOIN platform_agent.action_offers o ON o.id=r.offer_id "
+                "LEFT JOIN platform_agent.action_confirmations k ON k.offer_id=o.id "
+                "WHERE c.run_id=%s ORDER BY 1",
+                (run[0], run[0]),
+            ).fetchall()
+        items: list[dict[str, Any]] = []
+        for (
+            _seq,
+            kind,
+            text,
+            name,
+            tool_kind,
+            capability,
+            status,
+            result,
+            code,
+            offer,
+            state,
+        ) in rows:
+            if kind == "text":
+                items.append({"kind": "text", "text": text})
+                continue
+            items.append(
+                {
+                    "kind": "tool",
+                    "tool_name": name,
+                    "tool_kind": tool_kind,
+                    "capability_id": capability,
+                    "status": status or "pending",
+                    "result": result,
+                    "error_code": code,
+                    "offer_id": None if offer is None else str(offer),
+                    "offer_state": state,
+                }
+            )
+        return {
+            "is_session": True,
+            "run_status": run[1] or "running",
+            "error_code": run[2],
+            "items": items,
+        }
+
     def history(self, conversation_id: UUID, before: datetime) -> list[dict[str, Any]]:
         """Earlier turns of the conversation in order: user text, reply text or session records."""
         with platform_connection(self._dsn) as connection:

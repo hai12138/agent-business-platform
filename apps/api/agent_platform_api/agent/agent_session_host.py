@@ -7,7 +7,9 @@ them through callbacks owned by the trusted worker. Frames are single JSON lines
 import hashlib
 import json
 import queue
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -78,6 +80,26 @@ class AgentSessionHost:
         timeout_seconds: float = 900,
     ) -> dict[str, Any]:
         self.artifact.verify()
+        workdir = tempfile.mkdtemp(prefix="agent-session-")
+        try:
+            return self._run(
+                {**start, "index_path": str(Path(workdir) / "upload-index.json")},
+                on_http,
+                on_tool,
+                cancelled,
+                timeout_seconds,
+            )
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def _run(
+        self,
+        start: dict[str, Any],
+        on_http: Callable[[dict[str, Any]], dict[str, Any]],
+        on_tool: Callable[[dict[str, Any]], dict[str, Any]],
+        cancelled: Callable[[], bool],
+        timeout_seconds: float,
+    ) -> dict[str, Any]:
         process = subprocess.Popen(
             [
                 self.launcher,

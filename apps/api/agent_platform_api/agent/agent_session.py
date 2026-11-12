@@ -40,6 +40,9 @@ class SessionTool:
     parameters: dict[str, JsonValue]
     capability: CapabilityContext
     targeted: bool
+    kind: Literal["Query", "Action"] = "Query"
+    deployment_id: UUID | None = None
+    task_revisions: tuple[tuple[str, int], ...] = ()
 
 
 def _targets(runtime: tuple[RuntimeContext, ...], publication_id: UUID) -> list[str]:
@@ -59,13 +62,112 @@ def _targets(runtime: tuple[RuntimeContext, ...], publication_id: UUID) -> list[
     return sorted(set(found))
 
 
+_JSON_TYPE = {
+    "text": "string",
+    "choice": "string",
+    "date": "string",
+    "datetime": "string",
+    "file": "string",
+    "integer": "integer",
+    "decimal": "number",
+    "boolean": "boolean",
+}
+ACTION_TOOL_MESSAGE = "已生成待确认的操作，需用户在页面确认后才会执行。"
+
+
+def _field_properties(fields: Any) -> tuple[dict[str, JsonValue], list[JsonValue]]:
+    properties: dict[str, JsonValue] = {}
+    required: list[JsonValue] = []
+    for field in fields:
+        if field.readonly:
+            continue
+        properties[str(field.id)] = {
+            "type": _JSON_TYPE.get(field.field_type, "string"),
+            "description": str(field.label)[:200],
+        }
+        if field.required:
+            required.append(str(field.id))
+    return properties, required
+
+
+def _action_tool(
+    item: CapabilityContext, runtime: tuple[RuntimeContext, ...], number: int
+) -> SessionTool | None:
+    """Action tool from the projection the offer path will inspect (start or task)."""
+    matching: list[Any] = [
+        r.projection for r in runtime if r.publication_id == item.reference.publication_id
+    ]
+    start = next((p for p in matching if hasattr(p, "deployment")), None)
+    tasks = [p for p in matching if hasattr(p, "actions") and hasattr(p, "task")]
+    description = (
+        f"{item.name}：{item.description}"[:900] + "（只生成待用户确认的提议，不会直接执行）"
+    )
+    if start is not None:
+        properties, required = _field_properties(start.fields)
+        return SessionTool(
+            name=f"offer_{number}",
+            description=description,
+            parameters={
+                "type": "object",
+                "properties": {
+                    "fields": {
+                        "type": "object",
+                        "properties": properties,
+                        "required": required,
+                        "additionalProperties": False,
+                    }
+                },
+                "required": ["fields"],
+                "additionalProperties": False,
+            },
+            capability=item,
+            targeted=False,
+            kind="Action",
+            deployment_id=start.deployment.id,
+        )
+    if not tasks:
+        return None
+    properties, _required = _field_properties(tasks[0].fields)
+    for other in tasks[1:]:
+        properties |= _field_properties(other.fields)[0]
+    ids = sorted({str(p.task.id) for p in tasks})
+    users = sorted({str(u) for p in tasks for a in p.actions for u in a.eligible_target_ids})
+    parameters: dict[str, JsonValue] = {
+        "type": "object",
+        "properties": {
+            "target_id": {"type": "string", "enum": list(ids)},
+            "fields": {
+                "type": "object",
+                "properties": properties,
+                "additionalProperties": False,
+            },
+            "comment": {"type": "string", "maxLength": 500},
+            **({"target_user_id": {"type": "string", "enum": list(users)}} if users else {}),
+        },
+        "required": ["target_id"],
+        "additionalProperties": False,
+    }
+    return SessionTool(
+        name=f"offer_{number}",
+        description=description,
+        parameters=parameters,
+        capability=item,
+        targeted=True,
+        kind="Action",
+        task_revisions=tuple(sorted((str(p.task.id), int(p.task.revision)) for p in tasks)),
+    )
+
+
 def build_tools(context: LayeredContext) -> tuple[SessionTool, ...]:
-    """Query tools only (actions are registered in D2); targets come from current projections."""
+    """Query tools `query_*` and Action tools `offer_*` from current-authority projections."""
     capabilities = context.layers[2].items
     runtime = context.layers[3].items
     tools: list[SessionTool] = []
     for item in capabilities:
-        if item.kind != "Query":
+        if item.kind == "Action":
+            action = _action_tool(item, runtime, len(tools) + 1)
+            if action is not None:
+                tools.append(action)
             continue
         targets = _targets(runtime, item.reference.publication_id)
         targeted = bool(targets)
@@ -103,6 +205,31 @@ def host_tool_list(tools: tuple[SessionTool, ...]) -> list[dict[str, JsonValue]]
     ]
 
 
+def _check_action_input(tool: SessionTool, args: dict[str, Any]) -> None:
+    properties: Any = tool.parameters["properties"]
+    if set(args) - set(properties):
+        raise AgentError("session_tool_input_invalid")
+    fields = args.get("fields", {})
+    schema = properties["fields"]
+    if not isinstance(fields, dict) or set(fields) - set(schema["properties"]):
+        raise AgentError("session_tool_input_invalid")
+    kinds: dict[str, Any] = {"string": str, "integer": int, "number": (int, float), "boolean": bool}
+    for key, value in fields.items():
+        expected = kinds[schema["properties"][key]["type"]]
+        if value is not None and (
+            not isinstance(value, expected) or (expected is int and isinstance(value, bool))
+        ):
+            raise AgentError("session_tool_input_invalid")
+    if set(schema.get("required", ())) - set(fields):
+        raise AgentError("session_tool_input_invalid")
+    comment = args.get("comment", "")
+    if not isinstance(comment, str) or len(comment) > 500 or "\x00" in comment:
+        raise AgentError("session_tool_input_invalid")
+    user = args.get("target_user_id")
+    if user is not None and user not in properties.get("target_user_id", {}).get("enum", ()):
+        raise AgentError("session_tool_target_unavailable")
+
+
 def resolve_tool(
     tools: tuple[SessionTool, ...], name: str, args: object
 ) -> tuple[SessionTool, UUID | None]:
@@ -112,6 +239,8 @@ def resolve_tool(
         raise AgentError("session_tool_not_registered")
     if len(json.dumps(args, ensure_ascii=False).encode()) > MAX_TOOL_INPUT_BYTES:
         raise AgentError("session_tool_input_too_large")
+    if tool.kind == "Action":
+        _check_action_input(tool, args)
     allowed = set(tool.parameters["properties"])  # type: ignore[arg-type]
     if set(args) - allowed or (tool.targeted and "target_id" not in args):
         raise AgentError("session_tool_input_invalid")

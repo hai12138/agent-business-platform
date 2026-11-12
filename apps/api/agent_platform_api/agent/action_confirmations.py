@@ -30,6 +30,7 @@ from .action_projection import BusinessActionProjection
 from .conversation_domain import Conversation
 from .domain import AssembledCapability
 from .errors import AgentError
+from .invocation_domain import SessionToolCall
 from .routing import ConversationRouting
 from .routing_domain import AssistantResponse
 
@@ -61,6 +62,8 @@ class ConversationActions:
             conversation, response, reference, projection_hash = self._selection(
                 conversation_id, turn_id, request, subject, trace_id
             )
+            if response is None:
+                raise AgentError("action_selection_invalid")
             request_hash = snapshot_hash(
                 {
                     "turn_id": str(turn_id),
@@ -81,6 +84,59 @@ class ConversationActions:
                 turn_id=turn_id,
                 response_id=response.id,
                 response_hash=response.integrity_hash,
+                owner_id=subject.id,
+                agent_version_id=conversation.agent_version_id,
+                agent_hash=conversation.agent_hash,
+                capability=reference,
+                request=request,
+                request_hash=request_hash,
+                projection_hash=projection_hash,
+                trace_id=trace_id,
+                created_at=datetime.now(UTC),
+                integrity_hash="0" * 64,
+            )
+            offer = offer.model_copy(
+                update={"integrity_hash": snapshot_hash(offer.model_dump(mode="json"))}
+            )
+            self.repository.add_offer(offer)
+            return offer
+
+    def prepare_session(
+        self,
+        call: SessionToolCall,
+        request: ActionPreparation,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> ActionOffer:
+        """Offer sourced from a stored DSH Action tool call of a completed session turn."""
+        request = TypeAdapter(ActionPreparation).validate_python(request.model_dump(mode="json"))
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            conversation, _, reference, projection_hash = self._selection(
+                call.conversation_id, call.turn_id, request, subject, trace_id, call=call
+            )
+            request_hash = snapshot_hash(
+                {
+                    "turn_id": str(call.turn_id),
+                    "tool_call_id": str(call.id),
+                    "request": request.model_dump(mode="json"),
+                }
+            )
+            previous = self.repository.existing_offer(call.conversation_id, request.idempotency_key)
+            if previous is not None:
+                if previous.request_hash != request_hash:
+                    raise AgentError("action_offer_idempotency_conflict")
+                self._current(previous, subject, trace_id)
+                return previous
+            offer = ActionOffer(
+                id=uuid4(),
+                conversation_id=conversation.id,
+                conversation_revision=conversation.revision,
+                turn_id=call.turn_id,
+                tool_call_id=call.id,
                 owner_id=subject.id,
                 agent_version_id=conversation.agent_version_id,
                 agent_hash=conversation.agent_hash,
@@ -193,14 +249,22 @@ class ConversationActions:
     def _current(self, offer: ActionOffer, subject: Subject, trace_id: UUID) -> None:
         if subject.kind is not SubjectKind.HUMAN or subject.id != offer.owner_id:
             raise AccessDeniedError()
+        call = (
+            self.repository.session_tool_call(offer.tool_call_id)
+            if offer.tool_call_id is not None
+            else None
+        )
+        if offer.tool_call_id is not None and call is None:
+            raise AgentError("action_offer_source_conflict")
         conversation, response, reference, projection_hash = self._selection(
-            offer.conversation_id, offer.turn_id, offer.request, subject, trace_id
+            offer.conversation_id, offer.turn_id, offer.request, subject, trace_id, call=call
         )
         if (
             conversation.agent_version_id != offer.agent_version_id
             or conversation.agent_hash != offer.agent_hash
             or conversation.revision != offer.conversation_revision
-            or (response.id, response.integrity_hash) != (offer.response_id, offer.response_hash)
+            or (response.id if response else None, response.integrity_hash if response else None)
+            != (offer.response_id, offer.response_hash)
             or reference != offer.capability
             or projection_hash != offer.projection_hash
         ):
@@ -213,7 +277,8 @@ class ConversationActions:
         request: ActionPreparation,
         subject: Subject,
         trace_id: UUID,
-    ) -> tuple[Conversation, AssistantResponse, AssembledCapability, str]:
+        call: SessionToolCall | None = None,
+    ) -> tuple[Conversation, AssistantResponse | None, AssembledCapability, str]:
         conversation = self.routing.turns.conversations.get(
             conversation_id, subject=subject, trace_id=trace_id
         )
@@ -221,19 +286,37 @@ class ConversationActions:
             raise AgentError("conversation_not_active")
         if conversation.revision != request.expected_conversation_revision:
             raise AgentError("conversation_revision_conflict")
-        response = self.routing.get(conversation_id, turn_id, subject=subject, trace_id=trace_id)
-        if response.decision.outcome not in ("single_match", "ambiguous"):
-            raise AgentError("action_selection_required")
-        reference = next(
-            (
-                item.reference
-                for item in response.decision.choices
-                if item.kind == "Action" and item.reference.publication_id == request.publication_id
-            ),
-            None,
-        )
-        if reference is None or not response.decision.requires_confirmation:
-            raise AgentError("action_selection_invalid")
+        response: AssistantResponse | None = None
+        reference: AssembledCapability | None
+        if call is not None:
+            stored = self.repository.session_tool_call(call.id)
+            if (
+                stored != call
+                or call.kind != "Action"
+                or call.owner_id != subject.id
+                or (call.conversation_id, call.turn_id) != (conversation_id, turn_id)
+                or call.capability.publication_id != request.publication_id
+            ):
+                raise AgentError("action_selection_invalid")
+            reference = call.capability
+        else:
+            response = self.routing.get(
+                conversation_id, turn_id, subject=subject, trace_id=trace_id
+            )
+            if response.decision.outcome not in ("single_match", "ambiguous"):
+                raise AgentError("action_selection_required")
+            reference = next(
+                (
+                    item.reference
+                    for item in response.decision.choices
+                    if item.kind == "Action"
+                    and item.reference.publication_id == request.publication_id
+                ),
+                None,
+            )
+            if reference is None or not response.decision.requires_confirmation:
+                raise AgentError("action_selection_invalid")
+        assert reference is not None
         projection = self.projections.inspect(
             request.publication_id, request.target, subject=subject, trace_id=trace_id
         )
