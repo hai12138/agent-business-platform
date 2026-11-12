@@ -1,0 +1,379 @@
+"""Trusted worker for DSH-hosted agent turns (default off; enabled per conversation id).
+
+One session run per turn. Every model step is one admitted provider call; every tool call is a
+stored platform record whose Query runs through the existing invocation service as the
+conversation owner. Nothing from DSH is authority: tools are re-resolved against the turn's own
+list and re-authorized live.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Protocol
+from uuid import UUID, uuid4
+
+from pydantic import JsonValue
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.business.domain import ResourceReference
+from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.events.context import event_context
+from agent_platform_api.persistence.agent_session_repository import PostgresAgentSessionRepository
+from agent_platform_api.persistence.connection import require_standalone_dispatch
+from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
+
+from .agent_session import (
+    ResultFilter,
+    SessionTool,
+    TranscriptRecord,
+    build_tools,
+    filter_result,
+    host_tool_list,
+    neutral_transcript,
+    resolve_tool,
+    tools_hash,
+)
+from .agent_session_host import AgentSessionHost
+from .context import LayeredContext
+from .errors import AgentError
+from .invocation_domain import (
+    QueryInvocationRequest,
+    SessionToolCall,
+    TargetedQueryInvocationRequest,
+)
+from .invocations import AgentInvocationService
+from .routing import ConversationRouting
+
+SYSTEM_PREFIX = (
+    "你是业务助手。信息不足时先用一句话追问；需要业务数据时调用提供的工具，"
+    "不得编造数据，也不得声称已办理。以下是该智能体的指令：\n"
+)
+
+
+@dataclass(frozen=True)
+class SessionModel:
+    name: str
+    max_tokens: int
+    evidence_hash: str
+
+
+class StepExecutor(Protocol):
+    def __call__(
+        self,
+        step_id: UUID,
+        payload: dict[str, JsonValue],
+        tools: tuple[dict[str, JsonValue], ...],
+        *,
+        subject: Subject,
+        owner: UUID,
+        trace: UUID,
+        policy: ResourceReference,
+        cancelled: Callable[[], bool],
+    ) -> bytes: ...
+
+
+class QueryDispatcher(Protocol):
+    def dispatch(self, invocation_id: UUID) -> object: ...
+
+
+def next_seq(state: dict[str, Any]) -> int:
+    state["seq"] += 1
+    return int(state["seq"])
+
+
+class DshAgentSessionWorker:
+    def __init__(
+        self,
+        *,
+        enabled: frozenset[UUID],
+        routing: ConversationRouting,
+        repository: PostgresAgentSessionRepository,
+        host: AgentSessionHost,
+        steps: StepExecutor,
+        invocations: AgentInvocationService,
+        dispatcher: QueryDispatcher,
+        model: Callable[[LayeredContext], SessionModel],
+        entry: Callable[[UUID], tuple[UUID, int, str]],
+        egress: ResultFilter | None,
+        cancelled: Callable[[UUID], bool] = lambda _turn: False,
+        index_path: str = "/tmp/agent-session-index.json",
+    ) -> None:
+        self.enabled, self.routing, self.repository = enabled, routing, repository
+        self.host, self.steps, self.invocations, self.dispatcher = (
+            host,
+            steps,
+            invocations,
+            dispatcher,
+        )
+        self.model, self.entry, self.egress = model, entry, egress
+        self.cancelled, self.index_path = cancelled, index_path
+
+    def run(self, turn_id: UUID) -> None:
+        require_standalone_dispatch()
+        turns = self.routing.turns
+        with self.routing.repository.transaction():
+            accepted = turns.repository.get(turn_id)
+            if accepted.conversation_id not in self.enabled:
+                raise AgentError("agent_session_not_enabled")
+            if accepted.status != "accepted" or self.routing.repository.claim_for_turn(turn_id):
+                raise AgentError("agent_session_turn_unavailable")
+            subject = Subject(accepted.owner_id, SubjectKind.HUMAN)
+            conversation = turns.conversations.get(
+                accepted.conversation_id, subject=subject, trace_id=accepted.trace_id
+            )
+            if conversation.revision != accepted.conversation_revision:
+                raise AgentError("conversation_revision_conflict")
+            message = turns.repository.message(accepted.message_id)
+            context = self.routing.router.prepare(
+                conversation.id, message.text, subject=subject, trace_id=accepted.trace_id
+            )
+            if context.layers[6].items:
+                raise AgentError("agent_knowledge_policy_unresolved")
+            tools = build_tools(context)
+            model = self.model(context)
+            configuration_id, revision, digest = self.entry(conversation.id)
+            now = datetime.now(UTC)
+            run_id = uuid4()
+            routing_turn = accepted.model_copy(
+                update={"status": "routing", "revision": 2, "updated_at": now}
+            )
+            turns.repository.save(routing_turn, accepted.revision)
+            self.repository.add_run(
+                {
+                    "id": str(run_id),
+                    "turn_id": str(turn_id),
+                    "conversation_id": str(conversation.id),
+                    "owner_id": str(subject.id),
+                    "agent_version_id": str(accepted.agent_version_id),
+                    "agent_hash": accepted.agent_hash,
+                    "configuration_id": str(configuration_id),
+                    "configuration_revision": revision,
+                    "configuration_digest": digest,
+                    "model_evidence_hash": model.evidence_hash,
+                    "tools_hash": tools_hash(tools),
+                    "trace_id": str(accepted.trace_id),
+                    "created_at": now.isoformat(),
+                }
+            )
+            history = self.repository.history(conversation.id, accepted.created_at)
+        schemas = tuple(tool_schema(t.name, t.description, t.parameters) for t in tools)
+        state: dict[str, Any] = {"step": 0, "calls": 0, "seq": 0, "texts": []}
+        status, error = "completed", None
+        try:
+            self._drive(
+                turn_id,
+                run_id,
+                subject,
+                accepted.trace_id,
+                conversation.id,
+                context,
+                tools,
+                schemas,
+                model,
+                history,
+                message.text,
+                state,
+            )
+        except AgentError as failure:
+            status, error = (
+                ("cancelled", None)
+                if str(failure) == "turn_cancelled"
+                else ("failed", str(failure))
+            )
+        except Exception:  # noqa: BLE001 -- finite code only; details stay out of the record
+            status, error = "failed", "agent_session_failed"
+        self._finish(
+            turn_id, run_id, subject, accepted.trace_id, status, error, bool(state["texts"])
+        )
+
+    def _drive(
+        self,
+        turn_id: UUID,
+        run_id: UUID,
+        subject: Subject,
+        trace: UUID,
+        conversation_id: UUID,
+        context: LayeredContext,
+        tools: tuple[SessionTool, ...],
+        schemas: tuple[dict[str, JsonValue], ...],
+        model: SessionModel,
+        history: list[dict[str, Any]],
+        text: str,
+        state: dict[str, Any],
+    ) -> None:
+        policy = context.layers[1].model_policy
+        if policy is None:
+            raise AgentError("agent_session_unconfigured")
+        state["policy"] = policy
+        records = [TranscriptRecord(**item) for item in history]
+        start = {
+            "session_id": str(run_id),
+            "model": model.name,
+            "max_tokens": model.max_tokens,
+            "system": SYSTEM_PREFIX + context.layers[1].instruction,
+            "tools": host_tool_list(tools),
+            "seed": [],
+            "transcript": neutral_transcript(records),
+            "text": text,
+            "index_path": self.index_path,
+        }
+
+        def cancelled() -> bool:
+            return self.cancelled(turn_id)
+
+        def on_http(frame: dict[str, Any]) -> dict[str, Any]:
+            if cancelled():
+                raise AgentError("turn_cancelled")
+            state["step"] += 1
+            step_id = uuid4()
+            with event_context(actor_id=subject.id, actor_kind="human", trace_id=trace):
+                self.repository.add_step(
+                    {
+                        "id": str(step_id),
+                        "run_id": str(run_id),
+                        "step_index": state["step"],
+                        "created_at": datetime.now(UTC).isoformat(),
+                    }
+                )
+                payload = {"url": frame["url"], "method": "POST", "body": frame["body"]}
+                raw = self.steps(
+                    step_id,
+                    payload,
+                    schemas,
+                    subject=subject,
+                    owner=subject.id,
+                    trace=trace,
+                    policy=policy,
+                    cancelled=cancelled,
+                )
+            _in, _out, answer, _calls = parse_sse(raw)
+            if answer.strip():
+                state["texts"].append(answer)
+                self.repository.add_message(
+                    {
+                        "id": str(uuid4()),
+                        "run_id": str(run_id),
+                        "step_index": state["step"],
+                        "seq": next_seq(state),
+                        "text": answer[:16000],
+                        "created_at": datetime.now(UTC).isoformat(),
+                    }
+                )
+            return {"status": 200, "streaming": False, "chunks": [raw.decode("utf-8")]}
+
+        def on_tool(frame: dict[str, Any]) -> dict[str, Any]:
+            try:
+                return self._tool(
+                    frame, run_id, turn_id, conversation_id, subject, trace, tools, state
+                )
+            except AgentError as failure:
+                if str(failure) == "turn_cancelled":
+                    raise
+                return {"error": str(failure)}
+
+        outcome = self.host.run_turn(start, on_http=on_http, on_tool=on_tool, cancelled=cancelled)
+        if outcome["end"].get("aborted") or cancelled():
+            raise AgentError("turn_cancelled")
+
+    def _tool(
+        self,
+        frame: dict[str, Any],
+        run_id: UUID,
+        turn_id: UUID,
+        conversation_id: UUID,
+        subject: Subject,
+        trace: UUID,
+        tools: tuple[SessionTool, ...],
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        tool, target = resolve_tool(tools, frame["name"], frame["args"])
+        state["calls"] += 1
+        state["seq"] += 1
+        now = datetime.now(UTC)
+        call = SessionToolCall(
+            id=uuid4(),
+            run_id=run_id,
+            turn_id=turn_id,
+            conversation_id=conversation_id,
+            owner_id=subject.id,
+            call_index=state["calls"],
+            seq=state["seq"],
+            dsh_call_id=str(frame["id"]),
+            tool_name=tool.name,
+            capability=tool.capability.reference,
+            kind="Query",
+            target_id=target,
+            input=dict(frame["args"]),
+            created_at=now,
+            integrity_hash="0" * 64,
+        )
+        call = call.model_copy(
+            update={"integrity_hash": snapshot_hash(call.model_dump(mode="json"))}
+        )
+        self.repository.add_tool_call(call)
+        request: QueryInvocationRequest = (
+            TargetedQueryInvocationRequest(
+                publication_id=call.capability.publication_id,
+                target_id=target,
+                idempotency_key=f"session:{call.id}",
+            )
+            if target is not None
+            else QueryInvocationRequest(
+                publication_id=call.capability.publication_id, idempotency_key=f"session:{call.id}"
+            )
+        )
+        result: dict[str, Any] = {
+            "tool_call_id": str(call.id),
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        try:
+            invocation = self.invocations.prepare_session_query(
+                conversation_id, call, request, subject=subject, trace_id=trace
+            )
+            self.dispatcher.dispatch(invocation.id)
+            receipt = self.invocations.receipt(invocation.id, subject=subject, trace_id=trace)
+            data = receipt.result.model_dump(mode="json")["data"]
+            filtered = filter_result(data, tool, state["policy"], self.egress)
+            result |= {"status": "ok", "result": filtered, "invocation_id": str(invocation.id)}
+        except AgentError as failure:
+            result |= {"status": "error", "error_code": str(failure)[:120]}
+        except Exception:  # noqa: BLE001 -- finite code only
+            result |= {"status": "error", "error_code": "session_tool_failed"}
+        self.repository.add_tool_result(result)
+        if result["status"] != "ok":
+            return {"error": result["error_code"]}
+        return {"result": result["result"]}
+
+    def _finish(
+        self,
+        turn_id: UUID,
+        run_id: UUID,
+        subject: Subject,
+        trace: UUID,
+        status: str,
+        error: str | None,
+        had_text: bool,
+    ) -> None:
+        turns = self.routing.turns
+        final = status if status != "completed" or had_text else "failed"
+        error = error if final == status else "agent_session_empty"
+        with (
+            event_context(actor_id=subject.id, actor_kind="human", trace_id=trace),
+            self.routing.repository.transaction(),
+        ):
+            current = turns.repository.get(turn_id)
+            if current.status != "routing":
+                return
+            now = datetime.now(UTC)
+            turns.repository.save(
+                current.model_copy(update={"status": final, "revision": 3, "updated_at": now}),
+                current.revision,
+            )
+            self.repository.add_ending(
+                {
+                    "run_id": str(run_id),
+                    "status": final,
+                    "error_code": error,
+                    "created_at": now.isoformat(),
+                }
+            )

@@ -1,0 +1,505 @@
+"""DSH agent-session pure parts: tools, transcript, frames, step validator, SSE usage, host."""
+
+import json
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+
+from agent_platform_api.agent.agent_session import (
+    TranscriptRecord,
+    build_tools,
+    filter_result,
+    host_frame,
+    host_tool_list,
+    neutral_transcript,
+    resolve_tool,
+    tools_hash,
+)
+from agent_platform_api.agent.agent_session_host import AgentSessionArtifact, AgentSessionHost
+from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.provider_boundary import ProviderBoundaryError
+from agent_platform_api.provider_execution.dsh_session import (
+    parse_sse,
+    step_validator,
+    tool_schema,
+)
+
+SPIKE = Path(__file__).resolve().parents[3] / "services/dsh-gateway/agent-session-spike"
+
+
+def capability(kind: str, name: str = "办理") -> Any:
+    return SimpleNamespace(
+        kind=kind, name=name, description="d", reference=SimpleNamespace(publication_id=uuid4())
+    )
+
+
+def context(items: list[Any], runtime: list[Any]) -> Any:
+    layers = [
+        None,
+        None,
+        SimpleNamespace(items=tuple(items)),
+        SimpleNamespace(items=tuple(runtime)),
+    ]
+    return SimpleNamespace(layers=layers)
+
+
+def test_tools_are_generated_for_queries_only_with_target_enum_from_projection() -> None:
+    query, action, targeted = capability("Query"), capability("Action"), capability("Query")
+    instance = uuid4()
+    runtime = [
+        SimpleNamespace(
+            publication_id=targeted.reference.publication_id,
+            projection=SimpleNamespace(task=SimpleNamespace(id=instance)),
+        )
+    ]
+    tools = build_tools(context([query, action, targeted], runtime))
+    assert [t.name for t in tools] == ["query_1", "query_2"]
+    assert tools[0].parameters["properties"] == {} and not tools[0].targeted
+    assert tools[1].parameters["properties"]["target_id"]["enum"] == [str(instance)]  # type: ignore[index]
+    assert tools_hash(tools) == tools_hash(tools)
+    assert host_tool_list(tools)[1]["name"] == "query_2"
+    assert resolve_tool(tools, "query_2", {"target_id": str(instance)})[1] == instance
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("query_9", {}),
+        ("query_1", {"x": 1}),
+        ("query_1", []),
+        ("query_2", {}),
+        ("query_2", {"target_id": str(uuid4())}),
+    ],
+)
+def test_tool_not_in_the_turn_list_or_with_foreign_input_is_rejected(
+    name: str, args: object
+) -> None:
+    targeted = capability("Query")
+    runtime = [
+        SimpleNamespace(
+            publication_id=targeted.reference.publication_id,
+            projection=SimpleNamespace(task=SimpleNamespace(id=uuid4())),
+        )
+    ]
+    tools = build_tools(context([capability("Query"), targeted], runtime))
+    with pytest.raises(AgentError):
+        resolve_tool(tools, name, args)
+
+
+def test_transcript_keeps_newest_fifty_and_starts_at_a_user_entry() -> None:
+    records = [TranscriptRecord("user", f"u{i}") for i in range(30)]
+    records += [TranscriptRecord("assistant", f"a{i}") for i in range(30)]
+    items = neutral_transcript(records)
+    assert len(items) <= 50 and items[0]["role"] == "user"
+    tool = [
+        TranscriptRecord("user", "q"),
+        TranscriptRecord("tool_call", call_id="c", name="query_1", payload={}),
+        TranscriptRecord("tool_result", call_id="c", payload={"ok": 1}),
+        TranscriptRecord("assistant", "done"),
+    ]
+    assert [i["role"] for i in neutral_transcript(tool)] == [
+        "user",
+        "tool_call",
+        "tool_result",
+        "assistant",
+    ]
+
+
+def test_frames_are_closed_and_results_need_an_egress_filter() -> None:
+    assert host_frame('{"type":"http_request","id":"h1"}')["id"] == "h1"
+    with pytest.raises(AgentError):
+        host_frame('{"type":"shell"}')
+    tool = build_tools(context([capability("Query")], []))[0]
+    with pytest.raises(AgentError):
+        filter_result({"a": 1}, tool, object(), None)
+    assert filter_result(
+        {"a": 1, "b": 2}, tool, object(), lambda data, _t, _p: {"a": data["a"]}
+    ) == {"a": 1}  # type: ignore[index]
+    with pytest.raises(AgentError):
+        filter_result({}, tool, object(), lambda _d, _t, _p: "x" * 70000)
+
+
+def admission(max_tokens: int = 1024) -> Any:
+    options = SimpleNamespace(model="deepseek-chat", max_tokens=max_tokens)
+    config = SimpleNamespace(
+        deepseek=options,
+        endpoint="https://api.deepseek.com/chat/completions",
+        max_input_bytes=1048576,
+    )
+    return SimpleNamespace(configuration=config, model_name="deepseek-chat")
+
+
+def payload(**changes: Any) -> dict[str, Any]:
+    tools = [tool_schema("query_1", "d", {"type": "object", "properties": {}})]
+    body: dict[str, Any] = {
+        "model": "deepseek-chat",
+        "messages": [
+            {"role": "system", "content": "s"},
+            {"role": "user", "content": "u"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "c",
+                        "type": "function",
+                        "function": {"name": "query_1", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "tool", "tool_call_id": "c", "content": "{}"},
+        ],
+        "stream": True,
+        "stream_options": {"include_usage": True},
+        "thinking": {"type": "disabled"},
+        "max_tokens": 512,
+        "tools": tools,
+    }
+    body.update(changes)
+    return {
+        "url": "https://api.deepseek.com/chat/completions",
+        "method": "POST",
+        "body": json.dumps(body),
+    }
+
+
+def test_step_validator_accepts_exact_tools_and_rejects_everything_else() -> None:
+    tools = (tool_schema("query_1", "d", {"type": "object", "properties": {}}),)
+    validate = step_validator(tools)
+    assert validate(admission(), payload())
+    bad: list[dict[str, Any]] = [
+        payload(tools=[]),
+        payload(tools=[*tools, tool_schema("shell", "x", {})]),
+        payload(response_format={"type": "json_object"}),
+        payload(max_tokens=4096),
+        payload(model="other"),
+        payload(stream=False),
+        payload(thinking={"type": "enabled"}),
+        payload(messages=[{"role": "developer", "content": "x"}]),
+    ]
+    for item in bad:
+        with pytest.raises(ProviderBoundaryError):
+            validate(admission(), item)
+
+
+def sse(*events: dict[str, Any]) -> bytes:
+    return (
+        "".join("data: " + json.dumps(e) + "\n\n" for e in events) + "data: [DONE]\n\n"
+    ).encode()
+
+
+def test_usage_comes_only_from_the_provider_usage_chunk() -> None:
+    call = {"index": 0, "id": "c1", "function": {"name": "query_1", "arguments": "{}"}}
+    raw = sse(
+        {"choices": [{"delta": {"content": "hi", "tool_calls": [call]}}]},
+        {"choices": [], "usage": {"prompt_tokens": 11, "completion_tokens": 3}},
+    )
+    assert parse_sse(raw) == (11, 3, "hi", [{"id": "c1", "name": "query_1", "arguments": "{}"}])
+    with pytest.raises(ProviderBoundaryError) as error:
+        parse_sse(sse({"choices": [{"delta": {"content": "x"}}]}))
+    assert error.value.outcome_unknown
+
+
+ARTIFACT = os.environ.get("AGENT_SESSION_ARTIFACT")
+
+
+def chunked(text: str) -> dict[str, Any]:
+    events = [
+        {
+            "choices": [
+                {"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": None}
+            ]
+        },
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        {"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24}},
+    ]
+    return {"status": 200, "chunks": [sse(*events).decode()]}
+
+
+@pytest.mark.skipif(
+    not ARTIFACT or sys.platform != "darwin", reason="built artifact manifest required"
+)
+def test_host_runs_two_turns_with_neutral_history_and_one_http_callback_per_step() -> None:
+    host = AgentSessionHost(AgentSessionArtifact.from_manifest(Path(ARTIFACT or "")))
+    steps: list[dict[str, Any]] = []
+    tool_calls: list[Any] = []
+    tools = [
+        {"name": "query_1", "description": "d", "parameters": {"type": "object", "properties": {}}}
+    ]
+
+    def start(text: str, transcript: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "session_id": "s",
+            "model": "deepseek-chat",
+            "system": "sys",
+            "tools": tools,
+            "seed": [],
+            "transcript": transcript,
+            "text": text,
+            "index_path": "/tmp/agent-session-index.json",
+        }
+
+    def http(frame: dict[str, Any]) -> dict[str, Any]:
+        steps.append(json.loads(frame["body"]))
+        return chunked("请问要认领哪一步？") if len(steps) == 1 else chunked("好的")
+
+    first = host.run_turn(
+        start("我来处理初试这一步", []),
+        on_http=http,
+        on_tool=lambda f: {"result": {}},
+        cancelled=lambda: False,
+    )
+    assert first["steps"] == 1 and first["end"]["type"] == "turn_end"
+    history = [
+        {"role": "user", "text": "我来处理初试这一步"},
+        {"role": "assistant", "text": "请问要认领哪一步？"},
+    ]
+    second = host.run_turn(
+        start("认领", history),
+        on_http=http,
+        on_tool=lambda f: tool_calls.append(f) or {"result": {}},
+        cancelled=lambda: False,
+    )
+    roles = [m["role"] for m in steps[1]["messages"]]
+    assert second["steps"] == 1 and roles == ["system", "user", "assistant", "user"]
+    assert not tool_calls
+
+
+# ---- worker with fakes ----
+
+from contextlib import contextmanager  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
+
+from agent_platform_api.agent.agent_session_worker import (  # noqa: E402
+    DshAgentSessionWorker,
+    SessionModel,
+)
+from agent_platform_api.agent.turn_domain import ConversationTurn  # noqa: E402
+from agent_platform_api.provider_execution.dsh_session import DshSessionStepTransport  # noqa: E402
+
+
+class FakeTurns:
+    def __init__(self, turn: ConversationTurn) -> None:
+        self.turn = turn
+        self.saved: list[str] = []
+        self.repository = self
+        self.conversations = SimpleNamespace(
+            get=lambda *_a, **_k: SimpleNamespace(id=turn.conversation_id, revision=1)
+        )
+
+    def get(self, _id: object) -> ConversationTurn:
+        return self.turn
+
+    def message(self, _id: object) -> Any:
+        return SimpleNamespace(text="认领")
+
+    def save(self, turn: ConversationTurn, _expected: int) -> None:
+        self.turn = turn
+        self.saved.append(turn.status)
+
+
+class FakeRecords:
+    def __init__(self) -> None:
+        self.rows: dict[str, list[Any]] = {}
+
+    def __getattr__(self, name: str) -> Any:
+        if not name.startswith("add_") and name != "history":
+            raise AttributeError(name)
+
+        def record(*args: Any) -> Any:
+            self.rows.setdefault(name, []).append(args[0] if args else None)
+            return [] if name == "history" else None
+
+        return record
+
+    @contextmanager
+    def transaction(self) -> Any:
+        yield
+
+    def claim_for_turn(self, _turn: object) -> None:
+        return None
+
+
+def make_worker(
+    host: Any, steps: Any, invocations: Any, enabled: bool = True
+) -> tuple[Any, FakeTurns, FakeRecords]:
+    now = datetime.now(UTC)
+    turn = ConversationTurn(
+        id=uuid4(),
+        conversation_id=uuid4(),
+        conversation_revision=1,
+        owner_id=uuid4(),
+        agent_version_id=uuid4(),
+        agent_hash="a" * 64,
+        message_id=uuid4(),
+        idempotency_key="k",
+        input_hash="b" * 64,
+        status="accepted",
+        revision=1,
+        trace_id=uuid4(),
+        created_at=now,
+        updated_at=now,
+    )
+    turns, records = FakeTurns(turn), FakeRecords()
+    query = capability("Query")
+    layers = [
+        None,
+        SimpleNamespace(instruction="指令", model_policy=object()),
+        SimpleNamespace(items=(query,)),
+        SimpleNamespace(items=()),
+        None,
+        None,
+        SimpleNamespace(items=()),
+    ]
+    routing = SimpleNamespace(
+        turns=turns,
+        repository=records,
+        router=SimpleNamespace(prepare=lambda *_a, **_k: SimpleNamespace(layers=layers)),
+    )
+    worker = DshAgentSessionWorker(
+        enabled=frozenset({turn.conversation_id}) if enabled else frozenset(),
+        routing=routing,
+        repository=records,
+        host=host,
+        steps=steps,
+        invocations=invocations,
+        dispatcher=SimpleNamespace(dispatch=lambda _i: None),
+        model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
+        entry=lambda _c: (uuid4(), 1, "d" * 64),
+        egress=lambda data, _t, _p: data,
+    )
+    return worker, turns, records
+
+
+class ScriptedHost:
+    def __init__(self, frames: list[dict[str, Any]], aborted: bool = False) -> None:
+        self.frames, self.aborted = frames, aborted
+        self.start: dict[str, Any] = {}
+
+    def run_turn(
+        self, start: dict[str, Any], *, on_http: Any, on_tool: Any, cancelled: Any
+    ) -> dict[str, Any]:
+        self.start = start
+        for frame in self.frames:
+            (on_http if frame["type"] == "http_request" else on_tool)(frame)
+        return {"end": {"aborted": self.aborted}, "steps": 1}
+
+
+def reply(text: str) -> bytes:
+    return sse(
+        {"choices": [{"delta": {"content": text}}]},
+        {"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 2}},
+    )
+
+
+def test_worker_records_steps_messages_and_completes_the_turn() -> None:
+    seen: list[UUID] = []
+
+    def steps(step_id: Any, payload: Any, schemas: Any, **_k: Any) -> bytes:
+        seen.append(step_id)
+        return reply("请问要认领哪一步？")
+
+    host = ScriptedHost([{"type": "http_request", "id": "h1", "url": "u", "body": "{}"}])
+    worker, turns, records = make_worker(host, steps, SimpleNamespace())
+    worker.run(turns.turn.id)
+    assert turns.saved == ["routing", "completed"] and len(seen) == 1
+    assert [row["step_index"] for row in records.rows["add_step"]] == [1]
+    assert records.rows["add_ending"][0]["status"] == "completed"
+    assert host.start["tools"][0]["name"] == "query_1" and "指令" in host.start["system"]
+
+
+def test_worker_rejects_unregistered_tool_and_disabled_conversation_and_records_cancel() -> None:
+    host = ScriptedHost([{"type": "tool_request", "id": "t1", "name": "shell", "args": {}}])
+    worker, turns, records = make_worker(host, lambda *_a, **_k: reply("x"), SimpleNamespace())
+    worker.run(turns.turn.id)
+    assert (
+        "add_tool_call" not in records.rows and records.rows["add_ending"][0]["status"] == "failed"
+    )
+    off, off_turns, _records = make_worker(
+        host, lambda *_a, **_k: b"", SimpleNamespace(), enabled=False
+    )
+    with pytest.raises(AgentError):
+        off.run(off_turns.turn.id)
+    cancelled_host = ScriptedHost([], aborted=True)
+    worker2, turns2, records2 = make_worker(
+        cancelled_host, lambda *_a, **_k: b"", SimpleNamespace()
+    )
+    worker2.run(turns2.turn.id)
+    assert (
+        turns2.saved == ["routing", "cancelled"]
+        and records2.rows["add_ending"][0]["status"] == "cancelled"
+    )
+
+
+def test_every_step_is_one_executor_call_and_transport_is_bound_to_the_turn_tools() -> None:
+    calls: list[int] = []
+
+    def steps(step_id: Any, payload: Any, schemas: Any, **_k: Any) -> bytes:
+        calls.append(len(schemas))
+        return reply("好")
+
+    host = ScriptedHost(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "http_request", "id": "h2", "url": "u", "body": "{}"},
+        ]
+    )
+    worker, turns, records = make_worker(host, steps, SimpleNamespace())
+    worker.run(turns.turn.id)
+    assert calls == [1, 1] and [r["step_index"] for r in records.rows["add_step"]] == [1, 2]
+    assert DshSessionStepTransport(()).tools == ()
+
+
+def test_tampered_bundle_or_profile_is_refused(tmp_path: Path) -> None:
+    bundle, profile = tmp_path / "b.mjs", tmp_path / "p.sb"
+    bundle.write_text("x", encoding="utf-8")
+    profile.write_text("(version 1)\n(allow default)\n(deny network*)\n", encoding="utf-8")
+    import hashlib
+
+    def manifest(bundle_digest: str) -> Path:
+        path = tmp_path / "m.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "node": "/bin/node",
+                    "bundle": str(bundle),
+                    "bundle_sha256": bundle_digest,
+                    "profile": str(profile),
+                    "profile_sha256": hashlib.sha256(profile.read_bytes()).hexdigest(),
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    assert AgentSessionArtifact.from_manifest(manifest(hashlib.sha256(b"x").hexdigest()))
+    with pytest.raises(AgentError):
+        AgentSessionArtifact.from_manifest(manifest("0" * 64))
+    profile.write_text("(version 1)\n(allow default)\n", encoding="utf-8")
+    with pytest.raises(AgentError):
+        AgentSessionArtifact.from_manifest(manifest(hashlib.sha256(b"x").hexdigest()))
+
+
+BUILD_INPUTS = ("AGENT_SESSION_NODE", "AGENT_SESSION_DSH", "AGENT_SESSION_TOOLS")
+
+
+@pytest.mark.skipif(
+    not all(os.environ.get(n) for n in BUILD_INPUTS), reason="build inputs required"
+)
+def test_two_builds_from_the_locked_inputs_produce_the_same_bundle(tmp_path: Path) -> None:
+    import importlib.util
+
+    build_path = Path(__file__).resolve().parents[3] / "services/dsh-gateway/agent-session/build.py"
+    spec = importlib.util.spec_from_file_location("agent_session_build", build_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    node, dsh, tools = (Path(os.environ[n]) for n in BUILD_INPUTS)
+    first = module.build(node, dsh, tools, tmp_path / "a")
+    second = module.build(node, dsh, tools, tmp_path / "b")
+    assert first["bundle_sha256"] == second["bundle_sha256"]

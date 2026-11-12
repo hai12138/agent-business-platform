@@ -41,6 +41,7 @@ from agent_platform_api.persistence.model_governance_repository import (
 )
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
+    AGENT_SESSION_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
@@ -115,7 +116,10 @@ class ProviderExecutionService:
     ) -> PolicySnapshot:
         """Current common checks; a read-only candidate does not authorize dispatch."""
         analyst_profile = admission.configuration.execution_profile == ANALYST_EXECUTION_PROFILE
-        agent_profile = admission.configuration.execution_profile == AGENT_INTENT_EXECUTION_PROFILE
+        agent_profile = admission.configuration.execution_profile in (
+            AGENT_INTENT_EXECUTION_PROFILE,
+            AGENT_SESSION_EXECUTION_PROFILE,
+        )
         routing_profile = (
             admission.configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
         )
@@ -349,6 +353,7 @@ class ProviderExecutionService:
             "routing_case_generation",
             "agent_instruction_repair",
             "routing_failure_diagnosis",
+            "agent_session_step",
         ],
         business: UUID | None,
     ) -> tuple[tuple[UUID, int], ...]:
@@ -361,6 +366,8 @@ class ProviderExecutionService:
             != (admission.configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE)
             or (source == "routing_failure_diagnosis")
             != (admission.configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE)
+            or (source == "agent_session_step")
+            != (admission.configuration.execution_profile == AGENT_SESSION_EXECUTION_PROFILE)
         ):
             raise ExecutionError("provider_workload_mismatch")
         snapshot = self._current_platform(
@@ -389,6 +396,7 @@ class ProviderExecutionService:
             "routing_case_generation",
             "agent_instruction_repair",
             "routing_failure_diagnosis",
+            "agent_session_step",
         ):
             # Agent intent and routing-case content is limited to platform-scope Public TEST egress.
             if business is not None:
@@ -419,6 +427,7 @@ class ProviderExecutionService:
             "routing_case_generation",
             "agent_instruction_repair",
             "routing_failure_diagnosis",
+            "agent_session_step",
         ],
         source_id: UUID,
         context: JsonValue,
@@ -472,7 +481,7 @@ class ProviderExecutionService:
                 created_at=datetime.now(UTC),
                 trace_id=trace,
             )
-            if source == "agent_intent" and self.policy_usage is not None:
+            if source in ("agent_intent", "agent_session_step") and self.policy_usage is not None:
                 # This transaction holds the same platform latch used by reserve().
                 # An existing claim is never a second request, even after a policy change.
                 if self.repository.claim(claim.id) is not None:
@@ -560,11 +569,16 @@ class ProviderExecutionService:
                 "routing_case_generation",
                 "agent_instruction_repair",
                 "routing_failure_diagnosis",
+                "agent_session_step",
             ):
                 validated: ProviderAnalystOutcome = TypeAdapter(
                     ProviderAnalystOutcome
                 ).validate_python(result.output)
                 output = validated.model_dump(mode="json")
+            elif result.content_kind == "agent_session_step" and source == "agent_session_step":
+                if not isinstance(result.output, dict):
+                    raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
+                output = result.output
             elif result.content_kind == "agent_intent" and source == "agent_intent":
                 output = IntentClassification.model_validate(result.output).model_dump(mode="json")
             elif (

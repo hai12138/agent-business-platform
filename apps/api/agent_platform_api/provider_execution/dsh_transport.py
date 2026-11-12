@@ -375,9 +375,12 @@ def _https_exchange(
     resolve: Callable[[], SecretStr],
     cancelled: Callable[[], bool],
     end: float,
+    *,
+    validate: Callable[[ProviderAdmission, JsonValue], str] | None = None,
+    wire_limit: int = _WIRE_LIMIT,
 ) -> JsonValue:
     require_standalone_dispatch()
-    body = _wire_body(admission, payload)
+    body = validate(admission, payload) if validate is not None else _wire_body(admission, payload)
     options = admission.configuration.deepseek
     assert options is not None
 
@@ -455,13 +458,13 @@ def _https_exchange(
             # expiry checks here, and check authority after every read below.
             local_current()
             deadline.remaining()
-            chunk = response.read1(min(65536, _WIRE_LIMIT + 1 - len(parts)))
+            chunk = response.read1(min(65536, wire_limit + 1 - len(parts)))
             done = False
             if chunk:
                 if not parts:
                     observe(ProviderStage.RESPONSE_BODY_STARTED)
                 parts.extend(chunk)
-                if len(parts) <= _WIRE_LIMIT:
+                if len(parts) <= wire_limit:
                     done = terminal.feed(chunk)
                     if done:
                         observe(ProviderStage.SSE_TERMINAL_RECEIVED)
@@ -471,7 +474,7 @@ def _https_exchange(
             # cannot return bytes to DSH until current authority is checked.
             current()
             deadline.remaining()
-            if len(parts) > _WIRE_LIMIT:
+            if len(parts) > wire_limit:
                 raise ProviderBoundaryError("provider_response_too_large", outcome_unknown=True)
             if not chunk or done:
                 break

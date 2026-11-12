@@ -21,6 +21,7 @@ from .invocation_domain import (
     AgentInvocationRepository,
     QueryPreparation,
     QueryReceiptData,
+    SessionToolCall,
     TargetedQueryInvocationRequest,
 )
 from .invocation_domain import QueryInvocationRequest as QueryInvocationRequest
@@ -97,6 +98,71 @@ class AgentInvocationService:
                 agent_version_id=conversation.agent_version_id,
                 agent_hash=conversation.agent_hash,
                 capability=choice.reference,
+                request=request,
+                request_hash=request_hash,
+                execution_id=uuid4(),
+                request_id=uuid4(),
+                trace_id=trace_id,
+                created_at=datetime.now(UTC),
+                integrity_hash="0" * 64,
+            )
+            invocation = invocation.model_copy(
+                update={"integrity_hash": snapshot_hash(invocation.model_dump(mode="json"))}
+            )
+            self.repository.save(invocation)
+            return invocation
+
+    def prepare_session_query(
+        self,
+        conversation_id: UUID,
+        call: SessionToolCall,
+        request: QueryPreparation,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> AgentInvocation:
+        """Query invocation from a stored DSH tool call; live authority is rechecked."""
+        request = TypeAdapter(QueryPreparation).validate_python(request.model_dump())
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            conversation = self.routing.turns.conversations.get(
+                conversation_id, subject=subject, trace_id=trace_id
+            )
+            stored = self.repository.session_tool_call(call.id)
+            if (
+                conversation.status != "active"
+                or stored != call
+                or call.kind != "Query"
+                or call.owner_id != subject.id
+                or call.conversation_id != conversation.id
+                or call.capability.publication_id != request.publication_id
+            ):
+                raise AgentError("invocation_selection_invalid")
+            self._query(call.capability, request, subject, trace_id)
+            request_hash = snapshot_hash(
+                {
+                    "turn_id": str(call.turn_id),
+                    "tool_call_id": str(call.id),
+                    "request": request.model_dump(mode="json"),
+                }
+            )
+            existing = self.repository.existing(conversation_id, request.idempotency_key)
+            if existing is not None:
+                if existing.request_hash != request_hash:
+                    raise AgentError("invocation_idempotency_conflict")
+                self._current(existing, subject, trace_id, active=True)
+                return existing
+            invocation = AgentInvocation(
+                id=uuid4(),
+                conversation_id=conversation_id,
+                turn_id=call.turn_id,
+                tool_call_id=call.id,
+                owner_id=subject.id,
+                agent_version_id=conversation.agent_version_id,
+                agent_hash=conversation.agent_hash,
+                capability=call.capability,
                 request=request,
                 request_hash=request_hash,
                 execution_id=uuid4(),
@@ -196,9 +262,22 @@ class AgentInvocationService:
             invocation.agent_hash,
         ):
             raise AgentError("invocation_source_mismatch")
+        if invocation.tool_call_id is not None:
+            call = self.repository.session_tool_call(invocation.tool_call_id)
+            if (
+                call is None
+                or call.kind != "Query"
+                or (call.turn_id, call.conversation_id, call.owner_id)
+                != (invocation.turn_id, conversation.id, invocation.owner_id)
+                or call.capability != invocation.capability
+                or call.target_id != getattr(invocation.request, "target_id", None)
+            ):
+                raise AgentError("invocation_source_mismatch")
+            return self._query(invocation.capability, invocation.request, subject, trace_id)
         response = self.routing.get(
             conversation.id, invocation.turn_id, subject=subject, trace_id=trace_id
         )
+        assert invocation.response_id is not None
         if (response.id, response.integrity_hash) != (
             invocation.response_id,
             invocation.response_hash,

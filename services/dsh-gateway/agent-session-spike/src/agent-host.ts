@@ -2,7 +2,7 @@
 // No shell/fs/MCP/ask-user plugin is mounted; tools come from the start frame and execute over IPC.
 import net from 'node:net'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createAssistantMessage, createSystemMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { DeepSeekAdapter, DeepSeekFileStore, DeepSeekUploadIndex, resolveAdapterOptions } from '@deepseek-ai/dsh-llm-deepseek'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -68,6 +68,52 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   return new Response(body, { status: response.status, headers: { 'content-type': 'text/event-stream' } })
 }
 
+
+// Neutral transcript -> DSH seed events, built only from public message builders and documented event shapes.
+type Item = { role: 'user' | 'assistant'; text: string } | { role: 'tool_call'; call_id: string; name: string; input: unknown } | { role: 'tool_result'; call_id: string; content: unknown; is_error?: boolean }
+function transcriptToSeed(items: Item[], provider: string, model: string, system: string): unknown[] {
+  const events: any[] = []
+  let turn = 0
+  let step = 0
+  let stepOpen = false
+  let turnOpen = false
+  let assistantInStep = false
+  const push = (type: string, data: unknown, extra: Record<string, unknown> = {}) =>
+    events.push({ type, seq: events.length, time: Date.now(), data, ...extra })
+  const closeStep = () => { if (stepOpen) push('step/end', { turn, step }); stepOpen = false; assistantInStep = false }
+  const closeTurn = () => { closeStep(); if (turnOpen) push('turn/end', { turn, reason: { kind: 'completed' } }); turnOpen = false }
+  const openStep = () => { step += 1; push('step/start', { turn, step }); stepOpen = true }
+  const source = { provider, model }
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (item.role === 'user') {
+      closeTurn()
+      turn += 1; step = 0; turnOpen = true
+      push('turn/start', { turn })
+      openStep()
+      if (turn === 1) push('system/message', { turn, step, message: createSystemMessage(system, 'platform-agent-host') }, { surfaceOp: 'append' })
+      push('user/message', createUserMessage({ content: [{ type: 'text', text: item.text }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+    } else if (item.role === 'assistant' || item.role === 'tool_call') {
+      if (assistantInStep) { closeStep(); openStep() }
+      const content: any[] = []
+      let j = i
+      if (items[j].role === 'assistant') { content.push({ type: 'text', text: (items[j] as any).text }); j++ }
+      const calls: Item[] = []
+      while (j < items.length && items[j].role === 'tool_call') { calls.push(items[j]); j++ }
+      for (const call of calls as any[]) content.push({ type: 'tool-call', id: ToolCallId(call.call_id), name: call.name, arguments: JSON.stringify(call.input) })
+      push('assistant/message', { turn, step, message: createAssistantMessage({ content, source }), stream: [] }, { surfaceOp: 'append' })
+      for (const call of calls as any[]) push('tool/call', { turn, step, callId: ToolCallId(call.call_id), name: call.name, arguments: JSON.stringify(call.input) })
+      assistantInStep = true
+      i = j - 1
+    } else {
+      const text = typeof item.content === 'string' ? item.content : JSON.stringify(item.content)
+      push('tool/result', { turn, step, message: createToolResultMessage({ callId: ToolCallId(item.call_id), content: [{ type: 'text', text }], isError: item.is_error === true }) }, { surfaceOp: 'append' })
+    }
+  }
+  closeTurn()
+  return events
+}
+
 const start: any = await new Promise(resolve => { startFrame = resolve })
 
 const probe = await new Promise<any>(resolve => {
@@ -122,7 +168,7 @@ for (const tool of start.tools as { name: string; description: string; parameter
 ctx.on('session/event', (_session: unknown, event: unknown) => out({ type: 'event', event }))
 handle = await ctx.agents.create({
   sessionId: SessionId(start.session_id),
-  ...(start.seed?.length ? { seed: start.seed } : {}),
+  ...(start.transcript?.length ? { seed: transcriptToSeed(start.transcript, 'deepseek-official', start.model, start.system) } : start.seed?.length ? { seed: start.seed } : {}),
   agentOptions: { provider: 'deepseek-official', model: start.model },
 } as never)
 handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: start.text }], source: { kind: 'user' } }))

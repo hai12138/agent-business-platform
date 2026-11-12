@@ -11,6 +11,7 @@ from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.invocation_domain import (
     AgentInvocation,
     AgentInvocationReceipt,
+    SessionToolCall,
     TargetedQueryInvocationRequest,
 )
 from agent_platform_api.business.version import snapshot_hash
@@ -39,6 +40,12 @@ class PostgresAgentInvocationRepository:
                 "response_hash": invocation.response_hash,
                 "request": invocation.request.model_dump(mode="json"),
             }
+            if invocation.tool_call_id is None
+            else {
+                "turn_id": str(invocation.turn_id),
+                "tool_call_id": str(invocation.tool_call_id),
+                "request": invocation.request.model_dump(mode="json"),
+            }
         )
         if (
             invocation.integrity_hash != integrity_hash
@@ -60,6 +67,20 @@ class PostgresAgentInvocationRepository:
         if row is None:
             raise AgentError("agent_invocation_not_found")
         return self._invocation(row[0], row[1], row[2])
+
+    def session_tool_call(self, identifier: UUID) -> SessionToolCall | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT payload,integrity_hash FROM platform_conversation.session_tool_calls "
+                "WHERE id=%s",
+                (identifier,),
+            ).fetchone()
+        if row is None:
+            return None
+        call = SessionToolCall.model_validate(row[0])
+        if call.integrity_hash != row[1] or call.id != identifier:
+            raise AgentError("session_tool_call_integrity_conflict")
+        return call
 
     def existing(self, conversation_id: UUID, key: str) -> AgentInvocation | None:
         with platform_connection(self._dsn) as connection:
@@ -90,13 +111,18 @@ class PostgresAgentInvocationRepository:
                 (invocation.id, invocation.execution_id),
             ).fetchone():
                 raise AgentError("agent_invocation_idempotency_conflict")
+            session = invocation.tool_call_id is not None
             connection.execute(
                 "INSERT INTO platform_agent.invocations "
-                "(id,conversation_id,turn_id,response_id,response_hash,owner_id,agent_version_id,"
+                "(id,conversation_id,turn_id,response_id,response_hash,"
+                + ("source_kind,tool_call_id," if session else "")
+                + "owner_id,agent_version_id,"
                 "agent_hash,publication_id,candidate_id,digest,business_id,business_version_id,"
                 "business_hash,capability_id,capability_version,mode,key,request_hash,execution_id,"
                 "request_id,trace_id,created_at,integrity_hash,payload) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,"
+                "VALUES (%s,%s,%s,%s,%s,"
+                + ("%s,%s," if session else "")
+                + "%s,%s,%s,%s,%s,%s,%s,%s,"
                 "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     invocation.id,
@@ -104,6 +130,7 @@ class PostgresAgentInvocationRepository:
                     invocation.turn_id,
                     invocation.response_id,
                     invocation.response_hash,
+                    *(("agent_session", invocation.tool_call_id) if session else ()),
                     invocation.owner_id,
                     invocation.agent_version_id,
                     invocation.agent_hash,

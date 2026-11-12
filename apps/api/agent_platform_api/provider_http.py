@@ -58,6 +58,7 @@ class ProviderUsageResult:
         "routing_case_generation",
         "instruction_repair",
         "failure_diagnosis",
+        "agent_session_step",
     ] = "analyst"
 
 

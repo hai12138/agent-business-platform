@@ -72,11 +72,11 @@ class Child:
         return self.frames.get(timeout=timeout)
 
 
-def run_turn(text: str, seed: list, script: list, tool_results: dict | None = None, cancel_on: str | None = None,
+def run_turn(text: str, seed: list, script: list, tool_results: dict | None = None, cancel_on: str | None = None, transcript: list | None = None,
              probe_port: int = 0) -> dict:
     child = Child(probe_port)
     child.send({"type": "start", "session_id": "spike-session", "model": "deepseek-chat", "system": SYSTEM, "tools": TOOLS,
-                "seed": seed, "text": text, "index_path": str(HERE / "out" / "upload-index.json"), "net_probe_port": probe_port})
+                "seed": seed, "transcript": transcript or [], "text": text, "index_path": str(HERE / "out" / "upload-index.json"), "net_probe_port": probe_port})
     steps, tool_calls, events, ready = [], [], [], None
     script = list(script)
     while True:
@@ -131,6 +131,16 @@ def main() -> int:
     report["turn2"] = {"http_steps": len(t2["steps"]), "step1_roles": roles(t2["steps"][0]), "step2_roles": roles(t2["steps"][1]),
                        "step1_has_prior_assistant": any("认领「初试」" in str(m.get("content")) for m in t2["steps"][0]["messages"] if m["role"] == "assistant"),
                        "tool_calls": t2["tool_calls"], "tool_result_in_step2": offer in json.dumps(t2["steps"][1]["messages"]), "end": t2["end"]["type"]}
+    neutral = [{"role": "user", "text": "我来处理初试这一步"}, {"role": "assistant", "text": "请问您是要认领「初试」还是批准？"}]
+    n2 = run_turn("认领", [], [tool_reply("offer_claim_interview", {"step": "初试"}), text_reply("已生成提议。")],
+                  {"offer_claim_interview": {"offer_ref": offer}}, transcript=neutral, probe_port=port)
+    with_tools = neutral + [{"role": "user", "text": "认领"}, {"role": "tool_call", "call_id": "c1", "name": "offer_claim_interview", "input": {"step": "初试"}},
+                            {"role": "tool_result", "call_id": "c1", "content": {"offer_ref": offer}}, {"role": "assistant", "text": "已生成提议，请确认。"}]
+    n3 = run_turn("好的，批准呢？", [], [text_reply("可以，您是否也要批准？")], transcript=with_tools, probe_port=port)
+    report["neutral_seed"] = {"turn2_steps": len(n2["steps"]), "turn2_step1_roles": roles(n2["steps"][0]), "turn2_tool_calls": n2["tool_calls"],
+                              "step1_messages": [(m["role"], str(m.get("content"))[:24], [c["function"]["name"] for c in m.get("tool_calls", [])]) for m in n2["steps"][0]["messages"]],
+                              "turn3_roles": roles(n3["steps"][0]), "turn3_messages": [(m["role"], str(m.get("content"))[:24], [c["function"]["name"] for c in m.get("tool_calls", [])], m.get("tool_call_id")) for m in n3["steps"][0]["messages"]],
+                              "end": [n2["end"]["type"], n3["end"]["type"]], "stderr": (n2["stderr"] + n3["stderr"])[-300:]}
     t3 = run_turn("认领", seed, ["HANG"], cancel_on="model", probe_port=port)
     report["cancel_model"] = {"http_steps": len(t3["steps"]), "aborted": t3["end"].get("aborted"), "end": t3["end"]["type"],
                               "turn_end_events": [e["data"] for e in t3["events"] if e["type"] == "turn/end"] or [e["type"] for e in t3["events"]][-3:]}

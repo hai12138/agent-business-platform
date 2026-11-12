@@ -5,7 +5,9 @@ Agent instruction, the presented capability labels and the user input. No retry.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from threading import Lock
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
@@ -37,7 +39,7 @@ from .domain import ExecutionError, ProviderAdmission
 from .policy_limits import PolicyUsageRepository
 from .probe_confirmation import ConfirmConnectionProbe, confirmed_admission
 from .service import ProviderExecutionService
-from .transport import AdmittedHTTPStransport, ExecutionTransport
+from .transport import AdmittedHTTPStransport, ClaimExecutionTransport, ExecutionTransport
 
 AGENT_INTENT_ADAPTER_ID = "deepseek-agent-intent"
 
@@ -90,6 +92,17 @@ def intent_prompt(context: LayeredContext) -> dict[str, JsonValue]:
         ],
         "user_input": user_input.text,
     }
+
+
+@dataclass(frozen=True)
+class AgentAdmissionLimits:
+    profile: str = AGENT_INTENT_EXECUTION_PROFILE
+    allowed_context: str = "agent-context/1"
+    source: Literal["agent_intent", "agent_session_step"] = "agent_intent"
+    timeout_seconds: int = AGENT_INTENT_TIMEOUT_SECONDS
+    max_input_bytes: int = AGENT_INTENT_MAX_INPUT_BYTES
+    max_output_bytes: int = AGENT_INTENT_MAX_OUTPUT_BYTES
+    max_tokens: int = AGENT_INTENT_MAX_TOKENS
 
 
 class RealAgentIntentProvider:
@@ -172,109 +185,120 @@ class RealAgentIntentProvider:
     def _candidate(
         self, scope: AgentIntentModelScope, trace: UUID
     ) -> tuple[ModelExecutionPolicy, ProviderAdmission, ProviderExecutionService]:
-        runtime = self.runtime
-        policy = runtime.policy(scope.registry_id)
-        if (
-            runtime.closed
-            or not isinstance(policy, ModelExecutionPolicy)
-            or not policy.allow_agent
-            or policy.registry_id != scope.registry_id
-        ):
-            raise CredentialError("connection_test_unconfigured")
-        try:
-            approver = UUID(str(policy.approved_by))
-        except (TypeError, ValueError):
-            raise CredentialError("connection_test_unconfigured") from None
-        actor = Subject(approver, SubjectKind.HUMAN)
-        qualified = runtime.qualification(scope.registry_id, actor, trace)
-        # A passed connection proof for the current credential is required. The Analyst-only
-        # switch is not an Agent permission and is not consulted here.
-        if not qualified.runtime_eligible and qualified.runtime_blocker != "business_disabled":
-            raise CredentialError("credential_unavailable")
-        record = runtime.metadata.get("registry", scope.registry_id)
-        config = record.configuration
-        if not isinstance(config, ModelConfiguration):
+        return candidate_admission(
+            self.runtime, scope, trace, transport=self.transport, policy_usage=self.policy_usage
+        )
+
+
+def candidate_admission(
+    runtime: ConfiguredModelRuntime,
+    scope: AgentIntentModelScope,
+    trace: UUID,
+    *,
+    transport: ExecutionTransport | ClaimExecutionTransport,
+    policy_usage: PolicyUsageRepository | None,
+    limits: AgentAdmissionLimits | None = None,
+) -> tuple[ModelExecutionPolicy, ProviderAdmission, ProviderExecutionService]:
+    """One exact-policy admission for an agent-runtime workload (intent or session step)."""
+    limits = limits or AgentAdmissionLimits()
+    policy = runtime.policy(scope.registry_id)
+    if (
+        runtime.closed
+        or not isinstance(policy, ModelExecutionPolicy)
+        or not policy.allow_agent
+        or policy.registry_id != scope.registry_id
+    ):
+        raise CredentialError("connection_test_unconfigured")
+    try:
+        approver = UUID(str(policy.approved_by))
+    except (TypeError, ValueError):
+        raise CredentialError("connection_test_unconfigured") from None
+    actor = Subject(approver, SubjectKind.HUMAN)
+    qualified = runtime.qualification(scope.registry_id, actor, trace)
+    # A passed connection proof for the current credential is required. The Analyst-only
+    # switch is not an Agent permission and is not consulted here.
+    if not qualified.runtime_eligible and qualified.runtime_blocker != "business_disabled":
+        raise CredentialError("credential_unavailable")
+    record = runtime.metadata.get("registry", scope.registry_id)
+    config = record.configuration
+    if not isinstance(config, ModelConfiguration):
+        raise ExecutionError("provider_policy_unqualified")
+    offer = runtime._build_offer(scope.registry_id, actor, trace, policy, connection_test=False)
+    command = ConfirmConnectionProbe(
+        expected_revision=offer.registry_revision,
+        credential_generation=offer.credential_generation,
+        idempotency_key=uuid4(),
+        confirmed=True,
+        offer_hash=snapshot_hash(offer.model_dump(mode="json")),
+    )
+    credential = runtime.credentials.repository.credential(scope.registry_id)
+    if credential is None:
+        raise CredentialError("connection_test_unconfigured")
+    value = confirmed_admission(
+        policy, offer, command, identity=uuid4(), owner=credential.owner_id, trace=trace
+    )
+    options = chat_options(value.configuration)
+    assert (
+        options is not None
+        and options.max_tokens is not None
+        and options.output_minor_units_per_million is not None
+    )
+    settings = config.call_settings
+    max_tokens = min(limits.max_tokens, options.max_tokens)
+    timeout = limits.timeout_seconds
+    if settings is not None:
+        max_tokens = min(max_tokens, settings.max_output_tokens)
+        timeout = min(timeout, settings.timeout_seconds)
+    if policy_usage is not None:
+        effective = resolve_policy(runtime.metadata, scope.agent_policy, "fast")
+        if effective.model != value.configuration.evidence.model:
             raise ExecutionError("provider_policy_unqualified")
-        offer = runtime._build_offer(
-            scope.registry_id, actor, trace, policy, connection_test=False
-        )
-        command = ConfirmConnectionProbe(
-            expected_revision=offer.registry_revision,
-            credential_generation=offer.credential_generation,
-            idempotency_key=uuid4(),
-            confirmed=True,
-            offer_hash=snapshot_hash(offer.model_dump(mode="json")),
-        )
-        credential = runtime.credentials.repository.credential(scope.registry_id)
-        if credential is None:
-            raise CredentialError("connection_test_unconfigured")
-        value = confirmed_admission(
-            policy, offer, command, identity=uuid4(), owner=credential.owner_id, trace=trace
-        )
-        options = chat_options(value.configuration)
-        assert (
-            options is not None
-            and options.max_tokens is not None
-            and options.output_minor_units_per_million is not None
-        )
-        settings = config.call_settings
-        max_tokens = min(AGENT_INTENT_MAX_TOKENS, options.max_tokens)
-        timeout = AGENT_INTENT_TIMEOUT_SECONDS
-        if settings is not None:
-            max_tokens = min(max_tokens, settings.max_output_tokens)
-            timeout = min(timeout, settings.timeout_seconds)
-        if self.policy_usage is not None:
-            effective = resolve_policy(runtime.metadata, scope.agent_policy, "fast")
-            if effective.model != value.configuration.evidence.model:
-                raise ExecutionError("provider_policy_unqualified")
-            max_tokens = min(max_tokens, effective.limits.max_output_tokens or max_tokens)
-            timeout = min(timeout, effective.limits.timeout_seconds or timeout)
-        # Reservation is the conservative full-context accounting bound, not a user budget.
-        estimate = (
-            CONTEXT_TOKEN_CEILING * options.input_minor_units_per_million
-            + max_tokens * options.output_minor_units_per_million
-            + 999999
-        ) // 1000000
-        if not 1 <= estimate <= 1000000:
-            raise ExecutionError("provider_accounting_range_exceeded")
-        evidence = value.configuration.evidence.model_copy(
-            update={
-                "pool": "agent_runtime",
-                "task": "intent_classification",
-                "policy": scope.agent_policy,
-            }
-        )
-        options_key = (
-            "deepseek" if value.configuration.deepseek is not None else "openai_compatible"
-        )
-        configuration = value.configuration.model_copy(
-            update={
-                "evidence": evidence,
-                "execution_profile": AGENT_INTENT_EXECUTION_PROFILE,
-                "timeout_seconds": timeout,
-                "max_input_bytes": AGENT_INTENT_MAX_INPUT_BYTES,
-                "max_output_bytes": AGENT_INTENT_MAX_OUTPUT_BYTES,
-                "max_cost_minor_units": estimate,
-                "allowed_context": "agent-context/1",
-                options_key: options.model_copy(update={"max_tokens": max_tokens}),
-            }
-        )
-        admission = ProviderAdmission.model_validate(
-            value.model_dump()
-            | {
-                "policy_id": scope.agent_policy.resource_id,
-                "policy_revision": int(scope.agent_policy.version),
-                "configuration": configuration.model_dump(),
-                "total_minor_units": estimate,
-                "attempt_limit": 1,
-                "probe_policy_hash": None,
-                "probe_budget_parent_version": None,
-            }
-        )
-        _, execution = runtime._execution()
-        execution.transport = self.transport
-        execution.configuration_bindings = None
-        execution.policy_usage = self.policy_usage
-        execution.admitted_ids = frozenset({admission.id})
-        execution._current(admission, actor, trace, "agent_intent", None)
-        return policy, admission, execution
+        max_tokens = min(max_tokens, effective.limits.max_output_tokens or max_tokens)
+        timeout = min(timeout, effective.limits.timeout_seconds or timeout)
+    # Reservation is the conservative full-context accounting bound, not a user budget.
+    estimate = (
+        CONTEXT_TOKEN_CEILING * options.input_minor_units_per_million
+        + max_tokens * options.output_minor_units_per_million
+        + 999999
+    ) // 1000000
+    if not 1 <= estimate <= 1000000:
+        raise ExecutionError("provider_accounting_range_exceeded")
+    evidence = value.configuration.evidence.model_copy(
+        update={
+            "pool": "agent_runtime",
+            "task": "intent_classification",
+            "policy": scope.agent_policy,
+        }
+    )
+    options_key = "deepseek" if value.configuration.deepseek is not None else "openai_compatible"
+    configuration = value.configuration.model_copy(
+        update={
+            "evidence": evidence,
+            "execution_profile": limits.profile,
+            "timeout_seconds": timeout,
+            "max_input_bytes": limits.max_input_bytes,
+            "max_output_bytes": limits.max_output_bytes,
+            "max_cost_minor_units": estimate,
+            "allowed_context": limits.allowed_context,
+            options_key: options.model_copy(update={"max_tokens": max_tokens}),
+        }
+    )
+    admission = ProviderAdmission.model_validate(
+        value.model_dump()
+        | {
+            "policy_id": scope.agent_policy.resource_id,
+            "policy_revision": int(scope.agent_policy.version),
+            "configuration": configuration.model_dump(),
+            "total_minor_units": estimate,
+            "attempt_limit": 1,
+            "probe_policy_hash": None,
+            "probe_budget_parent_version": None,
+        }
+    )
+    _, execution = runtime._execution()
+    execution.transport = transport
+    execution.configuration_bindings = None
+    execution.policy_usage = policy_usage
+    execution.admitted_ids = frozenset({admission.id})
+    execution._current(admission, actor, trace, limits.source, None)
+    return policy, admission, execution

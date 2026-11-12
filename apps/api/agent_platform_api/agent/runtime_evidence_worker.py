@@ -149,6 +149,8 @@ class AgentRuntimeTestWorker:
             if previous is not None:
                 self._visible_result(claim, previous)
                 return previous
+            if invocation.response_id is None or invocation.response_hash is None:
+                raise AgentError("agent_runtime_test_session_source_unsupported")
             result = AgentRuntimeTestResult(
                 id=uuid4(),
                 claim_id=claim.id,

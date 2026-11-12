@@ -248,6 +248,19 @@ class ProviderExecutionRepository:
                     "WHERE r.repair_id=g.id)",
                     (claim.source_id, claim.requested_by),
                 ).fetchone()
+            elif claim.source == "agent_session_step":
+                row = connection.execute(
+                    "SELECT 1 FROM platform_conversation.session_steps s "
+                    "JOIN platform_conversation.session_runs r ON r.id=s.run_id "
+                    "JOIN platform_conversation.turns t ON t.id=r.turn_id "
+                    "JOIN platform_agent.versions v ON v.id=r.agent_version_id "
+                    "WHERE s.id=%s AND t.status='routing' AND t.revision=r.turn_revision "
+                    "AND NOT EXISTS (SELECT 1 FROM platform_conversation.session_run_endings x "
+                    "WHERE x.run_id=r.id) "
+                    "AND v.payload->'configuration'->'model_policy'="
+                    "jsonb_build_object('resource_id',%s::text,'version',%s::text)",
+                    (claim.source_id, str(admission.policy_id), str(admission.policy_revision)),
+                ).fetchone()
             elif claim.source == "agent_intent":
                 row = connection.execute(
                     "SELECT 1 FROM platform_conversation.routing_claims r "
