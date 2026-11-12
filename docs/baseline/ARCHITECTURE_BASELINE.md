@@ -269,8 +269,19 @@ CR-S6-AGENT-INTENT-REAL-001 A1+A2 (approved 2026-10-15) makes TEST Agent intent 
 a second, separately profiled Provider ledger consumer (`agent-intent-classification/1`). An
 operator binds one exact Agent policy; one committed `real_provider` routing claim admits at most
 one direct-HTTPS call with a minimised prompt, closed JSON subset result and no automatic retry.
-The DSH model host stays Analyst-only. Additive migration 0073; contract
+The DSH model host stays Analyst-only (amended below by CR-PLATFORM-SIMPLIFY-001 phase D). Additive migration 0073; contract
 `../../contracts/agent-runtime-test.v2.md`.
+
+CR-PLATFORM-SIMPLIFY-001 phase D (Human-approved 2026-11-12) moves published-Agent conversation
+turns onto a DSH agent session host: a network-denied DSH child with a custom composition (agent
+loop and platform-defined tools only; no shell, filesystem or MCP; DSH Core unmodified). Every model
+step is a separate Provider ledger claim (`agent-session/1`) under the Agent's model policy and
+approval; Query tools execute through the existing invocation path with current Human authority,
+Action tools only create offers that still require explicit Human confirmation. The platform keeps
+the authoritative transcript (messages, tool calls, results) and seeds each turn from it; no DSH
+session type is persisted. Conversation history becomes model input for Agent sessions; field
+egress policies still filter every value sent to the model. There is no per-turn step cap; a turn
+can be cancelled.
 
 Data Egress Policy combines platform, Business/Agent and deployment constraints. Lower scopes may
 tighten but cannot loosen mandatory classification, locality, provider or destination restrictions.

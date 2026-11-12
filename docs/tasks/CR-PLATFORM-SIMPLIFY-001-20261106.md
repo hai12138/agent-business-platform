@@ -448,6 +448,29 @@ TEST 业务执行该五项操作。其余约束不变（仅 TEST、仅人员、�
   成为智能体会话的模型输入；agent-runtime-test.v2 的“一次领取一次调用”改为按模型步骤逐次领取。
 分段：D0 可行性验证（离线、假模型：自定义配置、工具回调、历史续接、取消、禁网子进程）→ D1 引擎、账本配置、会话记录表、
 工作进程切换 → D2 操作提议与对话页面展示 → D3 对话测试证据、自动测试与发布门槛适配 → 业务外发规则配置。
+D0 结论（提交 129889b）：(a)–(f) 均可在不改 DSH Core 下实现；平台以中立记录在宿主内转换为 DSH 种子事件（公开 API
+`createUserMessage/createAssistantMessage/createSystemMessage/createToolResultMessage`），DSH 接受且模型看到正确历史；
+构建需按 DSH 锁定的 rolldown 1.0.3/1.1.1 darwin-arm64 绑定从官方源下载并按锁定完整性校验。
+D1 设计（引擎与查询工具，先不切换工作进程）：
+- 宿主产物 `services/dsh-gateway/agent-session/`：由 D0 转正；可复现构建（rolldown 按锁定版本与完整性获取，同 esbuild
+  的引导方式）、产物清单与摘要；每轮一个禁网子进程（macOS `sandbox-exec`，空环境）；帧：`http_request`（每个模型步骤）、
+  `tool_request`、`turn_end`；系统消息作为种子首条。
+- 迁移 0089：`platform_conversation` 新增不可变 `session_runs`（每轮一行：对话、智能体版本与摘要、入口配置修订与摘要、
+  模型证据摘要）、`session_run_endings`（completed/cancelled/failed + 错误码）、`session_steps`（步骤序号 ↔ 调用账本领取）、
+  `session_tool_calls`（序号、DSH 调用 ID、工具名、发布 ID 与能力、类型 Query/Action、目标、输入≤64KB）、
+  `session_tool_results`（状态、过滤后结果≤64KB、查询调用 ID 或操作提议 ID、错误码）、`session_messages`（智能体文本，
+  不可信，≤16000）；轮次完成守卫允许“会话结束为 completed”作为完成来源；`invocations` 增加来源区分与可空
+  `tool_call_id`（与 `response_id/response_hash` 二选一），`invocation_source_guard` 增加会话来源分支（工具调用属于同一
+  轮次/对话/人、类型 Query、能力与版本及候选一致），查询回执与派发不变；调用账本新增来源 `agent_session_step` 与执行配置
+  `agent-session/1`（沿用该智能体模型策略的绑定、“智能体”使用批准，批准人执行、对话人请求；上下文 `agent-session-context/1`）。
+- Python `DshAgentSessionWorker`（工作进程内，新类型 `agent_session`，默认关闭，按配置开关仅对指定对话启用以便验证）：
+  准入同现有运行时对话；本轮工具由当前权限筛选的能力层生成（查询：`query_*`，参数为允许的目标与输入字段；操作类
+  D1 不注册）；历史由平台记录组成（旧轮次的用户消息与 `assistant_responses` 文本、会话轮次的消息与工具调用/结果，
+  最多最近 50 条，超出丢弃最早的）；`http_request` 走调用账本每步一次领取，HTTP 复用模型宿主的固定解析、证书校验与
+  Python 侧注入密钥；`tool_request` 校验工具属于本轮清单 → 记录工具调用 → 经现有调用服务创建会话来源的查询调用并
+  经 Gateway 派发 → 回执结果按字段外发规则过滤后返回；轮次取消时终止子进程并记录 cancelled。
+- 交付证据：离线测试（假传输）+ PostgreSQL 守卫与迁移测试；在开关下对一个测试对话做一次真实端到端（需用户同意的
+  模型调用）。D2 再接入操作提议、确认与页面展示，D3 适配测试证据与自动测试后整体切换。
 
 ## 兼容、验证与回退
 
