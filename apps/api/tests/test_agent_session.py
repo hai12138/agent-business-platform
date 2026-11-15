@@ -187,6 +187,20 @@ def test_step_validator_accepts_exact_tools_and_rejects_everything_else() -> Non
             validate(admission(), item)
 
 
+def test_step_validator_accepts_dsh_reordered_tools_but_not_duplicates_or_changes() -> None:
+    first = tool_schema("query_1", "d", {"type": "object", "properties": {}})
+    second = tool_schema("offer_2", "e", {"type": "object", "properties": {}})
+    validate = step_validator((first, second))
+    assert validate(admission(), payload(tools=[second, first]))
+    for tools in (
+        [second, second],
+        [first],
+        [first, tool_schema("offer_2", "changed", {"type": "object", "properties": {}})],
+    ):
+        with pytest.raises(ProviderBoundaryError):
+            validate(admission(), payload(tools=tools))
+
+
 def sse(*events: dict[str, Any]) -> bytes:
     return (
         "".join("data: " + json.dumps(e) + "\n\n" for e in events) + "data: [DONE]\n\n"

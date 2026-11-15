@@ -34,6 +34,18 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return value
 
 
+def _by_name(items: Any) -> Any:
+    """DSH registers tools in its own order; the set is compared by function name."""
+    if not isinstance(items, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("function"), dict) for item in items
+    ):
+        return None
+    names = [item["function"].get("name") for item in items]
+    if len(set(map(str, names))) != len(names):
+        return None
+    return sorted(items, key=lambda item: str(item["function"]["name"]))
+
+
 def tool_schema(name: str, description: str, parameters: JsonValue) -> dict[str, JsonValue]:
     return {
         "type": "function",
@@ -104,7 +116,7 @@ def step_validator(
                 or wire.get("thinking") != {"type": "disabled"}
                 or type(wire.get("max_tokens")) is not int
                 or not 1 <= wire["max_tokens"] <= options.max_tokens
-                or wire.get("tools", []) != list(tools)
+                or _by_name(wire.get("tools", [])) != _by_name(list(tools))
                 or not isinstance(wire.get("messages"), list)
                 or not 1 <= len(wire["messages"]) <= 400
                 or not all(_message_ok(message) for message in wire["messages"])
