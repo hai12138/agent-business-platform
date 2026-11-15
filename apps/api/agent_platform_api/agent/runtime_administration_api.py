@@ -107,9 +107,15 @@ def request_test(
 
 
 @router.get("/v1/agent-runtime-tests/{identifier}", response_model=AgentRuntimeTestReadback)
-def read_test(identifier: UUID, services: Services, actor: Actor) -> AgentRuntimeTestReadback:
+def read_test(
+    identifier: UUID, services: Services, actor: Actor, request: Request
+) -> AgentRuntimeTestReadback:
+    reader = getattr(request.app.state, "agent_session_reader", None)
     return AgentRuntimeTestReadbackService(
-        services.testing, services.turns, services.invocations
+        services.testing,
+        services.turns,
+        services.invocations,
+        session_view=reader.repository.view if reader is not None else None,
     ).read(identifier, subject=actor, trace_id=uuid4())
 
 

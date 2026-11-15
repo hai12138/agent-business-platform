@@ -198,6 +198,20 @@ class PostgresAgentSessionRepository:
                 ),
             )
 
+    def is_runtime_test_conversation(self, conversation_id: UUID) -> bool:
+        """Trusted linkage: the conversation was created for a runtime-test attempt."""
+        with platform_connection(self._dsn) as connection:
+            present = connection.execute(
+                "SELECT to_regclass('platform_agent.runtime_test_attempts') IS NOT NULL"
+            ).fetchone()
+            if not present or not present[0]:
+                return False
+            row = connection.execute(
+                "SELECT 1 FROM platform_agent.runtime_test_attempts WHERE conversation_id=%s",
+                (conversation_id,),
+            ).fetchone()
+        return row is not None
+
     def pending_turns(self, limit: int, after: UUID | None = None) -> tuple[UUID, ...]:
         """Accepted turns of active runtime or candidate-test conversations for the session loop.
 
@@ -225,20 +239,37 @@ class PostgresAgentSessionRepository:
             ).fetchone()
             if run is None:
                 return None
+            offers_present = connection.execute(
+                "SELECT to_regclass('platform_agent.action_offers') IS NOT NULL "
+                "AND to_regclass('platform_agent.action_confirmations') IS NOT NULL"
+            ).fetchone()
+            with_offers = bool(offers_present and offers_present[0])
+            offer_state = (
+                "CASE WHEN o.id IS NULL THEN NULL WHEN k.id IS NULL "
+                "THEN 'pending_confirmation' ELSE 'confirmed' END"
+                if with_offers
+                else "NULL::text"
+            )
+            offer_joins = (
+                "LEFT JOIN platform_agent.action_offers o ON o.id=r.offer_id "
+                "LEFT JOIN platform_agent.action_confirmations k ON k.offer_id=o.id "
+                if with_offers
+                else ""
+            )
             rows = connection.execute(
                 "SELECT m.seq,'text',m.text,NULL::text,NULL::text,NULL::text,NULL::text,"
                 "NULL::jsonb,NULL::text,NULL::uuid,NULL::text,NULL::text "
                 "FROM platform_conversation.session_messages m WHERE m.run_id=%s "
                 "UNION ALL SELECT c.seq,'tool',NULL,c.tool_name,c.kind,"
                 "c.payload->'capability'->>'capability_id',r.status,r.result,r.error_code,"
-                "r.offer_id,CASE WHEN o.id IS NULL THEN NULL WHEN k.id IS NULL "
-                "THEN 'pending_confirmation' ELSE 'confirmed' END,"
+                "r.offer_id,"
+                + offer_state
+                + ","
                 + CAPABILITY_NAME_SQL
                 + "FROM platform_conversation.session_tool_calls c "
                 "LEFT JOIN platform_conversation.session_tool_results r ON r.tool_call_id=c.id "
-                "LEFT JOIN platform_agent.action_offers o ON o.id=r.offer_id "
-                "LEFT JOIN platform_agent.action_confirmations k ON k.offer_id=o.id "
-                "WHERE c.run_id=%s ORDER BY 1",
+                + offer_joins
+                + "WHERE c.run_id=%s ORDER BY 1",
                 (run[0], run[0]),
             ).fetchall()
         items: list[dict[str, Any]] = []

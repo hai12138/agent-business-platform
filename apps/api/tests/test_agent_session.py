@@ -356,7 +356,13 @@ class FakeRecords:
 
 
 def make_worker(
-    host: Any, steps: Any, invocations: Any, enabled: bool = True, query: Any = None
+    host: Any,
+    steps: Any,
+    invocations: Any,
+    enabled: bool = True,
+    query: Any = None,
+    runtime: tuple[Any, ...] = (),
+    **extra: Any,
 ) -> tuple[Any, FakeTurns, FakeRecords]:
     now = datetime.now(UTC)
     turn = ConversationTurn(
@@ -381,7 +387,7 @@ def make_worker(
         None,
         SimpleNamespace(instruction="指令", model_policy=object()),
         SimpleNamespace(items=(query,)),
-        SimpleNamespace(items=()),
+        SimpleNamespace(items=runtime),
         None,
         None,
         SimpleNamespace(items=()),
@@ -402,6 +408,7 @@ def make_worker(
         model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
         entry=lambda _c: (uuid4(), 1, "d" * 64),
         egress=lambda data, _t, _p: data,
+        **extra,
     )
     return worker, turns, records
 
@@ -699,3 +706,127 @@ def test_system_prefix_keeps_candidate_lists_short_and_id_free() -> None:
     from agent_platform_api.agent.agent_session_worker import SYSTEM_PREFIX
 
     assert "至多 10 个" in SYSTEM_PREFIX and "不要向用户显示ID" in SYSTEM_PREFIX
+
+
+def _start_action() -> tuple[Any, tuple[Any, ...]]:
+    publication = uuid4()
+    action = CapabilityContext(
+        reference=AssembledCapability(
+            publication_id=publication,
+            candidate_id=uuid4(),
+            digest="a" * 64,
+            business_id=uuid4(),
+            business_version_id=uuid4(),
+            business_hash="b" * 64,
+            capability_id=uuid4(),
+            capability_version="1",
+        ),
+        name="发起",
+        kind="Action",
+        description="d",
+    )
+    runtime = (
+        SimpleNamespace(
+            publication_id=publication,
+            projection=SimpleNamespace(deployment=SimpleNamespace(id=uuid4()), fields=()),
+        ),
+    )
+    return action, runtime
+
+
+def _action_worker(offers: Any, **extra: Any) -> tuple[Any, ScriptedHost, Any, Any]:
+    action, runtime = _start_action()
+    host = ScriptedHost(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "offer_1", "args": {"fields": {}}},
+        ]
+    )
+    worker, turns, records = make_worker(
+        host,
+        lambda *_a, **_k: reply("x"),
+        SimpleNamespace(),
+        query=action,
+        runtime=runtime,
+        offers=offers,
+        **extra,
+    )
+    return worker, host, turns, records
+
+
+def test_action_tool_is_dry_run_at_call_time_and_a_refusal_is_an_error_without_an_offer() -> None:
+    refused = SimpleNamespace(
+        validate_session=lambda *_a, **_k: (_ for _ in ()).throw(
+            AgentError("action_field_mapping_required")
+        ),
+        prepare_session=lambda *_a, **_k: pytest.fail("no offer after a refused tool call"),
+    )
+    worker, _host, turns, records = _action_worker(refused)
+    worker.run(turns.turn.id)
+    result = records.rows["add_tool_result"][0]
+    assert result == {
+        "tool_call_id": result["tool_call_id"],
+        "created_at": result["created_at"],
+        "status": "error",
+        "error_code": "action_field_mapping_required",
+    }
+
+
+def test_an_accepted_dry_run_keeps_the_acknowledgement_and_creates_the_offer_after_completion() -> (
+    None
+):
+    checked: list[Any] = []
+    offered: list[Any] = []
+    accepted = SimpleNamespace(
+        validate_session=lambda call, *_a, **_k: checked.append(call.id),
+        prepare_session=lambda call, *_a, **_k: (
+            offered.append(call.id) or SimpleNamespace(id=uuid4())
+        ),
+    )
+    worker, _host, turns, records = _action_worker(accepted)
+    worker.run(turns.turn.id)
+    assert len(checked) == 1 and offered == checked
+    assert records.rows["add_tool_result"][0]["status"] == "ok"
+
+
+def test_evidence_mode_adds_one_platform_line_only_for_the_linked_conversation() -> None:
+    from agent_platform_api.agent.agent_session_worker import EVIDENCE_LINE
+
+    for linked in (True, False):
+        host = ScriptedHost([{"type": "http_request", "id": "h1", "url": "u", "body": "{}"}])
+        worker, turns, _records = make_worker(
+            host,
+            lambda *_a, **_k: reply("x"),
+            SimpleNamespace(),
+            evidence_link=lambda _c, flag=linked: flag,
+        )
+        worker.run(turns.turn.id)
+        assert (EVIDENCE_LINE in host.start["system"]) is linked
+        assert "绝不声称成功" in host.start["system"]
+
+
+def test_only_files_attached_to_the_instance_pass_a_file_field() -> None:
+    from agent_platform_api.agent.action_confirmations import instance_attachment_check
+    from agent_platform_api.runtime.domain import RuntimeValidationError
+    from agent_platform_api.runtime.fields import validate_fields
+    from tests.test_file_fields import file_field
+
+    field, attached_file, instance = file_field(required=True), uuid4(), uuid4()
+    runtime = SimpleNamespace(
+        instance_attachment_attached=lambda owner, file: (owner, file) == (instance, attached_file)
+    )
+    check = instance_attachment_check(runtime, instance)
+    validate_fields((field,), {str(field.id): str(attached_file)}, attachments=check)
+    for foreign in (str(uuid4()), str(attached_file)[:-1] + "0"):
+        with pytest.raises(RuntimeValidationError):
+            validate_fields((field,), {str(field.id): foreign}, attachments=check)
+    # a text value that merely equals an attachment id of another instance is not a held file
+    other = instance_attachment_check(runtime, uuid4())
+    with pytest.raises(RuntimeValidationError):
+        validate_fields((field,), {str(field.id): str(attached_file)}, attachments=other)
+    with pytest.raises(RuntimeValidationError):
+        validate_fields(
+            (field,),
+            {str(field.id): str(attached_file)},
+            attachments=instance_attachment_check(SimpleNamespace(), instance),
+        )

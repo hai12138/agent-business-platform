@@ -1,7 +1,10 @@
 """Owner administration projection of retained TEST facts; never runs or retries a worker."""
 
-from typing import Literal
+from collections.abc import Callable
+from typing import Any, Literal
 from uuid import UUID
+
+from pydantic import Field
 
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
@@ -38,6 +41,7 @@ class AgentRuntimeTestReadback(Definition):
         "passed",
     ]
     source_matches_current_configuration: bool
+    session: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentRuntimeTestReadbackService:
@@ -46,8 +50,10 @@ class AgentRuntimeTestReadbackService:
         testing: AgentRuntimeTesting,
         turns: ConversationTurns,
         invocations: AgentInvocationService,
+        session_view: Callable[[UUID], dict[str, Any] | None] | None = None,
     ) -> None:
         self.testing, self.turns, self.invocations = testing, turns, invocations
+        self.session_view = session_view
 
     def read(
         self, identifier: UUID, *, subject: Subject, trace_id: UUID
@@ -159,6 +165,23 @@ class AgentRuntimeTestReadbackService:
                     ):
                         raise AgentError("agent_runtime_test_source_mismatch")
                     state = "passed"
+            session = None
+            if attempt is not None and self.session_view is not None:
+                view = self.session_view(attempt.turn_id)
+                if view is not None:
+                    texts = [i["text"] for i in view["items"] if i["kind"] == "text"]
+                    reason = None
+                    if result is None and view["run_status"] == "completed":
+                        called = any(
+                            i["kind"] == "tool" and i["tool_kind"] == "Query" for i in view["items"]
+                        )
+                        reason = "query_error" if called else "no_query_call"
+                    session = {
+                        "run_status": view["run_status"],
+                        "reply": "\n".join(texts) or None,
+                        "reason": reason,
+                        "items": view["items"],
+                    }
             return AgentRuntimeTestReadback(
                 claim=claim,
                 attempt=attempt,
@@ -166,4 +189,5 @@ class AgentRuntimeTestReadbackService:
                 result=result,
                 state=state,
                 source_matches_current_configuration=matches,
+                session=session,
             )

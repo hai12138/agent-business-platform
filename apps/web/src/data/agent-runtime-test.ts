@@ -34,6 +34,13 @@ export type AgentTestState = 'requested' | 'accepted' | 'routing' | 'failed' | '
 export interface AgentTestReadback {
   claim: AgentTestClaim; state: AgentTestState; matches: boolean;
   resultId?: string; resultHash?: string; coverage?: 'selected_query'; conversationId?: string; turnId?: string;
+  session?: AgentTestSessionOutcome;
+}
+export interface AgentTestSessionOutcome { runStatus: string; reply?: string; reason?: 'no_query_call' | 'query_error' }
+export function sessionOutcome(value: unknown): AgentTestSessionOutcome | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  return { runStatus: String(row.run_status ?? ''), reply: typeof row.reply === 'string' ? row.reply : undefined, reason: row.reason === 'no_query_call' || row.reason === 'query_error' ? row.reason : undefined };
 }
 const invalid = () => new DataError('validation', '智能体测试来源或证据关联无效');
 const object = (value: unknown): Record<string, unknown> => {
@@ -184,7 +191,7 @@ export class AgentRuntimeTestClient {
     const claim = decodeClaim(row.claim, configuration, platformId(ownerId));
     const states: AgentTestState[] = ['requested', 'accepted', 'routing', 'failed', 'cancelled', 'routing_completed', 'outcome_unproven', 'passed'];
     if (claim.id !== id || !states.includes(row.state as AgentTestState) || typeof row.source_matches_current_configuration !== 'boolean') throw invalid();
-    const view: AgentTestReadback = { claim, state: row.state as AgentTestState, matches: row.source_matches_current_configuration && claim.configurationRevision === configuration.revision && claim.configurationDigest === configuration.digest };
+    const view: AgentTestReadback = { claim, state: row.state as AgentTestState, session: sessionOutcome(row.session), matches: row.source_matches_current_configuration && claim.configurationRevision === configuration.revision && claim.configurationDigest === configuration.digest };
     if (row.attempt === null) {
       if (row.dispatch !== null || row.result !== null || row.state !== 'requested') throw invalid();
       return view;

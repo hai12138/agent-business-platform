@@ -576,3 +576,29 @@ def test_session_loop_claims_candidate_test_turns_except_driven_conversations(
     query_worker.run(free_turn.id)
     assert repository.pending_turns(10) == ()
     assert free_conversation.id != linked_conversation.id
+
+
+def test_readback_explains_a_session_turn_without_a_query_call_and_links_the_attempt(
+    session_evidence_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    from agent_platform_api.agent.runtime_test_readback import AgentRuntimeTestReadbackService
+
+    dsn = session_evidence_database
+    setup = build(dsn, entry_authority)
+    owner = entry_authority.assembly.source.subject
+    worker, sessions = evidence_worker(setup, dsn, QueryHost(trigger="never"))
+    claim = claim_for(setup, owner, "evidence-no-call-readback")
+    with pytest.raises(AgentError):
+        worker.run(claim.id)
+    repository = PostgresAgentSessionRepository(dsn)
+    readback = AgentRuntimeTestReadbackService(
+        setup.services.testing,
+        setup.services.turns,
+        setup.services.invocations,
+        session_view=repository.view,
+    ).read(claim.id, subject=owner, trace_id=uuid4())
+    assert readback.result is None and readback.session is not None
+    assert readback.session["reason"] == "no_query_call"
+    assert readback.session["reply"] and readback.session["run_status"] == "completed"
+    assert repository.is_runtime_test_conversation(readback.attempt.conversation_id)
+    assert not repository.is_runtime_test_conversation(uuid4())

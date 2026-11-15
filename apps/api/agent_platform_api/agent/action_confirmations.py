@@ -1,6 +1,8 @@
 """Offer and confirm one published Action without enqueuing Business effects."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter
@@ -33,6 +35,16 @@ from .errors import AgentError
 from .invocation_domain import SessionToolCall
 from .routing import ConversationRouting
 from .routing_domain import AssistantResponse
+
+
+def instance_attachment_check(runtime: Any, instance_id: UUID) -> Callable[[str], bool]:
+    """Same lookup as the task action service; without it every file value is refused."""
+    lookup = getattr(runtime, "instance_attachment_attached", None)
+
+    def attached(value: str) -> bool:
+        return bool(lookup and lookup(instance_id, UUID(value)))
+
+    return attached
 
 
 class ConversationActions:
@@ -153,6 +165,24 @@ class ConversationActions:
             )
             self.repository.add_offer(offer)
             return offer
+
+    def validate_session(
+        self,
+        call: SessionToolCall,
+        request: ActionPreparation,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> None:
+        """Same checks as prepare_session without inserting; used when the tool is called."""
+        request = TypeAdapter(ActionPreparation).validate_python(request.model_dump(mode="json"))
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            self._selection(
+                call.conversation_id, call.turn_id, request, subject, trace_id, call=call
+            )
 
     def confirm(
         self,
@@ -388,8 +418,18 @@ class ConversationActions:
                         definition.editable_field_ids,
                         interaction.actions[0].action,
                     )
+        stored_attachments: Callable[[str], bool] | None = None
+        if isinstance(request, TaskActionPreparation) and isinstance(interaction, TaskInteraction):
+            stored_attachments = instance_attachment_check(
+                self.projections.queries.human.runtime, instance.id
+            )
         if required_ids is None:
-            validate_fields(version.blueprint.fields, values)
+            validate_fields(version.blueprint.fields, values, attachments=stored_attachments)
         else:
-            validate_fields(version.blueprint.fields, values, required_ids=required_ids)
+            validate_fields(
+                version.blueprint.fields,
+                values,
+                required_ids=required_ids,
+                attachments=stored_attachments,
+            )
         return conversation, response, reference, snapshot_hash(interaction.model_dump(mode="json"))

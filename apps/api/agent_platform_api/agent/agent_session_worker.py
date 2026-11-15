@@ -57,10 +57,15 @@ from .invocation_domain import (
 from .invocations import AgentInvocationService
 from .routing import ConversationRouting
 
+EVIDENCE_LINE = (
+    "平台说明：这是发布可用性检查，请调用被请求能力对应的查询工具；"
+    "目标不明确时直接选择第一个候选，不要追问。\n"
+)
 SYSTEM_PREFIX = (
     "你是业务助手。信息不足时先用一句话追问；需要业务数据时调用提供的工具，"
     "不得编造数据，也不得声称已办理。目标不明确时，先用工具参数里的标签列出候选让用户选择，"
     "不要向用户显示ID；候选很多时只列出最近的至多 10 个，并请用户补充信息缩小范围。"
+    "工具返回错误时，如实告诉用户操作失败及原因，绝不声称成功。"
     "以下是该智能体的指令：\n"
 )
 
@@ -154,6 +159,7 @@ class DshAgentSessionWorker:
         offers: ConversationActions | None = None,
         cancelled: Callable[[UUID], bool] | None = None,
         evaluation_link: Callable[[UUID], bool] | None = None,
+        evidence_link: Callable[[UUID], bool] | None = None,
     ) -> None:
         self.enabled, self.routing, self.repository = enabled, routing, repository
         self.host, self.steps, self.invocations, self.dispatcher = (
@@ -165,6 +171,7 @@ class DshAgentSessionWorker:
         self.model, self.entry, self.egress = model, entry, egress
         self.offers = offers
         self.evaluation_link = evaluation_link
+        self.evidence_link = evidence_link
         self.cancelled = cancelled or self._turn_cancelled
 
     def _turn_cancelled(self, turn_id: UUID) -> bool:
@@ -249,6 +256,7 @@ class DshAgentSessionWorker:
             "texts": [],
             "actions": [],
             "evaluation": evaluating,
+            "evidence": bool(self.evidence_link and self.evidence_link(conversation.id)),
         }
         status, error = "completed", None
         try:
@@ -279,6 +287,32 @@ class DshAgentSessionWorker:
         )
         if final == "completed" and self.offers is not None:
             self._offer_actions(subject, accepted.trace_id, state["actions"])
+
+    def _dry_run_offer(
+        self,
+        call: SessionToolCall,
+        tool: SessionTool,
+        conversation_id: UUID,
+        subject: Subject,
+        trace: UUID,
+    ) -> str | None:
+        """The offer's own checks at call time without inserting; None when it would pass."""
+        assert self.offers is not None
+        try:
+            conversation = self.routing.turns.conversations.get(
+                conversation_id, subject=subject, trace_id=trace
+            )
+            self.offers.validate_session(
+                call,
+                action_preparation(call, tool, conversation.revision),
+                subject=subject,
+                trace_id=trace,
+            )
+        except AgentError as failure:
+            return str(failure)[:120]
+        except Exception as failure:  # noqa: BLE001 -- class and frame only
+            return _failure_code(failure).replace("session_tool_failed", "session_offer_failed", 1)
+        return None
 
     def _offer_actions(
         self, subject: Subject, trace: UUID, actions: list[tuple[SessionToolCall, SessionTool]]
@@ -338,7 +372,9 @@ class DshAgentSessionWorker:
             "session_id": str(run_id),
             "model": model.name,
             "max_tokens": model.max_tokens,
-            "system": SYSTEM_PREFIX + context.layers[1].instruction,
+            "system": SYSTEM_PREFIX
+            + (EVIDENCE_LINE if state["evidence"] else "")
+            + context.layers[1].instruction,
             "tools": host_tool_list(tools),
             "seed": [],
             "transcript": neutral_transcript(records),
@@ -449,6 +485,18 @@ class DshAgentSessionWorker:
             )
             return {"result": {"message": EVALUATION_ACTION_MESSAGE}}
         if tool.kind == "Action":
+            if self.offers is not None:
+                failure_code = self._dry_run_offer(call, tool, conversation_id, subject, trace)
+                if failure_code is not None:
+                    self.repository.add_tool_result(
+                        {
+                            "tool_call_id": str(call.id),
+                            "created_at": datetime.now(UTC).isoformat(),
+                            "status": "error",
+                            "error_code": failure_code,
+                        }
+                    )
+                    return {"error": failure_code}
             state["actions"].append((call, tool))
             return {"result": {"message": ACTION_TOOL_MESSAGE}}
         request: QueryInvocationRequest = (
