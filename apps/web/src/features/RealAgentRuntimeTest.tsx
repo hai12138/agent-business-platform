@@ -1,3 +1,4 @@
+import { AgentTestChat } from './AgentTestChat';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
@@ -184,7 +185,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     {!claimId && <Button busy={busy} disabled={!input.trim() || !!restored.error || !!oldPending} onClick={() => void submit()}>{request.current ? '核对同一测试申请' : '确认提交智能体测试'}</Button>}
     {claimId && <><Button variant="secondary" busy={busy} onClick={() => void refresh()}>读取测试证据</Button><Button variant="secondary" disabled={busy || !result} onClick={beginNewTest}>开始新测试</Button></>}
     {error && <Alert tone="red">{displayAgentError(error)}</Alert>}
-  </Card></div><div className="stack agent-test-column"><Card title="执行链路">
+  </Card><AgentTestChat configurationId={configuration.id} channel={channel} /></div><div className="stack agent-test-column"><Card title="执行链路">
     {result ? <><Alert tone={result.state === 'passed' && result.matches ? 'green' : 'amber'} title={displayAgentTestState(result.state)}>{result.matches ? '证据与当前配置一致' : '配置已变化，原证据不能证明当前配置通过'}</Alert><p>测试申请 {result.claim.id}</p><p>固定版本 {result.claim.versionId}</p>{result.resultId && <><p>结果 {result.resultId}</p><p>证据摘要 {result.resultHash}</p><p>仅覆盖本次所选查询。</p></>}<p>模型证据：{displayAgentModelEvidence(result.claim.modelEvidence)}</p></> : <Empty title={claimId ? '等待读取保留证据' : '等待测试申请'}  />}
     <Alert tone="amber">仅测试所选查询，不覆盖纯操作。缺少执行器或模型时无法测试；合成结果须另做真实验证。</Alert>
   </Card><AvailabilityPanel configuration={configuration} result={result} client={client} ownerId={ownerId} externalReferenceAllowed={!claimId && !request.current} /></div></>;

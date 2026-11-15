@@ -448,3 +448,43 @@ def test_session_offer_selection_checks_the_stored_call_target_in_python() -> No
             uuid4(),
             call=call,  # type: ignore[arg-type]
         )
+
+
+def test_gateway_bindings_come_from_configured_agents_and_in_flight_follows_confirmations(
+    session_offer_database: str,
+) -> None:
+    from agent_platform_api.agent.gateway_bindings import binding_set, dispatch_in_flight
+
+    dsn = session_offer_database
+    scenario = build_start_action_scenario(dsn)
+    with psycopg.connect(dsn) as connection:
+        bindings = binding_set(connection)
+    mine = [b for b in bindings if b["capability_id"] == str(scenario.publication_id)]
+    assert mine == [
+        {
+            "capability_id": str(scenario.publication_id),
+            "capability_version": mine[0]["capability_version"],
+            "mode": "action",
+            "tool": "platform_action",
+        }
+    ]
+    with psycopg.connect(dsn) as connection:
+        assert dispatch_in_flight(connection) is False
+    worker, actions = make_worker(scenario, ActionHost())
+    worker.run(scenario.turn.id)
+    owner = scenario.source.other
+    offer_id = rows(dsn, "SELECT id FROM platform_agent.action_offers")[0][0]
+    stored = actions.read_offer(offer_id, subject=owner, trace_id=uuid4())
+    actions.confirm(
+        stored.id,
+        ActionConfirmationRequest(
+            offer_hash=stored.integrity_hash,
+            expected_conversation_revision=stored.conversation_revision,
+            confirmed=True,
+            idempotency_key="in-flight-confirm",
+        ),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    with psycopg.connect(dsn) as connection:
+        assert dispatch_in_flight(connection) is True

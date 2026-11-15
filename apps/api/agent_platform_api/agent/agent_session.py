@@ -45,21 +45,61 @@ class SessionTool:
     task_revisions: tuple[tuple[str, int], ...] = ()
 
 
-def _targets(runtime: tuple[RuntimeContext, ...], publication_id: UUID) -> list[str]:
-    found: list[str] = []
+MAX_TARGETS = 30
+_IN_PROGRESS = ("starting", "running", "intervention_required")
+
+
+def _stamp(value: Any) -> str:
+    return value.astimezone().strftime("%Y-%m-%d %H:%M") if value is not None else ""
+
+
+def _target_row(summary: Any, step: str | None) -> tuple[str, str, bool, Any]:
+    """(id, label, in_progress, updated_at); platform metadata only, never field values."""
+    status = step or str(summary.business_status_label)
+    created = getattr(summary, "created_at", None)
+    parts = [status]
+    if created is not None:
+        parts.append("发起 " + _stamp(created))
+    parts.append("更新 " + _stamp(summary.updated_at))
+    return (
+        str(summary.id),
+        " · ".join(parts),
+        summary.workflow_state in _IN_PROGRESS,
+        summary.updated_at,
+    )
+
+
+def target_options(
+    runtime: tuple[RuntimeContext, ...], publication_id: UUID
+) -> list[tuple[str, str]]:
+    """Up to 30 candidate targets: in-progress first, then newest update first."""
+    rows: dict[str, tuple[str, str, bool, Any]] = {}
     for item in runtime:
         if item.publication_id != publication_id:
             continue
         projection: Any = item.projection
-        for row in getattr(projection, "items", ()) or ():
-            found.append(str(row.id))
+        for summary in getattr(projection, "items", ()) or ():
+            row = _target_row(summary, None)
+            rows[row[0]] = row
         if hasattr(projection, "task"):
-            found.append(str(projection.task.id))
-        elif hasattr(projection, "instance") and hasattr(projection.instance, "id"):
-            found.append(str(projection.instance.id))
+            summary = projection.summary
+            step = getattr(projection, "node_name", None)
+            row = _target_row(summary, step)
+            rows[str(projection.task.id)] = (str(projection.task.id), *row[1:])
         elif hasattr(projection, "summary"):
-            found.append(str(projection.summary.id))
-    return sorted(set(found))
+            row = _target_row(projection.summary, None)
+            rows[row[0]] = row
+    ordered = sorted(rows.values(), key=lambda row: (not row[2], -row[3].timestamp()))
+    return [(row[0], row[1]) for row in ordered[:MAX_TARGETS]]
+
+
+def target_parameter(options: list[tuple[str, str]]) -> dict[str, JsonValue]:
+    listing = "；".join(f"{label}＝{identifier}" for identifier, label in options)
+    return {
+        "type": "string",
+        "enum": [identifier for identifier, _label in options],
+        "description": "可选目标（标签＝ID；向用户只说标签，不说ID）：" + listing,
+    }
 
 
 _JSON_TYPE = {
@@ -130,12 +170,12 @@ def _action_tool(
     properties, _required = _field_properties(tasks[0].fields)
     for other in tasks[1:]:
         properties |= _field_properties(other.fields)[0]
-    ids = sorted({str(p.task.id) for p in tasks})
+    options = target_options(runtime, item.reference.publication_id)
     users = sorted({str(u) for p in tasks for a in p.actions for u in a.eligible_target_ids})
     parameters: dict[str, JsonValue] = {
         "type": "object",
         "properties": {
-            "target_id": {"type": "string", "enum": list(ids)},
+            "target_id": target_parameter(options),
             "fields": {
                 "type": "object",
                 "properties": properties,
@@ -169,13 +209,11 @@ def build_tools(context: LayeredContext) -> tuple[SessionTool, ...]:
             if action is not None:
                 tools.append(action)
             continue
-        targets = _targets(runtime, item.reference.publication_id)
+        targets = target_options(runtime, item.reference.publication_id)
         targeted = bool(targets)
         parameters: dict[str, JsonValue] = {
             "type": "object",
-            "properties": (
-                {"target_id": {"type": "string", "enum": list(targets)}} if targeted else {}
-            ),
+            "properties": ({"target_id": target_parameter(targets)} if targeted else {}),
             "required": ["target_id"] if targeted else [],
             "additionalProperties": False,
         }

@@ -199,6 +199,9 @@ class AgentRoutingEvaluations:
                 else None
             )
             presented = tuple(item.publication_id for item in claim.allowed) if claim else ()
+            if claim is None and result.response_id is None and result.turn_id is not None:
+                # Session turns have no routing claim; the run records the capabilities offered.
+                presented = tuple(item.publication_id for item in run.capabilities)
             expected = run.cases[result.case_index].expected_publication_id
             views.append(
                 AgentRoutingEvaluationResultView(

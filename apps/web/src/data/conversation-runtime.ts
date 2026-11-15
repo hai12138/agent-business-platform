@@ -117,6 +117,17 @@ export class ConversationRuntimeClient {
     if (!/^open-[a-f0-9-]{36}$/.test(key)) throw new DataError('validation', '原会话请求标识无效');
     return decodeConversation(await this.transport.request('/release-center/conversation-receipts/' + encodeURIComponent(key)));
   }
+  async openTest(request: { configurationId: string; channel: 'web' | 'h5'; title: string; idempotencyKey: string }) {
+    return decodeTestConversation(await this.transport.request('/agent-test-conversations', 'POST', {
+      configuration_id: platformId(request.configurationId), channel: request.channel,
+      title: request.title.trim(), idempotency_key: request.idempotencyKey.trim(),
+    }));
+  }
+  async getTest(conversationId: string) {
+    const result = decodeTestConversation(await this.transport.request('/conversations/' + platformId(conversationId)));
+    if (result.id !== conversationId) throw new DataError('validation', '会话响应来源不匹配');
+    return result;
+  }
   async get(conversationId: string) {
     const result = decodeConversation(await this.transport.request('/conversations/' + platformId(conversationId)));
     if (result.id !== conversationId) throw new DataError('validation', '会话响应来源不匹配');
@@ -361,6 +372,13 @@ function validateValue(field: RuntimeField, value: RuntimeValue): void {
     if (field.field_type === 'datetime' && (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value)))) invalid();
     if (field.field_type === 'file') invalid();
   }
+}
+
+export interface TestConversation { id: string; channel: 'web' | 'h5'; title: string; revision: number }
+function decodeTestConversation(value: unknown): TestConversation {
+  const row = object(value);
+  if (row.mode !== 'candidate_test' || (row.channel !== 'web' && row.channel !== 'h5') || !Number.isInteger(row.revision)) throw new DataError('validation', '测试会话回执无效');
+  return { id: platformId(String(row.id)), channel: row.channel, title: String(row.title), revision: Number(row.revision) };
 }
 
 function decodeConversation(value: unknown): RuntimeConversation {

@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from pydantic import Field
+
 from agent_platform_api.business.domain import Definition, FieldValidation, TaskActionName
 
 from .diagnostics import RuntimeDiagnostic
@@ -29,6 +31,7 @@ class RuntimeSummary(Definition):
     integration_status: Literal["pending", "succeeded", "failed", "outcome_unknown"]
     applicant_id: UUID
     revision: int
+    created_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
     updated_at: datetime
 
     @classmethod

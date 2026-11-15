@@ -57,7 +57,8 @@ from .routing import ConversationRouting
 
 SYSTEM_PREFIX = (
     "你是业务助手。信息不足时先用一句话追问；需要业务数据时调用提供的工具，"
-    "不得编造数据，也不得声称已办理。以下是该智能体的指令：\n"
+    "不得编造数据，也不得声称已办理。目标不明确时，先用工具参数里的标签列出候选让用户选择，"
+    "不要向用户显示ID。以下是该智能体的指令：\n"
 )
 
 
@@ -454,7 +455,11 @@ class DshAgentSessionWorker:
             invocation = self.invocations.prepare_session_query(
                 conversation_id, call, request, subject=subject, trace_id=trace
             )
-            self.dispatcher.dispatch(invocation.id)
+            delivered = self.dispatcher.dispatch(invocation.id)
+            if getattr(delivered, "status", "success") != "success":
+                raise AgentError(
+                    str(getattr(delivered, "code", None) or getattr(delivered, "status", "error"))
+                )
             receipt = self.invocations.receipt(invocation.id, subject=subject, trace_id=trace)
             data = receipt.result.model_dump(mode="json")["data"]
             filtered = filter_result(data, tool, state["policy"], self.egress)

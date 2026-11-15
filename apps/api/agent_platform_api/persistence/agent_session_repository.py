@@ -18,6 +18,28 @@ CAPABILITY_NAME_SQL = (
     "(SELECT x.payload->'declaration'->>'name' FROM platform_publication.candidates x "
     "WHERE x.id=(c.payload->'capability'->>'candidate_id')::uuid) "
 )
+PENDING_TURNS_CORE = (
+    "SELECT turn.id FROM platform_conversation.turns turn "
+    "JOIN platform_conversation.heads conversation ON conversation.id=turn.conversation_id "
+    "JOIN platform_conversation.turn_outbox event ON event.turn_id=turn.id AND event.revision=1 "
+    "WHERE conversation.mode IN ('runtime','candidate_test') AND conversation.status='active' "
+    "AND turn.status='accepted' "
+    "AND NOT EXISTS (SELECT 1 FROM platform_conversation.routing_claims claim "
+    "WHERE claim.turn_id=turn.id) "
+    "AND NOT EXISTS (SELECT 1 FROM platform_conversation.session_runs run "
+    "WHERE run.turn_id=turn.id) "
+    "AND (conversation.mode='runtime' OR ("
+    "NOT EXISTS (SELECT 1 FROM platform_agent.runtime_test_attempts attempt "
+    "WHERE attempt.conversation_id=conversation.id) "
+    "AND NOT EXISTS (SELECT 1 FROM platform_agent.routing_evaluation_conversations link "
+    "WHERE link.conversation_id=conversation.id)))"
+)
+PENDING_TURNS_SQL = (
+    PENDING_TURNS_CORE + " AND (%s::uuid IS NULL OR event.sequence > ("
+    "SELECT cursor.sequence FROM platform_conversation.turn_outbox cursor "
+    "WHERE cursor.turn_id=%s AND cursor.revision=1)) "
+    "ORDER BY event.sequence LIMIT %s"
+)
 ACTION_REPLAY_MESSAGE = "已生成待确认的操作，需用户在页面确认后才会执行。"
 
 
@@ -175,6 +197,17 @@ class PostgresAgentSessionRepository:
                     Jsonb(ending),
                 ),
             )
+
+    def pending_turns(self, limit: int, after: UUID | None = None) -> tuple[UUID, ...]:
+        """Accepted turns of active runtime or candidate-test conversations for the session loop.
+
+        Conversations driven directly by the runtime-test or evaluation workers are excluded.
+        """
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise AgentError("invalid_runtime_turn_batch")
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(PENDING_TURNS_SQL, (after, after, limit)).fetchall()
+        return tuple(UUID(str(row[0])) for row in rows)
 
     def view(self, turn_id: UUID) -> dict[str, Any] | None:
         """Ordered read model of one session turn; None for a turn without a session run."""

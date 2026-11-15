@@ -32,6 +32,7 @@ def test_retained_page_reuses_authorized_summaries_and_checks_missing_rows() -> 
         integration_status="succeeded",
         applicant_id=subject.id,
         revision=1,
+        created_at=datetime.now(UTC),
         updated_at=datetime.now(UTC),
     )
     page = InstancePage(items=(summary,))

@@ -208,7 +208,7 @@ def test_session_turns_record_evaluation_verdicts_links_and_guard_rejections(
         "SELECT count(*) FROM platform_conversation.session_run_endings WHERE status='completed'",
     ) == [(2,)]
     readback = evaluations.read(run.id, subject=owner, trace_id=uuid4())
-    assert [item.category for item in readback.results] == ["passed", "capability_unavailable"]
+    assert [item.category for item in readback.results] == ["passed", "not_recognized"]
     conversation = rows(
         dsn, "SELECT conversation_id FROM platform_agent.routing_evaluation_conversations LIMIT 1"
     )[0][0]
@@ -514,3 +514,65 @@ def test_availability_gate_accepts_session_runtime_evidence_and_blocks_without_i
     assert state.enabled and state.result_id == result.id
     config = availability.administration.repository.get(setup.configuration_id)
     availability.require(config)
+
+
+def test_session_loop_claims_candidate_test_turns_except_driven_conversations(
+    session_evidence_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    from agent_platform_api.agent.conversation_domain import ConversationRequest
+    from agent_platform_api.agent.turn_domain import MessageRequest
+
+    dsn = session_evidence_database
+    setup = build(dsn, entry_authority)
+    owner = entry_authority.assembly.source.subject
+    turns = setup.services.invocations.routing.turns
+    repository = PostgresAgentSessionRepository(dsn)
+
+    def conversation(key: str, text: str) -> tuple[Any, Any]:
+        created = turns.conversations.create_test(
+            ConversationRequest(
+                configuration_id=setup.configuration_id,
+                channel="web",
+                title=key,
+                idempotency_key=key,
+            ),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+        turn = turns.send(
+            created.id,
+            MessageRequest(
+                expected_conversation_revision=created.revision,
+                idempotency_key=key,
+                text=text,
+            ),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+        return created, turn
+
+    free_conversation, free_turn = conversation("pending-free", "你好")
+    linked_conversation, linked_turn = conversation("pending-linked", "评估用例")
+    run = setup.services.routing_evaluations.request(
+        setup.configuration_id,
+        request_for(setup, [("评估用例", setup.publications[0])], "pending-run"),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    setup.services.routing_evaluations.repository.add_conversation_link(
+        run, 0, linked_conversation.id
+    )
+    claim = claim_for(setup, owner, "pending-evidence")
+    worker, _sessions = evidence_worker(setup, dsn, QueryHost())
+    with setup.services.testing.repository.transaction():
+        attempt = worker._attempt(claim)  # noqa: SLF001
+    assert repository.pending_turns(10) == (free_turn.id,)
+    assert linked_turn.id not in repository.pending_turns(10)
+    assert attempt.turn_id not in repository.pending_turns(10)
+    assert repository.pending_turns(10, after=free_turn.id) == ()
+    with pytest.raises(AgentError):
+        repository.pending_turns(0)
+    query_worker = query_session_worker(setup, dsn, TextHost())
+    query_worker.run(free_turn.id)
+    assert repository.pending_turns(10) == ()
+    assert free_conversation.id != linked_conversation.id

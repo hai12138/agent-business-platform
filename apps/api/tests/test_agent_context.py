@@ -159,6 +159,7 @@ def runtime_summary() -> RuntimeSummary:
         integration_status="succeeded",
         applicant_id=UUID(int=4),
         revision=3,
+        created_at=datetime(2026, 9, 20, tzinfo=UTC),
         updated_at=datetime(2026, 9, 24, tzinfo=UTC),
     )
 

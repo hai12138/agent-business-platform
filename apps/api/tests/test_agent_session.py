@@ -18,9 +18,12 @@ from agent_platform_api.agent.agent_session import (
     host_tool_list,
     neutral_transcript,
     resolve_tool,
+    target_options,
     tools_hash,
 )
 from agent_platform_api.agent.agent_session_host import AgentSessionArtifact, AgentSessionHost
+from agent_platform_api.agent.context import CapabilityContext
+from agent_platform_api.agent.domain import AssembledCapability
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.provider_boundary import ProviderBoundaryError
 from agent_platform_api.provider_execution.dsh_session import (
@@ -30,6 +33,16 @@ from agent_platform_api.provider_execution.dsh_session import (
 )
 
 SPIKE = Path(__file__).resolve().parents[3] / "services/dsh-gateway/agent-session-spike"
+
+
+def stamped(status: str = "办理中", state: str = "running", day: int = 10) -> Any:
+    return SimpleNamespace(
+        id=uuid4(),
+        business_status_label=status,
+        workflow_state=state,
+        created_at=datetime(2026, 11, day, 1, 0, tzinfo=UTC),
+        updated_at=datetime(2026, 11, day, 6, 5, tzinfo=UTC),
+    )
 
 
 def capability(kind: str, name: str = "办理") -> Any:
@@ -54,7 +67,9 @@ def test_tools_are_generated_for_queries_only_with_target_enum_from_projection()
     runtime = [
         SimpleNamespace(
             publication_id=targeted.reference.publication_id,
-            projection=SimpleNamespace(task=SimpleNamespace(id=instance)),
+            projection=SimpleNamespace(
+                task=SimpleNamespace(id=instance), summary=stamped(), node_name="初试"
+            ),
         )
     ]
     tools = build_tools(context([query, action, targeted], runtime))
@@ -83,7 +98,9 @@ def test_tool_not_in_the_turn_list_or_with_foreign_input_is_rejected(
     runtime = [
         SimpleNamespace(
             publication_id=targeted.reference.publication_id,
-            projection=SimpleNamespace(task=SimpleNamespace(id=uuid4())),
+            projection=SimpleNamespace(
+                task=SimpleNamespace(id=uuid4()), summary=stamped(), node_name="初试"
+            ),
         )
     ]
     tools = build_tools(context([capability("Query"), targeted], runtime))
@@ -339,7 +356,7 @@ class FakeRecords:
 
 
 def make_worker(
-    host: Any, steps: Any, invocations: Any, enabled: bool = True
+    host: Any, steps: Any, invocations: Any, enabled: bool = True, query: Any = None
 ) -> tuple[Any, FakeTurns, FakeRecords]:
     now = datetime.now(UTC)
     turn = ConversationTurn(
@@ -359,7 +376,7 @@ def make_worker(
         updated_at=now,
     )
     turns, records = FakeTurns(turn), FakeRecords()
-    query = capability("Query")
+    query = query or capability("Query")
     layers = [
         None,
         SimpleNamespace(instruction="指令", model_policy=object()),
@@ -543,6 +560,8 @@ def test_action_tools_come_from_the_start_and_task_projections_and_validate_inpu
             publication_id=task.reference.publication_id,
             projection=SimpleNamespace(
                 task=SimpleNamespace(id=task_id, revision=3),
+                summary=stamped(),
+                node_name="初试",
                 fields=(amount,),
                 actions=(SimpleNamespace(eligible_target_ids=(user,)),),
             ),
@@ -575,3 +594,76 @@ def test_action_tools_come_from_the_start_and_task_projections_and_validate_inpu
             resolve_tool(tools, "offer_1", bad)
     with pytest.raises(AgentError):
         resolve_tool(tools, "offer_2", {"target_id": str(task_id), "target_user_id": str(uuid4())})
+
+
+def test_target_labels_use_platform_metadata_only_in_progress_first_newest_first_capped() -> None:
+    query = capability("Query")
+    secret = "候选人姓名-不应出现"
+    done = stamped("已完成", "completed", 14)
+    old_running, new_running = stamped("初试", "running", 11), stamped("复试", "running", 12)
+    for item in (done, old_running, new_running):
+        item.fields = {"name": secret}
+    many = [stamped("办理中", "running", 1 + i % 20) for i in range(45)]
+    runtime = [
+        SimpleNamespace(
+            publication_id=query.reference.publication_id,
+            projection=SimpleNamespace(items=tuple([done, old_running, new_running, *many])),
+        )
+    ]
+    options = target_options(tuple(runtime), query.reference.publication_id)
+    assert len(options) == 30
+    labels = [label for _id, label in options]
+    assert all(secret not in label and "发起 2026-11-" in label for label in labels)
+    small = target_options(
+        (
+            SimpleNamespace(
+                publication_id=query.reference.publication_id,
+                projection=SimpleNamespace(items=(done, old_running, new_running)),
+            ),
+        ),
+        query.reference.publication_id,
+    )
+    assert [label.split(" · ")[0] for _id, label in small] == ["复试", "初试", "已完成"]
+    tool = build_tools(context([query], runtime))[0]
+    description = tool.parameters["properties"]["target_id"]["description"]  # type: ignore[index]
+    assert secret not in description and "不说ID" in description
+
+
+def test_a_non_success_gateway_result_is_recorded_as_the_adapter_code() -> None:
+    invocation = SimpleNamespace(id=uuid4())
+    receipts: list[Any] = []
+    invocations = SimpleNamespace(
+        prepare_session_query=lambda *_a, **_k: invocation,
+        receipt=lambda *_a, **_k: receipts.append(1),
+    )
+    host = ScriptedHost(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {}},
+        ]
+    )
+    real = CapabilityContext(
+        reference=AssembledCapability(
+            publication_id=uuid4(),
+            candidate_id=uuid4(),
+            digest="a" * 64,
+            business_id=uuid4(),
+            business_version_id=uuid4(),
+            business_hash="b" * 64,
+            capability_id=uuid4(),
+            capability_version="1",
+        ),
+        name="查询进度",
+        kind="Query",
+        description="d",
+    )
+    worker, turns, records = make_worker(
+        host, lambda *_a, **_k: reply("x"), invocations, query=real
+    )
+    worker.dispatcher = SimpleNamespace(
+        dispatch=lambda _i: SimpleNamespace(status="error", code="gateway_denied")
+    )
+    worker.run(turns.turn.id)
+    result = records.rows["add_tool_result"][0]
+    assert result["status"] == "error" and result["error_code"] == "gateway_denied"
+    assert not receipts
