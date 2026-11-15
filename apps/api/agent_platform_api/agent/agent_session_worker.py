@@ -6,9 +6,11 @@ conversation owner. Nothing from DSH is authority: tools are re-resolved against
 list and re-authorized live.
 """
 
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
@@ -58,7 +60,8 @@ from .routing import ConversationRouting
 SYSTEM_PREFIX = (
     "你是业务助手。信息不足时先用一句话追问；需要业务数据时调用提供的工具，"
     "不得编造数据，也不得声称已办理。目标不明确时，先用工具参数里的标签列出候选让用户选择，"
-    "不要向用户显示ID。以下是该智能体的指令：\n"
+    "不要向用户显示ID；候选很多时只列出最近的至多 10 个，并请用户补充信息缩小范围。"
+    "以下是该智能体的指令：\n"
 )
 
 
@@ -120,6 +123,13 @@ def action_preparation(
 
 
 EVALUATION_ACTION_MESSAGE = "评估不生成待确认操作"
+
+
+def _failure_code(failure: Exception) -> str:
+    """Exception class and the innermost platform frame (file:line); never the message."""
+    frames = traceback.extract_tb(failure.__traceback__)
+    where = f"@{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
+    return f"session_tool_failed:{type(failure).__name__}{where}"[:120]
 
 
 def next_seq(state: dict[str, Any]) -> int:
@@ -295,8 +305,13 @@ class DshAgentSessionWorker:
                 }
             except AgentError as failure:
                 result |= {"status": "error", "error_code": str(failure)[:120]}
-            except Exception:  # noqa: BLE001 -- finite code only
-                result |= {"status": "error", "error_code": "session_offer_failed"}
+            except Exception as failure:  # noqa: BLE001 -- class and frame only
+                result |= {
+                    "status": "error",
+                    "error_code": _failure_code(failure).replace(
+                        "session_tool_failed", "session_offer_failed", 1
+                    ),
+                }
             self.repository.add_tool_result(result)
 
     def _drive(
@@ -466,8 +481,11 @@ class DshAgentSessionWorker:
             result |= {"status": "ok", "result": filtered, "invocation_id": str(invocation.id)}
         except AgentError as failure:
             result |= {"status": "error", "error_code": str(failure)[:120]}
-        except Exception:  # noqa: BLE001 -- finite code only
-            result |= {"status": "error", "error_code": "session_tool_failed"}
+        except Exception as failure:  # noqa: BLE001 -- finite code plus the exception class only
+            result |= {
+                "status": "error",
+                "error_code": _failure_code(failure),
+            }
         self.repository.add_tool_result(result)
         if result["status"] != "ok":
             return {"error": result["error_code"]}

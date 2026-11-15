@@ -629,20 +629,8 @@ def test_target_labels_use_platform_metadata_only_in_progress_first_newest_first
     assert secret not in description and "不说ID" in description
 
 
-def test_a_non_success_gateway_result_is_recorded_as_the_adapter_code() -> None:
-    invocation = SimpleNamespace(id=uuid4())
-    receipts: list[Any] = []
-    invocations = SimpleNamespace(
-        prepare_session_query=lambda *_a, **_k: invocation,
-        receipt=lambda *_a, **_k: receipts.append(1),
-    )
-    host = ScriptedHost(
-        [
-            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
-            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {}},
-        ]
-    )
-    real = CapabilityContext(
+def _real_query_capability() -> Any:
+    return CapabilityContext(
         reference=AssembledCapability(
             publication_id=uuid4(),
             candidate_id=uuid4(),
@@ -657,6 +645,22 @@ def test_a_non_success_gateway_result_is_recorded_as_the_adapter_code() -> None:
         kind="Query",
         description="d",
     )
+
+
+def test_a_non_success_gateway_result_is_recorded_as_the_adapter_code() -> None:
+    invocation = SimpleNamespace(id=uuid4())
+    receipts: list[Any] = []
+    invocations = SimpleNamespace(
+        prepare_session_query=lambda *_a, **_k: invocation,
+        receipt=lambda *_a, **_k: receipts.append(1),
+    )
+    host = ScriptedHost(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {}},
+        ]
+    )
+    real = _real_query_capability()
     worker, turns, records = make_worker(
         host, lambda *_a, **_k: reply("x"), invocations, query=real
     )
@@ -667,3 +671,31 @@ def test_a_non_success_gateway_result_is_recorded_as_the_adapter_code() -> None:
     result = records.rows["add_tool_result"][0]
     assert result["status"] == "error" and result["error_code"] == "gateway_denied"
     assert not receipts
+
+
+def test_an_unexpected_tool_failure_records_only_the_exception_class() -> None:
+    def refuse(*_a: Any, **_k: Any) -> Any:
+        raise PermissionError("secret detail")
+
+    host = ScriptedHost(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {}},
+        ]
+    )
+    worker, turns, records = make_worker(
+        host,
+        lambda *_a, **_k: reply("x"),
+        SimpleNamespace(prepare_session_query=refuse),
+        query=_real_query_capability(),
+    )
+    worker.run(turns.turn.id)
+    result = records.rows["add_tool_result"][0]
+    assert result["error_code"].startswith("session_tool_failed:PermissionError@")
+    assert "secret" not in str(result)
+
+
+def test_system_prefix_keeps_candidate_lists_short_and_id_free() -> None:
+    from agent_platform_api.agent.agent_session_worker import SYSTEM_PREFIX
+
+    assert "至多 10 个" in SYSTEM_PREFIX and "不要向用户显示ID" in SYSTEM_PREFIX
