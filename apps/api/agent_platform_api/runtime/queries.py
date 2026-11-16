@@ -6,6 +6,7 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Blueprint
 from agent_platform_api.business.version import BusinessVersion
+from agent_platform_api.request_scope import request_read_memo
 
 from .decision_batch import runtime_decision_batch
 from .diagnostics import RuntimeDiagnosticRepository
@@ -91,7 +92,7 @@ class RuntimeQueries:
     def instances(
         self, subject: Subject, *, business_id: UUID | None = None, after_id: UUID | None = None
     ) -> InstancePage:
-        with self.human.runtime.transaction():
+        with self.human.runtime.transaction(), request_read_memo():
             self.require_human(subject)
             with runtime_decision_batch(self.human.authorization.repository):
                 rows = self.human.runtime.list_instances(

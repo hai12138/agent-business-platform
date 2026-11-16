@@ -7,6 +7,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.identity.domain import LifecycleStatus
+from agent_platform_api.request_scope import memoized
 from agent_platform_api.role.domain import BusinessRole, BusinessRoleAssignment, RoleStatus
 from agent_platform_api.role.repository import RoleRepository
 
@@ -203,7 +204,15 @@ class AgentEntryService:
         trace_id: UUID,
     ) -> AgentEntryContext:
         principal = self.administration.authority.directory.principal(subject)
-        version = self.administration.agents.version(config.agent_id, config.agent_version_id)
+        version = memoized(
+            (
+                "agent_version",
+                id(self.administration.agents),
+                config.agent_id,
+                config.agent_version_id,
+            ),
+            lambda: self.administration.agents.version(config.agent_id, config.agent_version_id),
+        )
         if (
             subject.kind is not SubjectKind.HUMAN
             or not principal.enabled

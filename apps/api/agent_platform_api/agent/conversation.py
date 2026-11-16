@@ -6,6 +6,7 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
+from agent_platform_api.request_scope import request_read_memo
 
 from .conversation_domain import Conversation, ConversationRepository, ConversationRequest
 from .entry import AgentEntryService
@@ -92,7 +93,7 @@ class ConversationService:
     ) -> tuple[Conversation, ...]:
         if not 1 <= limit <= 100 or offset < 0:
             raise AgentError("invalid_conversation_page")
-        with self.repository.transaction():
+        with self.repository.transaction(), request_read_memo():
             principal = self.entry.administration.authority.directory.principal(subject)
             if (
                 subject.kind is not SubjectKind.HUMAN

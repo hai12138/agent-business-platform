@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from agent_platform_api.request_scope import memoized
+
 from .domain import BusinessInstance, CommandReceipt, RuntimeConflict, WorkflowDeployment
 from .repository import RuntimeRepository
 
@@ -32,7 +34,10 @@ class WorkflowExecutionBinding:
             instance.definition_id,
         ) != (deployment.business_id, deployment.version_id, deployment.definition_id):
             raise RuntimeConflict("workflow_target_mismatch")
-        version = repository.version(deployment.business_id, deployment.version_id)
+        version = memoized(
+            ("frozen_version", id(repository), deployment.business_id, deployment.version_id),
+            lambda: repository.version(deployment.business_id, deployment.version_id),
+        )
         if version.integrity_hash != deployment.snapshot_hash:
             raise RuntimeConflict("workflow_snapshot_mismatch")
         return deployment

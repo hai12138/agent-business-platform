@@ -17,6 +17,7 @@ from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.business.domain import CapabilityDeclaration, CapabilityDeclarationV4
 from agent_platform_api.business.policy_resolution import BusinessPolicyResolution
 from agent_platform_api.persistence.business_repository import PostgresBusinessRepository
+from agent_platform_api.request_scope import memoized
 
 
 class AgentAuthorization:
@@ -41,7 +42,9 @@ class AgentAuthorization:
         ):
             raise AccessDeniedError()
         with self.repository.transaction():
-            snapshot = self.repository.policy_snapshot()
+            snapshot = memoized(
+                ("policy_snapshot", id(self.repository)), self.repository.policy_snapshot
+            )
             if not snapshot.initialized or subject.kind is not SubjectKind.HUMAN:
                 raise AccessDeniedError()
             decision = self.authorization.authorize(

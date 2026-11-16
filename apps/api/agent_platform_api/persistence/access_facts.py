@@ -17,6 +17,7 @@ from agent_platform_api.authorization.domain import (
     Subject,
     SubjectKind,
 )
+from agent_platform_api.request_scope import memoized
 
 from .connection import platform_connection
 
@@ -119,6 +120,9 @@ class PostgresPrincipalDirectory:
             return Subject(rows[0]["id"], SubjectKind(rows[0]["kind"]))
 
     def principal(self, subject: Subject) -> PrincipalFacts:
+        return memoized(("principal", id(self), subject), lambda: self._principal(subject))
+
+    def _principal(self, subject: Subject) -> PrincipalFacts:
         if subject.kind not in (SubjectKind.HUMAN, SubjectKind.SERVICE):
             return PrincipalFacts(subject, enabled=False, facts_complete=False)
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
