@@ -90,7 +90,16 @@ class QueryResultEgress:
         reference = field.egress_policy
         platform = tuple(item for item in current if item.scope == "platform")
         business_policies = tuple(item for item in current if item.scope == "business")
-        if reference is not None:
+        referenced = (
+            next((item for item in current if item.id == reference.resource_id), None)
+            if reference is not None
+            else None
+        )
+        if reference is not None and referenced is not None and referenced.scope == "platform":
+            # A platform rule is mandatory already; the reference must name its current revision.
+            if reference.version.isdigit() and referenced.revision != int(reference.version):
+                return False
+        elif reference is not None:
             business_policies = tuple(
                 item
                 for item in business_policies

@@ -113,3 +113,17 @@ def test_without_a_destination_or_mandatory_policies_nothing_is_sent() -> None:
         fields, [policy("platform", ALL), policy("business", ALL)], destination=uuid4()
     )(result(fields), tool(), POLICY)
     assert other_destination["fields"][0]["value"] == WITHHELD
+
+
+def test_a_reference_to_a_platform_policy_needs_its_current_revision_only() -> None:
+    platform_policy = policy("platform", ALL, revision=10)
+    current = field("Sensitive", SimpleNamespace(resource_id=platform_policy.id, version="10"))
+    stale = field("Sensitive", SimpleNamespace(resource_id=platform_policy.id, version="9"))
+    out: Any = egress([current, stale], [platform_policy, policy("business", ALL)])(
+        result([current, stale]), tool(), POLICY
+    )
+    assert [f["value"] for f in out["fields"]] == ["值0", WITHHELD]
+    narrow: Any = egress([current], [platform_policy, policy("business", ("Public",))])(
+        result([current]), tool(), POLICY
+    )
+    assert narrow["fields"][0]["value"] == WITHHELD
