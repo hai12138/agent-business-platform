@@ -54,7 +54,7 @@ class _Message(Definition):
 
 class _Choice(Definition):
     index: Literal[0]
-    finish_reason: Literal["stop"]
+    finish_reason: Literal["stop", "length"]
     message: _Message
     logprobs: None = None
 
@@ -166,13 +166,18 @@ def parse_response_with_usage(
         > configuration.max_cost_minor_units
     ):
         raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
-    output: JsonValue = TypeAdapter(JsonValue).validate_python(
-        json.loads(
-            response.choices[0].message.content,
-            object_pairs_hook=_unique_object,
-            parse_constant=_invalid_constant,
+    if response.choices[0].finish_reason == "length":
+        raise ProviderBoundaryError("provider_output_truncated", outcome_unknown=True)
+    try:
+        output: JsonValue = TypeAdapter(JsonValue).validate_python(
+            json.loads(
+                response.choices[0].message.content,
+                object_pairs_hook=_unique_object,
+                parse_constant=_invalid_constant,
+            )
         )
-    )
+    except ValueError:
+        raise ProviderBoundaryError("provider_output_not_json", outcome_unknown=True) from None
 
     return (
         output,

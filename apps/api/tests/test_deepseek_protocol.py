@@ -290,3 +290,29 @@ def test_analyst_retains_its_own_closed_domain_output(deepseek: OfflineWire) -> 
     with pytest.raises(ProviderBoundaryError) as error:
         invoke(deepseek, config)
     assert error.value.outcome_unknown
+
+
+def test_a_length_cut_answer_has_its_own_finite_code(deepseek: OfflineWire) -> None:
+    cut = response()
+    cut["choices"][0]["finish_reason"] = "length"
+    cut["choices"][0]["message"]["content"] = '{"cases": [{"case_index": 0, "cla'
+    deepseek.raw = json.dumps(cut).encode()
+    with pytest.raises(ProviderBoundaryError, match="provider_output_truncated") as raised:
+        invoke(deepseek)
+    assert raised.value.outcome_unknown is True
+
+
+def test_complete_but_not_json_content_has_its_own_finite_code(deepseek: OfflineWire) -> None:
+    bad = response()
+    bad["choices"][0]["message"]["content"] = "not json at all"
+    deepseek.raw = json.dumps(bad).encode()
+    with pytest.raises(ProviderBoundaryError, match="provider_output_not_json"):
+        invoke(deepseek)
+
+
+def test_json_that_misses_the_closed_schema_has_its_own_finite_code(deepseek: OfflineWire) -> None:
+    wrong = response()
+    wrong["choices"][0]["message"]["content"] = json.dumps({"unexpected": True})
+    deepseek.raw = json.dumps(wrong).encode()
+    with pytest.raises(ProviderBoundaryError, match="provider_output_schema_invalid"):
+        invoke(deepseek)

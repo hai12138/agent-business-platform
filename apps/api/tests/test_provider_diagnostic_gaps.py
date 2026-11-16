@@ -55,7 +55,7 @@ def private_output(caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixtu
         ("utf8", "provider_response_unproven", True, 1),
         ("empty", "provider_response_unproven", True, 1),
         ("reasoning_only", "provider_response_unproven", True, 1),
-        ("truncated", "provider_response_unproven", True, 1),
+        ("truncated", "provider_output_truncated", True, 1),
         ("output_bytes", "provider_output_limit_exceeded", True, 1),
     ],
 )

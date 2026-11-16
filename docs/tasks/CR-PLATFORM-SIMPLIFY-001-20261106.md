@@ -371,7 +371,7 @@ TEST 业务执行该五项操作。其余约束不变（仅 TEST、仅人员、�
     > when a capability's description is unclear or cannot be told apart from another capability; flow when
     > the workflow cannot support the request, for example a step is unreachable, an action is missing at a
     > step, or role assignment prevents handling. Cases in platform_flow_cases are already classified as flow
-    > by the platform. Give a reason of at most 200 characters per classified case. Then propose only the
+    > by the platform. Give a reason of at most 40 characters per classified case. Keep the whole answer compact, well under 900 output tokens; the answer is cut off and discarded above the limit. Then propose only the
     > fixes the classes need: for each corpus case a rewritten utterance with its expected publication_id,
     > or null when no capability should match; a complete new instruction of at most 4000 characters when
     > any case is instruction; new descriptions of at most 2000 characters for the capabilities concerned

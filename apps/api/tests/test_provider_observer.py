@@ -190,7 +190,11 @@ def test_admitted_transport_emits_only_observed_facts_and_preserves_accounting(
     if receipt_status == "passed":
         execute()
     else:
-        with pytest.raises(ExecutionError, match="provider_call_" + receipt_status):
+        surfaced = {
+            "inner_json": "provider_output_not_json",
+            "truncated": "provider_output_truncated",
+        }.get(fault, "provider_call_" + receipt_status)
+        with pytest.raises(ExecutionError, match=surfaced):
             execute()
     assert len(deepseek.requests) == requests and deepseek.closed == 1
     assert [e.stage for e in sink.events] == [*stages, S.RECEIPT_COMMITTED]

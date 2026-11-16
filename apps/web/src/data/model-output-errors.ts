@@ -7,6 +7,13 @@ const RULE_TEXT: Record<string, string> = {
   duplicate_utterance: '改写的话术与其他用例重复',
 };
 
+const PROVIDER_TEXT: Record<string, string> = {
+  provider_output_truncated: '模型输出超过长度上限被截断（provider_output_truncated）；请减少失败用例数量，或在系统设置中调高该模型的最大输出后重试',
+  provider_output_not_json: '模型返回的内容不是有效的结构化结果（provider_output_not_json），请重试',
+  provider_output_schema_invalid: '模型返回的结构不符合要求（provider_output_schema_invalid），请重试',
+  provider_timeout: '模型响应超时（provider_timeout），请稍后重试',
+};
+
 /** Chinese text for a stored finite model-output code: `<kind>_output_invalid:<rule>` or `provider_*`. */
 export function modelOutputErrorText(code: string): string | undefined {
   const invalid = /_output_invalid(?::([a-z_]+))?$/.exec(code);
@@ -14,6 +21,8 @@ export function modelOutputErrorText(code: string): string | undefined {
     const rule = invalid[1];
     return '模型返回的内容不完整或不符合要求' + (rule && RULE_TEXT[rule] ? '（' + RULE_TEXT[rule] + '）' : '') + '，请重试';
   }
+  const known = PROVIDER_TEXT[code];
+  if (known) return known;
   if (/^provider_[a-z0-9_]+$/.test(code)) return '模型服务没有返回可用结果（' + code + '），请稍后重试';
   return undefined;
 }

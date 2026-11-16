@@ -10,7 +10,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from pydantic import Field, JsonValue, SecretStr, TypeAdapter
+from pydantic import Field, JsonValue, SecretStr, TypeAdapter, ValidationError
 
 from agent_platform_api import openai_compatible_protocol
 from agent_platform_api.agent.failure_diagnosis_domain import FailureDiagnosisOutput
@@ -345,16 +345,21 @@ class ProviderHttpClient:
             failure_diagnosis = (
                 configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE
             )
-            if evidence.task == "intent_classification":
-                IntentClassification.model_validate(output)
-            elif routing_cases:
-                RoutingCaseOutput.model_validate(output)
-            elif instruction_repair:
-                InstructionRepairOutput.model_validate(output)
-            elif failure_diagnosis:
-                FailureDiagnosisOutput.model_validate(output)
-            else:
-                TypeAdapter(AnalystResponse).validate_python(output)
+            try:
+                if evidence.task == "intent_classification":
+                    IntentClassification.model_validate(output)
+                elif routing_cases:
+                    RoutingCaseOutput.model_validate(output)
+                elif instruction_repair:
+                    InstructionRepairOutput.model_validate(output)
+                elif failure_diagnosis:
+                    FailureDiagnosisOutput.model_validate(output)
+                else:
+                    TypeAdapter(AnalystResponse).validate_python(output)
+            except ValidationError:
+                raise ProviderBoundaryError(
+                    "provider_output_schema_invalid", outcome_unknown=True
+                ) from None
             observe(ProviderStage.RESPONSE_VALIDATED)
             return ProviderUsageResult(
                 output,

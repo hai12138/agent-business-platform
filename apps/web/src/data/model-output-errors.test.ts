@@ -13,6 +13,14 @@ describe('model output error codes', () => {
     expect(repairErrorText('instruction_repair_output_invalid:' + rule)).toContain(text);
     expect(generationErrorText('routing_case_generation_output_invalid:' + rule)).toContain(text);
   });
+  it('names truncated, non-JSON, schema and timeout failures instead of only the generic provider text', () => {
+    expect(diagnosisErrorText('provider_output_truncated')).toContain('截断');
+    expect(diagnosisErrorText('provider_output_truncated')).toContain('最大输出');
+    expect(diagnosisErrorText('provider_output_not_json')).toContain('不是有效的结构化结果');
+    expect(diagnosisErrorText('provider_output_schema_invalid')).toContain('结构不符合要求');
+    expect(diagnosisErrorText('provider_timeout')).toContain('超时');
+    expect(diagnosisErrorText('provider_call_unknown')).toContain('provider_call_unknown');
+  });
   it('keeps the old code, maps provider codes and falls back for anything else', () => {
     expect(modelOutputErrorText('failure_diagnosis_output_invalid')).toBe('模型返回的内容不完整或不符合要求，请重试');
     expect(diagnosisErrorText('provider_response_unproven')).toContain('provider_response_unproven');

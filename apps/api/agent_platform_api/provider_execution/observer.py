@@ -396,5 +396,9 @@ def exception_class(stage: ProviderStage, error: Exception) -> FailureClass:
     if isinstance(error, ValueError) and stage is ProviderStage.DECODE_FAILED:
         return FailureClass.DECODE_ERROR
     if isinstance(error, ProviderBoundaryError):
+        if str(error) == "provider_output_not_json":
+            return FailureClass.DECODE_ERROR
+        if str(error) in ("provider_output_truncated", "provider_output_schema_invalid"):
+            return FailureClass.SCHEMA_ERROR
         return FailureClass.BOUNDARY_REJECTED
     return FailureClass.INTERNAL_ERROR
