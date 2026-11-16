@@ -3,9 +3,10 @@ import { useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
 export function navigate(path: string, replace = false) {
   const target = new URL(path, window.location.origin);
   if (target.origin !== window.location.origin) throw new Error('External navigation is not supported');
+  const samePage = target.pathname === window.location.pathname;
   window.history[replace ? 'replaceState' : 'pushState']({}, '', target.pathname + target.search + target.hash);
   window.dispatchEvent(new PopStateEvent('popstate'));
-  window.scrollTo({ top: 0 });
+  if (!samePage) window.scrollTo({ top: 0 });
 }
 function subscribe(callback: () => void) { window.addEventListener('popstate', callback); return () => window.removeEventListener('popstate', callback); }
 export function useLocation() { return useSyncExternalStore(subscribe, () => window.location.pathname + window.location.search, () => '/dashboard'); }

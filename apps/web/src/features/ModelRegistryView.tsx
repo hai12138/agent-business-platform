@@ -43,7 +43,7 @@ export function ModelRegistryView({records,loading,error,onReload,selected,onSel
     {key:'location',title:'位置',render:row=>modelDisplay(row.fields.location??'未指定')},
     {key:'capabilities',title:'能力标签',render:row=><span title={capabilityText(row)}>{capabilityText(row)}</span>},
     {key:'status',title:'状态',render:row=><Badge tone={displayStatus(row).tone}>{displayStatus(row).value}</Badge>},
-    {key:'references',title:'引用',render:row=>referenceLoading?'读取中':referenceError?'读取失败':<button className="link-button" onClick={()=>onSelect(row.id)}>{(references[row.id]??[]).length} 项引用</button>},
+    {key:'references',title:'引用',render:row=>referenceLoading?'读取中':referenceError?(metadataOnly?'暂未统计':'读取失败'):<button className="link-button" onClick={()=>onSelect(row.id)}>{(references[row.id]??[]).length} 项引用</button>},
    ]}/><Pagination page={currentPage} count={count} pageSize={10} onChange={setPage}/>
   </Card><aside aria-label="模型详情"><Card className="model-registry-detail" title="模型详情">{selected?<>
    <div className="model-detail-name"><h3>{selected.name}</h3><Badge tone={displayStatus(selected).tone}>{displayStatus(selected).value}</Badge></div>
