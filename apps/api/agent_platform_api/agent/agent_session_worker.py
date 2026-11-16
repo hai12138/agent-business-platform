@@ -429,7 +429,7 @@ class DshAgentSessionWorker:
                         "run_id": str(run_id),
                         "step_index": state["step"],
                         "seq": next_seq(state),
-                        "text": answer[:16000],
+                        "text": answer[:65536],
                         "created_at": datetime.now(UTC).isoformat(),
                     }
                 )

@@ -50,12 +50,12 @@ def capability(n: int) -> AssembledCapability:
 
 def routing_configuration(**changes: object) -> ProviderOperatorConfiguration:
     raw = configured().model_dump()
-    raw["deepseek"]["max_tokens"] = 4096
+    raw["deepseek"]["max_tokens"] = 8192
     raw["evidence"] = raw["evidence"] | {"pool": "platform_ai", "task": "business_modeling"}
     raw.update(
         execution_profile=ROUTING_CASE_EXECUTION_PROFILE,
         allowed_context="routing-case-context/1",
-        timeout_seconds=120,
+        timeout_seconds=300,
         max_input_bytes=ROUTING_CASE_MAX_INPUT_BYTES,
         max_output_bytes=ROUTING_CASE_MAX_OUTPUT_BYTES,
     )
@@ -143,7 +143,7 @@ def test_each_protocol_selects_the_schema_by_execution_profile() -> None:
         openai_compatible={
             "model_type": "Chat",
             "model": "example",
-            "max_tokens": 4096,
+            "max_tokens": 8192,
             "input_minor_units_per_million": 2,
             "output_minor_units_per_million": 5,
             "price_reference": reference(89),
@@ -161,7 +161,7 @@ def test_each_protocol_selects_the_schema_by_execution_profile() -> None:
     [
         {"max_input_bytes": 1000},
         {"max_output_bytes": 1000},
-        {"timeout_seconds": 121},
+        {"timeout_seconds": 301},
         {"allowed_context": "analyst-context/1"},
     ],
 )
@@ -169,7 +169,7 @@ def test_profile_bounds_are_closed(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         routing_configuration(**changes)
     raw = routing_configuration().model_dump()
-    raw["deepseek"]["max_tokens"] = 4097
+    raw["deepseek"]["max_tokens"] = 8193
     with pytest.raises(ValidationError):
         routing_configuration(deepseek=raw["deepseek"])
 

@@ -125,7 +125,7 @@ def test_each_protocol_selects_the_repair_schema_by_execution_profile() -> None:
         openai_compatible={
             "model_type": "Chat",
             "model": "example",
-            "max_tokens": 4096,
+            "max_tokens": 8192,
             "input_minor_units_per_million": 2,
             "output_minor_units_per_million": 5,
             "price_reference": reference(89),
@@ -145,7 +145,7 @@ def test_each_protocol_selects_the_repair_schema_by_execution_profile() -> None:
     [
         {"max_input_bytes": 1000},
         {"max_output_bytes": 1000},
-        {"timeout_seconds": 121},
+        {"timeout_seconds": 301},
         {"allowed_context": "routing-case-context/1"},
         {"allowed_context": "analyst-context/1"},
     ],
@@ -154,7 +154,7 @@ def test_profile_bounds_are_closed(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         repair_configuration(**changes)
     raw = repair_configuration().model_dump()
-    raw["deepseek"]["max_tokens"] = 4097
+    raw["deepseek"]["max_tokens"] = 8193
     with pytest.raises(ValidationError):
         repair_configuration(deepseek=raw["deepseek"])
 

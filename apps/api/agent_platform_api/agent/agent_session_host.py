@@ -77,7 +77,7 @@ class AgentSessionHost:
         on_http: Callable[[dict[str, Any]], dict[str, Any]],
         on_tool: Callable[[dict[str, Any]], dict[str, Any]],
         cancelled: Callable[[], bool],
-        timeout_seconds: float = 900,
+        timeout_seconds: float = 1800,
     ) -> dict[str, Any]:
         self.artifact.verify()
         workdir = tempfile.mkdtemp(prefix="agent-session-")

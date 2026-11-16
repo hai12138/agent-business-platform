@@ -11,7 +11,7 @@ export interface ModelConfiguration {
   call_settings?:ModelCallSettings|null;
 }
 export interface ModelCallSettings {timeout_seconds:number;max_output_tokens:number;stream:false;retry_limit:0}
-export const defaultModelCallSettings:ModelCallSettings={timeout_seconds:30,max_output_tokens:1024,stream:false,retry_limit:0};
+export const defaultModelCallSettings:ModelCallSettings={timeout_seconds:120,max_output_tokens:8192,stream:false,retry_limit:0};
 export interface Money {amount:string;currency:string}
 export interface PolicyLimits {
   concurrency?:number|null;modeling_concurrency?:number|null;evaluation_concurrency?:number|null;
@@ -65,7 +65,7 @@ export function policyLimitIssues(value:PolicyLimits):string[]{
 export function modelConfigurationIssues(value:ModelConfiguration):string[]{
   const issues:string[]=[];
   const settings=value.call_settings;
-  if(settings!=null&&(typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).sort().join(',')!=='max_output_tokens,retry_limit,stream,timeout_seconds'||!Number.isSafeInteger(settings.timeout_seconds)||settings.timeout_seconds<1||settings.timeout_seconds>120||!Number.isSafeInteger(settings.max_output_tokens)||settings.max_output_tokens<1||settings.max_output_tokens>393216||settings.stream!==false||settings.retry_limit!==0))issues.push('调用策略须包含有效超时和输出上限；当前适配器不支持流式或自动重试');
+  if(settings!=null&&(typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).sort().join(',')!=='max_output_tokens,retry_limit,stream,timeout_seconds'||!Number.isSafeInteger(settings.timeout_seconds)||settings.timeout_seconds<1||settings.timeout_seconds>600||!Number.isSafeInteger(settings.max_output_tokens)||settings.max_output_tokens<1||settings.max_output_tokens>393216||settings.stream!==false||settings.retry_limit!==0))issues.push('调用策略须包含有效超时和输出上限；当前适配器不支持流式或自动重试');
   if(value.credential_reference!==null&&(value.credential_reference.length>200||!/^credential:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value.credential_reference)))issues.push('只接受非秘密 credential:// 引用标识；不要填写密钥');
   if(value.embedding_dimensions!=null&&(value.type!=='Embedding'||!Number.isInteger(value.embedding_dimensions)||value.embedding_dimensions<1||value.embedding_dimensions>65536))issues.push('声明维度仅适用于文本向量模型，须为 1–65536 的整数');
   return issues;

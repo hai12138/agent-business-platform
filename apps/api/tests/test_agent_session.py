@@ -108,11 +108,25 @@ def test_tool_not_in_the_turn_list_or_with_foreign_input_is_rejected(
         resolve_tool(tools, name, args)
 
 
-def test_transcript_keeps_newest_fifty_and_starts_at_a_user_entry() -> None:
-    records = [TranscriptRecord("user", f"u{i}") for i in range(30)]
-    records += [TranscriptRecord("assistant", f"a{i}") for i in range(30)]
-    items = neutral_transcript(records)
-    assert len(items) <= 50 and items[0]["role"] == "user"
+def items_size(items: list[dict[str, Any]]) -> int:
+    return sum(len(json.dumps(i, ensure_ascii=False, default=str).encode()) for i in items)
+
+
+def test_transcript_is_bounded_by_count_and_bytes_and_starts_at_a_user_entry() -> None:
+    short = [TranscriptRecord("user", f"u{i}") for i in range(30)]
+    short += [TranscriptRecord("assistant", f"a{i}") for i in range(30)]
+    assert len(neutral_transcript(short)) == 60
+    many = [TranscriptRecord("user" if i % 2 == 0 else "assistant", f"m{i}") for i in range(900)]
+    items = neutral_transcript(many)
+    assert len(items) <= 398 and items[0]["role"] == "user" and items[-1]["text"] == "m899"
+    big = [
+        TranscriptRecord("user" if i % 2 == 0 else "assistant", "x" * 100_000) for i in range(40)
+    ]
+    cut = neutral_transcript(big)
+    assert cut and items_size(cut) <= 600 * 1024 and cut[0]["role"] == "user"
+    assert cut[-1]["text"] == "x" * 100_000
+    items = neutral_transcript(short)
+    assert items[0]["role"] == "user"
     tool = [
         TranscriptRecord("user", "q"),
         TranscriptRecord("tool_call", call_id="c", name="query_1", payload={}),
@@ -956,3 +970,31 @@ def test_policy_validation_is_cached_for_valid_policies_and_never_for_invalid_on
         with pytest.raises(ValueError):
             authorization_service._validated(bad)
     assert authorization_service._validated.cache_info().currsize == 1
+
+
+def test_default_model_call_settings_and_profile_caps_support_normal_conversation() -> None:
+    from agent_platform_api import provider_boundary as boundary
+    from agent_platform_api.model_governance.domain import ModelCallSettings
+
+    settings = ModelCallSettings()
+    assert (settings.timeout_seconds, settings.max_output_tokens) == (120, 8192)
+    assert ModelCallSettings(timeout_seconds=600).timeout_seconds == 600
+    with pytest.raises(ValueError):
+        ModelCallSettings(timeout_seconds=601)
+    with pytest.raises(ValueError):
+        ModelCallSettings(timeout_seconds=0)
+    assert boundary.AGENT_SESSION_TIMEOUT_SECONDS == 300
+    assert (
+        boundary.ROUTING_CASE_TIMEOUT_SECONDS == boundary.INSTRUCTION_REPAIR_TIMEOUT_SECONDS == 300
+    )
+    assert boundary.FAILURE_DIAGNOSIS_TIMEOUT_SECONDS == 300
+    assert boundary.ROUTING_CASE_MAX_TOKENS == boundary.INSTRUCTION_REPAIR_MAX_TOKENS == 8192
+    assert 8192 * 6 < boundary.ROUTING_CASE_MAX_OUTPUT_BYTES
+
+
+def test_session_host_default_turn_timeout_is_thirty_minutes() -> None:
+    import inspect
+
+    from agent_platform_api.agent.agent_session_host import AgentSessionHost as DshSessionHost
+
+    assert inspect.signature(DshSessionHost.run_turn).parameters["timeout_seconds"].default == 1800

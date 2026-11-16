@@ -43,6 +43,9 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.persistence.agent_availability_migrations import (
     AgentAvailabilityMigrationRunner,
 )
+from agent_platform_api.persistence.agent_session_message_length_migrations import (
+    AgentSessionMessageLengthMigrationRunner,
+)
 from agent_platform_api.persistence.agent_session_repository import PostgresAgentSessionRepository
 from agent_platform_api.persistence.migrations import MIGRATION_ROOT
 from agent_platform_api.release_governance.source import PlatformReleaseSource
@@ -56,6 +59,8 @@ UP89 = (MIGRATION_ROOT / "0089_agent_session_runs.up.sql").read_text(encoding="u
 DOWN89 = (MIGRATION_ROOT / "0089_agent_session_runs.down.sql").read_text(encoding="utf-8")
 UP91 = (MIGRATION_ROOT / "0091_agent_session_evidence.up.sql").read_text(encoding="utf-8")
 DOWN91 = (MIGRATION_ROOT / "0091_agent_session_evidence.down.sql").read_text(encoding="utf-8")
+UP92 = (MIGRATION_ROOT / "0092_agent_session_message_length.up.sql").read_text(encoding="utf-8")
+DOWN92 = (MIGRATION_ROOT / "0092_agent_session_message_length.down.sql").read_text(encoding="utf-8")
 TABLES89 = UP89[: UP89.index("DO $upgrade$")]
 TABLES_DOWN89 = DOWN89[
     DOWN89.index("ALTER TABLE platform_agent.invocations DROP CONSTRAINT IF EXISTS") :
@@ -602,3 +607,25 @@ def test_readback_explains_a_session_turn_without_a_query_call_and_links_the_att
     assert readback.session["reply"] and readback.session["run_status"] == "completed"
     assert repository.is_runtime_test_conversation(readback.attempt.conversation_id)
     assert not repository.is_runtime_test_conversation(uuid4())
+
+
+def test_migration_0092_widens_the_session_text_limit_and_migrates_down_and_up(
+    session_evidence_database: str,
+) -> None:
+    definition = (
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE "
+        "conrelid='platform_conversation.session_messages'::regclass "
+        "AND conname='session_messages_text_check'"
+    )
+    assert "16000" in rows(session_evidence_database, definition)[0][0]
+    runner = AgentSessionMessageLengthMigrationRunner(session_evidence_database)
+    assert not runner.is_applied()
+    runner.up()
+    assert runner.is_applied() and "65536" in rows(session_evidence_database, definition)[0][0]
+    runner.down()
+    assert not runner.is_applied() and "16000" in rows(session_evidence_database, definition)[0][0]
+    with psycopg.connect(session_evidence_database) as connection:
+        connection.execute(UP92)
+    assert "65536" in rows(session_evidence_database, definition)[0][0]
+    with psycopg.connect(session_evidence_database) as connection:
+        connection.execute(DOWN92)

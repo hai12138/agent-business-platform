@@ -54,7 +54,7 @@ def diagnosis_configuration(**changes: object) -> ProviderOperatorConfiguration:
     raw.update(
         execution_profile=FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
         allowed_context="failure-diagnosis-context/1",
-        timeout_seconds=180,
+        timeout_seconds=300,
         max_input_bytes=FAILURE_DIAGNOSIS_MAX_INPUT_BYTES,
         max_output_bytes=FAILURE_DIAGNOSIS_MAX_OUTPUT_BYTES,
     )
@@ -171,7 +171,7 @@ def test_each_protocol_selects_the_diagnosis_schema_by_execution_profile() -> No
     [
         {"max_input_bytes": 1000},
         {"max_output_bytes": 1000},
-        {"timeout_seconds": 181},
+        {"timeout_seconds": 301},
         {"allowed_context": "instruction-repair-context/1"},
         {"allowed_context": "routing-case-context/1"},
     ],

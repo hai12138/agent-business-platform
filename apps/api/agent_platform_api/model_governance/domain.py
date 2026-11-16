@@ -30,8 +30,8 @@ class MetadataError(Exception):
 class ModelCallSettings(Definition):
     """Technical defaults only; never price, money or egress authority."""
 
-    timeout_seconds: int = Field(default=30, strict=True, ge=1, le=120)
-    max_output_tokens: int = Field(default=1024, strict=True, ge=1, le=393216)
+    timeout_seconds: int = Field(default=120, strict=True, ge=1, le=600)
+    max_output_tokens: int = Field(default=8192, strict=True, ge=1, le=393216)
     stream: Literal[False] = False
     retry_limit: Literal[0] = 0
 

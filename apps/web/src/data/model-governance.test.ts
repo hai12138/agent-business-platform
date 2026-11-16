@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {ModelGovernanceClient,readMetadata,policyLimitIssues,modelConfigurationIssues,constraintReasonLabels,type ModelConfiguration} from './model-governance';
+import {ModelGovernanceClient,defaultModelCallSettings,readMetadata,policyLimitIssues,modelConfigurationIssues,constraintReasonLabels,type ModelConfiguration} from './model-governance';
 const id='a6600000-0000-4000-8000-000000000001';
 const config:ModelConfiguration={name:'Draft',provider:'metadata',model_id:'example',endpoint:'https://model.example.test',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 const record={id,revision:1,selected_revision:1,configuration:config,disabled:false,verification_status:'unverified',credential_status:'unresolved',verified_capabilities:[],runtime_eligible:false,effective:false,actor_id:id,trace_id:id,reason:'draft',created_at:'2026-10-04T00:00:00Z',updated_at:'2026-10-04T00:00:00Z'};
@@ -87,6 +87,12 @@ describe('explicit TEST re-enable boundary',()=>{
   it.each([{id:'a6600000-0000-4000-8000-000000000002'},{revision:3},{disabled:true},{configuration:{...config,name:'changed'}}])('rejects mismatched response %o',async change=>{
     const request=vi.fn().mockResolvedValue({...record,revision:2,selected_revision:2,...change});
     await expect(new ModelGovernanceClient({request}).enable(disabled(),'reason',true)).rejects.toThrow();expect(request).toHaveBeenCalledOnce();
+  });
+  it('defaults to a 120 s timeout and 8192 output tokens and accepts up to 600 s',()=>{
+    expect(defaultModelCallSettings).toEqual({timeout_seconds:120,max_output_tokens:8192,stream:false,retry_limit:0});
+    expect(modelConfigurationIssues({...config,call_settings:{...defaultModelCallSettings,timeout_seconds:600}})).toEqual([]);
+    expect(modelConfigurationIssues({...config,call_settings:{...defaultModelCallSettings,timeout_seconds:601}}).length).toBeGreaterThan(0);
+    expect(modelConfigurationIssues({...config,call_settings:{...defaultModelCallSettings,timeout_seconds:0}}).length).toBeGreaterThan(0);
   });
   it('does not retry unknown write outcome',async()=>{
     const request=vi.fn().mockRejectedValue(new Error('network unknown'));

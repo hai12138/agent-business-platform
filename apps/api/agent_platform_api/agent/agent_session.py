@@ -19,7 +19,8 @@ from agent_platform_api.business.version import snapshot_hash
 from .context import CapabilityContext, LayeredContext, RuntimeContext
 from .errors import AgentError
 
-MAX_TRANSCRIPT_ENTRIES = 50
+MAX_TRANSCRIPT_ENTRIES = 398
+MAX_TRANSCRIPT_BYTES = 600 * 1024
 MAX_TOOL_INPUT_BYTES = 65536
 MAX_TOOL_RESULT_BYTES = 65536
 _FRAMES_FROM_HOST = {
@@ -318,10 +319,17 @@ def neutral_transcript(records: list[TranscriptRecord]) -> list[dict[str, JsonVa
             items.append(
                 {"role": "tool_result", "call_id": record.call_id, "content": record.payload}
             )
-    items = items[-MAX_TRANSCRIPT_ENTRIES:]
-    while items and items[0]["role"] != "user":
-        items.pop(0)
-    return items
+    kept: list[dict[str, Any]] = []
+    size = 0
+    for item in reversed(items):
+        size += len(json.dumps(item, ensure_ascii=False, default=str).encode())
+        if len(kept) >= MAX_TRANSCRIPT_ENTRIES or size > MAX_TRANSCRIPT_BYTES:
+            break
+        kept.append(item)
+    kept.reverse()
+    while kept and kept[0]["role"] != "user":
+        kept.pop(0)
+    return kept
 
 
 def host_frame(raw: str) -> dict[str, Any]:
