@@ -332,6 +332,7 @@ class AgentRouter:
                     projections = self._tasks(
                         reference.publication_id,
                         reference.business_id,
+                        reference.business_version_id,
                         mapping.node_id,
                         subject,
                         trace_id,
@@ -461,10 +462,27 @@ class AgentRouter:
                 raise AgentError("router_context_limit_exceeded")
         return tuple(contexts)
 
+    def _task_instance(
+        self,
+        listings: dict[tuple[str, UUID], tuple[Any, ...]],
+        instance_id: UUID,
+    ) -> Any:
+        """One instance read per task across all capabilities of this prepare() call."""
+        assert self.actions is not None
+        key = ("instance", instance_id)
+        if key not in listings:
+            try:
+                listings[key] = (self.actions.queries.human.runtime.instance(instance_id),)
+            except RuntimeNotFound:
+                listings[key] = ()
+        found = listings[key]
+        return found[0] if found else None
+
     def _tasks(
         self,
         publication_id: UUID,
         business_id: UUID,
+        business_version_id: UUID,
         node_id: str | None,
         subject: Subject,
         trace_id: UUID,
@@ -481,6 +499,16 @@ class AgentRouter:
         )
         for task in tasks:
             if task.node_id != node_id:
+                continue
+            # Pre-filter on exactly the rules inspect() applies first and always rejects with an
+            # exception skipped below: a task of another business version (action_target_mismatch)
+            # and a task whose instance is not running (no action is enabled, action_not_available).
+            instance = self._task_instance(listings, task.instance_id)
+            if (
+                instance is None
+                or (instance.business_id, instance.version_id) != (business_id, business_version_id)
+                or instance.workflow_state != "running"
+            ):
                 continue
             try:
                 # The shared projection verifies exact version, original owner, current

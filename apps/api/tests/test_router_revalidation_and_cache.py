@@ -76,7 +76,17 @@ def make_router(
             ),
         )
 
-    tasks = [SimpleNamespace(id=UUID(int=1000 + i), node_id=f"n{i % NODES}") for i in range(TASKS)]
+    tasks = [
+        SimpleNamespace(
+            id=UUID(int=1000 + i), instance_id=UUID(int=5000 + i), node_id=f"n{i % NODES}"
+        )
+        for i in range(TASKS)
+    ]
+
+    def instance(_identifier: UUID) -> SimpleNamespace:
+        return SimpleNamespace(
+            business_id=UUID(int=1), version_id=UUID(int=2), workflow_state="running"
+        )
 
     def my_work(_subject: Subject, *, business_id: UUID, after_id: UUID | None) -> SimpleNamespace:
         counts.my_work += 1
@@ -108,7 +118,12 @@ def make_router(
         ),
     )  # type: ignore[assignment]
     router.queries = SimpleNamespace(publications=SimpleNamespace(resolve_available=resolve))  # type: ignore[assignment]
-    router.actions = SimpleNamespace(queries=SimpleNamespace(my_work=my_work), inspect=inspect)  # type: ignore[assignment]
+    router.actions = SimpleNamespace(  # type: ignore[assignment]
+        queries=SimpleNamespace(
+            my_work=my_work, human=SimpleNamespace(runtime=SimpleNamespace(instance=instance))
+        ),
+        inspect=inspect,
+    )
     router.knowledge = None
     router.capability_cache = cache
     return router, counts, conversation

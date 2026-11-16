@@ -182,28 +182,39 @@ class DshAgentSessionWorker:
         require_standalone_dispatch()
         turns = self.routing.turns
         prebuilt: LayeredContext | None = None
-        if getattr(self.routing, "read_latch", "exclusive") == "shared":
-            with platform_shared_latch(), self.routing.repository.transaction():
-                early = turns.repository.get(turn_id)
-                early_text = (
-                    turns.repository.message(early.message_id).text
-                    if early.status == "accepted"
-                    else None
-                )
-            if early_text is not None:
-                prebuilt = self.routing._context_under_shared_latch(
-                    early.conversation_id,
-                    early_text,
-                    Subject(early.owner_id, SubjectKind.HUMAN),
-                    early.trace_id,
-                    cached=True,
-                )
+        early_revisions: tuple[int, int] | None = None
+        # The context is built before any write transaction: a short shared-latch read, then
+        # short shared-latch transactions per service call, so the exclusive latch is never held
+        # for the build. Evaluation turns reuse their per-run capability cache.
+        with platform_shared_latch(), self.routing.repository.transaction():
+            early = turns.repository.get(turn_id)
+            early_text = (
+                turns.repository.message(early.message_id).text
+                if early.status == "accepted"
+                else None
+            )
+        if early_text is not None:
+            if self.enabled is not None and early.conversation_id not in self.enabled:
+                raise AgentError("agent_session_not_enabled")
+            prebuilt = self.routing._context_under_shared_latch(
+                early.conversation_id,
+                early_text,
+                Subject(early.owner_id, SubjectKind.HUMAN),
+                early.trace_id,
+                cached=getattr(self.routing, "read_latch", "exclusive") == "shared",
+            )
+            early_revisions = (early.revision, early.conversation_revision)
         with self.routing.repository.transaction():
             accepted = turns.repository.get(turn_id)
             if self.enabled is not None and accepted.conversation_id not in self.enabled:
                 raise AgentError("agent_session_not_enabled")
             if accepted.status != "accepted" or self.routing.repository.claim_for_turn(turn_id):
                 raise AgentError("agent_session_turn_unavailable")
+            if early_revisions is not None and early_revisions != (
+                accepted.revision,
+                accepted.conversation_revision,
+            ):
+                raise AgentError("conversation_revision_conflict")
             subject = Subject(accepted.owner_id, SubjectKind.HUMAN)
             conversation = turns.conversations.get(
                 accepted.conversation_id, subject=subject, trace_id=accepted.trace_id

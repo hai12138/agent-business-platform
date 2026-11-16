@@ -347,9 +347,15 @@ class FakeRecords:
 
         return record
 
+    depth = 0
+
     @contextmanager
     def transaction(self) -> Any:
-        yield
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
 
     def claim_for_turn(self, _turn: object) -> None:
         return None
@@ -392,10 +398,18 @@ def make_worker(
         None,
         SimpleNamespace(items=()),
     ]
+    context = SimpleNamespace(layers=layers)
+
+    def build(*_a: Any, **_k: Any) -> Any:
+        records.built_in_transaction = records.depth > 0
+        records.builds = getattr(records, "builds", 0) + 1
+        return context
+
     routing = SimpleNamespace(
         turns=turns,
         repository=records,
-        router=SimpleNamespace(prepare=lambda *_a, **_k: SimpleNamespace(layers=layers)),
+        router=SimpleNamespace(prepare=build),
+        _context_under_shared_latch=build,
     )
     worker = DshAgentSessionWorker(
         enabled=frozenset({turn.conversation_id}) if enabled else frozenset(),
@@ -869,3 +883,76 @@ def test_failure_code_is_finite_and_never_the_message() -> None:
     )
     assert failure_code_of(OSError("secret path /x")) == "provider_exception_oserror"
     assert "secret" not in failure_code_of(OSError("secret path /x"))
+
+
+def test_context_is_built_outside_every_transaction_for_every_worker_kind() -> None:
+    host = ScriptedHost([{"type": "http_request", "id": "h1", "url": "u", "body": "{}"}])
+    worker, turns, records = make_worker(host, lambda *_a, **_k: reply("x"), SimpleNamespace())
+    worker.run(turns.turn.id)
+    assert records.builds == 1 and records.built_in_transaction is False
+
+
+def test_a_revision_change_between_the_build_and_the_insert_rejects_the_turn() -> None:
+    host = ScriptedHost([])
+    worker, turns, records = make_worker(host, lambda *_a, **_k: reply("x"), SimpleNamespace())
+    original = worker.routing._context_under_shared_latch
+
+    def build_then_conversation_moves(*args: Any, **kwargs: Any) -> Any:
+        result = original(*args, **kwargs)
+        turns.conversations = SimpleNamespace(
+            get=lambda *_a, **_k: SimpleNamespace(id=turns.turn.conversation_id, revision=2)
+        )
+        return result
+
+    worker.routing._context_under_shared_latch = build_then_conversation_moves
+    with pytest.raises(AgentError, match="conversation_revision_conflict"):
+        worker.run(turns.turn.id)
+    assert "add_run" not in records.rows
+
+
+def test_a_disabled_conversation_is_refused_before_any_build() -> None:
+    host = ScriptedHost([])
+    worker, turns, records = make_worker(
+        host, lambda *_a, **_k: reply("x"), SimpleNamespace(), enabled=False
+    )
+    with pytest.raises(AgentError, match="agent_session_not_enabled"):
+        worker.run(turns.turn.id)
+    assert getattr(records, "builds", 0) == 0
+
+
+def test_policy_validation_is_cached_for_valid_policies_and_never_for_invalid_ones() -> None:
+    from agent_platform_api.authorization import service as authorization_service
+    from agent_platform_api.authorization.domain import (
+        DataScope,
+        DecisionEffect,
+        PermissionDomain,
+        PermissionPolicy,
+    )
+
+    valid = PermissionPolicy(
+        id=uuid4(),
+        role_id=uuid4(),
+        domain=PermissionDomain.PLATFORM,
+        action="read",
+        resource_type="data_egress_policy",
+        effect=DecisionEffect.ALLOW,
+        scope=DataScope.ALL,
+        environment="TEST",
+    )
+    authorization_service._validated.cache_clear()
+    authorization_service._validated(valid)
+    authorization_service._validated(valid)
+    assert authorization_service._validated.cache_info().hits == 1
+    bad = PermissionPolicy(
+        id=uuid4(),
+        role_id=uuid4(),
+        domain=PermissionDomain.PLATFORM,
+        action="not_an_action",
+        resource_type="data_egress_policy",
+        effect=DecisionEffect.ALLOW,
+        environment="TEST",
+    )
+    for _ in range(2):
+        with pytest.raises(ValueError):
+            authorization_service._validated(bad)
+    assert authorization_service._validated.cache_info().currsize == 1

@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import lru_cache
 from uuid import UUID, uuid4
 
 from .catalog import is_known_action
@@ -60,7 +61,7 @@ class AuthorizationService:
         if denial is None and development is None:
             try:
                 for policy in policies:
-                    validate_policy(policy)
+                    _validated(policy)
             except ValueError:
                 denial = "invalid_policy"
         if (
@@ -79,9 +80,7 @@ class AuthorizationService:
         )
         if denial is None and development is None:
             if independent:
-                verdict = installation_admin_verdict(
-                    self._engine, context, policies, verdict
-                )
+                verdict = installation_admin_verdict(self._engine, context, policies, verdict)
             else:
                 verdict = menu_verdict(self._engine, context, policies, verdict)
         return AuthorizationDecision(
@@ -200,6 +199,12 @@ def _human_task_denial(context: AuthorizationContext) -> str | None:
         )
     )
     return None if related else "task_relationship_denied"
+
+
+@lru_cache(maxsize=16384)
+def _validated(policy: PermissionPolicy) -> None:
+    """Pure check of an immutable policy; failures raise and are never cached."""
+    validate_policy(policy)
 
 
 def validate_policy(policy: PermissionPolicy) -> None:
