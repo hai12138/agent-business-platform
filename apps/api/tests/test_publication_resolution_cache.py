@@ -63,7 +63,7 @@ def test_one_prepare_resolves_each_publication_once_instead_of_per_task() -> Non
     with publication_resolution_cache():
         assert inspect_everything(cached) == expected
     assert before == {"publication": 390, "version": 390, "dependencies": 390}
-    assert after == {"publication": 15, "version": 15, "dependencies": 15}
+    assert after == {"publication": 15, "version": 15, "dependencies": 1}
 
 
 def test_the_cache_ends_with_the_call_and_never_serves_a_later_one() -> None:
@@ -102,3 +102,30 @@ def test_two_services_do_not_share_cached_candidates() -> None:
         second.resolve_available(UUID(int=1))
         second.resolve_available(UUID(int=1))
     assert second_counts["version"] == 1
+
+
+def test_dependencies_are_checked_once_per_frozen_version_inside_a_scope_only() -> None:
+    built, counts = service()
+    with publication_resolution_cache():
+        for number in range(1, 6):
+            built.resolve_available(UUID(int=number))
+    assert counts["dependencies"] == 1 and counts["publication"] == 5
+    for number in range(1, 6):
+        built.resolve_available(UUID(int=number))
+    assert counts["dependencies"] == 6
+
+
+def test_a_failed_dependency_check_is_never_remembered() -> None:
+    built, counts = service()
+    attempts: list[int] = []
+
+    def failing(_version: object) -> None:
+        attempts.append(1)
+        raise PublicationError("authoritative_dependencies_required")
+
+    built.runtime_dependencies = SimpleNamespace(require=failing)  # type: ignore[assignment]
+    with publication_resolution_cache():
+        for _ in range(3):
+            with pytest.raises(PublicationError, match="authoritative_dependencies_required"):
+                built.resolve_available(UUID(int=1))
+    assert len(attempts) == 3 and counts["publication"] == 3

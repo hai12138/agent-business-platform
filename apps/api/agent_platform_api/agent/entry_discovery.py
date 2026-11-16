@@ -12,7 +12,7 @@ from agent_platform_api.business.domain import Definition
 from .domain import AssembledCapability
 from .entry import AgentEntryService
 from .errors import AgentError, PublicationError
-from .publication import BusinessPublicationService
+from .publication import BusinessPublicationService, publication_resolution_cache
 
 
 class AgentRuntimeEntryLabel(Definition):
@@ -55,7 +55,10 @@ class AgentEntryDiscovery:
         ):
             raise AccessDeniedError()
         items: list[AgentRuntimeEntryItem] = []
-        with self.entry.administration.repository.transaction():
+        with (
+            self.entry.administration.repository.transaction(),
+            publication_resolution_cache(),
+        ):
             for configuration in self.entry.administration.repository.list_configurations(
                 limit, offset
             ):

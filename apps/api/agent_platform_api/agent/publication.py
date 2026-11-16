@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Literal, Protocol, Self
+from typing import Any, Literal, Protocol, Self
 from uuid import UUID, uuid4
 
 from pydantic import Field, model_validator
@@ -27,7 +27,7 @@ from .authorization import AgentAuthorization
 from .errors import PublicationError
 from .runtime_dependencies import FrozenEgressCatalog, RuntimeDependencyValidator
 
-_RESOLUTIONS: ContextVar[dict[tuple[int, UUID], "PublicationCandidate"] | None] = ContextVar(
+_RESOLUTIONS: ContextVar[dict[tuple[Any, ...], "PublicationCandidate"] | None] = ContextVar(
     "publication_resolutions", default=None
 )
 
@@ -317,7 +317,12 @@ class BusinessPublicationService:
             )
             if version.integrity_hash != candidate.business_hash:
                 raise PublicationError("authoritative_dependencies_required")
-            self.runtime_dependencies.require(version)
+            # Within one resolution scope the same frozen version is dependency-checked once.
+            checked = (id(self), "dependencies", version.integrity_hash)
+            if cache is None or checked not in cache:
+                self.runtime_dependencies.require(version)
+                if cache is not None:
+                    cache[checked] = candidate
             if candidate.declaration.kind == "Query":
                 validate_query_mapping(candidate.mapping, candidate.declaration, version.blueprint)
             if cache is not None:

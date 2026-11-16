@@ -12,7 +12,12 @@ from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import BusinessVersion
 
 from .errors import PublicationError
-from .publication import BusinessPublicationService, PublicationCandidate, TestPublication
+from .publication import (
+    BusinessPublicationService,
+    PublicationCandidate,
+    TestPublication,
+    publication_resolution_cache,
+)
 
 
 class PublicationCatalogueItem(Definition):
@@ -49,7 +54,7 @@ class BusinessPublicationCatalogue:
         ):
             raise AccessDeniedError()
         items: list[PublicationCatalogueItem] = []
-        with self.publications.repository.transaction():
+        with self.publications.repository.transaction(), publication_resolution_cache():
             for publication in self.publications.repository.publication_page(
                 limit, offset, business_id, version_id
             ):
