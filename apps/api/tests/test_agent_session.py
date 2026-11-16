@@ -830,3 +830,42 @@ def test_only_files_attached_to_the_instance_pass_a_file_field() -> None:
             {str(field.id): str(attached_file)},
             attachments=instance_attachment_check(SimpleNamespace(), instance),
         )
+
+
+def test_step_validator_names_the_rejecting_check() -> None:
+    tools = (tool_schema("query_1", "d", {"type": "object", "properties": {}}),)
+    validate = step_validator(tools)
+    cases = {
+        "provider_step_tools_mismatch": payload(tools=[]),
+        "provider_step_max_tokens_invalid": payload(max_tokens=4096),
+        "provider_step_model_invalid": payload(model="other"),
+        "provider_step_stream_invalid": payload(stream=False),
+        "provider_step_message_shape_invalid": payload(
+            messages=[{"role": "developer", "content": "x"}]
+        ),
+        "provider_step_keys_invalid": payload(response_format={"type": "json_object"}),
+    }
+    for code, item in cases.items():
+        with pytest.raises(ProviderBoundaryError) as raised:
+            validate(admission(), item)
+        assert str(raised.value) == code
+    oversized = admission()
+    oversized.configuration.max_input_bytes = 10
+    with pytest.raises(ProviderBoundaryError, match="provider_step_body_too_large"):
+        validate(oversized, payload())
+    with pytest.raises(ProviderBoundaryError, match="provider_step_frame_invalid"):
+        validate(admission(), {"url": "x"})
+
+
+def test_failure_code_is_finite_and_never_the_message() -> None:
+    from agent_platform_api.provider_execution.domain import ExecutionError, failure_code_of
+
+    assert failure_code_of(ExecutionError("provider_destination_denied")) == (
+        "provider_destination_denied"
+    )
+    assert failure_code_of(ProviderBoundaryError("provider_cancelled")) == "provider_cancelled"
+    assert failure_code_of(ExecutionError("Bad Message With Spaces!")) == (
+        "provider_exception_executionerror"
+    )
+    assert failure_code_of(OSError("secret path /x")) == "provider_exception_oserror"
+    assert "secret" not in failure_code_of(OSError("secret path /x"))

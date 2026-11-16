@@ -58,6 +58,7 @@ from .domain import (
     ProviderClaim,
     ProviderCompletion,
     ProviderResultRejected,
+    failure_code_of,
 )
 from .observer import (
     FailureClass,
@@ -653,6 +654,7 @@ class ProviderExecutionService:
                     if str(error) == "provider_rejected"
                     else "unknown"
                 ),
+                failure_code=failure_code_of(error),
             )
             self._complete_observed(receipt, observation)
             if not eligibility_rejected:

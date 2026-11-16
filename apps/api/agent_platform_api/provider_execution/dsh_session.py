@@ -92,38 +92,46 @@ def step_validator(
 
     def validate(admission: ProviderAdmission, payload: JsonValue) -> str:
         config, options = admission.configuration, admission.configuration.deepseek
+        if options is None:
+            raise ProviderBoundaryError("provider_configuration_invalid")
+        if not isinstance(payload, dict) or set(payload) != {"url", "method", "body"}:
+            raise ProviderBoundaryError("provider_step_frame_invalid")
         if (
-            options is None
-            or not isinstance(payload, dict)
-            or set(payload) != {"url", "method", "body"}
-            or payload["url"] != _ENDPOINT
+            payload["url"] != _ENDPOINT
             or payload["url"] != config.endpoint
             or payload["method"] != "POST"
-            or not isinstance(payload["body"], str)
-            or len(payload["body"].encode()) > config.max_input_bytes
         ):
-            raise ProviderBoundaryError("provider_configuration_invalid")
+            raise ProviderBoundaryError("provider_step_endpoint_invalid")
+        if not isinstance(payload["body"], str):
+            raise ProviderBoundaryError("provider_step_body_invalid")
         body = payload["body"]
+        if len(body.encode()) > config.max_input_bytes:
+            raise ProviderBoundaryError("provider_step_body_too_large")
         try:
             wire = json.loads(body, object_pairs_hook=_unique)
-            if (
-                not isinstance(wire, dict)
-                or set(wire) - _KEYS
-                or wire.get("model") != admission.model_name
-                or wire.get("model") != options.model
-                or wire.get("stream") is not True
-                or wire.get("stream_options") != {"include_usage": True}
-                or wire.get("thinking") != {"type": "disabled"}
-                or type(wire.get("max_tokens")) is not int
-                or not 1 <= wire["max_tokens"] <= options.max_tokens
-                or _by_name(wire.get("tools", [])) != _by_name(list(tools))
-                or not isinstance(wire.get("messages"), list)
-                or not 1 <= len(wire["messages"]) <= 400
-                or not all(_message_ok(message) for message in wire["messages"])
-            ):
-                raise ValueError
         except (ValueError, TypeError):
-            raise ProviderBoundaryError("provider_configuration_invalid") from None
+            raise ProviderBoundaryError("provider_step_body_invalid") from None
+        if not isinstance(wire, dict) or set(wire) - _KEYS:
+            raise ProviderBoundaryError("provider_step_keys_invalid")
+        if wire.get("model") != admission.model_name or wire.get("model") != options.model:
+            raise ProviderBoundaryError("provider_step_model_invalid")
+        if (
+            wire.get("stream") is not True
+            or wire.get("stream_options") != {"include_usage": True}
+            or wire.get("thinking") != {"type": "disabled"}
+        ):
+            raise ProviderBoundaryError("provider_step_stream_invalid")
+        if type(wire.get("max_tokens")) is not int or not 1 <= wire["max_tokens"] <= (
+            options.max_tokens
+        ):
+            raise ProviderBoundaryError("provider_step_max_tokens_invalid")
+        if _by_name(wire.get("tools", [])) != _by_name(list(tools)):
+            raise ProviderBoundaryError("provider_step_tools_mismatch")
+        messages = wire.get("messages")
+        if not isinstance(messages, list) or not 1 <= len(messages) <= 400:
+            raise ProviderBoundaryError("provider_step_messages_invalid")
+        if not all(_message_ok(message) for message in messages):
+            raise ProviderBoundaryError("provider_step_message_shape_invalid")
         return body
 
     return validate

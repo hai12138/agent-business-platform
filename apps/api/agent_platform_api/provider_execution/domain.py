@@ -1,8 +1,9 @@
+import re
 from ipaddress import ip_address
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.provider_boundary import (
@@ -11,6 +12,7 @@ from agent_platform_api.provider_boundary import (
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
+    ProviderBoundaryError,
     ProviderOperatorConfiguration,
     openai_compatible_local_http,
 )
@@ -184,6 +186,9 @@ class ProviderCompletion(Definition):
     diagnostic_code: Literal["invalid_key", "timeout", "provider_rejected", "unknown"] | None = (
         Field(default=None, exclude_if=lambda value: value is None)
     )
+    failure_code: str | None = Field(
+        default=None, pattern=r"^[a-z][a-z0-9_]{2,79}$", exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def confirmed_accounting(self) -> Self:
@@ -200,3 +205,16 @@ class ProviderCompletion(Definition):
         elif any(value is not None for value in values):
             raise ValueError("provider_receipt_unproven")
         return self
+
+
+_FAILURE_CODE = re.compile(r"^[a-z][a-z0-9_]{2,79}$")
+
+
+def failure_code_of(error: BaseException) -> str:
+    """Finite code for a failed call: a platform error code, else only the exception class."""
+    text = str(error)
+    if isinstance(error, ExecutionError | ProviderBoundaryError) and _FAILURE_CODE.fullmatch(text):
+        return text
+    if isinstance(error, ValidationError):
+        return "provider_schema_invalid"
+    return ("provider_exception_" + type(error).__name__.lower())[:80]

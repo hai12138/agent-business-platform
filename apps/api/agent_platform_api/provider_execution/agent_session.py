@@ -25,6 +25,7 @@ from agent_platform_api.provider_boundary import (
 from .agent_intent import AgentAdmissionLimits, AgentIntentModelScope, candidate_admission
 from .configured_model import ConfiguredModelRuntime
 from .dsh_session import DshSessionStepTransport
+from .observer import ProviderObserver
 from .policy_limits import PolicyUsageRepository
 
 SESSION_LIMITS = AgentAdmissionLimits(
@@ -47,8 +48,10 @@ class ProviderStepExecutor:
         scope: Callable[[ResourceReference], AgentIntentModelScope | None],
         *,
         policy_usage: PolicyUsageRepository | None = None,
+        observer: ProviderObserver | None = None,
     ) -> None:
         self.runtime, self.scope, self.policy_usage = runtime, scope, policy_usage
+        self.observer = observer
         self._slot = Lock()
 
     def __call__(
@@ -79,6 +82,8 @@ class ProviderStepExecutor:
                     limits=SESSION_LIMITS,
                 )
                 self.runtime.repository.admit(admission)
+            if self.observer is not None:
+                execution._observer = self.observer  # noqa: SLF001
             approved = (
                 snapshot_hash(model_policy.model_dump(mode="json")),
                 snapshot_hash(scope.model_dump(mode="json")),
