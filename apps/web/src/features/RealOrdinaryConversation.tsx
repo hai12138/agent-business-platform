@@ -206,9 +206,11 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
       setHistory(messages); setSent([]);
       const latest = messages.at(-1);
       if (latest) {
-        const [current, operations] = await Promise.all([runtime.turnStatus(conversationId, latest.turnId), runtime.operations(conversationId, latest.turnId, subject)]);
+        const current = await runtime.turnStatus(conversationId, latest.turnId);
         if (!valid) return;
-        setTurn(current); setRecovered(operations);
+        setTurn(current);
+        // Retained operations can be slow for a turn with many calls; they never block the composer.
+        void runtime.operations(conversationId, latest.turnId, subject).then(operations => { if (valid) setRecovered(operations); }).catch(() => undefined);
       }
       setHistoryReady(true);
     }).catch(reason => { if (valid) setError(messageOf(reason)); });
