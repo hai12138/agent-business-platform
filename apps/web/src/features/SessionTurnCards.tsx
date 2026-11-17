@@ -13,6 +13,14 @@ const errorLabels: Record<string, string> = {
 };
 
 export const SESSION_FAILED = '本轮回复失败，不会自动重试模型调用';
+export const SESSION_FAILURE_REASONS: Record<string, string> = {
+  agent_session_host_idle_timeout: '模型响应时间过长，会话连接已中断；可能已保存部分回复，请重新发送',
+  agent_session_timeout: '本轮处理超时，请重新发送',
+  provider_response_too_large: '模型回复过长，超过单步回复上限；请缩小问题范围（例如只问一条记录）后重试',
+  provider_output_truncated: '模型输出被截断；请缩小问题范围后重试',
+  provider_timeout: '模型响应超时，请重新发送',
+  provider_connect_failed: '连接模型服务失败，请求未发出，请重新发送',
+};
 
 /** Ordered agent text, query result cards and pending-action cards of one DSH session turn. */
 export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed }: {
@@ -23,7 +31,7 @@ export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onC
     {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} />)}
     {view.runStatus === 'running' && <Alert><p>智能体正在处理本轮…</p>{canCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>取消本轮</Button>}</Alert>}
     {view.runStatus === 'cancelled' && <Alert tone="amber">本轮已取消；不撤销已提交的业务事实</Alert>}
-    {view.runStatus === 'failed' && <Alert tone="amber">{SESSION_FAILED}</Alert>}
+    {view.runStatus === 'failed' && <Alert tone="amber">{SESSION_FAILED}{view.errorCode && SESSION_FAILURE_REASONS[view.errorCode] ? '（' + SESSION_FAILURE_REASONS[view.errorCode] + '）' : ''}</Alert>}
   </div>;
 }
 

@@ -25,6 +25,7 @@ from agent_platform_api.persistence.connection import (
     platform_shared_latch,
     require_standalone_dispatch,
 )
+from agent_platform_api.provider_boundary import AGENT_SESSION_TIMEOUT_SECONDS
 from agent_platform_api.provider_execution.domain import PRE_SEND_FAILURE_CODE, ExecutionError
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
 
@@ -128,6 +129,7 @@ def action_preparation(
     )
 
 
+IDLE_MARGIN_SECONDS = 30
 EVALUATION_ACTION_MESSAGE = "评估不生成待确认操作"
 
 
@@ -292,8 +294,12 @@ class DshAgentSessionWorker:
                 if str(failure) == "turn_cancelled"
                 else ("failed", str(failure))
             )
-        except Exception:  # noqa: BLE001 -- finite code only; details stay out of the record
-            status, error = "failed", "agent_session_failed"
+        except ExecutionError as failure:
+            status, error = "failed", (str(failure) or "agent_session_failed")[:120]
+        except Exception as failure:  # noqa: BLE001 -- class and frame only, never the message
+            status, error = "failed", _failure_code(failure).replace(
+                "session_tool_failed", "agent_session_failed", 1
+            )
         final = self._finish(
             turn_id, run_id, subject, accepted.trace_id, status, error, bool(state["texts"])
         )
@@ -384,6 +390,7 @@ class DshAgentSessionWorker:
             "session_id": str(run_id),
             "model": model.name,
             "max_tokens": model.max_tokens,
+            "idle_timeout_ms": (AGENT_SESSION_TIMEOUT_SECONDS + IDLE_MARGIN_SECONDS) * 1000,
             "system": SYSTEM_PREFIX
             + (EVIDENCE_LINE if state["evidence"] else "")
             + context.layers[1].instruction,

@@ -150,7 +150,11 @@ class AgentSessionHost:
                 if kind == "http_request":
                     result["steps"] += 1
                     reply = on_http(frame)
-                    send({"type": "http_response", "id": frame["id"], **reply})
+                    try:
+                        send({"type": "http_response", "id": frame["id"], **reply})
+                    except (BrokenPipeError, OSError, ValueError):
+                        # The child gave up waiting (its idle timeout) before the reply arrived.
+                        raise AgentError("agent_session_host_idle_timeout") from None
                 elif kind == "tool_request":
                     reply = on_tool(frame)
                     send({"type": "tool_result", "id": frame["id"], **reply})

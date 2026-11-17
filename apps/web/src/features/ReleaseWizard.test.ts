@@ -36,3 +36,11 @@ describe('release wizard and overview wiring', () => {
     expect(portalSource).toContain('openDenialText(reason)');
   });
 });
+
+import sessionCards from './SessionTurnCards.tsx?raw';
+describe('session failure reasons', () => {
+  it('explains the idle-timeout failure in Chinese next to the generic failure text', () => {
+    expect(sessionCards).toContain("agent_session_host_idle_timeout: '模型响应时间过长，会话连接已中断；可能已保存部分回复，请重新发送'");
+    expect(sessionCards).toContain('SESSION_FAILURE_REASONS[view.errorCode]');
+  });
+});

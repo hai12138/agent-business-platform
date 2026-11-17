@@ -314,6 +314,40 @@ def test_host_runs_two_turns_with_neutral_history_and_one_http_callback_per_step
     assert not tool_calls
 
 
+@pytest.mark.skipif(
+    not ARTIFACT or sys.platform != "darwin", reason="built artifact manifest required"
+)
+def test_the_host_idle_timeout_follows_the_start_frame_so_a_slow_provider_call_is_not_cut() -> None:
+    import time
+
+    host = AgentSessionHost(AgentSessionArtifact.from_manifest(Path(ARTIFACT or "")))
+
+    def run(idle_timeout_ms: int | None, delay: float) -> dict[str, Any]:
+        def http(_frame: dict[str, Any]) -> dict[str, Any]:
+            time.sleep(delay)
+            return chunked("好的")
+
+        start: dict[str, Any] = {
+            "session_id": "s",
+            "model": "deepseek-chat",
+            "system": "sys",
+            "tools": [],
+            "seed": [],
+            "transcript": [],
+            "text": "你好",
+        }
+        if idle_timeout_ms is not None:
+            start["idle_timeout_ms"] = idle_timeout_ms
+        return host.run_turn(
+            start, on_http=http, on_tool=lambda f: {"result": {}}, cancelled=lambda: False
+        )
+
+    slow = run(8000, 3.5)
+    assert slow["end"]["type"] == "turn_end" and slow["steps"] == 1
+    with pytest.raises(AgentError, match="^agent_session_host_idle_timeout$"):
+        run(1500, 3.5)
+
+
 # ---- worker with fakes ----
 
 from contextlib import contextmanager  # noqa: E402
@@ -1028,6 +1062,17 @@ def test_a_pre_send_failure_is_retried_once_as_the_next_step_with_a_new_claim() 
     assert len(seen) == 2 and seen[0] != seen[1]
     assert [row["step_index"] for row in records.rows["add_step"]] == [1, 2]
     assert turns.saved == ["routing", "completed"]
+
+
+def test_a_provider_failure_ends_the_turn_with_its_finite_code() -> None:
+    from agent_platform_api.provider_execution.domain import ExecutionError
+
+    def steps(call: int, **_k: Any) -> bytes:
+        raise ExecutionError("provider_response_too_large")
+
+    _turns, records, _seen = run_with_steps(steps)
+    ending = records.rows["add_ending"][0]
+    assert ending["status"] == "failed" and ending["error_code"] == "provider_response_too_large"
 
 
 def test_a_post_send_or_other_failure_is_never_retried() -> None:
