@@ -3,7 +3,7 @@ import type { FrozenAgentVersion } from './agent-assembly';
 import type { AgentTestConfiguration } from './agent-runtime-test';
 import { DataError } from './contracts';
 import {
-  RoutingCaseGenerationClient, casesFromGeneration, decodeGeneration, generationCountValid, generationErrorText, generationRequestError, generationTotal,
+  RoutingCaseGenerationClient, casesFromGeneration, decodeGeneration, fittingPositives, generationCountValid, generationErrorText, generationRequestError, generationTotal,
 } from './routing-case-generation';
 
 const u = (n: number) => 'a7a00000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -84,4 +84,12 @@ it('maps stable codes to Chinese and never shows raw codes', () => {
   expect(generationErrorText('something_unknown')).toBe('模型生成失败，请稍后重试');
   expect(generationRequestError(new Error('routing_case_generation_model_unavailable'))).toContain('业务分析');
   expect(generationRequestError(new Error('boom'))).toBe('用例生成未能提交，请稍后重试');
+});
+
+it('defaults the positives so the whole generation fits within the case limit', () => {
+  expect(fittingPositives(16, 4)).toBe(2);
+  expect(generationCountValid(16, fittingPositives(16, 4), 4)).toBe(true);
+  expect(generationCountValid(16, 3, 4)).toBe(false);
+  expect(fittingPositives(5, 4)).toBe(3);
+  expect(fittingPositives(60, 4)).toBe(1);
 });

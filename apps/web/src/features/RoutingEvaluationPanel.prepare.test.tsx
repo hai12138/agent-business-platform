@@ -195,7 +195,7 @@ it('shows the preparation progress with stage and counter, and disables the butt
   expect(page).toContain('准备待办');
   expect(page).toContain('0 / 1');
   expect(page).toContain('progress-fill');
-  expect(button(render(), '由模型生成用例')!.props.disabled).toBe(true);
+  expect(button(render(), '重新生成用例')!.props.disabled).toBe(true);
   expect(button(render(), '测试进行中…') ?? button(render(), '开始自动测试')).toBeDefined();
   vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(50), configurationId: u(5), channel: 'web', cases: [], createdAt: '' });
   vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(completed(['passed']) as never);

@@ -21,6 +21,10 @@ const object = (value: unknown): Record<string, unknown> => {
 const inRange = (value: number, range: { min: number; max: number }) => Number.isInteger(value) && value >= range.min && value <= range.max;
 
 export const generationTotal = (capabilityCount: number, positives: number, negatives: number) => capabilityCount * positives + negatives;
+/** Largest default positives per capability that keeps the whole generation within the case limit. */
+export const fittingPositives = (capabilityCount: number, negatives: number) =>
+  Math.max(POSITIVES_RANGE.min, Math.min(POSITIVES_RANGE.initial, capabilityCount > 0 ? Math.floor((MAX_EVALUATION_CASES - negatives) / capabilityCount) : POSITIVES_RANGE.initial));
+
 export const generationCountValid = (capabilityCount: number, positives: number, negatives: number) =>
   inRange(positives, POSITIVES_RANGE) && inRange(negatives, NEGATIVES_RANGE) && capabilityCount > 0 && generationTotal(capabilityCount, positives, negatives) <= MAX_EVALUATION_CASES;
 

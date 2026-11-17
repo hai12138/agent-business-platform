@@ -124,7 +124,12 @@ const generatedReadback = (state: 'completed' | 'failed') => ({
   cases: state === 'completed' ? { positives: [{ publicationId: u(10), utterance: '帮我发起一次招聘' }, { publicationId: u(11), utterance: '招聘现在到哪一步了' }], negatives: ['讲个笑话'] } : null,
   errorCode: state === 'failed' ? 'routing_case_generation_output_invalid' : null,
 });
-const generateButton = (tree: unknown) => [...raw(tree)].find(element => JSON.stringify(element.props.children) === '"由模型生成用例"' && 'onClick' in element.props)!;
+const generateButton = (tree: unknown) => [...raw(tree)].find(element => ['"由模型生成用例"', '"重新生成用例"'].includes(JSON.stringify(element.props.children)) && 'onClick' in element.props)!;
+async function startGeneration(tree: unknown) {
+  (generateButton(tree).props.onClick as () => void)();
+  const confirm = [...raw(render())].find(element => JSON.stringify(element.props.children) === '"确认替换并生成"' && 'onClick' in element.props)!;
+  await (confirm.props.onClick as () => Promise<void>)();
+}
 const generationCheckbox = (tree: unknown) => [...raw(tree)].find(element => typeof element.props.label === 'string' && element.props.label.startsWith('我确认调用一次业务分析模型'))!;
 
 it('gates model generation on confirmation, shows the cost note and replaces the case table on success', async () => {
@@ -140,7 +145,11 @@ it('gates model generation on confirmation, shows the cost note and replaces the
   (generationCheckbox(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
   tree = render();
   expect(generateButton(tree).props.disabled).toBe(false);
-  await (generateButton(tree).props.onClick as () => Promise<void>)();
+  expect(generateButton(tree).props.children).toBe('重新生成用例');
+  (generateButton(tree).props.onClick as () => void)();
+  expect(html(render())).toContain('将用新生成的用例替换当前用例表（当前的修改会丢失），并调用一次业务分析模型。');
+  expect(request).not.toHaveBeenCalled();
+  await startGeneration(tree);
   await flush();
   expect(request).toHaveBeenCalledTimes(1);
   expect(request.mock.calls[0].slice(1, 4)).toEqual(['web', 3, 4]);
@@ -148,6 +157,7 @@ it('gates model generation on confirmation, shows the cost note and replaces the
   expect(read).toHaveBeenCalledTimes(1);
   const after = html(render());
   expect(after).toContain('已生成 3 条用例');
+  expect(generationCheckbox(render()).props.checked).toBe(false);
   expect(after).toContain('帮我发起一次招聘');
   expect(after).toContain('讲个笑话');
   expect(after).not.toContain('我要发起招聘');
@@ -161,7 +171,7 @@ it('shows the Chinese mapped error when generation fails and keeps the existing 
   let tree = await mount();
   (generationCheckbox(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
   tree = render();
-  await (generateButton(tree).props.onClick as () => Promise<void>)();
+  await startGeneration(tree);
   await flush();
   const page = html(render());
   expect(page).toContain('模型生成的用例数量不足或内容无效');
@@ -176,7 +186,7 @@ it('reports a rejected generation request in Chinese', async () => {
   let tree = await mount();
   (generationCheckbox(tree).props.onChange as (event: unknown) => void)({ target: { checked: true } });
   tree = render();
-  await (generateButton(tree).props.onClick as () => Promise<void>)();
+  await startGeneration(tree);
   await flush();
   const page = html(render());
   expect(page).toContain('请先在系统设置');

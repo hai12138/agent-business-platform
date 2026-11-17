@@ -9,7 +9,7 @@ import {
   CATEGORY_TEXT, type RepairRollbackResult, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
 } from '../data/routing-evaluation';
 import {
-  NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, generationCountValid, generationErrorText, generationRequestError, generationTotal,
+  NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, fittingPositives, generationCountValid, generationErrorText, generationRequestError, generationTotal,
 } from '../data/routing-case-generation';
 import { platform } from '../data/service';
 import { access } from '../data/access';
@@ -54,9 +54,10 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [cases, setCases] = useState<EvaluationCase[]>(() => seedCases(businessName, capabilities));
   const [confirmed, setConfirmed] = useState(false);
   const generator = useMemo(() => new RoutingCaseGenerationClient(platform.http), []);
-  const [perCapability, setPerCapability] = useState(POSITIVES_RANGE.initial);
+  const [perCapability, setPerCapability] = useState(() => fittingPositives(capabilities.length, NEGATIVES_RANGE.initial));
   const [negativeCount, setNegativeCount] = useState(NEGATIVES_RANGE.initial);
   const [generationConfirmed, setGenerationConfirmed] = useState(false);
+  const [regenerateAsk, setRegenerateAsk] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generationNotice, setGenerationNotice] = useState<{ tone: 'green' | 'red'; text: string } | undefined>();
   const [busy, setBusy] = useState(false);
@@ -157,9 +158,13 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     const open = summaries.filter((item): item is NonNullable<typeof item> => !!item && item.workflow_state !== 'completed' && item.workflow_state !== 'cancelled');
     let done = ids.length - open.length;
     if (mounted.current) setProgress({ stage: '清理自动创建的测试流程', done, total: ids.length });
-    const results = await terminateAll(open, '自动测试结束后自动清理', () => { done += 1; if (mounted.current) setProgress({ stage: '清理自动创建的测试流程', done, total: ids.length }); });
-    if (businessVersion) removeLeftovers(ownerId, businessVersion.business_id, ids.filter(id => !results.some(item => item.id === id && !item.ok)));
-    if (mounted.current) { setCleanup(results); setPhase(''); setProgress(undefined); }
+    try {
+      const results = await terminateAll(open, '自动测试结束后自动清理', () => { done += 1; if (mounted.current) setProgress({ stage: '清理自动创建的测试流程', done, total: ids.length }); });
+      if (businessVersion) removeLeftovers(ownerId, businessVersion.business_id, ids.filter(id => !results.some(item => item.id === id && !item.ok)));
+      if (mounted.current) setCleanup(results);
+    } finally {
+      if (mounted.current) { setPhase(''); setProgress(undefined); }
+    }
   }, [ownerId, businessVersion]);
 
   const follow = useCallback((id: string, value: AgentTestConfiguration) => {
@@ -195,11 +200,11 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         if (!mounted.current) return;
         if (readback.state === 'completed' && readback.cases) {
           const generated = casesFromGeneration(readback.cases);
-          setCases(generated); setConfirmed(false); setGenerating(false);
+          setCases(generated); setConfirmed(false); setGenerating(false); setGenerationConfirmed(false);
           setGenerationNotice({ tone: 'green', text: '已生成 ' + generated.length + ' 条用例，可以修改后再运行自动测试' });
           return;
         }
-        if (readback.state === 'failed') { setGenerating(false); setGenerationNotice({ tone: 'red', text: generationErrorText(readback.errorCode) }); return; }
+        if (readback.state === 'failed') { setGenerating(false); setGenerationConfirmed(false); setGenerationNotice({ tone: 'red', text: generationErrorText(readback.errorCode) }); return; }
       } catch (reason) {
         if (!mounted.current) return;
         setGenerationNotice({ tone: 'red', text: reason instanceof Error ? reason.message : '读取生成进度失败' });
@@ -327,11 +332,11 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   };
   const generationValid = generationCountValid(capabilities.length, perCapability, negativeCount);
   const generate = async () => {
-    setGenerating(true); setGenerationNotice(undefined);
+    setGenerating(true); setGenerationNotice(undefined); setRegenerateAsk(false);
     try {
       const run = await generator.request(configuration, configuration.channels[0], perCapability, negativeCount, 'routing-cases:' + crypto.randomUUID());
       followGeneration(run.id, configuration);
-    } catch (reason) { if (mounted.current) { setGenerationNotice({ tone: 'red', text: generationRequestError(reason) }); setGenerating(false); } }
+    } catch (reason) { if (mounted.current) { setGenerationNotice({ tone: 'red', text: generationRequestError(reason) }); setGenerating(false); setGenerationConfirmed(false); } }
   };
   const open = async (id: string) => {
     setError('');
@@ -342,7 +347,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const resultRows = active ? [...active.results].sort((a, b) => a.caseIndex - b.caseIndex) : [];
 
   return <div className="stack">
-    <Alert tone="amber">每条用例会调用一次模型做意图识别（产生费用），只判断是否选中预期能力，不会执行任何查询或操作。</Alert>
+    <Alert tone="amber">每条用例会在测试对话中运行智能体（产生模型费用）：查询会真实执行，办理操作只记录、不生成待确认操作。</Alert>
     <div className="stack">
       <h4>由模型生成用例</h4>
       <div className="actions">
@@ -351,7 +356,12 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       </div>
       <p>将生成 {generationTotal(capabilities.length, perCapability, negativeCount)} 条用例{generationValid ? '' : '（需不超过 ' + MAX_EVALUATION_CASES + ' 条，且数量在允许范围内）'}。将调用一次业务分析模型（产生费用），生成结果会替换下面的用例表，仍可修改。</p>
       <Checkbox label="我确认调用一次业务分析模型并接受产生的费用" checked={generationConfirmed} onChange={event => setGenerationConfirmed(event.target.checked)} />
-      <Button variant="secondary" disabled={!generationConfirmed || !generationValid || anyRunning} onClick={() => void generate()}>{generating ? '生成中…' : '由模型生成用例'}</Button>
+      {!generationValid && <Alert tone="amber">当前设置共 {generationTotal(capabilities.length, perCapability, negativeCount)} 条，超过 {MAX_EVALUATION_CASES} 条上限（共 {capabilities.length} 个能力）。请调低每个能力的正例数或反例数。</Alert>}
+      <Button variant="secondary" busy={generating} disabled={!generationConfirmed || !generationValid || anyRunning || regenerateAsk} onClick={() => setRegenerateAsk(true)}>{generating ? '生成中…' : cases.length ? '重新生成用例' : '由模型生成用例'}</Button>
+      {regenerateAsk && !generating && <Alert tone="amber" title="确认重新生成">
+        <p>将用新生成的用例替换当前用例表（当前的修改会丢失），并调用一次业务分析模型。</p>
+        <div className="actions"><Button disabled={anyRunning} onClick={() => void generate()}>确认替换并生成</Button><Button variant="secondary" onClick={() => setRegenerateAsk(false)}>取消</Button></div>
+      </Alert>}
       {generationNotice && <Alert tone={generationNotice.tone === 'green' ? 'green' : 'red'}>{generationNotice.text}</Alert>}
     </div>
     <Table caption="自动测试用例" rows={cases.map((item, index) => ({ ...item, index }))} rowKey={row => String(row.index)} columns={[
