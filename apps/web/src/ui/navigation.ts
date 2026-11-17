@@ -24,7 +24,8 @@ export const navigation: NavigationItem[] = [
 ];
 
 export function navigationArea(location: string): NavigationItem | undefined {
-  return navigation.find(item => item.path.split('/')[1] === location.split('/')[1] || (item.path === '/releases' && location.startsWith('/runtime')));
+  const pathname = location.split(/[?#]/)[0];
+  return navigation.find(item => item.path.split('/')[1] === pathname.split('/')[1] || (item.path === '/releases' && pathname.startsWith('/runtime')));
 }
 
 export function resourceNavigationActive(path:string,location:string):boolean {

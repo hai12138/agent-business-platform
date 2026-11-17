@@ -253,8 +253,12 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .alert, .stack li { overflow-wrap: anywhere; }
 
 .pre-release-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.pre-release-row { display: grid; grid-template-columns: 150px 96px minmax(0, 1fr) auto; gap: 12px; align-items: center; overflow-wrap: anywhere; }
+.pre-release-row { display: grid; grid-template-columns: 150px 96px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--border, #e5e9f0); overflow-wrap: anywhere; }
+.pre-release-row:last-child { border-bottom: 0; }
 .pre-release-title { font-weight: 600; }
+.pre-release-badge { display: flex; align-items: center; }
+.pre-release-text { min-width: 0; }
+.pre-release-action { display: flex; justify-content: flex-end; align-items: center; gap: 8px; white-space: nowrap; }
 .advanced-section { border: 1px solid var(--border, #d9dee7); border-radius: 8px; padding: 8px 12px; max-width: 100%; }
 .advanced-section > summary { cursor: pointer; font-weight: 600; }
 .advanced-section[open] > summary { margin-bottom: 12px; }

@@ -21,8 +21,12 @@ describe('pre-release checklist wiring', () => {
   it('navigates to the release center with the configuration preselected and only when allowed', () => {
     const code = source('./PreReleaseChecklist.tsx');
     expect(code).toContain("'/releases?configuration=' + configuration.id");
-    expect(code).toContain('view.canRelease ? <Link');
+    expect(code).toContain("view.canRelease ? <Button onClick={() => navigate('/releases?configuration=' + configuration.id)}>去发布</Button>");
     expect(source('./RealReleaseCenter.tsx')).toContain("get('configuration')");
+  });
+  it('uses the standard Badge tones: green done, amber pending, blue running, red failed', () => {
+    const code = source('./PreReleaseChecklist.tsx');
+    for (const pair of ["ok: { text: '已完成', tone: 'green' }", "bad: { text: '未通过', tone: 'red' }", "none: { text: '待完成', tone: 'amber' }", "running: { text: '进行中', tone: 'blue' }"]) expect(code).toContain(pair);
   });
   it('reuses the existing request store, claim client and availability journal', () => {
     const code = source('./PreReleaseChecklist.tsx');

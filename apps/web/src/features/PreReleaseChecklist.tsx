@@ -9,9 +9,11 @@ import { checklist, evidenceInput, type CheckRow, type RowState } from '../data/
 import { RoutingEvaluationClient, type EvaluationListItem } from '../data/routing-evaluation';
 import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Skeleton } from '../ui/components';
-import { Link } from '../ui/router';
+import { navigate } from '../ui/router';
 
-const BADGE: Record<RowState, string> = { ok: '✓ 已完成', bad: '✗ 未通过', none: '待完成', running: '进行中…' };
+const BADGE: Record<RowState, { text: string; tone: 'green' | 'amber' | 'blue' | 'red' }> = {
+  ok: { text: '已完成', tone: 'green' }, bad: { text: '未通过', tone: 'red' }, none: { text: '待完成', tone: 'amber' }, running: { text: '进行中', tone: 'blue' },
+};
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成';
 
 interface Facts { configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
@@ -108,14 +110,14 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
 
   const [automatic, evidence, availabilityRow, release] = view.rows;
   const line = (index: string, title: string, row: CheckRow, action: React.ReactNode) => (
-    <li key={title} className="pre-release-row"><span className="pre-release-title">{index} {title}</span><Badge>{row.state === 'running' && <span className="spinner" />}{BADGE[row.state]}</Badge><span className="pre-release-text">{row.text}</span><span className="actions">{action}</span></li>
+    <li key={title} className="pre-release-row"><span className="pre-release-title">{index} {title}</span><span className="pre-release-badge"><Badge tone={BADGE[row.state].tone}>{row.state === 'running' && <span className="spinner" />}{BADGE[row.state].text}</Badge></span><span className="pre-release-text">{row.text}</span><span className="pre-release-action">{action}</span></li>
   );
   return <Card title="发布前检查">
     <ul className="pre-release-list">
       {line('①', '自动测试', automatic, <Button variant="secondary" onClick={onOpenAutomaticTest}>去自动测试</Button>)}
       {line('②', '发布测试证据', evidence, <Button disabled={!view.canGenerate || !!busy} busy={busy === 'generate'} onClick={() => void generate()}>一键生成</Button>)}
       {line('③', '启用测试环境', availabilityRow, <Button disabled={!view.canEnable || !!busy} busy={busy === 'enable'} onClick={() => void enable()}>启用测试环境</Button>)}
-      {line('④', '发布', release, view.canRelease ? <Link className="button" href={'/releases?configuration=' + configuration.id}>去发布</Link> : <Button disabled>去发布</Button>)}
+      {line('④', '发布', release, view.canRelease ? <Button onClick={() => navigate('/releases?configuration=' + configuration.id)}>去发布</Button> : <Button disabled>去发布</Button>)}
     </ul>
     {notice && <Alert>{notice}</Alert>}{error && <Alert tone="red">{error}</Alert>}
     <p className="muted">每次操作后会重新读取最新状态；这里只做测试环境的检查，不会自动发布。</p>
