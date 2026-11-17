@@ -10,6 +10,7 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.events.context import event_context
+from agent_platform_api.request_scope import request_read_memo
 
 from .action_confirmation_domain import ActionOffer, ConfirmedActionInvocation
 from .action_confirmations import ConversationActions
@@ -18,6 +19,7 @@ from .action_execution_domain import ConversationActionReceipt
 from .errors import AgentError
 from .invocation_domain import AgentInvocation, AgentInvocationReceipt
 from .invocations import AgentInvocationService
+from .publication import publication_resolution_cache
 
 
 class OperationReference(Definition):
@@ -78,6 +80,8 @@ class ConversationOperationRecovery:
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
+            request_read_memo(),
+            publication_resolution_cache(),
         ):
             self.actions.routing.turns.get(
                 conversation_id, turn_id, subject=subject, trace_id=trace_id
