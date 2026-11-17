@@ -168,7 +168,7 @@ def test_destination_is_https_exact_and_cannot_smuggle_credentials(endpoint: str
         {"max_cost_minor_units": True},
         {"currency": "unknown"},
         {"max_input_bytes": 0},
-        {"max_output_bytes": 1048577},
+        {"max_output_bytes": 4198401},
         {"timeout_seconds": 601},
         {"allowed_context": "analyst-context/1"},
         {"api_key": "forbidden"},

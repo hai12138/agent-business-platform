@@ -165,7 +165,7 @@ for (const tool of start.tools as { name: string; description: string; parameter
   } as never)
 }
 
-ctx.on('session/event', (_session: unknown, event: unknown) => out({ type: 'event', event }))
+// Session events repeat the whole streamed message per delta (quadratic bytes) and the parent never reads them.
 handle = await ctx.agents.create({
   sessionId: SessionId(start.session_id),
   ...(start.transcript?.length ? { seed: transcriptToSeed(start.transcript, 'deepseek-official', start.model, start.system) } : start.seed?.length ? { seed: start.seed } : {}),
@@ -175,4 +175,5 @@ handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: start.
 await handle.agent.whenIdle()
 out({ type: 'turn_end', http_steps: httpSteps, aborted: abort.signal.aborted })
 await handle.dispose()
+await new Promise<void>(resolve => process.stdout.write('', () => resolve()))
 process.exit(0)

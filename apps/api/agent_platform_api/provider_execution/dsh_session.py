@@ -19,7 +19,7 @@ from agent_platform_api.provider_http import ProviderUsageResult
 from .domain import ProviderAdmission, ProviderClaim
 from .dsh_transport import _https_exchange
 
-STEP_RESPONSE_LIMIT = 196608
+STEP_RESPONSE_LIMIT = 3 * 1024 * 1024
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
 _KEYS = {"model", "messages", "stream", "stream_options", "thinking", "max_tokens", "tools"}
 _ROLES = {"system", "user", "assistant", "tool"}

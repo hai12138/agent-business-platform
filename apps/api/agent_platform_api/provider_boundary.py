@@ -33,7 +33,8 @@ INSTRUCTION_REPAIR_MAX_TOKENS = 8192
 AGENT_SESSION_EXECUTION_PROFILE = "agent-session/1"
 AGENT_SESSION_TIMEOUT_SECONDS = 300
 AGENT_SESSION_MAX_INPUT_BYTES = 1048576
-AGENT_SESSION_MAX_OUTPUT_BYTES = 262144
+AGENT_SESSION_LEGACY_MAX_OUTPUT_BYTES = 262144
+AGENT_SESSION_MAX_OUTPUT_BYTES = 4198400  # base64 of 3 MiB raw SSE plus the JSON envelope
 AGENT_SESSION_MAX_TOKENS = 8192
 FAILURE_DIAGNOSIS_EXECUTION_PROFILE = "routing-failure-diagnosis/1"
 FAILURE_DIAGNOSIS_TIMEOUT_SECONDS = 300
@@ -284,7 +285,7 @@ class ProviderOperatorConfiguration(Definition):
     currency: str = Field(pattern="^[A-Z]{3}$")
     max_cost_minor_units: int = Field(gt=0, le=1000000, strict=True)
     max_input_bytes: int = Field(gt=0, le=1048576, strict=True)
-    max_output_bytes: int = Field(gt=0, le=1048576, strict=True)
+    max_output_bytes: int = Field(gt=0, le=4198400, strict=True)
     timeout_seconds: int = Field(gt=0, le=600, strict=True)
     allowed_context: Literal[
         "agent-context/1",
@@ -324,7 +325,8 @@ class ProviderOperatorConfiguration(Definition):
                 or self.allowed_context != "agent-session-context/1"
                 or self.timeout_seconds > AGENT_SESSION_TIMEOUT_SECONDS
                 or self.max_input_bytes != AGENT_SESSION_MAX_INPUT_BYTES
-                or self.max_output_bytes != AGENT_SESSION_MAX_OUTPUT_BYTES
+                or self.max_output_bytes
+                not in (AGENT_SESSION_MAX_OUTPUT_BYTES, AGENT_SESSION_LEGACY_MAX_OUTPUT_BYTES)
                 or chat is None
                 or chat.max_tokens is None
                 or chat.max_tokens > AGENT_SESSION_MAX_TOKENS

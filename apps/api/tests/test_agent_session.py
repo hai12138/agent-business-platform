@@ -348,6 +348,60 @@ def test_the_host_idle_timeout_follows_the_start_frame_so_a_slow_provider_call_i
         run(1500, 3.5)
 
 
+@pytest.mark.skipif(
+    not ARTIFACT or sys.platform != "darwin", reason="built artifact manifest required"
+)
+def test_a_2_5_mib_provider_reply_passes_through_the_host_end_to_end() -> None:
+    host = AgentSessionHost(AgentSessionArtifact.from_manifest(Path(ARTIFACT or "")))
+    deltas = [
+        {"choices": [{"index": 0, "delta": {"content": "表格行内容"}, "finish_reason": None}]}
+    ] * 24000
+    events = [
+        *deltas,
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        {
+            "choices": [],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 8192, "total_tokens": 8212},
+        },
+    ]
+    body = sse(*events).decode()
+    assert 2.4 * 1024 * 1024 < len(body.encode()) < 3 * 1024 * 1024
+    seen: list[str] = []
+
+    def http(_frame: dict[str, Any]) -> dict[str, Any]:
+        seen.append("h")
+        return {"status": 200, "chunks": [body]}
+
+    result = host.run_turn(
+        {
+            "session_id": "s",
+            "model": "deepseek-chat",
+            "system": "sys",
+            "tools": [],
+            "seed": [],
+            "transcript": [],
+            "text": "详细列出",
+            "idle_timeout_ms": 60000,
+        },
+        on_http=http,
+        on_tool=lambda f: {"result": {}},
+        cancelled=lambda: False,
+    )
+    assert result["end"]["type"] == "turn_end" and seen == ["h"]
+
+
+def test_the_session_profile_accepts_the_new_and_the_retained_output_limit_only() -> None:
+    from agent_platform_api.provider_boundary import (
+        AGENT_SESSION_LEGACY_MAX_OUTPUT_BYTES,
+        AGENT_SESSION_MAX_OUTPUT_BYTES,
+    )
+
+    assert (
+        AGENT_SESSION_MAX_OUTPUT_BYTES >= 4 * 1024 * 1024
+        and AGENT_SESSION_LEGACY_MAX_OUTPUT_BYTES == 262144
+    )
+
+
 # ---- worker with fakes ----
 
 from contextlib import contextmanager  # noqa: E402

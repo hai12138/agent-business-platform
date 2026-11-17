@@ -21,7 +21,7 @@ from .agent_session import host_frame
 from .errors import AgentError
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-MAX_FRAME_BYTES = 4 * 1024 * 1024
+MAX_FRAME_BYTES = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True)
