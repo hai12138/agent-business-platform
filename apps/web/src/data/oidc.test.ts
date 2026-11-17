@@ -109,8 +109,13 @@ it('classifies a provider error parameter as provider_rejected before state chec
   expect(f.transport).not.toHaveBeenCalled();
 });
 it('classifies token endpoint transport failures as provider_unreachable',async()=>{
-  const f=fixture();const start=await f.login.begin('/dashboard');f.transport.mockRejectedValueOnce(new TypeError('fetch failed'));
-  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'provider_unreachable'});
+  vi.useFakeTimers();
+  try{
+    const f=fixture();const start=await f.login.begin('/dashboard');f.transport.mockRejectedValue(new TypeError('fetch failed'));
+    const outcome=expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'provider_unreachable'});
+    await vi.advanceTimersByTimeAsync(16000);await outcome;
+    expect(f.transport).toHaveBeenCalledTimes(5);
+  }finally{vi.useRealTimers();}
 });
 it.each([
   ['http-status',()=>new Response(null,{status:400})],
@@ -129,17 +134,42 @@ it.each([
   ['unknown-forbidden',403,null,'unknown'],
   ['unknown-malformed-session',200,'{"subject_id":"not-a-platform-id"}','unknown'],
 ] as const)('classifies session failure %s',async(_name,status,body,reason)=>{
-  const f=fixture();const start=await f.login.begin('/dashboard');
-  f.transport.mockResolvedValueOnce(Response.json(bearer));
-  f.transport.mockResolvedValueOnce(body===null?new Response(null,{status}):new Response(body,{status,headers:{'Content-Type':'application/json'}}));
-  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason});
-  expect(f.token.read()).toBe('');
+  vi.useFakeTimers();
+  try{
+    const f=fixture();const start=await f.login.begin('/dashboard');
+    f.transport.mockResolvedValueOnce(Response.json(bearer));
+    f.transport.mockImplementation(async()=>body===null?new Response(null,{status}):new Response(body,{status,headers:{'Content-Type':'application/json'}}));
+    const outcome=expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason});
+    await vi.advanceTimersByTimeAsync(16000);await outcome;
+    expect(f.token.read()).toBe('');
+    expect(f.transport).toHaveBeenCalledTimes(status===503?6:2);
+  }finally{vi.useRealTimers();}
 });
 it('classifies a session transport failure as platform_unavailable',async()=>{
-  const f=fixture();const start=await f.login.begin('/dashboard');
-  f.transport.mockResolvedValueOnce(Response.json(bearer)).mockRejectedValueOnce(new TypeError('offline'));
-  await expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'platform_unavailable'});
-  expect(f.token.read()).toBe('');
+  vi.useFakeTimers();
+  try{
+    const f=fixture();const start=await f.login.begin('/dashboard');
+    f.transport.mockResolvedValueOnce(Response.json(bearer)).mockRejectedValue(new TypeError('offline'));
+    const outcome=expect(f.login.complete(callback(start))).rejects.toMatchObject({code:'permission',reason:'platform_unavailable'});
+    await vi.advanceTimersByTimeAsync(16000);await outcome;
+    expect(f.token.read()).toBe('');
+  }finally{vi.useRealTimers();}
+});
+it('recovers when the platform answers after a few transient failures and never retries the code exchange after an answer',async()=>{
+  vi.useFakeTimers();
+  try{
+    const f=fixture();const start=await f.login.begin('/dashboard');
+    f.transport.mockResolvedValueOnce(Response.json(bearer))
+      .mockResolvedValueOnce(new Response('{"code":"identity_provider_unavailable"}',{status:503,headers:{'Content-Type':'application/json'}}))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(Response.json({subject_id:subject,subject_type:'human',policy_version:2}));
+    const outcome=f.login.complete(callback(start));
+    await vi.advanceTimersByTimeAsync(16000);
+    await expect(outcome).resolves.toMatchObject({returnTo:'/dashboard'});
+    expect(f.transport).toHaveBeenCalledTimes(4);
+    const tokenCalls=f.transport.mock.calls.filter(call=>String(call[0]).includes('/token'));
+    expect(tokenCalls).toHaveLength(1);
+  }finally{vi.useRealTimers();}
 });
 it('classifies a non-human platform subject as not_human',async()=>{
   const f=fixture();const start=await f.login.begin('/dashboard');

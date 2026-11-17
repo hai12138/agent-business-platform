@@ -10,7 +10,7 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
   useCallback:(callback:unknown)=>callback,
   useEffect:(effect:()=>void|(()=>void))=>{h.effects.push(effect);},
 }));
-vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,beginLogoutRedirect:h.logoutRedirect,completeLoginRedirect:h.complete,completeLogoutRedirect:h.logout,loginPausedAfterLogout:()=>h.paused,LoginError:h.LoginError}));
+vi.mock('../data/oidc',()=>({get oidcLogin(){return h.enabled?{}:undefined;},beginLoginRedirect:h.begin,onLoginRetry:()=>()=>undefined,beginLogoutRedirect:h.logoutRedirect,completeLoginRedirect:h.complete,completeLogoutRedirect:h.logout,loginPausedAfterLogout:()=>h.paused,LoginError:h.LoginError}));
 vi.mock('../ui/router',async original=>({...await original<typeof import('../ui/router')>(),navigate:h.navigate}));
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return {promise,resolve};}
 function view(){h.cursor=0;h.effects=[];return RealLoginView();}

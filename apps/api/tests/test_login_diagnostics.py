@@ -91,11 +91,19 @@ class _StubOpener:
 def _stub_verifier(
     outcome: BaseException | _StubResponse,
 ) -> tuple[KeycloakIntrospectionVerifier, _StubOpener]:
-    verifier = KeycloakIntrospectionVerifier(
-        ISSUER, "platform-api", "client", "synthetic-secret"
-    )
+    verifier = KeycloakIntrospectionVerifier(ISSUER, "platform-api", "client", "synthetic-secret")
     opener = _StubOpener(outcome)
-    verifier._opener = cast(Any, opener)
+
+    def post(_body: bytes, _headers: dict[str, str]) -> tuple[int, str, str | None, bytes]:
+        response = opener.open(None, timeout=1)
+        return (
+            response.status,
+            response.headers.get_content_type(),
+            response.headers.get("Content-Encoding"),
+            response.read(65537),
+        )
+
+    verifier._post_with_one_retry = cast(Any, post)  # type: ignore[method-assign]
     return verifier, opener
 
 
@@ -188,9 +196,7 @@ def test_valid_claims_still_authenticate() -> None:
 
     identity = verifier.verify("synthetic-token")
 
-    assert identity == AuthenticatedExternalIdentity(
-        issuer=ISSUER, subject="external-subject"
-    )
+    assert identity == AuthenticatedExternalIdentity(issuer=ISSUER, subject="external-subject")
 
 
 def test_malformed_token_is_rejected_before_provider_call() -> None:
@@ -383,16 +389,12 @@ async def _protected_request(
 
 
 def _middleware(error: Exception) -> AccessMiddleware:
-    return AccessMiddleware(
-        _downstream, cast(AccessApplication, _Access(error))
-    )
+    return AccessMiddleware(_downstream, cast(AccessApplication, _Access(error)))
 
 
 def test_middleware_maps_provider_unavailable_to_503() -> None:
     status, headers, body = asyncio.run(
-        _protected_request(
-            _middleware(IdentityProviderUnavailableError()), "/v1/platform-roles"
-        )
+        _protected_request(_middleware(IdentityProviderUnavailableError()), "/v1/platform-roles")
     )
 
     assert status == 503

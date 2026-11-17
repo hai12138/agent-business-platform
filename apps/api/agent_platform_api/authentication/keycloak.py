@@ -1,21 +1,13 @@
 from base64 import b64encode
-from email.message import Message
-from http.client import HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from json import loads
 from math import isfinite
 from re import fullmatch
 from ssl import create_default_context
+from threading import Lock
 from time import time
-from typing import IO, NoReturn, TypeGuard
-from urllib.error import HTTPError, URLError
+from typing import NoReturn, TypeGuard
 from urllib.parse import quote_plus, urlencode, urlsplit
-from urllib.request import (
-    HTTPRedirectHandler,
-    HTTPSHandler,
-    ProxyHandler,
-    Request,
-    build_opener,
-)
 
 from .contract import (
     AuthenticatedExternalIdentity,
@@ -56,43 +48,89 @@ class KeycloakIntrospectionVerifier:
         credentials = f"{quote_plus(client_id)}:{quote_plus(client_secret)}".encode("ascii")
         self._authentication = "Basic " + b64encode(credentials).decode("ascii")
         self._timeout = timeout
-        self._opener = build_opener(
-            ProxyHandler({}), _RejectRedirects(), HTTPSHandler(context=create_default_context())
-        )
+        parts = urlsplit(self._endpoint)
+        self._secure = parts.scheme == "https"
+        self._host, self._port = parts.hostname or "", parts.port
+        self._path = parts.path
+        self._context = create_default_context()
+        self._idle: list[HTTPConnection] = []
+        self._lock = Lock()
+
+    def _connection(self) -> tuple[HTTPConnection, bool]:
+        with self._lock:
+            if self._idle:
+                return self._idle.pop(), True
+        if self._secure:
+            return (
+                HTTPSConnection(
+                    self._host, self._port, timeout=self._timeout, context=self._context
+                ),
+                False,
+            )
+        return HTTPConnection(self._host, self._port, timeout=self._timeout), False
+
+    def _post_with_one_retry(
+        self, body: bytes, headers: dict[str, str]
+    ) -> tuple[int, str, str | None, bytes]:
+        """One keep-alive POST; a second attempt only after a transport failure (no response)."""
+        for attempt in (1, 2):
+            connection, reused = self._connection()
+            try:
+                connection.request("POST", self._path, body=body, headers=headers)
+                response = connection.getresponse()
+                encoded = response.read(65537)
+                result = (
+                    response.status,
+                    response.headers.get_content_type(),
+                    response.headers.get("Content-Encoding"),
+                    encoded,
+                )
+            except (OSError, HTTPException):
+                connection.close()
+                if attempt == 2:
+                    raise
+                continue
+            if response.will_close or len(encoded) > 65536:
+                connection.close()
+            else:
+                with self._lock:
+                    if len(self._idle) < 4:
+                        self._idle.append(connection)
+                        connection = None  # type: ignore[assignment]
+                if connection is not None:
+                    connection.close()
+            return result
+        raise OSError  # pragma: no cover
 
     def verify(self, token: str) -> AuthenticatedExternalIdentity:
         if not 0 < len(token) <= 16384 or fullmatch(r"[A-Za-z0-9._~+/\-]+=*", token) is None:
             raise AuthenticationError()
-        request = Request(
-            self._endpoint,
-            data=urlencode({"token": token, "token_type_hint": "access_token"}).encode("ascii"),
-            headers={
-                "Authorization": self._authentication,
-                "Accept": "application/json",
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            method="POST",
-        )
+        body = urlencode({"token": token, "token_type_hint": "access_token"}).encode("ascii")
+        headers = {
+            "Authorization": self._authentication,
+            "Accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Connection": "keep-alive",
+        }
         try:
-            with self._opener.open(request, timeout=self._timeout) as response:
-                if (
-                    response.status != 200
-                    or response.headers.get_content_type() != "application/json"
-                    or response.headers.get("Content-Encoding") not in (None, "identity")
-                ):
-                    raise IdentityProviderUnavailableError()
-                encoded = response.read(65537)
-                if len(encoded) > 65536:
-                    raise IdentityProviderUnavailableError()
-                claims = loads(
-                    encoded.decode("utf-8"),
-                    object_pairs_hook=_unique_json_object,
-                    parse_constant=_reject_json_constant,
-                )
-        except HTTPError as error:
-            error.close()
+            status, content_type, encoding, encoded = self._post_with_one_retry(body, headers)
+        except (OSError, HTTPException):
             raise IdentityProviderUnavailableError() from None
-        except (URLError, OSError, HTTPException, ValueError, RecursionError):
+        if (
+            status != 200
+            or content_type != "application/json"
+            or encoding not in (None, "identity")
+        ):
+            raise IdentityProviderUnavailableError()
+        if len(encoded) > 65536:
+            raise IdentityProviderUnavailableError()
+        try:
+            claims = loads(
+                encoded.decode("utf-8"),
+                object_pairs_hook=_unique_json_object,
+                parse_constant=_reject_json_constant,
+            )
+        except (ValueError, RecursionError):
             raise IdentityProviderUnavailableError() from None
         if not isinstance(claims, dict):
             raise IdentityProviderUnavailableError()
@@ -171,24 +209,7 @@ def _valid_issuer(issuer: str, allow_loopback_http: bool) -> bool:
         return False
     if parts.scheme == "https":
         return True
-    return (
-        allow_loopback_http
-        and parts.scheme == "http"
-        and parts.hostname in ("127.0.0.1", "::1")
-    )
-
-
-class _RejectRedirects(HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: Message,
-        newurl: str,
-    ) -> None:
-        return None
+    return allow_loopback_http and parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1")
 
 
 def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

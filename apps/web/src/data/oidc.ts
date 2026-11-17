@@ -24,6 +24,26 @@ function sessionFailure(error:unknown):LoginError{
   if(error instanceof DataError)return error.code==='network'?failure('platform_unavailable'):error.code==='permission'?failure('session_rejected'):failure('unknown');
   return failure('unknown');
 }
+const RETRY_DELAYS_MS=[1000,2000,4000,8000] as const;
+const retryListeners=new Set<(waiting:boolean)=>void>();
+/** Login UI hook: true while a transient platform/provider failure is being retried. */
+export function onLoginRetry(listener:(waiting:boolean)=>void){retryListeners.add(listener);return()=>{retryListeners.delete(listener);};}
+const announce=(waiting:boolean)=>{for(const listener of retryListeners)listener(waiting);};
+const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+/** Retries only failures that happened before any answer: network errors and 502/503/504. */
+export function transientSessionFailure(error:unknown){
+  if(error instanceof AccessHttpError)return error.status===502||error.status===503||error.status===504;
+  return error instanceof DataError&&error.code==='network';
+}
+export async function retryTransient<T>(run:()=>Promise<T>,transient:(error:unknown)=>boolean,delays:readonly number[]=RETRY_DELAYS_MS,wait:(ms:number)=>Promise<void>=sleep):Promise<T>{
+  for(let attempt=0;;attempt++){
+    try{const value=await run();if(attempt>0)announce(false);return value;}
+    catch(error){
+      if(attempt>=delays.length||!transient(error)){if(attempt>0)announce(false);throw error;}
+      announce(true);await wait(delays[attempt]);
+    }
+  }
+}
 function base64url(bytes:Uint8Array){return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');}
 function returnPath(value:string){if(!value.startsWith('/')||value.startsWith('//'))return '/dashboard';const parsed=new URL(value,'https://platform.invalid');return parsed.origin==='https://platform.invalid'&&parsed.pathname!=='/login'&&isProductRoute(parsed.pathname)?parsed.pathname+parsed.search:'/dashboard';}
 
@@ -155,7 +175,7 @@ export class OidcLogin {
       let pending:unknown;try{pending=JSON.parse(saved);}catch{throw failure('callback_expired');}if(!pending||typeof pending!=='object')throw failure('callback_expired');const row=pending as Record<string,unknown>;
       if(row.epoch!==epoch||typeof row.verifier!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(row.verifier)||typeof row.createdAt!=='number'||this.now()-row.createdAt>600000||row.createdAt>this.now()||row.state!==callback.searchParams.get('state')||row.issuer!==this.config.issuer||row.clientId!==this.config.clientId||row.redirectUri!==this.config.redirectUri||callback.searchParams.get('iss')!==this.config.issuer||callback.searchParams.getAll('state').length!==1||callback.searchParams.getAll('code').length!==1||callback.searchParams.getAll('iss').length!==1)throw failure('callback_expired');
       const code=callback.searchParams.get('code');if(!code)throw failure('callback_expired');
-      let response:Response;try{response=await this.transport(endpoints.token,{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:this.config.clientId,code,redirect_uri:this.config.redirectUri,code_verifier:row.verifier}),signal:AbortSignal.timeout(15000)});}catch{throw failure('provider_unreachable');}
+      let response:Response;try{response=await retryTransient(()=>this.transport(endpoints.token,{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',client_id:this.config.clientId,code,redirect_uri:this.config.redirectUri,code_verifier:String(row.verifier)}),signal:AbortSignal.timeout(15000)}),error=>error instanceof TypeError);}catch{throw failure('provider_unreachable');}
       const receivedAt=this.now();
       if(!current())throw failure('callback_expired');
       if(!response.ok)throw failure('exchange_rejected');let result:unknown;try{result=await response.json();}catch{throw failure('exchange_rejected');}if(!result||typeof result!=='object')throw failure('exchange_rejected');const tokens=result as Record<string,unknown>;
@@ -165,7 +185,7 @@ export class OidcLogin {
       if(!current())throw failure('callback_expired');
       this.access.token.accept(tokens.access_token,(expiresAt-this.now())/1000);generation++;
       if(!current())throw failure('callback_expired');
-      let session:AccessSession;try{session=await this.access.session();}catch(error){throw sessionFailure(error);}
+      let session:AccessSession;try{session=await retryTransient(()=>this.access.session(),transientSessionFailure);}catch(error){throw sessionFailure(error);}
       if(!current())throw failure('callback_expired');
       if(session.subject_type!=='human')throw failure('not_human');
       this.shared?.setItem(LOGOUT_PAUSED,'resumed:'+epoch);

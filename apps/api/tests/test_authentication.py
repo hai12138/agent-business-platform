@@ -215,9 +215,11 @@ def test_valid_looking_claims_served_as_html_are_not_trusted() -> None:
 
 def test_otherwise_valid_claims_with_duplicate_active_are_rejected() -> None:
     with introspection_endpoint() as endpoint:
-        endpoint.raw_response = json.dumps(endpoint.claims).replace(
-            '"active": true', '"active": false, "active": true'
-        ).encode()
+        endpoint.raw_response = (
+            json.dumps(endpoint.claims)
+            .replace('"active": true', '"active": false, "active": true')
+            .encode()
+        )
 
         with pytest.raises(AuthenticationError):
             endpoint.verifier().verify("synthetic-token")
@@ -336,3 +338,87 @@ def test_confidential_client_credentials_are_form_encoded_before_basic_authentic
             b"client%3Aone:secret%2Bpercent%25"
         )
         assert set(form) == {"token", "token_type_hint"}
+
+
+class _FakeResponse:
+    def __init__(self, status: int, body: bytes) -> None:
+        self.status, self._body, self.will_close = status, body, False
+        from email.message import Message
+
+        self.headers = Message()
+        self.headers["Content-Type"] = "application/json"
+
+    def read(self, _limit: int) -> bytes:
+        return self._body
+
+
+class _FakeConnection:
+    def __init__(self, script: list[object], log: list[str]) -> None:
+        self.script, self.log = script, log
+
+    def request(self, *_a: object, **_k: object) -> None:
+        self.log.append("request")
+        step = self.script.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        self.response = step
+
+    def getresponse(self) -> _FakeResponse:
+        return self.response  # type: ignore[return-value]
+
+    def close(self) -> None:
+        self.log.append("close")
+
+
+def _fake_verifier(script: list[object]) -> tuple[KeycloakIntrospectionVerifier, list[str]]:
+    with introspection_endpoint() as endpoint:
+        verifier = endpoint.verifier()
+        claims = json.dumps(endpoint.claims).encode()
+    log: list[str] = []
+    verifier._connection = lambda: (_FakeConnection(script, log), False)  # type: ignore[method-assign]
+    script[:] = [claims if item == "ok" else item for item in script]
+    script[:] = [_FakeResponse(200, item) if isinstance(item, bytes) else item for item in script]
+    return verifier, log
+
+
+def test_a_connect_failure_is_retried_once_and_then_authenticates() -> None:
+    verifier, log = _fake_verifier([ConnectionRefusedError(), "ok"])
+    assert verifier.verify("synthetic-token").subject == "external-subject"
+    assert log.count("request") == 2
+
+
+def test_a_timeout_is_retried_once_but_two_failures_are_unavailable() -> None:
+    verifier, log = _fake_verifier([TimeoutError(), TimeoutError(), "ok"])
+    with pytest.raises(AuthenticationError, match="^Authentication failed$"):
+        verifier.verify("synthetic-token")
+    assert log.count("request") == 2
+
+
+def test_an_http_response_is_never_retried() -> None:
+    verifier, log = _fake_verifier([_FakeResponse(401, b"{}"), "ok"])
+    with pytest.raises(AuthenticationError):
+        verifier.verify("synthetic-token")
+    assert log.count("request") == 1
+
+
+def test_connections_are_reused_between_verifications(monkeypatch: pytest.MonkeyPatch) -> None:
+    import agent_platform_api.authentication.keycloak as module
+
+    with introspection_endpoint() as endpoint:
+        verifier = endpoint.verifier()
+        claims = json.dumps(endpoint.claims).encode()
+    created: list[_FakeConnection] = []
+
+    class Reusable(_FakeConnection):
+        def __init__(self, *_a: object, **_k: object) -> None:
+            super().__init__([], [])
+            created.append(self)
+
+        def request(self, *_a: object, **_k: object) -> None:
+            self.log.append("request")
+            self.response = _FakeResponse(200, claims)
+
+    monkeypatch.setattr(module, "HTTPConnection", Reusable)
+    for _ in range(3):
+        assert verifier.verify("same-token").subject == "external-subject"
+    assert len(created) == 1 and created[0].log.count("request") == 3
