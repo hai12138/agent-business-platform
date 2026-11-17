@@ -250,6 +250,9 @@ const ERROR_TEXT: Record<string, string> = {
   routing_evaluation_not_found: '没有找到这次测试',
   agent_runtime_revision_conflict: '测试入口已被修改，请刷新后重新运行',
   routing_evaluation_in_progress: '已有一次自动测试正在进行，请等它完成后再开始',
+  routing_evaluation_run_incomplete: '这次自动测试还在进行，已完成的用例可以查看，等全部完成后才能继续对话或人工判定',
+  routing_evaluation_chat_pending: '上一条消息还在处理，请稍候再发送',
+  routing_evaluation_case_has_no_conversation: '这条用例没有对话记录',
   routing_failed: '识别过程出错',
   agent_intent_provider_unavailable: '模型暂时不可用',
 };
@@ -261,4 +264,12 @@ export const evaluationRequestError = (reason: unknown) => {
   if (reason instanceof Error && reason.name === 'DataError' && /平台服务|请求超时|连接失败/.test(message)) return message;
   const code = Object.keys(ERROR_TEXT).find(key => message.includes(key));
   return code ? ERROR_TEXT[code] : '自动测试未能提交，请稍后重试';
+};
+
+export const caseConversationError = (reason: unknown, fallback: string) => {
+  const reasonCode = (reason as { reasonCode?: string } | null)?.reasonCode;
+  if (reasonCode && reasonCode in ERROR_TEXT) return ERROR_TEXT[reasonCode];
+  const message = reason instanceof Error ? reason.message : '';
+  if (/（409）/.test(message)) return '这条用例的对话暂时无法读取或发送，请稍后刷新重试';
+  return message || fallback;
 };

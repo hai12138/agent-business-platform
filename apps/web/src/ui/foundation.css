@@ -243,3 +243,11 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .table-scroll .case-wide { min-width: 160px; max-width: 280px; }
 .table-scroll .case-verdict { min-width: 88px; white-space: nowrap; }
 .table-scroll td.case-sticky,.table-scroll th.case-sticky { position: sticky; right: 0; background: var(--surface, #fff); white-space: nowrap; box-shadow: -1px 0 0 var(--line, #e3e9f2); }
+
+.repair-result { min-width: 0; max-width: 100%; display: grid; gap: 12px; }
+.repair-result > *, .repair-result .grid-2 > div { min-width: 0; max-width: 100%; }
+.repair-result pre, .repair-result li, .repair-result p { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; margin: 0; }
+.repair-result pre { padding: 12px; background: var(--canvas, #f5f7fa); border-radius: 8px; font: inherit; }
+.repair-result ul { padding-left: 20px; margin: 0; }
+
+.alert, .stack li { overflow-wrap: anywhere; }

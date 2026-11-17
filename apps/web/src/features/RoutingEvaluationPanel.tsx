@@ -398,13 +398,13 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         <Button variant="secondary" disabled={!repairConfirmed || anyRunning} onClick={() => void requestRepair()}>{environmentOnly(active, entries) ? '重新准备并重跑' : repairBusy ? '诊断中…' : '一键修复'}</Button>
         {repairError && <Alert tone="red">{repairError}</Alert>}
         {repair?.state === 'failed' && <Alert tone="red">{diagnosisErrorText(repair.errorCode)}</Alert>}
-        {repair?.state === 'completed' && <>
+        {repair?.state === 'completed' && <div className="repair-result">
           {repair.instruction !== null && <div className="grid-2"><div><h5>当前说明</h5><pre aria-label="当前说明">{version.configuration.instruction || '（空）'}</pre></div><div><h5>修复后的说明</h5><pre aria-label="修复后的说明">{repair.instruction}</pre></div></div>}
           {repair.corpusFixes.length > 0 && <ul aria-label="语料改写">{repair.corpusFixes.map(fix => <li key={fix.caseIndex}>{active.run.cases[fix.caseIndex].utterance} → {fix.utterance}（{fix.reason}）</li>)}</ul>}
           {repair.capabilityFixes.length > 0 && <p>将修改 {repair.capabilityFixes.length} 个能力描述。</p>}
           {repair.flowRequest && <p>流程修改请求：{repair.flowRequest}</p>}
           <Button disabled={anyRunning} onClick={() => void applyAndRerun()}>{applying ? '应用中…' : applyResults.some(item => !item.ok) ? '重试应用并重跑' : '应用并重跑'}</Button>
-        </>}
+        </div>}
       </div>}
       {resultRows.length > 0 && <Table caption="全部用例结果" rows={resultRows} rowKey={row => String(row.caseIndex)} columns={[
         { key: 'utterance', title: '用户话术', className: 'case-cell case-wide', render: row => active.run.cases[row.caseIndex].utterance },

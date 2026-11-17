@@ -286,13 +286,24 @@ class AgentRoutingEvaluations:
             raise AgentError("routing_evaluation_case_not_found")
         return run, result
 
+    def _finished_case(
+        self, identifier: UUID, index: int, *, subject: Subject, trace_id: UUID
+    ) -> tuple[AgentRoutingEvaluationRun, AgentRoutingEvaluationResult]:
+        run = self._owned(identifier, subject=subject, trace_id=trace_id)
+        result = next(
+            (item for item in self.repository.results(run.id) if item.case_index == index), None
+        )
+        if result is None and 0 <= index < len(run.cases):
+            raise AgentError("routing_evaluation_run_incomplete")
+        if result is None:
+            raise AgentError("routing_evaluation_case_not_found")
+        return run, result
+
     def case_conversation(
         self, identifier: UUID, index: int, *, subject: Subject, trace_id: UUID
     ) -> AgentRoutingEvaluationCaseConversation:
         with self.repository.transaction():
-            run, result = self._completed_case(
-                identifier, index, subject=subject, trace_id=trace_id
-            )
+            run, result = self._finished_case(identifier, index, subject=subject, trace_id=trace_id)
             if self.turns is None or self.routing is None or result.conversation_id is None:
                 return AgentRoutingEvaluationCaseConversation(
                     run_id=run.id, case_index=index, items=()

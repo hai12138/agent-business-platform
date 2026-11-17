@@ -32,7 +32,7 @@ export const accountReasonCodes = ['account_username_exists','account_binding_un
 export type AccountReasonCode = typeof accountReasonCodes[number];
 export const runtimeReasonCodes=['required_business_field','file_field_requires_instance','attachment_not_on_instance','attachment_referenced_by_field','instance_already_ended','instance_not_terminable','instance_not_test_environment','instance_command_pending','instance_revision_conflict','invalid_field_type','field_too_long','field_too_short','invalid_choice'] as const;
 export type RuntimeReasonCode=typeof runtimeReasonCodes[number];
-export const inProgressCodes=['routing_evaluation_in_progress','routing_case_generation_in_progress','instruction_repair_in_progress'] as const;
+export const inProgressCodes=['routing_evaluation_in_progress','routing_case_generation_in_progress','instruction_repair_in_progress','routing_evaluation_run_incomplete','routing_evaluation_chat_pending','routing_evaluation_case_has_no_conversation'] as const;
 export type HttpReasonCode=RuntimeReasonCode|typeof inProgressCodes[number]|'authoritative_dependencies_required'|'analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|'connection_test_busy'|ReleaseConflictCode|AccountReasonCode;
 export class HttpResponseError extends DataError {
   constructor(public readonly status:number,code:DataError['code'],message:string,public readonly reasonCode?:HttpReasonCode){super(code,message);this.name='HttpResponseError';}

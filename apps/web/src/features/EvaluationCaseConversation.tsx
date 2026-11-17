@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Field, Input, Modal } from '../ui/components';
 import { ProgressBlock } from '../ui/Progress';
-import type { CaseConversationItem, EvaluationOutcome, EvaluationResult, RoutingEvaluationClient } from '../data/routing-evaluation';
+import { caseConversationError, type CaseConversationItem, EvaluationOutcome, EvaluationResult, RoutingEvaluationClient } from '../data/routing-evaluation';
 import { BACKGROUND_TIMEOUT_MS } from '../data/http';
 
 const OUTCOME_TEXT: Record<EvaluationOutcome, string> = { single_match: '唯一匹配', ambiguous: '匹配多个能力', no_match: '没有匹配', clarification_required: '要求补充信息' };
@@ -31,7 +31,7 @@ export function EvaluationCaseConversation({ client, runId, caseIndex, utterance
       if (!mounted.current) return;
       setItems(next);
       if (next.some(item => item.state === 'pending')) timer.current = setTimeout(() => void load(), POLL_MS);
-    } catch (reason2) { if (mounted.current) setError(reason2 instanceof Error ? reason2.message : '读取对话失败'); }
+    } catch (reason2) { if (mounted.current) setError(caseConversationError(reason2, '读取对话失败')); }
   }, [client, runId, caseIndex]);
 
   useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false; clearTimeout(timer.current); }; }, [load]);
@@ -39,7 +39,7 @@ export function EvaluationCaseConversation({ client, runId, caseIndex, utterance
   const send = async () => {
     setBusy(true); setError('');
     try { await client.postMessage(runId, caseIndex, text, newKey()); setText(''); clearTimeout(timer.current); await load(); }
-    catch (reason2) { setError(reason2 instanceof Error ? reason2.message : '发送失败'); }
+    catch (reason2) { setError(caseConversationError(reason2, '发送失败')); }
     finally { if (mounted.current) setBusy(false); }
   };
   const judge = async (action: 'pass' | 'revoke') => {
