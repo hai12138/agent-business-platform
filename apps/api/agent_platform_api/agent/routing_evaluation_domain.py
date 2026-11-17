@@ -38,6 +38,15 @@ type RoutingEvaluationOperation = Literal[
 ]
 
 
+type FieldValues = Annotated[
+    dict[
+        Annotated[str, StringConstraints(pattern="^[a-f0-9-]{36}$")],
+        Annotated[str, StringConstraints(min_length=1, max_length=500)],
+    ],
+    Field(max_length=100),
+]
+
+
 class AgentRoutingEvaluationCase(Definition):
     model_config = ConfigDict(str_strip_whitespace=False)
 
@@ -69,6 +78,7 @@ class AgentRoutingEvaluationRequest(Definition):
     channel: Literal["web", "h5"]
     cases: tuple[AgentRoutingEvaluationCase, ...] = Field(min_length=1, max_length=MAX_CASES)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
+    field_values: FieldValues = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
 class AgentRoutingEvaluationRun(Definition):
@@ -88,6 +98,7 @@ class AgentRoutingEvaluationRun(Definition):
     channel: Literal["web", "h5"]
     cases: tuple[AgentRoutingEvaluationCase, ...] = Field(min_length=1, max_length=MAX_CASES)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
+    field_values: FieldValues = Field(default_factory=dict, exclude_if=lambda value: not value)
     actor_id: UUID
     trace_id: UUID
     created_at: datetime
@@ -153,7 +164,7 @@ class AgentRoutingEvaluationFollowUp(Definition):
     conversation_id: UUID
     round: int = Field(ge=1, le=3)
     turn_id: UUID
-    kind: Literal["candidate_choice", "supplement"]
+    kind: Literal["candidate_choice", "supplement", "field_values"]
     text: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")

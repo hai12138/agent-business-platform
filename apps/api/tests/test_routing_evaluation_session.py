@@ -66,6 +66,7 @@ def worker(script: list[Any], expected: UUID | None, follow_up: str | None) -> t
         trace_id=uuid4(),
         cases=[case],
         id=uuid4(),
+        field_values={},
         agent_version_id=uuid4(),
         model_evidence=SimpleNamespace(policy=SimpleNamespace(resource_id=POLICY, version="1")),
     )
@@ -173,3 +174,19 @@ def test_negative_cases_and_first_turn_calls_never_get_a_follow_up() -> None:
     assert instance.recorded == []
     _result, passed = classify_with_reply([[CAP]], LABEL, "补充")
     assert passed.recorded == []
+
+
+def test_the_worker_passes_the_run_test_values_to_the_responder_and_records_the_kind() -> None:
+    from agent_platform_api.agent.evaluation_responder import ResponderField
+
+    instance, sessions, (run, turn) = worker([[], [CAP]], CAP, "补充")
+    run.field_values = {"f1": "测试-意见"}
+    sessions.reply = "请提供简历筛选意见"
+    instance._responder_tools = lambda *_a, **_k: [  # type: ignore[method-assign]
+        ResponderTool(CAP, (LABEL,), (ResponderField("f1", "简历筛选意见"),))
+    ]
+    result = instance._classify_session(run, 0, {}, uuid4(), turn.id, "key")  # noqa: SLF001
+    assert result["verdict"] == "passed_after_follow_up"
+    assert instance.recorded == [
+        (1, result["follow_up_turn_id"], "field_values", "简历筛选意见：测试-意见")
+    ]

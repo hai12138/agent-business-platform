@@ -25,7 +25,7 @@ export interface EvaluationSummary {
   total: number; passed: number; failed: number; error: number; pending: number; passedAfterFollowUp?: number; manualPassed?: number;
   byCapability: { publicationId: string; total: number; passed: number }[]; negatives: { total: number; passed: number };
 }
-export interface FollowUpRound { caseIndex: number; round: number; kind: 'candidate_choice' | 'supplement'; text: string }
+export interface FollowUpRound { caseIndex: number; round: number; kind: 'candidate_choice' | 'supplement' | 'field_values'; text: string }
 export interface RepairRollbackChange { kind: 'capability_added' | 'capability_removed' | 'business_version_changed'; publicationId: string | null; businessVersionId: string | null }
 export interface RepairRollbackResult {
   agentVersionId: string; agentRevision: number; configurationId: string; configurationRevision: number; reused: boolean;
@@ -113,7 +113,7 @@ function decodeState(value: unknown): EvaluationState {
 
 export class RoutingEvaluationClient {
   constructor(private readonly transport: Transport) {}
-  async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string): Promise<EvaluationRun> {
+  async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string, fieldValues: Readonly<Record<string, string>> = {}): Promise<EvaluationRun> {
     const allowed = new Set(configuration.version.configuration.publication_ids);
     const texts = cases.map(item => item.utterance.trim());
     if (!configuration.channels.includes(channel) || !cases.length || cases.length > MAX_EVALUATION_CASES || !/^[A-Za-z0-9.:-]{1,160}$/.test(key) ||
@@ -121,6 +121,7 @@ export class RoutingEvaluationClient {
       cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) || cases.every(item => item.expectedPublicationId === null)) throw invalid();
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
+      ...(Object.keys(fieldValues).length ? { field_values: fieldValues } : {}),
       cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}), ...(item.followUp?.trim() ? { follow_up: item.followUp.trim() } : {}) })),
     }));
     if (run.configurationId !== configuration.id || run.cases.length !== cases.length) throw invalid();
@@ -136,7 +137,7 @@ export class RoutingEvaluationClient {
     if (summary.pending !== run.cases.length - results.length) throw invalid();
     const followUps = (Array.isArray(row.follow_ups) ? row.follow_ups : []).map(item => {
       const entry = object(item);
-      if (!['candidate_choice', 'supplement'].includes(String(entry.kind)) || typeof entry.text !== 'string') throw invalid();
+      if (!['candidate_choice', 'supplement', 'field_values'].includes(String(entry.kind)) || typeof entry.text !== 'string') throw invalid();
       return { caseIndex: count(entry.case_index), round: count(entry.round), kind: entry.kind as FollowUpRound['kind'], text: entry.text };
     });
     return { run, results, summary, state: decodeState(row.state), followUps };

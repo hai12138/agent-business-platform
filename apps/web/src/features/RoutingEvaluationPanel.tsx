@@ -245,7 +245,8 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     } catch (reason) { if (mounted.current) { setError(evaluationRequestError(reason)); setBusy(false); setPhase(''); setProgress(undefined); } await finish(); }
   };
   const startEvaluation = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
-    const run = await client.request(target, target.channels[0], runCases, 'routing-eval:' + crypto.randomUUID());
+    const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
+    const run = await client.request(target, target.channels[0], runCases, 'routing-eval:' + crypto.randomUUID(), fieldValues);
     saveEntries(run.id, entriesRef.current.length ? entriesRef.current : preparationEntries(runCases, []));
     follow(run.id, target);
   };

@@ -139,6 +139,7 @@ class AgentRoutingEvaluations:
                     or previous.model_evidence != evidence
                     or previous.channel != request.channel
                     or previous.cases != request.cases
+                    or previous.field_values != request.field_values
                 ):
                     raise AgentError("routing_evaluation_idempotency_conflict")
                 return previous
@@ -158,6 +159,7 @@ class AgentRoutingEvaluations:
                 channel=request.channel,
                 cases=request.cases,
                 idempotency_key=request.idempotency_key,
+                field_values=request.field_values,
                 actor_id=subject.id,
                 trace_id=trace_id,
                 created_at=datetime.now(UTC),
@@ -256,6 +258,7 @@ class AgentRoutingEvaluations:
                     channel=run.channel,
                     cases=run.cases,
                     idempotency_key=run.idempotency_key,
+                    field_values=run.field_values,
                 ),
                 subject=Subject(run.actor_id, SubjectKind.HUMAN),
                 trace_id=run.trace_id,

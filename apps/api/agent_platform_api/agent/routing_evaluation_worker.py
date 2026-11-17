@@ -1,6 +1,7 @@
 """Trusted batch intent-classification worker; never prepares a Query or offers an Action."""
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -8,13 +9,14 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
-from .agent_session import target_options
+from .agent_session import build_tools, target_options
 from .agent_session_worker import DshAgentSessionWorker
 from .conversation_domain import ConversationRequest
 from .errors import AgentError
 from .evaluation_responder import (
     MAX_FOLLOW_UP_ROUNDS,
     FollowUpKind,
+    ResponderField,
     ResponderTool,
     next_message,
 )
@@ -212,6 +214,7 @@ class AgentRoutingEvaluationWorker:
                 expected_id,
                 case.follow_up,
                 sent,
+                run.field_values,
             )
             if message is None:
                 break
@@ -266,11 +269,19 @@ class AgentRoutingEvaluationWorker:
             conversation_id, text, subject, run.trace_id, cached=True
         )
         runtime = context.layers[3].items
+        fields: dict[UUID, tuple[ResponderField, ...]] = {}
+        for tool in build_tools(context):
+            schema: Any = tool.parameters.get("properties", {})
+            properties = schema.get("fields", {}).get("properties", {}) if schema else {}
+            fields[tool.capability.reference.publication_id] = tuple(
+                ResponderField(str(key), str(value.get("description", "")))
+                for key, value in properties.items()
+            )
         tools = []
         for item in context.layers[2].items:
             publication = item.reference.publication_id
             labels = tuple(label for _id, label in target_options(runtime, publication))
-            tools.append(ResponderTool(publication, labels))
+            tools.append(ResponderTool(publication, labels, fields.get(publication, ())))
         return tools
 
     def _record_follow_up(

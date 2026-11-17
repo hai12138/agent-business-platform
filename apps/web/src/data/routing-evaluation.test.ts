@@ -145,3 +145,12 @@ it('decodes follow-up rounds of a readback and posts the repair rollback with th
   expect(result.leftUnreverted[0]).toEqual({ kind: 'capability_added', publicationId: u(12), businessVersionId: null });
   await expect(client.rollbackRepair(u(50), u(3), 'bad key!')).rejects.toBeInstanceOf(DataError);
 });
+
+it('sends the generated test values so the platform can answer field questions', async () => {
+  const calls: { body?: unknown }[] = [];
+  const client = new RoutingEvaluationClient({ request: async (_path, _method, body) => { calls.push({ body }); return run(); } });
+  await client.request(configuration, 'web', [{ utterance: 'a', expectedPublicationId: u(10) }], 'k1', { [u(77)]: '测试-意见' });
+  expect((calls[0].body as { field_values: unknown }).field_values).toEqual({ [u(77)]: '测试-意见' });
+  await client.request(configuration, 'web', [{ utterance: 'a', expectedPublicationId: u(10) }], 'k2');
+  expect(calls[1].body).not.toHaveProperty('field_values');
+});

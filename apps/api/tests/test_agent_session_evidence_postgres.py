@@ -43,6 +43,9 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.persistence.agent_availability_migrations import (
     AgentAvailabilityMigrationRunner,
 )
+from agent_platform_api.persistence.agent_routing_follow_up_field_values_migrations import (
+    AgentRoutingFollowUpFieldValuesMigrationRunner,
+)
 from agent_platform_api.persistence.agent_routing_follow_up_migrations import (
     AgentRoutingFollowUpMigrationRunner,
 )
@@ -667,3 +670,19 @@ def test_migration_0093_guards_follow_up_rounds_and_migrates_down_and_up(
     runner.up()
     assert runner.is_applied()
     runner.down()
+
+
+def test_migration_0094_adds_the_field_values_kind_and_migrates_down_and_up(
+    session_evidence_database: str,
+) -> None:
+    AgentRoutingFollowUpMigrationRunner(session_evidence_database).up()
+    runner = AgentRoutingFollowUpFieldValuesMigrationRunner(session_evidence_database)
+    assert not runner.is_applied()
+    runner.up()
+    assert runner.is_applied()
+    runner.down()
+    assert not runner.is_applied()
+    runner.up()
+    assert runner.is_applied()
+    runner.down()
+    AgentRoutingFollowUpMigrationRunner(session_evidence_database).down()
