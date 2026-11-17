@@ -91,6 +91,17 @@ export class ConversationRuntimeClient {
         }) };
     });
   }
+  /** Every runtime conversation of the caller, paging the capped, oldest-first directory. */
+  async listAll(maxPages = 30): Promise<RuntimeConversation[]> {
+    const out: RuntimeConversation[] = [];
+    for (let page = 0; page < maxPages; page++) {
+      const rows = await this.transport.request('/conversations?limit=100&offset=' + page * 100);
+      if (!Array.isArray(rows)) throw new DataError('validation', '会话目录无效');
+      out.push(...rows.flatMap(value => object(value).mode === 'runtime' ? [decodeConversation(value)] : []));
+      if (rows.length < 100) break;
+    }
+    return out;
+  }
   async list(): Promise<RuntimeConversation[]> {
     const rows = await this.transport.request('/conversations');
     if (!Array.isArray(rows)) throw new DataError('validation', '会话目录无效');

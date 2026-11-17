@@ -22,6 +22,7 @@ import { ConversationActionPanel } from './ConversationActionPanel';
 import { ConversationQueryResult } from './ConversationQueryResult';
 import { ConversationAttachments } from './ConversationAttachments';
 import { SessionTurnCards } from './SessionTurnCards';
+import { missingEntryText, openDenialText, reusableConversation } from '../data/agent-deep-link';
 
 const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
 const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
@@ -39,7 +40,9 @@ export function RealOrdinaryPortal({ mobile = false, client }: { mobile?: boolea
 
 function PortalSession({ mobile, client }: { mobile: boolean; client?: ConversationRuntimeClient }) {
   const location = useLocation();
-  const search = new URLSearchParams(location.split('?')[1] ?? '').get('search') ?? '';
+  const params = new URLSearchParams(location.split('?')[1] ?? '');
+  const search = params.get('search') ?? '', agentParam = params.get('agent') ?? '';
+  const deepLinked = useRef(false);
   const channel = mobile ? 'h5' : 'web';
   const [runtime] = useState(() => clientFor(client));
   const [openingJournal] = useState(() => new ConversationOpeningJournal({
@@ -97,9 +100,23 @@ function PortalSession({ mobile, client }: { mobile: boolean; client?: Conversat
       if (!recorded) setOpeningLocked(true);
       if (recorded && !agentWriteUncertain(reason)) { try { openingJournal.clear(pending); setPendingOpening(undefined); } catch { setOpeningLocked(true); } }
       if (recorded && agentWriteUncertain(reason)) setOpeningError('');
-      else setError(messageOf(reason));
+      else setError(agentParam ? openDenialText(reason) ?? messageOf(reason) : messageOf(reason));
     } } finally { opening.current = false; if (active.current) setBusy(false); }
   }
+  useEffect(() => {
+    if (!agentParam || deepLinked.current || rows === undefined || !subjectId || pendingOpening || openingLocked || busy) return;
+    deepLinked.current = true;
+    void (async () => {
+      let all = rows;
+      try { all = await runtime.listAll(); } catch { /* the first page already read is the fallback */ }
+      if (!active.current) return;
+      const reusable = reusableConversation(all, agentParam, channel);
+      if (reusable) { navigate((mobile ? '/h5' : '/conversation/' + reusable.agentId) + '?conversation=' + reusable.id, true); return; }
+      const entry = entries.find(row => row.agentId === agentParam);
+      if (!entry) { setError(missingEntryText()); return; }
+      void openConversation(entry);
+    })();
+  }, [agentParam, rows, entries, subjectId, pendingOpening, openingLocked, busy]);
   async function recoverOpening() {
     if (!pendingOpening || busy || opening.current) return;
     opening.current = true; setBusy(true); setOpeningError('');

@@ -262,3 +262,8 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .advanced-section { border: 1px solid var(--border, #d9dee7); border-radius: 8px; padding: 8px 12px; max-width: 100%; }
 .advanced-section > summary { cursor: pointer; font-weight: 600; }
 .advanced-section[open] > summary { margin-bottom: 12px; }
+
+.release-wizard-steps { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.release-wizard-step { display: grid; grid-template-columns: 170px 110px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 40px; overflow-wrap: anywhere; }
+.release-wizard-label { font-weight: 600; }
+.release-address { overflow-wrap: anywhere; }
