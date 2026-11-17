@@ -54,6 +54,7 @@ from .configuration_binding import ConfigurationBindings
 from .domain import (
     CONNECTION_PROBE,
     OUTPUT_FAILURE_CODES,
+    PRE_SEND_FAILURE_CODE,
     ExecutionError,
     ProviderAdmission,
     ProviderClaim,
@@ -670,7 +671,9 @@ class ProviderExecutionService:
                 raise ProviderResultRejected("provider_current_state_rejected") from None
             code = failure_code_of(error)
             raise ExecutionError(
-                code if code in OUTPUT_FAILURE_CODES else "provider_call_" + status
+                code
+                if code in OUTPUT_FAILURE_CODES or code == PRE_SEND_FAILURE_CODE
+                else "provider_call_" + status
             ) from None
         self._complete_observed(receipt, observation)
         try:

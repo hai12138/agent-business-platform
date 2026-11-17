@@ -133,3 +133,51 @@ def test_an_answered_choice_or_field_is_not_repeated_in_a_later_round() -> None:
     assert second is None
     asked_again = next_message(reply + " 简历附件", with_fields(), EXPECTED, None, [first], values)
     assert asked_again == ("field_values", f"简历附件：{FILE_ANSWER}")
+
+
+def action_tools() -> list[ResponderTool]:
+    step = "办理「简历筛选」"
+    return [
+        ResponderTool(EXPECTED, (FULL,), (OPINION,), step, "批准"),
+        ResponderTool(UUID(int=5), (), (), step, "驳回"),
+        ResponderTool(UUID(int=6), (), (), step, "认领"),
+        ResponderTool(UUID(int=7), (), (), "办理「复试」", "批准"),
+    ]
+
+
+def test_an_action_question_is_answered_with_the_expected_action_only() -> None:
+    assert next_message("请确认是批准还是驳回？", action_tools(), EXPECTED, None, []) == (
+        "action_choice",
+        "批准",
+    )
+
+
+def test_one_named_action_or_an_unexpected_set_gets_no_action_answer() -> None:
+    assert next_message("要批准吗？", action_tools(), EXPECTED, None, []) is None
+    assert next_message("认领还是驳回？", action_tools(), EXPECTED, None, []) is None
+    assert next_message("批准还是复试", action_tools(), EXPECTED, None, []) is None
+
+
+def test_choice_then_action_then_fields_in_one_message_with_the_choice_kind() -> None:
+    reply = f"{STAMPLESS}，批准还是驳回？请给出简历筛选意见"
+    assert next_message(reply, action_tools(), EXPECTED, None, [], {"f1": "v"}) == (
+        "candidate_choice",
+        f"{choice_text(FULL)}；批准；简历筛选意见：v",
+    )
+
+
+def test_action_and_fields_without_a_choice_use_the_field_values_kind() -> None:
+    reply = "批准还是驳回？简历筛选意见？"
+    assert next_message(reply, action_tools(), EXPECTED, None, [], {"f1": "v"}) == (
+        "field_values",
+        "批准；简历筛选意见：v",
+    )
+
+
+def test_an_answered_action_is_not_repeated() -> None:
+    first = next_message("批准还是驳回", action_tools(), EXPECTED, "补充", [])
+    assert first == ("action_choice", "批准")
+    assert next_message("批准还是驳回", action_tools(), EXPECTED, "补充", [first]) == (  # type: ignore[list-item]
+        "supplement",
+        "补充",
+    )

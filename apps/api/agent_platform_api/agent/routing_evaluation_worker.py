@@ -35,6 +35,14 @@ from .turn_domain import MessageRequest
 _FAILED = "routing_failed"
 
 
+
+def _step_and_action(name: str) -> tuple[str, str]:
+    """Capability names of task actions read 办理「步骤」·动作; others have no action."""
+    head, separator, action = name.rpartition("·")
+    if not separator or not head.startswith("办理「"):
+        return "", ""
+    return head, action.strip()
+
 class AgentRoutingEvaluationWorker:
     """Operator composition owns the loop; run accepts only a persisted run ID."""
 
@@ -281,7 +289,10 @@ class AgentRoutingEvaluationWorker:
         for item in context.layers[2].items:
             publication = item.reference.publication_id
             labels = tuple(label for _id, label in target_options(runtime, publication))
-            tools.append(ResponderTool(publication, labels, fields.get(publication, ())))
+            step, action = _step_and_action(item.name)
+            tools.append(
+                ResponderTool(publication, labels, fields.get(publication, ()), step, action)
+            )
         return tools
 
     def _record_follow_up(

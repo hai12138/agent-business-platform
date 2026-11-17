@@ -32,7 +32,7 @@ from agent_platform_api.provider_http import ProviderUsageResult
 
 from .deadline import NetworkDeadline
 from .destination import PinnedHTTPSConnection, resolve_destination
-from .domain import ProviderAdmission, ProviderClaim
+from .domain import PRE_SEND_FAILURE_CODE, ProviderAdmission, ProviderClaim
 from .dsh_offline import _DshExecutionTransport
 from .observer import ProviderStage, observe
 from .snapshot import _unique
@@ -397,6 +397,7 @@ def _https_exchange(
 
     connection: PinnedHTTPSConnection | None = None
     attempted = False
+    connected = False
     deadline = NetworkDeadline(max(0.001, end - time.monotonic()))
     try:
         current()
@@ -410,6 +411,7 @@ def _https_exchange(
         current()
         connection = PinnedHTTPSConnection(host, port, address, deadline)
         connection.connect()
+        connected = True
         observe(ProviderStage.TLS_CONNECTED)
         current()
         secret = resolve().get_secret_value()
@@ -491,10 +493,17 @@ def _https_exchange(
             error.code, outcome_unknown=attempted or error.outcome_unknown
         ) from None
     except TimeoutError:
-        raise ProviderBoundaryError("provider_timeout", outcome_unknown=attempted) from None
-    except Exception:
+        # No request byte exists before `attempted`; a connect-phase timeout with budget left
+        # is a proven unsent request.
+        unsent = not attempted and not connected and time.monotonic() < end
         raise ProviderBoundaryError(
-            "provider_response_unproven", outcome_unknown=attempted
+            PRE_SEND_FAILURE_CODE if unsent else "provider_timeout", outcome_unknown=attempted
+        ) from None
+    except Exception:
+        unsent = not attempted and not connected
+        raise ProviderBoundaryError(
+            PRE_SEND_FAILURE_CODE if unsent else "provider_response_unproven",
+            outcome_unknown=attempted,
         ) from None
     finally:
         if connection is not None:

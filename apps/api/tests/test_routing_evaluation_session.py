@@ -190,3 +190,26 @@ def test_the_worker_passes_the_run_test_values_to_the_responder_and_records_the_
     assert instance.recorded == [
         (1, result["follow_up_turn_id"], "field_values", "简历筛选意见：测试-意见")
     ]
+
+
+def test_an_action_question_is_answered_with_the_action_name_and_recorded_as_action_choice() -> (
+    None
+):
+    step = "办理「简历筛选」"
+    instance, sessions, (run, turn) = worker([[], [CAP]], CAP, None)
+    sessions.reply = "批准还是驳回？"
+    instance._responder_tools = lambda *_a, **_k: [  # type: ignore[method-assign]
+        ResponderTool(CAP, (), (), step, "批准"),
+        ResponderTool(OTHER, (), (), step, "驳回"),
+    ]
+    result = instance._classify_session(run, 0, {}, uuid4(), turn.id, "key")  # noqa: SLF001
+    assert result["verdict"] == "passed_after_follow_up"
+    assert instance.recorded == [(1, result["follow_up_turn_id"], "action_choice", "批准")]
+
+
+def test_step_and_action_come_from_the_capability_name() -> None:
+    from agent_platform_api.agent.routing_evaluation_worker import _step_and_action
+
+    assert _step_and_action("办理「简历筛选」·批准") == ("办理「简历筛选」", "批准")
+    assert _step_and_action("发起「测试业务」") == ("", "")
+    assert _step_and_action("查询「测试业务」进度") == ("", "")

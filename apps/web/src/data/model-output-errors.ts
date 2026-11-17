@@ -12,6 +12,7 @@ const PROVIDER_TEXT: Record<string, string> = {
   provider_output_not_json: '模型返回的内容不是有效的结构化结果（provider_output_not_json），请重试',
   provider_output_schema_invalid: '模型返回的结构不符合要求（provider_output_schema_invalid），请重试',
   provider_timeout: '模型响应超时（provider_timeout），请稍后重试',
+  provider_connect_failed: '连接模型服务失败，请求未发出（provider_connect_failed），请稍后重试',
 };
 
 /** Chinese text for a stored finite model-output code: `<kind>_output_invalid:<rule>` or `provider_*`. */

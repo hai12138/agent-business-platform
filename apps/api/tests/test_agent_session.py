@@ -998,3 +998,60 @@ def test_session_host_default_turn_timeout_is_thirty_minutes() -> None:
     from agent_platform_api.agent.agent_session_host import AgentSessionHost as DshSessionHost
 
     assert inspect.signature(DshSessionHost.run_turn).parameters["timeout_seconds"].default == 1800
+
+
+def run_with_steps(steps: Any) -> tuple[Any, Any, list[UUID]]:
+    seen: list[UUID] = []
+
+    def wrapped(step_id: Any, payload: Any, schemas: Any, **kwargs: Any) -> bytes:
+        seen.append(step_id)
+        return steps(len(seen), **kwargs)
+
+    host = ScriptedHost([{"type": "http_request", "id": "h1", "url": "u", "body": "{}"}])
+    worker, turns, records = make_worker(host, wrapped, SimpleNamespace())
+    worker.run(turns.turn.id)
+    return turns, records, seen
+
+
+def test_a_pre_send_failure_is_retried_once_as_the_next_step_with_a_new_claim() -> None:
+    from agent_platform_api.provider_execution.domain import (
+        PRE_SEND_FAILURE_CODE,
+        ExecutionError,
+    )
+
+    def steps(call: int, **_k: Any) -> bytes:
+        if call == 1:
+            raise ExecutionError(PRE_SEND_FAILURE_CODE)
+        return reply("好的")
+
+    turns, records, seen = run_with_steps(steps)
+    assert len(seen) == 2 and seen[0] != seen[1]
+    assert [row["step_index"] for row in records.rows["add_step"]] == [1, 2]
+    assert turns.saved == ["routing", "completed"]
+
+
+def test_a_post_send_or_other_failure_is_never_retried() -> None:
+    from agent_platform_api.provider_execution.domain import ExecutionError
+
+    for code in ("provider_call_unknown", "provider_output_truncated", "provider_call_blocked"):
+
+        def steps(call: int, code: str = code, **_k: Any) -> bytes:
+            raise ExecutionError(code)
+
+        turns, records, seen = run_with_steps(steps)
+        assert len(seen) == 1 and turns.saved[-1] != "completed"
+        assert [row["step_index"] for row in records.rows["add_step"]] == [1]
+
+
+def test_a_failed_retry_fails_the_step_without_a_third_attempt() -> None:
+    from agent_platform_api.provider_execution.domain import (
+        PRE_SEND_FAILURE_CODE,
+        ExecutionError,
+    )
+
+    def steps(call: int, **_k: Any) -> bytes:
+        raise ExecutionError(PRE_SEND_FAILURE_CODE)
+
+    turns, records, seen = run_with_steps(steps)
+    assert len(seen) == 2 and turns.saved[-1] != "completed"
+    assert records.rows["add_ending"][0]["status"] == "failed"

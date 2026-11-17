@@ -25,7 +25,7 @@ export interface EvaluationSummary {
   total: number; passed: number; failed: number; error: number; pending: number; passedAfterFollowUp?: number; manualPassed?: number;
   byCapability: { publicationId: string; total: number; passed: number }[]; negatives: { total: number; passed: number };
 }
-export interface FollowUpRound { caseIndex: number; round: number; kind: 'candidate_choice' | 'supplement' | 'field_values'; text: string }
+export interface FollowUpRound { caseIndex: number; round: number; kind: 'candidate_choice' | 'supplement' | 'field_values' | 'action_choice'; text: string }
 export interface RepairRollbackChange { kind: 'capability_added' | 'capability_removed' | 'business_version_changed'; publicationId: string | null; businessVersionId: string | null }
 export interface RepairRollbackResult {
   agentVersionId: string; agentRevision: number; configurationId: string; configurationRevision: number; reused: boolean;
@@ -137,7 +137,7 @@ export class RoutingEvaluationClient {
     if (summary.pending !== run.cases.length - results.length) throw invalid();
     const followUps = (Array.isArray(row.follow_ups) ? row.follow_ups : []).map(item => {
       const entry = object(item);
-      if (!['candidate_choice', 'supplement', 'field_values'].includes(String(entry.kind)) || typeof entry.text !== 'string') throw invalid();
+      if (!['candidate_choice', 'supplement', 'field_values', 'action_choice'].includes(String(entry.kind)) || typeof entry.text !== 'string') throw invalid();
       return { caseIndex: count(entry.case_index), round: count(entry.round), kind: entry.kind as FollowUpRound['kind'], text: entry.text };
     });
     return { run, results, summary, state: decodeState(row.state), followUps };

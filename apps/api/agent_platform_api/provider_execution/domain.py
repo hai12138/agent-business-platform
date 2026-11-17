@@ -208,6 +208,7 @@ class ProviderCompletion(Definition):
 
 
 _FAILURE_CODE = re.compile(r"^[a-z][a-z0-9_]{2,79}$")
+PRE_SEND_FAILURE_CODE = "provider_connect_failed"
 OUTPUT_FAILURE_CODES = frozenset(
     {"provider_output_truncated", "provider_output_not_json", "provider_output_schema_invalid"}
 )

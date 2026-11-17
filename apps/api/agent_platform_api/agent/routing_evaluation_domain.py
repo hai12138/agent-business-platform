@@ -164,7 +164,7 @@ class AgentRoutingEvaluationFollowUp(Definition):
     conversation_id: UUID
     round: int = Field(ge=1, le=3)
     turn_id: UUID
-    kind: Literal["candidate_choice", "supplement", "field_values"]
+    kind: Literal["candidate_choice", "supplement", "field_values", "action_choice"]
     text: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")

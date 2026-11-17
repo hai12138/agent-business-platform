@@ -25,6 +25,7 @@ from agent_platform_api.persistence.connection import (
     platform_shared_latch,
     require_standalone_dispatch,
 )
+from agent_platform_api.provider_execution.domain import PRE_SEND_FAILURE_CODE, ExecutionError
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
 
 from .action_confirmation_domain import (
@@ -395,9 +396,7 @@ class DshAgentSessionWorker:
         def cancelled() -> bool:
             return self.cancelled(turn_id)
 
-        def on_http(frame: dict[str, Any]) -> dict[str, Any]:
-            if cancelled():
-                raise AgentError("turn_cancelled")
+        def dispatch(frame: dict[str, Any]) -> bytes:
             state["step"] += 1
             step_id = uuid4()
             with event_context(actor_id=subject.id, actor_kind="human", trace_id=trace):
@@ -410,7 +409,7 @@ class DshAgentSessionWorker:
                     }
                 )
                 payload = {"url": frame["url"], "method": "POST", "body": frame["body"]}
-                raw = self.steps(
+                return self.steps(
                     step_id,
                     payload,
                     schemas,
@@ -420,6 +419,18 @@ class DshAgentSessionWorker:
                     policy=policy,
                     cancelled=cancelled,
                 )
+
+        def on_http(frame: dict[str, Any]) -> dict[str, Any]:
+            if cancelled():
+                raise AgentError("turn_cancelled")
+            try:
+                raw = dispatch(frame)
+            except ExecutionError as failure:
+                # Only a proven unsent request (no byte left before the connection) is retried,
+                # once, as the next step with a new ledger claim; the first claim keeps the code.
+                if str(failure) != PRE_SEND_FAILURE_CODE or cancelled():
+                    raise
+                raw = dispatch(frame)
             _in, _out, answer, _calls = parse_sse(raw)
             if answer.strip():
                 state["texts"].append(answer)

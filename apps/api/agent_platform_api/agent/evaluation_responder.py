@@ -10,7 +10,7 @@ SEPARATOR = "；"
 FILE_ANSWER = "附件使用测试附件"
 _UPDATED = " · 更新"
 
-type FollowUpKind = Literal["candidate_choice", "supplement", "field_values"]
+type FollowUpKind = Literal["candidate_choice", "supplement", "field_values", "action_choice"]
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,8 @@ class ResponderTool:
     publication_id: UUID
     labels: tuple[str, ...]
     fields: tuple[ResponderField, ...] = ()
+    step: str = ""
+    action: str = ""
 
 
 def choice_text(label: str) -> str:
@@ -50,6 +52,15 @@ def _position(reply: str, label: str) -> int:
     return min(found) if found else -1
 
 
+def _asked_action(reply: str, tools: Sequence[ResponderTool], expected: UUID) -> str | None:
+    """The expected action's name when the reply names two or more actions of the same step."""
+    wanted = next((tool for tool in tools if tool.publication_id == expected), None)
+    if wanted is None or not wanted.step or not wanted.action:
+        return None
+    named = {tool.action for tool in tools if tool.step == wanted.step and tool.action in reply}
+    return wanted.action if len(named) >= 2 and wanted.action in named else None
+
+
 def next_message(
     reply: str,
     tools: Sequence[ResponderTool],
@@ -62,10 +73,11 @@ def next_message(
 
     1. A candidate label of the reply (full label or its prefix before the update stamp):
        the expected capability's tool first, then the earliest; the answer names the full label.
-    2. The test value of every input field of the expected tool that the reply names exactly
+    2. The expected action's name when the reply names two or more actions of that step.
+    3. The test value of every input field of the expected tool that the reply names exactly
        (file fields answer with a fixed text); in the same message as the choice, if any.
-    3. Otherwise the case's supplement, once.
-    4. Otherwise nothing. At most three rounds in total; no segment is ever sent twice.
+    4. Otherwise the case's supplement, once.
+    5. Otherwise nothing. At most three rounds in total; no segment is ever sent twice.
     """
     if expected is None or len(sent) >= MAX_FOLLOW_UP_ROUNDS:
         return None
@@ -84,6 +96,10 @@ def next_message(
             parts.append(segment)
             break
     has_choice = bool(parts)
+    action = _asked_action(reply, tools, expected)
+    if action is not None and action not in sent_segments:
+        parts.append(action)
+    has_action = action is not None and action in parts
     asked: list[tuple[int, ResponderField]] = []
     for tool in tools:
         if tool.publication_id != expected:
@@ -102,7 +118,14 @@ def next_message(
         if segment not in sent_segments:
             parts.append(segment)
     if parts:
-        return ("candidate_choice" if has_choice else "field_values"), SEPARATOR.join(parts)
+        kind: FollowUpKind = (
+            "candidate_choice"
+            if has_choice
+            else "action_choice"
+            if has_action and len(parts) == 1
+            else "field_values"
+        )
+        return kind, SEPARATOR.join(parts)
     if supplement and supplement not in sent_texts:
         return "supplement", supplement
     return None
