@@ -54,11 +54,11 @@ function AgentTestSession({ agentId, forcedVersion, embedded = false }: { agentI
       {state.loading ? <Skeleton /> : state.error ? <Alert tone="red">{displayAgentError(state.error)}</Alert> : <><p>{state.data?.draft.configuration.name}</p><p>智能体 {agentId}</p><p>当前草稿修订 {state.data?.draft.revision}</p>
         <Field label="智能体版本"><Select value={version?.id ?? ''} disabled={!!retainedId || embedded} onChange={event => { setSelected(event.target.value); if (!embedded) navigate('/testing?agent=' + agentId + '&version=' + event.target.value); }}><option value="">请选择精确冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version && <Alert tone="amber">当前草稿尚未冻结，请先完成版本配置。</Alert>}</>}
-    </Card>{version && state.data ? <ConfiguredTest key={version.id + ':' + retainedId} version={version} draft={state.data.draft} ownerId={state.data.ownerId} client={client} retainedId={retainedId} /> : <Card title="调试工作台"><Empty title="等待精确智能体版本" description="核对智能体版本与入口状态。" /></Card>}</div>
+    </Card>{version && state.data ? <ConfiguredTest key={version.id + ':' + retainedId} version={version} draft={state.data.draft} ownerId={state.data.ownerId} client={client} retainedId={retainedId} advancedCollapsed={embedded} /> : <Card title="调试工作台"><Empty title="等待精确智能体版本" description="核对智能体版本与入口状态。" /></Card>}</div>
   </>;
 }
 
-function ConfiguredTest({ version, draft, ownerId, client, retainedId }: { version: FrozenAgentVersion; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null }) {
+function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedCollapsed = false }: { version: FrozenAgentVersion; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null; advancedCollapsed?: boolean }) {
   const read = useCallback(() => client.configuration(version), [client, version]);
   const config = useRuntimeRead(read);
   const [saved, setSaved] = useState<AgentTestConfiguration>();
@@ -76,7 +76,7 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId }: { versi
     {!!version.configuration.extra_knowledge.length && <Alert tone="amber">补充知识版本失效或无权访问时，无法继续测试或启用。</Alert>}
   </Card>;
   return <>{editing && <EntryEditor version={version} initial={configuration ?? null} ownerId={ownerId} client={client} onClose={() => setEditing(false)} onSaved={value => { setSaved(value); setEditing(false); }} />}
-  {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试环境入口配置"  /></Card></div><Card title="执行链路"><Empty title="等待测试申请"  /></Card></>}</>;
+  {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} advancedCollapsed={advancedCollapsed} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试环境入口配置"  /></Card></div><Card title="测试证据详情"><Empty title="等待测试申请"  /></Card></>}</>;
 }
 
 export function EntryEditor({ version, initial, ownerId, client, onClose, onSaved }: { version: FrozenAgentVersion; initial: AgentTestConfiguration | null; ownerId: string; client: AgentRuntimeTestClient; onClose: () => void; onSaved: (value: AgentTestConfiguration) => void }) {
@@ -122,7 +122,7 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
   </Modal>;
 }
 
-export function TestForm({ configuration, draft, ownerId, client, retainedId, configurationPanel }: { configuration: AgentTestConfiguration; configurationPanel?: ReactNode; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null }) {
+export function TestForm({ configuration, draft, ownerId, client, retainedId, configurationPanel, advancedCollapsed = false }: { configuration: AgentTestConfiguration; configurationPanel?: ReactNode; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null; advancedCollapsed?: boolean }) {
   const [persistence] = useState(() => { try { return { store: new AgentTestPendingStore(sessionStorage), error: '' }; } catch { return { store: null, error: '浏览器无法保留测试申请标识，不能提交测试；请恢复会话存储后重新读取。' }; } });
   const store = persistence.store;
   const [restored] = useState(() => { if (!store) return { pending: null, error: persistence.error }; try { return { pending: store.load(ownerId, configuration.version.id), error: '' }; } catch (reason) { return { pending: null, error: errorText(reason) }; } });
@@ -175,7 +175,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     try { const pending = store.load(ownerId, configuration.version.id); if (!pending || pending.key === result?.claim.key && (!pending.claimId || pending.claimId === result.claim.id)) store.clear(ownerId, configuration.version.id); newTest(); }
     catch (reason) { setError(errorText(reason)); }
   };
-  return <><div className="stack agent-test-column">{configurationPanel}<Card title="调试工作台"><p>智能体版本 {configuration.version.id}</p><p>配置 {configuration.id} · 修订 {configuration.revision}</p>
+  const debugCard = <Card title="调试工作台"><p>智能体版本 {configuration.version.id}</p><p>配置 {configuration.id} · 修订 {configuration.revision}</p>
     {draft.revision !== configuration.version.revision && <Alert tone="amber">当前选择为历史冻结修订 {configuration.version.revision}，不代表当前草稿修订 {draft.revision}。</Alert>}
     <Field label="测试渠道"><Select value={channel} disabled={!!request.current || !!claimId || busy} onChange={event => setChannel(event.target.value as 'web' | 'h5')}>{configuration.channels.map(item => <option key={item} value={item}>{displayAgentChannel(item)}</option>)}</Select></Field>
     <Field label="测试输入"><Textarea value={input} maxLength={16000} disabled={!!claimId || busy} onChange={event => setInput(event.target.value)} /></Field>
@@ -185,11 +185,15 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     {!claimId && <Button busy={busy} disabled={!input.trim() || !!restored.error || !!oldPending} onClick={() => void submit()}>{request.current ? '核对同一测试申请' : '确认提交智能体测试'}</Button>}
     {claimId && <><Button variant="secondary" busy={busy} onClick={() => void refresh()}>读取测试证据</Button><Button variant="secondary" disabled={busy || !result} onClick={beginNewTest}>开始新测试</Button></>}
     {error && <Alert tone="red">{displayAgentError(error)}</Alert>}
-  </Card><AgentTestChat configurationId={configuration.id} channel={channel} /></div><div className="stack agent-test-column"><Card title="执行链路">
+  </Card>;
+  const detailCards = <><Card title="测试证据详情">
     {result?.session && !result.resultId && <Alert tone="amber" title={result.session.reason === 'no_query_call' ? '智能体没有调用查询能力' : result.session.reason === 'query_error' ? '查询调用没有成功' : '智能体正在处理'}>{result.session.reason === 'no_query_call' ? '本次没有产生发布证据：智能体只回复了文字，没有调用所选查询能力。' : result.session.reason === 'query_error' ? '本次没有产生发布证据：查询调用返回了错误。' : '处理完成后这里会显示结果。'}{result.session.reply && <p>智能体回复：{result.session.reply}</p>}</Alert>}
     {result ? <><Alert tone={result.state === 'passed' && result.matches ? 'green' : 'amber'} title={displayAgentTestState(result.state)}>{result.matches ? '证据与当前配置一致' : '配置已变化，原证据不能证明当前配置通过'}</Alert><p>测试申请 {result.claim.id}</p><p>固定版本 {result.claim.versionId}</p>{result.resultId && <><p>结果 {result.resultId}</p><p>证据摘要 {result.resultHash}</p><p>仅覆盖本次所选查询。</p></>}<p>模型证据：{displayAgentModelEvidence(result.claim.modelEvidence)}</p></> : <Empty title={claimId ? '等待读取保留证据' : '等待测试申请'}  />}
     <Alert tone="amber">仅测试所选查询，不覆盖纯操作。缺少执行器或模型时无法测试；合成结果须另做真实验证。</Alert>
-  </Card><AvailabilityPanel configuration={configuration} result={result} client={client} ownerId={ownerId} externalReferenceAllowed={!claimId && !request.current} /></div></>;
+  </Card><AvailabilityPanel configuration={configuration} result={result} client={client} ownerId={ownerId} externalReferenceAllowed={!claimId && !request.current} /></>;
+  const chat = <AgentTestChat configurationId={configuration.id} channel={channel} />;
+  if (advancedCollapsed) return <><div className="stack agent-test-column">{chat}<details className="advanced-section"><summary>手动调试与高级操作</summary><div className="stack">{configurationPanel}{debugCard}{detailCards}</div></details></div></>;
+  return <><div className="stack agent-test-column">{configurationPanel}{debugCard}{chat}</div><div className="stack agent-test-column">{detailCards}</div></>;
 }
 
 type AvailabilityProps = { configuration: AgentTestConfiguration; result?: AgentTestReadback; client: AgentRuntimeTestClient; ownerId: string; externalReferenceAllowed?: boolean };

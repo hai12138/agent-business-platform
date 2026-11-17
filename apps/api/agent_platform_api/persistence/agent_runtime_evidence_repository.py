@@ -63,6 +63,18 @@ class PostgresAgentRuntimeEvidenceRepository:
             ).fetchone()
         return self._claim(row[0], row[1]) if row else None
 
+    def latest_claims(
+        self, configuration_id: UUID, actor_id: UUID, limit: int
+    ) -> tuple[AgentRuntimeTestClaim, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT payload,integrity_hash FROM platform_agent.runtime_test_claims "
+                "WHERE configuration_id=%s AND actor_id=%s "
+                "ORDER BY created_at DESC,id DESC LIMIT %s",
+                (configuration_id, actor_id, limit),
+            ).fetchall()
+        return tuple(self._claim(row[0], row[1]) for row in rows)
+
     def add_claim(self, claim: AgentRuntimeTestClaim) -> None:
         claim = self._claim(claim.model_dump(mode="json"), claim.integrity_hash)
         with platform_connection(self._dsn) as connection:

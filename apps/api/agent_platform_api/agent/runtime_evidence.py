@@ -131,6 +131,21 @@ class AgentRuntimeTesting:
             self.repository.add_claim(claim)
             return claim
 
+    def latest(
+        self, configuration_id: UUID, limit: int, *, subject: Subject, trace_id: UUID
+    ) -> tuple[AgentRuntimeTestClaim, ...]:
+        """The caller's own newest claims for one configuration, under per-claim read authority."""
+        if not 1 <= limit <= 20:
+            raise AgentError("invalid_page")
+        with self.repository.transaction():
+            configuration = self.entry.administration.read(
+                configuration_id, subject=subject, trace_id=trace_id
+            )
+            self.entry.administration.authority.require_platform(
+                subject, "agent_test_runtime", "read", configuration.agent_version_id, trace_id
+            )
+            return self.repository.latest_claims(configuration_id, subject.id, limit)
+
     def read(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> AgentRuntimeTestClaim:
         with self.repository.transaction():
             claim = self.repository.claim(identifier)

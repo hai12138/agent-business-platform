@@ -294,6 +294,15 @@ def result_category(
     return "wrong_capability"
 
 
+class RoutingGate(Definition):
+    passed: bool
+    rate_percent: int
+    observed_at: datetime
+    uncovered_publication_ids: tuple[UUID, ...]
+    has_negative: bool
+    manual_passed: int = 0
+
+
 class AgentRoutingEvaluationReadback(Definition):
     run: AgentRoutingEvaluationRun
     results: tuple[AgentRoutingEvaluationResultView, ...]
@@ -301,12 +310,14 @@ class AgentRoutingEvaluationReadback(Definition):
     state: Literal["pending", "running", "completed"]
     overrides: tuple[AgentRoutingEvaluationOverride, ...] = ()
     follow_ups: tuple[AgentRoutingEvaluationFollowUp, ...] = ()
+    gate: RoutingGate | None = None
 
 
 class AgentRoutingEvaluationListItem(Definition):
     run: AgentRoutingEvaluationRun
     summary: AgentRoutingEvaluationSummary
     state: Literal["pending", "running", "completed"]
+    gate: RoutingGate | None = None
 
 
 def routing_verdict(
@@ -368,15 +379,6 @@ def summarize(
 
 
 ROUTING_PASS_THRESHOLD = 0.9
-
-
-class RoutingGate(Definition):
-    passed: bool
-    rate_percent: int
-    observed_at: datetime
-    uncovered_publication_ids: tuple[UUID, ...]
-    has_negative: bool
-    manual_passed: int = 0
 
 
 def routing_gate(

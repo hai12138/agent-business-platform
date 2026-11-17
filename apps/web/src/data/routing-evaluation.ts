@@ -32,8 +32,9 @@ export interface RepairRollbackResult {
   cases: EvaluationCase[]; restoredCaseIndexes: number[]; leftUnreverted: RepairRollbackChange[];
 }
 export interface EvaluationRun { id: string; configurationId: string; agentVersionId?: string; channel: 'web' | 'h5'; cases: EvaluationCase[]; createdAt: string }
-export interface EvaluationReadback { run: EvaluationRun; results: EvaluationResult[]; summary: EvaluationSummary; state: EvaluationState; followUps?: FollowUpRound[] }
-export interface EvaluationListItem { run: EvaluationRun; summary: EvaluationSummary; state: EvaluationState }
+export interface EvaluationReadback { run: EvaluationRun; results: EvaluationResult[]; summary: EvaluationSummary; state: EvaluationState; followUps?: FollowUpRound[]; gate?: RoutingGateView }
+export interface RoutingGateView { passed: boolean; ratePercent: number; uncoveredPublicationIds: string[]; hasNegative: boolean; manualPassed: number }
+export interface EvaluationListItem { run: EvaluationRun; summary: EvaluationSummary; state: EvaluationState; gate?: RoutingGateView }
 
 const invalid = () => new DataError('validation', '路由测试返回的数据无效');
 const object = (value: unknown): Record<string, unknown> => {
@@ -111,6 +112,13 @@ function decodeState(value: unknown): EvaluationState {
   return value as EvaluationState;
 }
 
+function decodeGate(value: unknown): RoutingGateView | undefined {
+  if (value === undefined || value === null) return undefined;
+  const row = object(value);
+  if (typeof row.passed !== 'boolean' || typeof row.has_negative !== 'boolean' || !Array.isArray(row.uncovered_publication_ids)) throw invalid();
+  return { passed: row.passed, ratePercent: count(row.rate_percent), uncoveredPublicationIds: row.uncovered_publication_ids.map(platformId), hasNegative: row.has_negative, manualPassed: count(row.manual_passed ?? 0) };
+}
+
 export class RoutingEvaluationClient {
   constructor(private readonly transport: Transport) {}
   async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string, fieldValues: Readonly<Record<string, string>> = {}): Promise<EvaluationRun> {
@@ -140,7 +148,7 @@ export class RoutingEvaluationClient {
       if (!['candidate_choice', 'supplement', 'field_values', 'action_choice'].includes(String(entry.kind)) || typeof entry.text !== 'string') throw invalid();
       return { caseIndex: count(entry.case_index), round: count(entry.round), kind: entry.kind as FollowUpRound['kind'], text: entry.text };
     });
-    return { run, results, summary, state: decodeState(row.state), followUps };
+    return { run, results, summary, state: decodeState(row.state), followUps, gate: decodeGate(row.gate) };
   }
   async rollbackRepair(runId: string, baseAgentVersionId: string, key: string): Promise<RepairRollbackResult> {
     if (!/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw invalid();
@@ -191,7 +199,7 @@ export class RoutingEvaluationClient {
     return rows.map(item => {
       const row = object(item), run = decodeRun(row.run);
       if (run.configurationId !== configuration.id) throw invalid();
-      return { run, summary: decodeSummary(row.summary, run), state: decodeState(row.state) };
+      return { run, summary: decodeSummary(row.summary, run), state: decodeState(row.state), gate: decodeGate(row.gate) };
     });
   }
 }

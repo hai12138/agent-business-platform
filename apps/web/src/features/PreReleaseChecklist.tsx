@@ -1,0 +1,123 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { access } from '../data/access';
+import type { FrozenAgentVersion } from '../data/agent-assembly';
+import { AgentAvailabilityJournal } from '../data/agent-availability-pending';
+import { AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { AgentTestPendingStore } from '../data/agent-test-pending';
+import type { CapabilityResultRow } from '../data/business-testing';
+import { checklist, evidenceInput, type CheckRow, type RowState } from '../data/pre-release-check';
+import { RoutingEvaluationClient, type EvaluationListItem } from '../data/routing-evaluation';
+import { platform } from '../data/service';
+import { Alert, Badge, Button, Card, Skeleton } from '../ui/components';
+import { Link } from '../ui/router';
+
+const BADGE: Record<RowState, string> = { ok: '✓ 已完成', bad: '✗ 未通过', none: '待完成', running: '进行中…' };
+const errorText = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成';
+
+interface Facts { configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
+
+export const firstQueryName = (version: FrozenAgentVersion, rows: readonly CapabilityResultRow[]) => {
+  for (const capability of version.capabilities) {
+    const row = rows.find(item => item.capabilityId === capability.capability_id);
+    if (row?.kind === 'Query') return row.name;
+  }
+  return undefined;
+};
+
+export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { version: FrozenAgentVersion; rows: readonly CapabilityResultRow[]; onOpenAutomaticTest: () => void }) {
+  const [facts, setFacts] = useState<Facts>();
+  const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState('');
+  const [tick, setTick] = useState(0);
+  const mounted = useRef(true), inFlight = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const refresh = useCallback(() => setTick(value => value + 1), []);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const client = new AgentRuntimeTestClient(platform.http);
+      const ownerId = (await access.session()).subject_id;
+      const configuration = await client.configuration(version);
+      if (!configuration) { if (live) setFacts({ configuration, ownerId, run: null, test: null, availability: null }); return; }
+      const [runs, test, availability] = await Promise.all([new RoutingEvaluationClient(platform.http).list(configuration, 5), client.latest(configuration, ownerId), client.availability(configuration)]);
+      const run = [...runs].sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))[0] ?? null;
+      if (live && mounted.current) { setFacts({ configuration, ownerId, run, test, availability }); setError(''); }
+    })().catch(reason => { if (live && mounted.current) setError(errorText(reason)); });
+    return () => { live = false; };
+  }, [version, tick]);
+
+  const waiting = facts?.test && ['requested', 'accepted', 'routing'].includes(facts.test.state) || facts?.run?.state === 'running';
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(refresh, 4000);
+    return () => clearTimeout(timer);
+  }, [waiting, tick, refresh]);
+
+  if (error && !facts) return <Card title="发布前检查"><Alert tone="red">{error}</Alert><Button variant="secondary" onClick={refresh}>重新读取</Button></Card>;
+  if (!facts) return <Card title="发布前检查"><Skeleton /></Card>;
+  if (!facts.configuration) return <Card title="发布前检查"><Alert tone="amber">这个智能体版本还没有测试环境入口配置，请先在下方“手动调试与高级操作”中配置。</Alert></Card>;
+  const { configuration, ownerId } = facts;
+  const queryName = firstQueryName(version, rows);
+  const availability = facts.availability;
+  const capabilityName = (publicationId: string) => {
+    const capability = version.capabilities.find(item => item.publication_id === publicationId);
+    return rows.find(item => item.capabilityId === capability?.capability_id)?.name ?? publicationId.slice(0, 8);
+  };
+  const view = checklist({
+    run: facts.run, test: facts.test, queryName, capabilityName,
+    availabilityEnabled: !!availability?.enabled,
+    availabilityMatches: !!availability && availability.matches && availability.configurationRevision === configuration.revision && availability.configurationDigest === configuration.digest,
+  });
+
+  async function generate() {
+    if (inFlight.current || !queryName) return;
+    inFlight.current = true; setBusy('generate'); setError(''); setNotice('');
+    const input = evidenceInput(queryName);
+    let store: AgentTestPendingStore | undefined, hadPending = false;
+    try {
+      store = new AgentTestPendingStore(sessionStorage);
+      hadPending = !!store.load(ownerId, version.id);
+      const pending = await store.prepare(configuration, ownerId, configuration.channels[0], input);
+      const saved = await new AgentRuntimeTestClient(platform.http).request(configuration, ownerId, pending.channel, input, pending.key);
+      store.accepted(pending, saved.id);
+      setNotice('已提交发布测试，正在生成证据…');
+    } catch (reason) {
+      if (!hadPending && !agentWriteUncertain(reason)) { try { store?.clear(ownerId, version.id); } catch { /* The retained key is then reused on the next attempt. */ } }
+      setError(errorText(reason) + (agentWriteUncertain(reason) ? '；请求标识已保留，再次点击会使用同一标识核对。' : ''));
+    } finally { inFlight.current = false; if (mounted.current) { setBusy(''); refresh(); } }
+  }
+
+  async function enable() {
+    const test = facts?.test;
+    if (inFlight.current || !test || !view.canEnable) return;
+    inFlight.current = true; setBusy('enable'); setError(''); setNotice('');
+    const journal = new AgentAvailabilityJournal();
+    let action: ReturnType<AgentAvailabilityJournal['begin']> | undefined;
+    try {
+      if (journal.read(ownerId, configuration)) throw new Error('有未完成的启停请求，请在“手动调试与高级操作”中核对后再试。');
+      action = journal.begin(ownerId, configuration, 'deploy', availability ?? null, agentDeploymentReference(configuration, test));
+      const value = await new AgentRuntimeTestClient(platform.http).deploy(configuration, action.previous, test);
+      if (value.actorId !== ownerId) throw new Error('可用性回执的操作者不匹配；原请求继续待核实。');
+      journal.clear(action, configuration);
+      setNotice('测试环境已启用');
+    } catch (reason) {
+      if (action && !agentWriteUncertain(reason)) { try { journal.clear(action, configuration); } catch { /* A retained record keeps the lock. */ } }
+      setError(errorText(reason));
+    } finally { inFlight.current = false; if (mounted.current) { setBusy(''); refresh(); } }
+  }
+
+  const [automatic, evidence, availabilityRow, release] = view.rows;
+  const line = (index: string, title: string, row: CheckRow, action: React.ReactNode) => (
+    <li key={title} className="pre-release-row"><span className="pre-release-title">{index} {title}</span><Badge>{row.state === 'running' && <span className="spinner" />}{BADGE[row.state]}</Badge><span className="pre-release-text">{row.text}</span><span className="actions">{action}</span></li>
+  );
+  return <Card title="发布前检查">
+    <ul className="pre-release-list">
+      {line('①', '自动测试', automatic, <Button variant="secondary" onClick={onOpenAutomaticTest}>去自动测试</Button>)}
+      {line('②', '发布测试证据', evidence, <Button disabled={!view.canGenerate || !!busy} busy={busy === 'generate'} onClick={() => void generate()}>一键生成</Button>)}
+      {line('③', '启用测试环境', availabilityRow, <Button disabled={!view.canEnable || !!busy} busy={busy === 'enable'} onClick={() => void enable()}>启用测试环境</Button>)}
+      {line('④', '发布', release, view.canRelease ? <Link className="button" href={'/releases?configuration=' + configuration.id}>去发布</Link> : <Button disabled>去发布</Button>)}
+    </ul>
+    {notice && <Alert>{notice}</Alert>}{error && <Alert tone="red">{error}</Alert>}
+    <p className="muted">每次操作后会重新读取最新状态；这里只做测试环境的检查，不会自动发布。</p>
+  </Card>;
+}

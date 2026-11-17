@@ -930,6 +930,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/agent-runtime-tests/[^/]+", path):
         return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/agent-runtime-configurations/[^/]+/tests", path):
+        return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/routing-evaluations/[^/]+", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/routing-case-generations/[^/]+", path):

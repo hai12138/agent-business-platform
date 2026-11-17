@@ -36,6 +36,7 @@ from .routing_evaluation_domain import (
     effective_verdict,
     evaluation_state,
     result_category,
+    routing_gate,
     summarize,
 )
 from .turn import ConversationTurns
@@ -185,6 +186,7 @@ class AgentRoutingEvaluations:
                 state=evaluation_state(run, results),
                 overrides=tuple(active_overrides(overrides).values()),
                 follow_ups=self.repository.follow_ups(run.id),
+                gate=routing_gate(run, results, overrides),
             )
 
     def analysed(
@@ -238,11 +240,13 @@ class AgentRoutingEvaluations:
             items = []
             for run in self.repository.runs(configuration_id, subject.id, limit, offset):
                 results = self.repository.results(run.id)
+                listed_overrides = self.repository.overrides(run.id)
                 items.append(
                     AgentRoutingEvaluationListItem(
                         run=run,
-                        summary=summarize(run, results, self.repository.overrides(run.id)),
+                        summary=summarize(run, results, listed_overrides),
                         state=evaluation_state(run, results),
+                        gate=routing_gate(run, results, listed_overrides),
                     )
                 )
             return tuple(items)

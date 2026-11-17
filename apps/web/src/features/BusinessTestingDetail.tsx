@@ -12,6 +12,7 @@ import { platform } from '../data/service';
 import { Alert, Button, Card, ErrorState, Field, PageHeader, Select, Skeleton, Status, Table } from '../ui/components';
 import { Link } from '../ui/router';
 import { GenerateAgentFromBusiness } from './GenerateAgentFromBusiness';
+import { PreReleaseChecklist } from './PreReleaseChecklist';
 import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
 import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
 import { UnfinishedTestInstances } from './TerminateTestInstances';
@@ -75,6 +76,8 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
       </Card>
       {!state.agents.length && <GenerateAgentFromBusiness businessId={businessId} />}
 
+      {chosen?.latestVersion && <PreReleaseChecklist key={chosen.latestVersion.id} version={chosen.latestVersion} rows={state.caps} onOpenAutomaticTest={() => document.getElementById('auto-test-card')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />}
+
       <Card title="对话测试">
         {chosen?.latestVersion ? <>
           <Field label="智能体版本"><Select aria-label="对话测试的智能体" value={chosen.agentId} onChange={event => setSelected(event.target.value)}>{state.agents.filter(agent => agent.latestVersion).map(agent => <option key={agent.agentId} value={agent.agentId}>{agent.name} · 修订 {agent.latestVersion!.revision}</option>)}</Select></Field>
@@ -84,7 +87,7 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
 
       <Card title="未结束的测试流程"><UnfinishedTestInstances businessId={businessId} /></Card>
 
-      <Card title="自动测试">
+      <div id="auto-test-card"><Card title="自动测试">
         {chosen?.latestVersion ? <RoutingEvaluationPanel key={chosen.latestVersion.id} businessName={state.name} version={chosen.latestVersion} rows={state.caps} businessVersion={state.businessVersion} /> : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
-      </Card></div></>;
+      </Card></div></div></>;
 }

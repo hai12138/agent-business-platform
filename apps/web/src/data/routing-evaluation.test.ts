@@ -154,3 +154,14 @@ it('sends the generated test values so the platform can answer field questions',
   await client.request(configuration, 'web', [{ utterance: 'a', expectedPublicationId: u(10) }], 'k2');
   expect(calls[1].body).not.toHaveProperty('field_values');
 });
+
+it('decodes the server release gate of a listed run and rejects a malformed one', async () => {
+  const item = (gate: unknown) => ({ run: run(), summary: summary(), state: 'completed', gate });
+  const ok = new RoutingEvaluationClient({ request: async () => [item({ passed: false, rate_percent: 80, uncovered_publication_ids: [u(10)], has_negative: false, manual_passed: 1 })] });
+  const listed = await ok.list(configuration);
+  expect(listed[0].gate).toEqual({ passed: false, ratePercent: 80, uncoveredPublicationIds: [u(10)], hasNegative: false, manualPassed: 1 });
+  const bad = new RoutingEvaluationClient({ request: async () => [item({ passed: 'yes' })] });
+  await expect(bad.list(configuration)).rejects.toBeInstanceOf(DataError);
+  const none = new RoutingEvaluationClient({ request: async () => [item(undefined)] });
+  expect((await none.list(configuration))[0].gate).toBeUndefined();
+});

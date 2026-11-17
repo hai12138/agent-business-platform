@@ -251,3 +251,10 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .repair-result ul { padding-left: 20px; margin: 0; }
 
 .alert, .stack li { overflow-wrap: anywhere; }
+
+.pre-release-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pre-release-row { display: grid; grid-template-columns: 150px 96px minmax(0, 1fr) auto; gap: 12px; align-items: center; overflow-wrap: anywhere; }
+.pre-release-title { font-weight: 600; }
+.advanced-section { border: 1px solid var(--border, #d9dee7); border-radius: 8px; padding: 8px 12px; max-width: 100%; }
+.advanced-section > summary { cursor: pointer; font-weight: 600; }
+.advanced-section[open] > summary { margin-bottom: 12px; }

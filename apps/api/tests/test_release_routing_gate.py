@@ -113,3 +113,25 @@ def test_promote_is_blocked_when_the_routing_check_fails(healthy: bool) -> None:
         with pytest.raises(ReleaseError, match="preflight_blocked"):
             s.publish()
         assert not s.repo.deployments
+
+
+def test_gate_object_serializes_with_the_fields_the_web_reads() -> None:
+    from agent_platform_api.agent.routing_evaluation_domain import RoutingGate
+
+    gate = RoutingGate(
+        passed=False,
+        rate_percent=80,
+        observed_at=datetime.now(UTC),
+        uncovered_publication_ids=(A,),
+        has_negative=False,
+        manual_passed=1,
+    )
+    dumped = gate.model_dump(mode="json")
+    assert {
+        "passed",
+        "rate_percent",
+        "uncovered_publication_ids",
+        "has_negative",
+        "manual_passed",
+    } <= set(dumped)
+    assert dumped["uncovered_publication_ids"] == [str(A)]

@@ -107,6 +107,31 @@ def request_test(
     return services.testing.request(identifier, body, subject=actor, trace_id=uuid4())
 
 
+@router.get(
+    "/v1/agent-runtime-configurations/{identifier}/tests",
+    response_model=tuple[AgentRuntimeTestReadback, ...],
+)
+def list_tests(
+    identifier: UUID,
+    services: Services,
+    actor: Actor,
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=20)] = 1,
+) -> tuple[AgentRuntimeTestReadback, ...]:
+    reader = getattr(request.app.state, "agent_session_reader", None)
+    readback = AgentRuntimeTestReadbackService(
+        services.testing,
+        services.turns,
+        services.invocations,
+        session_view=reader.repository.view if reader is not None else None,
+    )
+    trace = uuid4()
+    return tuple(
+        readback.read(claim.id, subject=actor, trace_id=trace)
+        for claim in services.testing.latest(identifier, limit, subject=actor, trace_id=trace)
+    )
+
+
 @router.get("/v1/agent-runtime-tests/{identifier}", response_model=AgentRuntimeTestReadback)
 def read_test(
     identifier: UUID, services: Services, actor: Actor, request: Request

@@ -195,6 +195,8 @@ def test_request_admission_idempotency_validation_and_owner_only_read(
         )
     readback = service.read(run.id, subject=owner, trace_id=uuid4())
     assert readback.state == "pending" and readback.summary.pending == 2
+    assert readback.gate is not None and readback.gate.passed is False
+    assert readback.gate.rate_percent == 0 and readback.gate.has_negative is True
     assert count(routing_evaluation_database, "platform_agent.routing_evaluation_outbox") == 1
     assert setup.model.seen == []
 
@@ -274,6 +276,12 @@ def test_worker_records_pass_fail_error_resumes_and_never_invokes_capabilities(
     assert all(set(item.presented_publication_ids) == presented for item in readback.results[:4])
     assert "secret" not in readback.model_dump_json()
     assert (readback.summary.negatives.total, readback.summary.negatives.passed) == (2, 1)
+    assert readback.gate is not None and readback.gate.passed is False
+    assert readback.gate.rate_percent == 40 and readback.gate.has_negative is True
+    listed = setup.services.routing_evaluations.list(
+        run.configuration_id, subject=owner, trace_id=uuid4(), limit=5, offset=0
+    )
+    assert listed[0].gate == readback.gate
     assert count(routing_evaluation_database, "platform_agent.invocations") == 0
     assert count(routing_evaluation_database, "platform_agent.runtime_test_claims") == 0
     with psycopg.connect(routing_evaluation_database) as connection:

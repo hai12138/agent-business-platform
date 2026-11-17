@@ -186,6 +186,13 @@ export class AgentRuntimeTestClient {
     if (claim.configurationRevision !== configuration.revision || claim.configurationDigest !== configuration.digest || claim.channel !== channel || claim.input !== input.trim() || claim.key !== key) throw invalid();
     return claim;
   }
+  /** The caller's newest runtime test for this configuration, read from the backend, or null. */
+  async latest(configuration: AgentTestConfiguration, ownerId: string): Promise<AgentTestReadback | null> {
+    const rows = await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/tests?limit=1');
+    if (!Array.isArray(rows) || rows.length > 1) throw invalid();
+    if (!rows.length) return null;
+    return this.read(platformId(object(object(rows[0]).claim).id), configuration, ownerId);
+  }
   async read(id: string, configuration: AgentTestConfiguration, ownerId: string): Promise<AgentTestReadback> {
     const row = object(await this.transport.request('/agent-runtime-tests/' + platformId(id)));
     const claim = decodeClaim(row.claim, configuration, platformId(ownerId));

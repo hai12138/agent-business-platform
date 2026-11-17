@@ -216,6 +216,13 @@ def test_exact_agent_test_http_claim_readback_drift_owner_and_revocation(
     assert all(read_body[name] is None for name in ("attempt", "dispatch", "result"))
     assert access_request(app, "GET", read_path)[0] == 401
     assert access_request(app, "GET", read_path, headers=bearer("admin-token"))[0] == 403
+    listed_status, listed = access_request(
+        app, "GET", path, headers=bearer("reader-token")
+    )
+    assert listed_status == 200 and isinstance(listed, list) and len(listed) == 1
+    assert listed[0]["claim"] == body and listed[0]["state"] == "requested"
+    assert access_request(app, "GET", path)[0] == 401
+    assert access_request(app, "GET", path, headers=bearer("admin-token")) == (200, [])
     assert access_request(
         app, "POST", path, request.model_dump(mode="json"), headers=bearer("reader-token")
     ) == (status, body)
