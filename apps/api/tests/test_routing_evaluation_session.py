@@ -7,9 +7,11 @@ from uuid import UUID, uuid4
 import pytest
 
 from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.agent.evaluation_responder import ResponderTool
 from agent_platform_api.agent.routing_evaluation_worker import AgentRoutingEvaluationWorker
 
 CAP, OTHER, POLICY = uuid4(), uuid4(), uuid4()
+LABEL = "复试 · 发起 2026-11-16 15:25"
 
 
 class Sessions:
@@ -21,7 +23,9 @@ class Sessions:
         self.repository = SimpleNamespace(
             turn_evidence=lambda turn: self.evidence.get(turn),
             agent_model_policy=lambda _version: self.policy,
+            turn_reply_text=lambda _turn: self.reply,
         )
+        self.reply = "请补充信息"
         self.routing = SimpleNamespace(router=SimpleNamespace())
         self.runs: list[UUID] = []
 
@@ -51,7 +55,12 @@ def worker(script: list[Any], expected: UUID | None, follow_up: str | None) -> t
         )
     )
     instance.repository = SimpleNamespace(transaction=_noop)
-    case = SimpleNamespace(expected_publication_id=expected, follow_up=follow_up)
+    instance.recorded = []  # type: ignore[attr-defined]
+    instance._responder_tools = lambda *_a, **_k: [ResponderTool(CAP, (LABEL,))]  # type: ignore[method-assign]
+    instance._record_follow_up = lambda *args: instance.recorded.append(args[3:])  # type: ignore[attr-defined,method-assign]
+    case = SimpleNamespace(
+        utterance="查一下", expected_publication_id=expected, follow_up=follow_up
+    )
     run = SimpleNamespace(
         actor_id=uuid4(),
         trace_id=uuid4(),
@@ -116,3 +125,51 @@ def test_a_session_model_policy_that_differs_from_the_run_evidence_fails_the_cas
     with pytest.raises(AgentError, match="routing_evaluation_model_mismatch"):
         instance._classify_session(run, 0, {}, uuid4(), turn.id, "key")  # noqa: SLF001
     assert sessions.runs == []
+
+
+def classify_with_reply(
+    script: list[Any], reply: str, follow_up: str | None = None
+) -> tuple[dict[str, Any], Any]:
+    instance, sessions, (run, turn) = worker(script, CAP, follow_up)
+    sessions.reply = reply
+    result = instance._classify_session(run, 0, {}, uuid4(), turn.id, "key")  # noqa: SLF001
+    return result, instance
+
+
+def test_the_platform_answers_a_candidate_question_with_the_offered_label() -> None:
+    result, instance = classify_with_reply([[], [CAP]], f"有这些：{LABEL}。要哪一条？")
+    assert result["verdict"] == "passed_after_follow_up" and "follow_up_tool_call_id" in result
+    assert instance.recorded == [
+        (1, result["follow_up_turn_id"], "candidate_choice", f"就「{LABEL}」那一条")
+    ]
+
+
+def test_choice_then_supplement_then_stop_records_every_round_and_fails_without_a_call() -> None:
+    result, instance = classify_with_reply([[], [], []], f"{LABEL}？", "补充说明")
+    assert result["verdict"] == "failed" and result["outcome"] == "clarification_required"
+    assert [row[2] for row in instance.recorded] == ["candidate_choice", "supplement"]
+    assert [row[0] for row in instance.recorded] == [1, 2]
+    assert result["follow_up_turn_id"] == instance.recorded[-1][1]
+
+
+def test_a_call_in_the_third_round_still_passes_after_follow_up_and_four_are_never_asked() -> None:
+    long = [[], [], [], [CAP]]
+    result, instance = classify_with_reply(long, f"{LABEL}", "补充说明")
+    assert len(instance.recorded) == 2  # choice, supplement, then nothing left to say
+    again, other = classify_with_reply([[], [], [], []], "x " * 3, "补充说明")
+    assert len(other.recorded) == 1 and again["verdict"] == "failed"
+
+
+def test_a_wrong_capability_in_a_follow_up_fails_with_that_selection() -> None:
+    result, _instance = classify_with_reply([[], [OTHER]], LABEL)
+    assert result["verdict"] == "failed" and result["follow_up_selected_publication_ids"] == (
+        OTHER,
+    )
+
+
+def test_negative_cases_and_first_turn_calls_never_get_a_follow_up() -> None:
+    instance, _sessions, (run, turn) = worker([[]], None, "补充")
+    instance._classify_session(run, 0, {}, uuid4(), turn.id, "key")  # noqa: SLF001
+    assert instance.recorded == []
+    _result, passed = classify_with_reply([[CAP]], LABEL, "补充")
+    assert passed.recorded == []

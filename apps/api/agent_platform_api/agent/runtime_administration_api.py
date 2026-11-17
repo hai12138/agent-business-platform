@@ -31,6 +31,7 @@ from .my_work import (
     AgentMyWorkService,
     AgentTaskPage,
 )
+from .repair_rollback import AgentRepairRollback, RepairRollbackRequest, RepairRollbackResult
 from .routing_case_domain import (
     AgentRoutingCaseGeneration,
     AgentRoutingCaseGenerationReadback,
@@ -253,6 +254,25 @@ def list_instruction_repairs(
     return services.instruction_repairs.list(
         identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
     )
+
+
+@router.post(
+    "/v1/routing-evaluations/{identifier}/repair-rollback",
+    response_model=RepairRollbackResult,
+)
+def rollback_repair(
+    identifier: UUID,
+    body: RepairRollbackRequest,
+    services: Services,
+    request: Request,
+    actor: Actor,
+) -> RepairRollbackResult:
+    assembly = getattr(request.app.state, "agent_assembly", None)
+    if assembly is None:
+        raise HTTPException(503, "agent assembly is not configured")
+    return AgentRepairRollback(
+        services.routing_evaluations, assembly, services.entry.administration
+    ).rollback(identifier, body, subject=actor, trace_id=uuid4())
 
 
 @router.post(

@@ -67,6 +67,9 @@ def classify_failures(
     return tuple(to_classify), tuple(flow), tuple(environment)
 
 
+MAX_REPLY_CHARACTERS = 400
+
+
 class AgentFailureDiagnoses:
     def __init__(
         self,
@@ -361,10 +364,21 @@ class AgentFailureDiagnoses:
                 )
             }
         codes = {item.case_index: item.code for item in diagnosis.preparation}
+        rounds: dict[int, list[dict[str, str]]] = {}
+        for follow in self.evaluations.repository.follow_ups(run.id):
+            reply = ""
+            if self.evaluations.session_view is not None:
+                shown = self.evaluations.session_view(follow.turn_id)
+                texts = [i["text"] for i in shown["items"] if i["kind"] == "text"] if shown else []
+                reply = "\n".join(texts)[:MAX_REPLY_CHARACTERS]
+            rounds.setdefault(follow.case_index, []).append(
+                {"kind": follow.kind, "text": follow.text[:300], "assistant_reply": reply}
+            )
 
         def describe(index: int) -> dict[str, object]:
             item, case = analysed[index], run.cases[index]
             return {
+                "follow_ups": rounds.get(index, [])[:3],
                 "case_index": index,
                 "utterance": case.utterance,
                 "expected": names.get(case.expected_publication_id, "")

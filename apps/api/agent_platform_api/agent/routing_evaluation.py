@@ -182,6 +182,7 @@ class AgentRoutingEvaluations:
                 summary=summarize(run, results, overrides),
                 state=evaluation_state(run, results),
                 overrides=tuple(active_overrides(overrides).values()),
+                follow_ups=self.repository.follow_ups(run.id),
             )
 
     def analysed(
@@ -317,7 +318,12 @@ class AgentRoutingEvaluations:
             order: list[tuple[UUID, str]] = []
             if result.turn_id is not None:
                 order.append((result.turn_id, "initial"))
-            if result.follow_up_turn_id is not None:
+            rounds = [
+                item for item in self.repository.follow_ups(run.id) if item.case_index == index
+            ]
+            if rounds:
+                order.extend((item.turn_id, "follow_up") for item in rounds)
+            elif result.follow_up_turn_id is not None:
                 order.append((result.follow_up_turn_id, "follow_up"))
             order.extend(
                 (link.turn_id, "chat") for link in self.repository.chat_turns(run.id, index)

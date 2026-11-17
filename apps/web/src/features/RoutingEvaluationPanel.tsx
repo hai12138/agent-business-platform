@@ -1,11 +1,12 @@
 import { formatDateTime } from '../ui/datetime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
+import { caseConversationError } from '../data/routing-evaluation';
 import { AgentRuntimeTestClient, type AgentTestConfiguration } from '../data/agent-runtime-test';
 import type { CapabilityResultRow } from '../data/business-testing';
 import {
   MAX_EVALUATION_CASES, RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, effectiveVerdict, seedCapabilities, seedCases,
-  CATEGORY_TEXT, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
+  CATEGORY_TEXT, type RepairRollbackResult, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
 } from '../data/routing-evaluation';
 import {
   NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, generationCountValid, generationErrorText, generationRequestError, generationTotal,
@@ -41,6 +42,8 @@ const OUTCOME_TEXT: Record<EvaluationOutcome, string> = {
   single_match: '选中了能力', ambiguous: '识别为多个能力', no_match: '没有匹配任何能力', clarification_required: '要求补充信息',
 };
 const formatTime = formatDateTime;
+
+const followRounds = (readback: EvaluationReadback, caseIndex: number) => (readback.followUps ?? []).filter(item => item.caseIndex === caseIndex).sort((a, b) => a.round - b.round);
 
 export function RoutingEvaluationPanel({ businessName, version, rows, businessVersion }: { businessName: string; version: FrozenAgentVersion; rows: readonly CapabilityResultRow[]; businessVersion?: BusinessVersion }) {
   const tests = useMemo(() => new AgentRuntimeTestClient(platform.http), []);
@@ -85,6 +88,9 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [applying, setApplying] = useState(false);
   const [applyResults, setApplyResults] = useState<RepairReport[]>([]);
   const [baseline, setBaseline] = useState<EvaluationReadback>();
+  const [rollback, setRollback] = useState<RepairRollbackResult>();
+  const [rollingBack, setRollingBack] = useState(false);
+  const [rollbackError, setRollbackError] = useState('');
   const applyProgress = useRef<RepairProgress>({});
   const repairPolling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -308,6 +314,16 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     } finally { if (mounted.current) setApplying(false); }
   };
   const comparison = baseline && active && active.state === 'completed' && active.run.id !== baseline.run.id ? compareRuns(baseline, active) : undefined;
+  const undoRepair = async () => {
+    if (!baseline || !active || !baseline.run.agentVersionId || rollingBack) return;
+    setRollingBack(true); setRollbackError('');
+    try {
+      const result = await client.rollbackRepair(active.run.id, baseline.run.agentVersionId, 'repair-rollback:' + active.run.id);
+      if (!mounted.current) return;
+      setRollback(result); setCases(result.cases);
+    } catch (reason) { if (mounted.current) setRollbackError(caseConversationError(reason, '撤销失败，请稍后重试')); }
+    finally { if (mounted.current) setRollingBack(false); }
+  };
   const generationValid = generationCountValid(capabilities.length, perCapability, negativeCount);
   const generate = async () => {
     setGenerating(true); setGenerationNotice(undefined);
@@ -380,6 +396,14 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       <p>通过率：{comparison.before.rate}% → {comparison.after.rate}%</p>
       {Object.keys({ ...comparison.before.byCategory, ...comparison.after.byCategory }).filter(key => key !== 'passed').map(key => <p key={key}>{CATEGORY_TEXT[key as keyof typeof CATEGORY_TEXT].reason}：{comparison.before.byCategory[key] ?? 0} → {comparison.after.byCategory[key] ?? 0}</p>)}
       <p>新版本已冻结，尚未发布；发布前请刷新页面并选择新版本。</p>
+      {comparison.after.rate < comparison.before.rate && <p>修复后通过率下降，可撤销本次修复。</p>}
+      {baseline?.run.agentVersionId && <Button variant="secondary" disabled={rollingBack || !!rollback} onClick={() => void undoRepair()}>{rollingBack ? '撤销中…' : '撤销本次修复'}</Button>}
+      {rollbackError && <Alert tone="red">{rollbackError}</Alert>}
+    </Alert>}
+    {rollback && <Alert tone="green" title="已撤销本次修复">
+      <p>已以修复前的说明与能力生成新的智能体版本（第 {rollback.agentRevision} 版）和测试入口{rollback.reused ? '（沿用已有版本）' : ''}；{rollback.restoredCaseIndexes.length} 条被改写的用例已恢复为原话（改写记录保留）。</p>
+      {rollback.leftUnreverted.length > 0 ? <><p>以下修改未自动回退，请人工处理：</p><ul>{rollback.leftUnreverted.map((item, position) => <li key={position}>{item.kind === 'capability_added' ? '新增能力发布 ' + label(item.publicationId) : item.kind === 'capability_removed' ? '移除能力发布 ' + label(item.publicationId) : '业务版本已变更：' + item.businessVersionId}</li>)}</ul></> : <p>修复没有改动业务或能力，无需人工处理。</p>}
+      <p>请刷新页面并选择新版本后重新运行自动测试。</p>
     </Alert>}
     {active && viewing !== undefined && active.results.some(item => item.caseIndex === viewing) && <EvaluationCaseConversation client={client} runId={active.run.id} caseIndex={viewing} utterance={active.run.cases[viewing].utterance} result={active.results.find(item => item.caseIndex === viewing)!} onClose={() => setViewing(undefined)} onChanged={() => void open(active.run.id)} />}
     {active && <div ref={resultsRef}>
@@ -410,7 +434,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         { key: 'utterance', title: '用户话术', className: 'case-cell case-wide', render: row => active.run.cases[row.caseIndex].utterance },
         { key: 'verdict', title: '判定', className: 'case-cell case-verdict', render: row => <Status value={VERDICT_TEXT[effectiveVerdict(row)]} /> },
         { key: 'expected', title: '预期', className: 'case-cell', render: row => label(active.run.cases[row.caseIndex].expectedPublicationId) },
-        { key: 'actual', title: '实际', className: 'case-cell case-wide', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') + (row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
+        { key: 'actual', title: '实际', className: 'case-cell case-wide', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') + (followRounds(active, row.caseIndex).length ? '；追问 ' + followRounds(active, row.caseIndex).length + ' 轮：' + followRounds(active, row.caseIndex).map(item => item.text).join(' / ') + ' → ' + (row.followUpSelectedPublicationIds?.length ? '选中 ' + row.followUpSelectedPublicationIds.map(label).join('、') : '仍未调用能力') : row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
         { key: 'reason', title: '原因与建议', className: 'case-cell case-wide', render: row => {
           const failing = ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed';
           return failing ? <><div>{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].reason}</div><div className="muted">{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].suggestion}</div></> : '—';

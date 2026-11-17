@@ -144,6 +144,21 @@ class AgentRoutingEvaluationOverride(Definition):
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
 
 
+class AgentRoutingEvaluationFollowUp(Definition):
+    """Immutable record of one automatic follow-up round (1-3) of a case conversation."""
+
+    id: UUID
+    run_id: UUID
+    case_index: int = Field(ge=0, lt=MAX_CASES)
+    conversation_id: UUID
+    round: int = Field(ge=1, le=3)
+    turn_id: UUID
+    kind: Literal["candidate_choice", "supplement"]
+    text: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
 class AgentRoutingEvaluationChatTurn(Definition):
     """Link of an extra turn in a case's test conversation; never changes a verdict."""
 
@@ -274,6 +289,7 @@ class AgentRoutingEvaluationReadback(Definition):
     summary: AgentRoutingEvaluationSummary
     state: Literal["pending", "running", "completed"]
     overrides: tuple[AgentRoutingEvaluationOverride, ...] = ()
+    follow_ups: tuple[AgentRoutingEvaluationFollowUp, ...] = ()
 
 
 class AgentRoutingEvaluationListItem(Definition):
@@ -417,4 +433,6 @@ class AgentRoutingEvaluationRepository(Protocol):
         self, run_id: UUID, case_index: int
     ) -> tuple[AgentRoutingEvaluationChatTurn, ...]: ...
     def add_chat_turn(self, link: AgentRoutingEvaluationChatTurn) -> None: ...
+    def add_follow_up(self, item: AgentRoutingEvaluationFollowUp) -> None: ...
+    def follow_ups(self, run_id: UUID) -> tuple[AgentRoutingEvaluationFollowUp, ...]: ...
     def pending_chat_turns(self) -> tuple[AgentRoutingEvaluationChatTurn, ...]: ...

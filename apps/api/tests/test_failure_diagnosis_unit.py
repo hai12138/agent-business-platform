@@ -108,7 +108,15 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
         [{**case, "case_index": 4, "category": "capability_unavailable"}],
         [{"utterance": "我要发起", "capability": "发起", "extra": "no"}],
     )
-    keys = {"case_index", "utterance", "expected", "category", "selected", "preparation"}
+    keys = {
+        "case_index",
+        "utterance",
+        "expected",
+        "category",
+        "selected",
+        "preparation",
+        "follow_ups",
+    }
     assert set(prompt) == {
         "schema",
         "task",
@@ -130,6 +138,7 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
     ]
     assert all(set(item) == keys for item in prompt["cases_to_classify"])  # type: ignore[attr-defined]
     assert all(set(item) == keys for item in prompt["platform_flow_cases"])  # type: ignore[attr-defined]
+    assert all(isinstance(item["follow_ups"], list) for item in prompt["cases_to_classify"])  # type: ignore[attr-defined]
     assert prompt["passed_cases"] == [{"utterance": "我要发起", "capability": "发起"}]
     assert len(json.dumps(prompt, ensure_ascii=False).encode()) < FAILURE_DIAGNOSIS_MAX_INPUT_BYTES
 

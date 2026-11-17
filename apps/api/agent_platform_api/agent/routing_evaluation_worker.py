@@ -8,13 +8,21 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
+from .agent_session import target_options
 from .agent_session_worker import DshAgentSessionWorker
 from .conversation_domain import ConversationRequest
 from .errors import AgentError
+from .evaluation_responder import (
+    MAX_FOLLOW_UP_ROUNDS,
+    FollowUpKind,
+    ResponderTool,
+    next_message,
+)
 from .router import AgentRouter, CapabilityLayerCache
 from .routing import ConversationRouting
 from .routing_evaluation import AgentRoutingEvaluations
 from .routing_evaluation_domain import (
+    AgentRoutingEvaluationFollowUp,
     AgentRoutingEvaluationResult,
     AgentRoutingEvaluationRun,
     follow_up_verdict,
@@ -190,42 +198,112 @@ class AgentRoutingEvaluationWorker:
             **({"tool_call_id": call_id} if call_id else {}),
             **ids,
         }
-        if case.expected_publication_id is not None and not selected and case.follow_up:
+        expected_id = case.expected_publication_id
+        if expected_id is None or selected:
+            return result
+        sent: list[tuple[FollowUpKind, str]] = []
+        current, current_text = turn_id, case.utterance
+        last: tuple[UUID, str, tuple[UUID, ...], UUID | None] | None = None
+        while len(sent) < MAX_FOLLOW_UP_ROUNDS:
+            reply = self.sessions.repository.turn_reply_text(current)
+            message = next_message(
+                reply,
+                self._responder_tools(run, conversation_id, current_text, subject),
+                expected_id,
+                case.follow_up,
+                sent,
+            )
+            if message is None:
+                break
+            kind, text = message
             with (
                 event_context(actor_id=run.actor_id, actor_kind="human", trace_id=run.trace_id),
                 self.repository.transaction(),
             ):
-                current = turns.conversations.get(
+                conversation = turns.conversations.get(
                     conversation_id, subject=subject, trace_id=run.trace_id
                 )
                 follow = turns.send(
                     conversation_id,
                     MessageRequest(
-                        expected_conversation_revision=current.revision,
-                        idempotency_key=f"{key}:follow-up",
-                        text=case.follow_up,
+                        expected_conversation_revision=conversation.revision,
+                        idempotency_key=f"{key}:follow-up:{len(sent) + 1}",
+                        text=text,
                     ),
                     subject=subject,
                     trace_id=run.trace_id,
                 )
             self.sessions.run(follow.id)
+            sent.append(message)
+            self._record_follow_up(run, index, conversation_id, len(sent), follow.id, kind, text)
             second, second_selected, second_call = self._session_outcome(follow.id)
-            if not second_selected:
-                second = "clarification_required"
-            result |= {
-                "verdict": follow_up_verdict(
-                    case.expected_publication_id,
-                    second,  # type: ignore[arg-type]
-                    second_selected,
-                ),
-                "follow_up_turn_id": follow.id,
-                "follow_up_outcome": second,
-                "follow_up_selected_publication_ids": second_selected,
-                **({"follow_up_tool_call_id": second_call} if second_call else {}),
-            }
-            if not second_selected:
-                result["outcome"] = "clarification_required"
+            last = (follow.id, second, second_selected, second_call)
+            current, current_text = follow.id, text
+            if second_selected:
+                break
+        if last is None:
+            return result
+        last_turn, second, second_selected, second_call = last
+        if not second_selected:
+            second = "clarification_required"
+        result |= {
+            "verdict": follow_up_verdict(expected_id, second, second_selected),  # type: ignore[arg-type]
+            "follow_up_turn_id": last_turn,
+            "follow_up_outcome": second,
+            "follow_up_selected_publication_ids": second_selected,
+            **({"follow_up_tool_call_id": second_call} if second_call else {}),
+        }
+        if not second_selected:
+            result["outcome"] = "clarification_required"
         return result
+
+    def _responder_tools(
+        self, run: AgentRoutingEvaluationRun, conversation_id: UUID, text: str, subject: Subject
+    ) -> list[ResponderTool]:
+        """The capabilities of this conversation with the exact target labels offered to it."""
+        assert self.sessions is not None
+        context = self.sessions.routing._context_under_shared_latch(  # noqa: SLF001
+            conversation_id, text, subject, run.trace_id, cached=True
+        )
+        runtime = context.layers[3].items
+        tools = []
+        for item in context.layers[2].items:
+            publication = item.reference.publication_id
+            labels = tuple(label for _id, label in target_options(runtime, publication))
+            tools.append(ResponderTool(publication, labels))
+        return tools
+
+    def _record_follow_up(
+        self,
+        run: AgentRoutingEvaluationRun,
+        index: int,
+        conversation_id: UUID,
+        number: int,
+        turn_id: UUID,
+        kind: FollowUpKind,
+        text: str,
+    ) -> None:
+        body: dict[str, object] = {
+            "id": uuid4(),
+            "run_id": run.id,
+            "case_index": index,
+            "conversation_id": conversation_id,
+            "round": number,
+            "turn_id": turn_id,
+            "kind": kind,
+            "text": text,
+            "created_at": datetime.now(UTC),
+            "integrity_hash": "0" * 64,
+        }
+        item = AgentRoutingEvaluationFollowUp.model_validate(body)
+        item = item.model_copy(
+            update={"integrity_hash": snapshot_hash(item.model_dump(mode="json"))}
+        )
+        with (
+            event_context(actor_id=run.actor_id, actor_kind="human", trace_id=run.trace_id),
+            self.repository.transaction(),
+        ):
+            self.repository.add_follow_up(item)
 
     def _routing(self, run: AgentRoutingEvaluationRun) -> ConversationRouting:
         model = self.evaluations.model_policies.resolve(

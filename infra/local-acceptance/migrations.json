@@ -353,6 +353,10 @@
     {
       "path": "migrations/platform/0092_agent_session_message_length.up.sql",
       "sha256": "b014c09930310fb95ffff1cb87e996892f4a303f7243681dfdbe944e19c23081"
+    },
+    {
+      "path": "migrations/platform/0093_agent_routing_follow_ups.up.sql",
+      "sha256": "d6ff0e594289fb6f0ca0caff053fdac199211cf0951f9650d7d007b10d6220f8"
     }
   ]
 }

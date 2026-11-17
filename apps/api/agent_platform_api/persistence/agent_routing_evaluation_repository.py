@@ -9,6 +9,7 @@ from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.routing_evaluation_domain import (
     AgentRoutingEvaluationChatTurn,
     AgentRoutingEvaluationEvent,
+    AgentRoutingEvaluationFollowUp,
     AgentRoutingEvaluationOverride,
     AgentRoutingEvaluationResult,
     AgentRoutingEvaluationRun,
@@ -342,6 +343,56 @@ class PostgresAgentRoutingEvaluationRepository:
                 override.trace_id,
                 override.created_at,
             )
+
+    def add_follow_up(self, item: AgentRoutingEvaluationFollowUp) -> None:
+        item = AgentRoutingEvaluationFollowUp.model_validate(item.model_dump(mode="json"))
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_agent.routing_evaluation_follow_ups "
+                "(id,run_id,case_index,conversation_id,round,turn_id,kind,text,created_at,"
+                "integrity_hash) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    item.id,
+                    item.run_id,
+                    item.case_index,
+                    item.conversation_id,
+                    item.round,
+                    item.turn_id,
+                    item.kind,
+                    item.text,
+                    item.created_at,
+                    item.integrity_hash,
+                ),
+            )
+
+    def follow_ups(self, run_id: UUID) -> tuple[AgentRoutingEvaluationFollowUp, ...]:
+        with platform_connection(self._dsn) as connection:
+            exists = connection.execute(
+                "SELECT to_regclass('platform_agent.routing_evaluation_follow_ups')"
+            ).fetchone()
+            if not exists or exists[0] is None:
+                return ()
+            rows = connection.execute(
+                "SELECT id,run_id,case_index,conversation_id,round,turn_id,kind,text,created_at,"
+                "integrity_hash FROM platform_agent.routing_evaluation_follow_ups "
+                "WHERE run_id=%s ORDER BY case_index,round",
+                (run_id,),
+            ).fetchall()
+        return tuple(
+            AgentRoutingEvaluationFollowUp(
+                id=row[0],
+                run_id=row[1],
+                case_index=row[2],
+                conversation_id=row[3],
+                round=row[4],
+                turn_id=row[5],
+                kind=row[6],
+                text=row[7],
+                created_at=row[8],
+                integrity_hash=row[9],
+            )
+            for row in rows
+        )
 
     def chat_turns(
         self, run_id: UUID, case_index: int

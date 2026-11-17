@@ -43,6 +43,9 @@ from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.persistence.agent_availability_migrations import (
     AgentAvailabilityMigrationRunner,
 )
+from agent_platform_api.persistence.agent_routing_follow_up_migrations import (
+    AgentRoutingFollowUpMigrationRunner,
+)
 from agent_platform_api.persistence.agent_session_message_length_migrations import (
     AgentSessionMessageLengthMigrationRunner,
 )
@@ -629,3 +632,38 @@ def test_migration_0092_widens_the_session_text_limit_and_migrates_down_and_up(
     assert "65536" in rows(session_evidence_database, definition)[0][0]
     with psycopg.connect(session_evidence_database) as connection:
         connection.execute(DOWN92)
+
+
+def test_migration_0093_guards_follow_up_rounds_and_migrates_down_and_up(
+    session_evidence_database: str,
+) -> None:
+    runner = AgentRoutingFollowUpMigrationRunner(session_evidence_database)
+    assert not runner.is_applied()
+    runner.up()
+    assert runner.is_applied()
+    triggers = {
+        row[0]
+        for row in rows(
+            session_evidence_database,
+            "SELECT tgname FROM pg_trigger WHERE tgrelid="
+            "'platform_agent.routing_evaluation_follow_ups'::regclass AND NOT tgisinternal",
+        )
+    }
+    assert triggers == {
+        "routing_evaluation_follow_up_source",
+        "routing_evaluation_follow_up_change",
+        "routing_evaluation_follow_up_truncate",
+    }
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with psycopg.connect(session_evidence_database) as connection:
+            connection.execute(
+                "INSERT INTO platform_agent.routing_evaluation_follow_ups "
+                "(id,run_id,case_index,conversation_id,round,turn_id,kind,text,created_at,"
+                "integrity_hash) VALUES (%s,%s,0,%s,1,%s,'supplement','x',now(),%s)",
+                (uuid4(), uuid4(), uuid4(), uuid4(), "a" * 64),
+            )
+    runner.down()
+    assert not runner.is_applied()
+    runner.up()
+    assert runner.is_applied()
+    runner.down()

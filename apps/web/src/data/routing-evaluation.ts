@@ -25,8 +25,14 @@ export interface EvaluationSummary {
   total: number; passed: number; failed: number; error: number; pending: number; passedAfterFollowUp?: number; manualPassed?: number;
   byCapability: { publicationId: string; total: number; passed: number }[]; negatives: { total: number; passed: number };
 }
-export interface EvaluationRun { id: string; configurationId: string; channel: 'web' | 'h5'; cases: EvaluationCase[]; createdAt: string }
-export interface EvaluationReadback { run: EvaluationRun; results: EvaluationResult[]; summary: EvaluationSummary; state: EvaluationState }
+export interface FollowUpRound { caseIndex: number; round: number; kind: 'candidate_choice' | 'supplement'; text: string }
+export interface RepairRollbackChange { kind: 'capability_added' | 'capability_removed' | 'business_version_changed'; publicationId: string | null; businessVersionId: string | null }
+export interface RepairRollbackResult {
+  agentVersionId: string; agentRevision: number; configurationId: string; configurationRevision: number; reused: boolean;
+  cases: EvaluationCase[]; restoredCaseIndexes: number[]; leftUnreverted: RepairRollbackChange[];
+}
+export interface EvaluationRun { id: string; configurationId: string; agentVersionId?: string; channel: 'web' | 'h5'; cases: EvaluationCase[]; createdAt: string }
+export interface EvaluationReadback { run: EvaluationRun; results: EvaluationResult[]; summary: EvaluationSummary; state: EvaluationState; followUps?: FollowUpRound[] }
 export interface EvaluationListItem { run: EvaluationRun; summary: EvaluationSummary; state: EvaluationState }
 
 const invalid = () => new DataError('validation', '路由测试返回的数据无效');
@@ -46,6 +52,7 @@ export function decodeRun(value: unknown): EvaluationRun {
   if (!Array.isArray(row.cases) || !row.cases.length || row.cases.length > MAX_EVALUATION_CASES || (row.channel !== 'web' && row.channel !== 'h5') || typeof row.created_at !== 'string') throw invalid();
   return {
     id: platformId(row.id), configurationId: platformId(row.configuration_id), channel: row.channel, createdAt: row.created_at,
+    ...(typeof row.agent_version_id === 'string' ? { agentVersionId: platformId(row.agent_version_id) } : {}),
     cases: row.cases.map(item => {
       const entry = object(item);
       if (typeof entry.utterance !== 'string' || !entry.utterance.trim()) throw invalid();
@@ -127,7 +134,27 @@ export class RoutingEvaluationClient {
     if (new Set(results.map(item => item.caseIndex)).size !== results.length) throw invalid();
     const summary = decodeSummary(row.summary, run);
     if (summary.pending !== run.cases.length - results.length) throw invalid();
-    return { run, results, summary, state: decodeState(row.state) };
+    const followUps = (Array.isArray(row.follow_ups) ? row.follow_ups : []).map(item => {
+      const entry = object(item);
+      if (!['candidate_choice', 'supplement'].includes(String(entry.kind)) || typeof entry.text !== 'string') throw invalid();
+      return { caseIndex: count(entry.case_index), round: count(entry.round), kind: entry.kind as FollowUpRound['kind'], text: entry.text };
+    });
+    return { run, results, summary, state: decodeState(row.state), followUps };
+  }
+  async rollbackRepair(runId: string, baseAgentVersionId: string, key: string): Promise<RepairRollbackResult> {
+    if (!/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw invalid();
+    const row = object(await this.transport.request('/routing-evaluations/' + platformId(runId) + '/repair-rollback', 'POST', { base_agent_version_id: platformId(baseAgentVersionId), idempotency_key: key }));
+    if (!Array.isArray(row.cases) || !Array.isArray(row.restored_case_indexes) || !Array.isArray(row.left_unreverted)) throw invalid();
+    const cases = row.cases.map(item => {
+      const entry = object(item);
+      if (typeof entry.utterance !== 'string') throw invalid();
+      return { utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id), ...(typeof entry.follow_up === 'string' ? { followUp: entry.follow_up } : {}) } as EvaluationCase;
+    });
+    return {
+      agentVersionId: platformId(row.agent_version_id), agentRevision: count(row.agent_revision), configurationId: platformId(row.configuration_id), configurationRevision: count(row.configuration_revision), reused: row.reused === true,
+      cases, restoredCaseIndexes: row.restored_case_indexes.map(count),
+      leftUnreverted: row.left_unreverted.map(item => { const entry = object(item); return { kind: entry.kind as RepairRollbackChange['kind'], publicationId: typeof entry.publication_id === 'string' ? entry.publication_id : null, businessVersionId: typeof entry.business_version_id === 'string' ? entry.business_version_id : null }; }),
+    };
   }
   async conversation(id: string, caseIndex: number, options?: PollOptions): Promise<CaseConversationItem[]> {
     const path = '/routing-evaluations/' + platformId(id) + '/cases/' + count(caseIndex) + '/conversation';

@@ -123,3 +123,25 @@ it('reads a case conversation and posts a message and an override with exact pat
   await expect(client.override(u(50), 2, 'pass', '   ', 'k3')).rejects.toThrow();
   await expect(client.postMessage(u(50), 2, '', 'k4')).rejects.toThrow();
 });
+
+it('decodes follow-up rounds of a readback and posts the repair rollback with the base version', async () => {
+  const calls: { path: string; method?: string; body?: unknown }[] = [];
+  const client = new RoutingEvaluationClient({
+    request: async (path, method, body) => {
+      calls.push({ path, method, body });
+      if (path.endsWith('/repair-rollback')) {
+        return { agent_version_id: u(70), agent_revision: 6, configuration_id: u(71), configuration_revision: 1, reused: false, cases: [{ utterance: '原话', expected_publication_id: u(10) }], restored_case_indexes: [0], left_unreverted: [{ kind: 'capability_added', publication_id: u(12), business_version_id: null }] };
+      }
+      return { run: { ...run(), agent_version_id: u(3) }, results: [], summary: summary(), state: 'running', follow_ups: [{ case_index: 0, round: 1, kind: 'candidate_choice', text: '就「X」那一条' }] };
+    },
+  });
+  const read = await client.read(u(50));
+  expect(read.followUps).toEqual([{ caseIndex: 0, round: 1, kind: 'candidate_choice', text: '就「X」那一条' }]);
+  expect(read.run.agentVersionId).toBe(u(3));
+  const result = await client.rollbackRepair(u(50), u(3), 'repair-rollback:k');
+  expect(calls.at(-1)).toEqual({ path: '/routing-evaluations/' + u(50) + '/repair-rollback', method: 'POST', body: { base_agent_version_id: u(3), idempotency_key: 'repair-rollback:k' } });
+  expect(result.cases[0].utterance).toBe('原话');
+  expect(result.restoredCaseIndexes).toEqual([0]);
+  expect(result.leftUnreverted[0]).toEqual({ kind: 'capability_added', publicationId: u(12), businessVersionId: null });
+  await expect(client.rollbackRepair(u(50), u(3), 'bad key!')).rejects.toBeInstanceOf(DataError);
+});

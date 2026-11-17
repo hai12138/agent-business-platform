@@ -321,6 +321,17 @@ class PostgresAgentSessionRepository:
             ).fetchone()
         return None if row is None else row[0]
 
+    def turn_reply_text(self, turn_id: UUID) -> str:
+        """The agent's visible reply text of one session turn, in order."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT m.text FROM platform_conversation.session_messages m "
+                "JOIN platform_conversation.session_runs r ON r.id=m.run_id "
+                "WHERE r.turn_id=%s ORDER BY m.seq",
+                (turn_id,),
+            ).fetchall()
+        return "\n".join(str(row[0]) for row in rows)
+
     def turn_evidence(self, turn_id: UUID) -> dict[str, Any] | None:
         """Ending status and ordered tool calls (with result and invocation) of one session turn."""
         with platform_connection(self._dsn) as connection:
