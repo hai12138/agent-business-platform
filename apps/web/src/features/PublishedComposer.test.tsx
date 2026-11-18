@@ -61,7 +61,7 @@ describe('published page send flow', () => {
 describe('streaming preview wiring', () => {
   it('starts the preview after a successful send, falls back silently, reads the session view once at turn_end and loads only the first task page automatically', () => {
     expect(page).toContain('startPreview(id, turn.id)');
-    expect(page).toContain('void runtime.sessionView(id, turnId).then(view => setFinalView({ turnId, view }))');
+    expect(page).toContain('runtime.sessionView(id, turnId)');
     expect(page).toContain('window.setTimeout(() => setListReload(value => value + 1), 2000)');
     expect(page).toContain('加载更多待办');
     expect(page).toContain('if (!taskCursor || runningRef.current) return;');
@@ -74,5 +74,35 @@ describe('a second page opening a conversation', () => {
     expect(page).toContain("export const OTHER_PAGE_OPENING_TEXT = '另一个页面正在新建对话，请稍候再发送'");
     expect(page).toContain("reason instanceof DataError && reason.code === 'conflict' ? new Error(OTHER_PAGE_OPENING_TEXT)");
     expect(page).toContain('setOptimistic(undefined); setText(message);');
+  });
+});
+
+describe('no refresh or jump on send and turn end', () => {
+  it('reloads incrementally: views and messages are cleared only when switching to a different existing conversation', () => {
+    expect(page).toContain('if (loadedFor.current && loadedFor.current !== conversationId) { setMessages(undefined); setViews({}); }');
+    expect(page.match(/setMessages\(undefined\)/g)).toHaveLength(1);
+    expect(page).toContain('key={message.id}');
+  });
+  it('keeps one Transcript mounted across the new-conversation URL change and renders the optimistic turn in the same markup', () => {
+    expect(page).toContain('<Transcript runtime={runtime} conversationId={conversationId}');
+    expect(page).not.toContain('conversationId ? <Transcript');
+    expect(page).toContain('key="optimistic" className="published-turn"');
+  });
+  it('keeps the preview mounted until the final view is ready and swaps both in one update', () => {
+    expect(page).toContain('Promise.all([runtime.sessionView(id, turnId), settle])');
+    expect(page).toContain("setFinalView({ turnId, view }); setPreview({ text: '', thinking: false, ended: false });");
+  });
+  it('sticks to the bottom only when near it, offers a way back and always scrolls on send', () => {
+    expect(page).toContain('const NEAR_BOTTOM_PX = 80');
+    expect(page).toContain('new ResizeObserver(() => { if (pinnedRef.current) element.scrollTop = element.scrollHeight; })');
+    expect(page).toContain('↓ 回到底部');
+    expect(page).toContain('pinnedRef.current = true; setPinned(true);');
+  });
+});
+
+describe('the new turn never shows an empty or skeleton state', () => {
+  it('shows the thinking dots for the turn sent from this page until text arrives, and no skeleton for the latest turn', () => {
+    expect(page).toContain("message.turnId === activeTurnId && !view?.reply && !view?.session?.items.some(item => item.kind === 'text')");
+    expect(page).toContain('view || isLast ? null : <Skeleton />');
   });
 });

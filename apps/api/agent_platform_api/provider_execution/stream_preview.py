@@ -9,7 +9,7 @@ from uuid import UUID
 
 PREVIEW_CHANNEL = "agent_turn_stream"
 MAX_PAYLOAD_BYTES = 7000
-FLUSH_SECONDS = 0.15
+FLUSH_SECONDS = 0.06
 FLUSH_CHARS = 1500
 CURRENT_TURN: ContextVar[UUID | None] = ContextVar("agent_turn_stream_turn", default=None)
 

@@ -318,3 +318,10 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .published-mobile .published-item { align-items: flex-start; justify-content: center; }
 .published-mobile .published-item span { text-align: left; }
 .published-column-narrow { width: 100%; max-width: 820px; padding: 0 16px; box-sizing: border-box; }
+.published-scroll-content { min-height: 100%; }
+.published-column { overflow-anchor: none; }
+.published-to-bottom { position: sticky; bottom: 8px; display: block; margin: 0 0 0 auto; padding: 4px 12px; border-radius: 14px; border: 1px solid #d7dde6; background: #fff; box-shadow: 0 2px 8px rgba(15,23,42,.12); cursor: pointer; font-size: 12px; }
+.stream-tail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.stream-caret::after { content: ''; display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: text-bottom; background: currentColor; opacity: .55; animation: stream-blink 1s steps(2, start) infinite; }
+@keyframes stream-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .stream-caret::after { animation: none; } }
