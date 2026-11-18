@@ -338,15 +338,26 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .published-item-delete:disabled { cursor: not-allowed; }
 .published-mobile .published-item-delete { opacity: 1; width: 44px; height: 44px; top: 0; right: 0; }
 .published-mobile .published-item-row .published-item { padding-right: 48px; }
-/* Thin scrollbars, scoped to the published page. */
-.published-root .published-list-scroll, .published-root .published-sidebar, .published-root .published-sheet, .published-root .published-column, .published-root .pc-box textarea {
-  scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.published-root .published-list-scroll:hover, .published-root .published-sidebar:hover, .published-root .published-sheet:hover, .published-root .published-column:hover, .published-root .pc-box textarea:hover {
-  scrollbar-color: rgba(100, 116, 139, 0.45) transparent; }
+/* Thin scrollbars, scoped to the published page. Standard scrollbar-width/color would make Chromium ignore ::-webkit-scrollbar, so they only apply where it is unsupported. */
 .published-root ::-webkit-scrollbar { width: 6px; height: 6px; }
 .published-root ::-webkit-scrollbar-track { background: transparent; }
-.published-root ::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
-.published-root *:hover::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); }
+.published-root ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 3px; }
 .published-root ::-webkit-scrollbar-thumb:hover { background: rgba(71, 85, 105, 0.6); }
 .published-root ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@supports not selector(::-webkit-scrollbar) { .published-root * { scrollbar-width: thin; scrollbar-color: rgba(100, 116, 139, 0.45) transparent; } }
+.published-main { position: relative; }
+.published-scroller { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
+.published-column.published-column-flow { flex: none; overflow: visible; }
+.turn-nav { position: absolute; right: 20px; top: 50%; transform: translateY(-50%); z-index: 5; display: flex; justify-content: flex-end; }
+.turn-nav-dashes { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 8px 4px; max-height: 60vh; overflow: hidden; }
+.turn-nav-dashes span { display: block; width: 14px; height: 3px; border-radius: 2px; background: #c3cad5; }
+.turn-nav-dashes span.on { width: 20px; background: #0066cc; }
+.turn-nav-card { display: none; position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 240px; max-height: 60vh; padding: 8px; background: #fff; border: 1px solid #e5e9f0; border-radius: 10px; box-shadow: 0 6px 24px rgba(15, 23, 42, 0.14); flex-direction: column; gap: 2px; }
+.turn-nav-card.scroll { overflow-y: auto; }
+.turn-nav:hover .turn-nav-card, .turn-nav:focus-within .turn-nav-card { display: flex; }
+.turn-nav-card button { text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: 6px; font: inherit; font-size: 13px; color: #4b5563; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn-nav-card button:hover { background: #eef2f7; }
+.turn-nav-card button.on { color: #0066cc; font-weight: 600; }
+.turn-nav-card button:focus-visible { outline: 3px solid #0066cc55; }
+@media (max-width: 1279px) { .turn-nav { display: none; } }
 .published-root .published-item > span { display: block; min-height: 1.4em; line-height: 1.4em; }

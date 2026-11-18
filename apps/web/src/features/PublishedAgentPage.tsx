@@ -20,6 +20,7 @@ import { Link, navigate, useLocation } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
 import { applyEvent, readTurnStream, ticketIssuer } from '../data/turn-stream';
 import { readSidebarState, sidebarKey, writeSidebarState, type SidebarState } from './sidebar-state';
+import { currentTurnId, navigatorVisible, NAVIGATOR_SCROLL_AFTER, truncateTurn, type NavigatorTurn } from './turn-navigator';
 import { prefersReducedMotion, splitPartial, useRevealedText } from './stream-reveal';
 import { PublishedComposer, ThinkingDots } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
@@ -106,6 +107,35 @@ export function SelectionView({ agents, channel, mobile, userName }: { agents: M
 }
 const Selection = SelectionView;
 
+function TurnNavigator({ turns, scrollRef }: { turns: NavigatorTurn[]; scrollRef: { current: HTMLDivElement | null } }) {
+  const [current, setCurrent] = useState<string>();
+  const ids = turns.map(turn => turn.id).join(',');
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const compute = () => {
+      const base = scroller.getBoundingClientRect().top;
+      const tops = [...scroller.querySelectorAll<HTMLElement>('[data-turn-id]')].map(element => ({ id: element.dataset.turnId as string, top: element.getBoundingClientRect().top - base + scroller.scrollTop }));
+      setCurrent(currentTurnId(tops, scroller.scrollTop));
+    };
+    compute();
+    scroller.addEventListener('scroll', compute, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(compute);
+    observer?.observe(scroller);
+    return () => { scroller.removeEventListener('scroll', compute); observer?.disconnect(); };
+  }, [ids]);
+  const jump = (id: string) => {
+    const bubble = scrollRef.current?.querySelector<HTMLElement>('[data-turn-id="' + id + '"] .published-user-message');
+    bubble?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  };
+  return <nav className="turn-nav" aria-label="对话导航">
+    <div className="turn-nav-dashes" aria-hidden="true">{turns.map(turn => <span key={turn.id} className={turn.id === current ? 'on' : ''} />)}</div>
+    <div className={'turn-nav-card' + (turns.length > NAVIGATOR_SCROLL_AFTER ? ' scroll' : '')}>
+      {turns.map(turn => <button key={turn.id} type="button" title={turn.text} aria-current={turn.id === current ? 'true' : undefined} className={turn.id === current ? 'on' : ''} onClick={() => jump(turn.id)}>{truncateTurn(turn.text)}</button>)}
+    </div>
+  </nav>;
+}
+
 function SectionHeader({ id, label, count, open, onToggle }: { id: string; label: string; count?: number | string; open: boolean; onToggle: () => void }) {
   return <h3><button type="button" className="published-section-toggle" aria-expanded={open} aria-controls={id} onClick={onToggle}>
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={open ? 'chev open' : 'chev'}><path d="m9 6 6 6-6 6" /></svg>
@@ -135,6 +165,10 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const [sidebar, setSidebar] = useState(() => readSidebarState(localStorage, sidebarStorageKey));
   const toggleSection = (name: keyof SidebarState) => setSidebar(current => { const next = { ...current, [name]: !current[name] }; writeSidebarState(localStorage, sidebarStorageKey, next); return next; });
   const [deleting, setDeleting] = useState<RuntimeConversation>();
+  const [turns, setTurns] = useState<NavigatorTurn[]>([]);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => { const resize = () => setViewportWidth(window.innerWidth); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }, []);
+  const navigatorShown = navigatorVisible(turns.length, viewportWidth, mobile);
   const [deleteBusy, setDeleteBusy] = useState(false), [deleteError, setDeleteError] = useState('');
   const [listReload, setListReload] = useState(0);
   const runningRef = useRef(false);
@@ -411,13 +445,13 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
       {deleteError && <Alert tone="red">{deleteError}</Alert>}
     </Modal>
     {hero ? <div className="published-hero"><div className="published-column-narrow">{notices}<div className="published-empty"><h1>{agent.name}</h1><p>{agent.description || '输入消息开始新的对话。'}</p></div></div>{composer}</div>
-      : <><div className="published-column" ref={scrollRef} onScroll={onScroll}><div className="published-scroll-content" ref={contentRef}>
+      : <><div className="published-scroller" ref={scrollRef} onScroll={onScroll}><div className="published-column published-column-flow"><div className="published-scroll-content" ref={contentRef}>
         {notices}
         {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setTaskReload(value => value + 1)} />
-          : <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} preview={preview} finalView={finalView} streaming={streamLive} activeTurnId={activeTurn} onLatest={setLatest} onCancel={() => void cancel()}
+          : <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} preview={preview} finalView={finalView} streaming={streamLive} activeTurnId={activeTurn} onTurns={setTurns} onLatest={setLatest} onCancel={() => void cancel()}
               onLoaded={count => { loadedCount.current = count; if (count > baseline.current) setOptimistic(undefined); }} />
         }
-      </div>{!pinned && !task && <button type="button" className="published-to-bottom" onClick={() => toBottom(true)}>↓ 回到底部</button>}</div>{!task && composer}</>}
+      </div>{!pinned && !task && <button type="button" className="published-to-bottom" onClick={() => toBottom(true)}>↓ 回到底部</button>}</div></div>{!task && composer}{!task && navigatorShown && <TurnNavigator turns={turns} scrollRef={scrollRef} />}</>}
   </Frame>;
 }
 
@@ -447,7 +481,7 @@ function StreamingText({ text, ended }: { text: string; ended: boolean }) {
   </div>;
 }
 
-function Transcript({ runtime, conversationId, subjectId, reload, optimistic, preview, finalView, streaming, activeTurnId, onLatest, onCancel, onLoaded }: { activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (count: number) => void }) {
+function Transcript({ runtime, conversationId, subjectId, reload, optimistic, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onLoaded }: { onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (count: number) => void }) {
   const [messages, setMessages] = useState<RetainedMessage[]>();
   const [views, setViews] = useState<Record<string, TurnView>>({});
   const [count, setCount] = useState(PAGE_TURNS), [error, setError] = useState('');
@@ -463,6 +497,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, pr
   }, [runtime, conversationId, subjectId, reload]);
   const shown = messages?.slice(-count) ?? [];
   const lastId = messages?.at(-1)?.turnId;
+  useEffect(() => { onTurns((messages ?? []).map(item => ({ id: item.turnId, text: item.text }))); }, [messages]);
   const load = useCallback(async (message: RetainedMessage) => {
     const session = await runtime.sessionView(conversationId, message.turnId).catch(() => undefined);
     let reply: string | undefined;
@@ -505,7 +540,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, pr
     {shown.map(message => {
       const view = finalView?.turnId === message.turnId ? { message, session: finalView.view.isSession ? finalView.view : undefined } as TurnView : views[message.turnId];
       const isLast = message.turnId === lastId;
-      return <article key={message.id} className="published-turn">
+      return <article key={message.id} className="published-turn" data-turn-id={message.turnId}>
         <div className="published-user-message">{message.text}</div>
         {view?.session ? <SessionTurnCards plain view={view.session} runtime={runtime} busy={false} canCancel={isLast} onCancel={onCancel} onConfirmed={() => undefined} />
           : view?.reply ? <div className="published-agent-message"><Markdown text={view.reply} /></div> : view || isLast ? null : <Skeleton />}

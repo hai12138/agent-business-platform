@@ -141,3 +141,12 @@ describe('task list loading', () => {
     expect(page).toContain('turn created after 1.63 s instead of');
   });
 });
+
+describe('main-area scroller and turn navigator wiring', () => {
+  it('scrolls the whole main area, keeps the 820px column inside it and renders the navigator in the gutter', () => {
+    expect(page).toContain('<div className="published-scroller" ref={scrollRef} onScroll={onScroll}><div className="published-column published-column-flow">');
+    expect(page).toContain('aria-label="对话导航"');
+    expect(page).toContain('data-turn-id={message.turnId}');
+    expect(page).toContain('navigatorVisible(turns.length, viewportWidth, mobile)');
+  });
+});
