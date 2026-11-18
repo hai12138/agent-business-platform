@@ -14,11 +14,11 @@ import { platform } from '../data/service';
 import type { RuntimeTask, TaskInteraction } from '../data/workflow-runtime-contract';
 import { beginLogoutRedirect } from '../data/oidc';
 import { accountName } from '../data/account-labels';
-import { Alert, Badge, Button, Empty, Skeleton, Textarea } from '../ui/components';
+import { Alert, Badge, Button, Empty, Skeleton } from '../ui/components';
 import { Markdown } from '../ui/markdown';
 import { Link, navigate, useLocation } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
-import { ConversationAttachments } from './ConversationAttachments';
+import { PublishedComposer, ThinkingDots } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
 import { SessionTurnCards } from './SessionTurnCards';
@@ -113,7 +113,8 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const [views, setViews] = useState<Record<string, TaskInteraction>>({});
   const [showEnded, setShowEnded] = useState(false);
   const [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [attach, setAttach] = useState(false);
+  const [optimistic, setOptimistic] = useState<string>();
+  const loadedCount = useRef(0), baseline = useRef(0);
   const [pendingOpening, setPendingOpening] = useState<PendingOpening>();
   const [latest, setLatest] = useState<Latest>(), [reload, setReload] = useState(0);
   const [owned, setOwned] = useState<Record<string, boolean>>({});
@@ -178,14 +179,15 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   async function createConversation(title: string) {
     if (pendingOpening) throw new Error('有一个会话结果待核实，请先点击“核实原会话”');
     const pending: PendingOpening = { owner: subjectId, agent: agent.agentId, channel, key: keyFor('open') };
-    journal.begin(pending); setPendingOpening(pending);
+    journal.begin(pending);
     try {
       const created = await runtime.openReleased({ agentId: agent.agentId, configurationId: agent.configurationId, channel, title: title.trim().slice(0, 200) || '新对话', idempotencyKey: pending.key });
-      journal.verify(pending, created); journal.clear(pending); setPendingOpening(undefined);
+      journal.verify(pending, created); journal.clear(pending);
       if (created.agentId !== agent.agentId) throw new Error(FOREIGN_CONVERSATION_TEXT);
       return created;
     } catch (reason) {
-      if (!agentWriteUncertain(reason)) { try { journal.clear(pending); setPendingOpening(undefined); } catch { /* the record stays and blocks a second open */ } }
+      if (agentWriteUncertain(reason)) setPendingOpening(pending);
+      else { try { journal.clear(pending); } catch { /* the record stays and blocks a second open */ } }
       throw reason;
     }
   }
@@ -203,19 +205,28 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     const current = await runtime.get(id);
     await runtime.send(id, { expectedRevision: current.revision, idempotencyKey: keyFor('message'), text: message });
   }
-  async function send(message = text) {
-    if (!message.trim() || busy || running) return;
-    setBusy(true); setError('');
+  async function ensureConversation() {
+    if (conversationId) return conversationId;
+    const created = await createConversation('新对话');
+    navigate(agentPageHref(agent.agentId, channel, { conversation: created.id }));
+    return created.id;
+  }
+  async function send() {
+    const message = text.trim();
+    if (!message || busy || running) return;
+    baseline.current = loadedCount.current;
+    setBusy(true); setError(''); setOptimistic(message); setText('');
     try {
       let id = conversationId;
       if (!id) id = (await createConversation(message)).id;
-      await sendTo(id, message.trim());
+      await sendTo(id, message);
       if (!live.current) return;
-      setText(''); setReload(value => value + 1);
+      setReload(value => value + 1);
       if (!conversationId) navigate(agentPageHref(agent.agentId, channel, { conversation: id }));
       else setLatest(undefined);
-    } catch (reason) { if (live.current) setError(conversationId ? sendError(reason) : messageOf(reason)); }
-    finally { if (live.current) setBusy(false); }
+    } catch (reason) {
+      if (live.current) { setOptimistic(undefined); setText(message); setError(conversationId ? sendError(reason) : messageOf(reason)); }
+    } finally { if (live.current) setBusy(false); }
   }
   async function handleInChat(item: RuntimeTask) {
     if (busy) return;
@@ -252,25 +263,22 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     <SideFoot userName={userName} />
   </>;
 
+  const hero = !task && !conversationId && !optimistic;
+  const composer = <PublishedComposer text={text} onText={setText} onSend={() => void send()} running={running} onStop={() => void cancel()} disabled={busy || foreign} canSend={!!text.trim() && !busy && !running && !foreign}
+    conversationId={conversationId} subjectId={subjectId} ensureConversation={ensureConversation} hero={hero} error={error} />;
+  const notices = <>
+    {foreign && <Alert tone="amber">{FOREIGN_CONVERSATION_TEXT}</Alert>}
+    {pendingOpening && <Alert tone="amber">会话结果待核实。<Button variant="secondary" disabled={busy} onClick={() => void recoverOpening()}>核实原会话</Button></Alert>}
+  </>;
   return <Frame mobile={mobile} title={agent.name} side={side}>
-    <div className="published-column">
-      {foreign && <Alert tone="amber">{FOREIGN_CONVERSATION_TEXT}</Alert>}
-      {pendingOpening && <Alert tone="amber">会话结果待核实。<Button variant="secondary" disabled={busy} onClick={() => void recoverOpening()}>核实原会话</Button></Alert>}
-      {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setReload(value => value + 1)} />
-        : conversationId ? <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} onLatest={setLatest} onCancel={() => void cancel()} />
-        : <div className="published-empty"><h1>{agent.name}</h1><p>{agent.description || '输入消息开始新的对话。'}</p></div>}
-    </div>
-    {!task && <form className="published-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
-      {error && <Alert tone="red">{error}</Alert>}
-      {attach && conversationId && subjectId && <ConversationAttachments conversation={conversationId} actor={subjectId} />}
-      <div className="published-composer-row">
-        {conversationId && <Button type="button" variant="ghost" aria-label="附件" title="会话附件" onClick={() => setAttach(value => !value)}>📎</Button>}
-        <Textarea aria-label="消息" value={text} maxLength={4000} placeholder="输入消息，回车发送，Shift+Enter 换行" disabled={busy || running || foreign} onChange={event => setText(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-        {running && <Button type="button" variant="secondary" onClick={() => void cancel()}>取消本轮</Button>}
-        <Button type="submit" variant={text.trim() ? 'primary' : 'secondary'} disabled={!text.trim() || busy || running || foreign}>发送</Button>
-      </div>
-    </form>}
+    {hero ? <div className="published-hero"><div className="published-column-narrow">{notices}<div className="published-empty"><h1>{agent.name}</h1><p>{agent.description || '输入消息开始新的对话。'}</p></div></div>{composer}</div>
+      : <><div className="published-column">
+        {notices}
+        {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setReload(value => value + 1)} />
+          : conversationId ? <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} onLatest={setLatest} onCancel={() => void cancel()}
+              onLoaded={count => { loadedCount.current = count; if (count > baseline.current) setOptimistic(undefined); }} />
+          : <div className="published-transcript"><article className="published-turn"><div className="published-user-message">{optimistic}</div><ThinkingDots /></article></div>}
+      </div>{!task && composer}</>}
   </Frame>;
 }
 
@@ -290,7 +298,7 @@ function TaskDetail({ task, view, busy, onHandle, onChanged }: { task: RuntimeTa
 
 interface TurnView { message: RetainedMessage; session?: SessionTurnView; reply?: string }
 
-function Transcript({ runtime, conversationId, subjectId, reload, onLatest, onCancel }: { runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; onLatest: (value: Latest | undefined) => void; onCancel: () => void }) {
+function Transcript({ runtime, conversationId, subjectId, reload, optimistic, onLatest, onCancel, onLoaded }: { runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (count: number) => void }) {
   const [messages, setMessages] = useState<RetainedMessage[]>();
   const [views, setViews] = useState<Record<string, TurnView>>({});
   const [count, setCount] = useState(PAGE_TURNS), [error, setError] = useState('');
@@ -298,7 +306,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, onLatest, onCa
     if (!subjectId) return;
     let valid = true;
     setMessages(undefined); setViews({});
-    void runtime.messages(conversationId, subjectId).then(list => { if (valid) setMessages(list); }).catch(reason => { if (valid) setError(messageOf(reason)); });
+    void runtime.messages(conversationId, subjectId).then(list => { if (valid) { setMessages(list); onLoaded(list.length); } }).catch(reason => { if (valid) setError(messageOf(reason)); });
     return () => { valid = false; };
   }, [runtime, conversationId, subjectId, reload]);
   const shown = messages?.slice(-count) ?? [];
@@ -336,7 +344,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, onLatest, onCa
     return () => { valid = false; window.clearTimeout(timer); onLatest(undefined); };
   }, [runtime, conversationId, lastId, messages, load, onLatest]);
   if (error) return <Alert tone="red">{error}</Alert>;
-  if (!messages) return <Skeleton />;
+  if (!messages) return optimistic ? <div className="published-transcript"><article className="published-turn"><div className="published-user-message">{optimistic}</div><ThinkingDots /></article></div> : <Skeleton />;
   return <div className="published-transcript">
     {messages.length > shown.length && <Button variant="ghost" onClick={() => setCount(value => value + PAGE_TURNS)}>加载更早的消息</Button>}
     {shown.map(message => {
@@ -348,6 +356,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, onLatest, onCa
           : view?.reply ? <div className="published-agent-message"><Markdown text={view.reply} /></div> : view ? null : <Skeleton />}
       </article>;
     })}
+    {optimistic && <article className="published-turn"><div className="published-user-message">{optimistic}</div><ThinkingDots /></article>}
   </div>;
 }
 
