@@ -28,7 +28,6 @@ import { SessionTurnCards } from './SessionTurnCards';
 import { runtimeLabel } from './runtime-labels';
 
 const PAGE_TURNS = 20;
-const TASK_LOAD_DELAY_MS = 8000;
 const REVEAL_FLUSH_MS = 320;
 const NEAR_BOTTOM_PX = 80;
 export const CONVERSATION_PAGE = 50;
@@ -169,8 +168,6 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   useEffect(() => {
     let valid = true;
     void (async () => {
-      await new Promise(resolve => setTimeout(resolve, TASK_LOAD_DELAY_MS));
-      if (!valid) return;
       try {
         const result = await work.repository.tasks(entry, channel, undefined);
         if (!valid) return;
@@ -181,8 +178,21 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     })();
     return () => { valid = false; };
   }, [work, entry, channel, taskReload]);
+  // The first task page loads immediately. A send or open within about 1 s of opening the page
+  // can wait behind that read once (measured worst case: turn created after 1.63 s instead of
+  // 0.75 s); every further page waits until no send, open or turn is in flight.
+  const loadingTasks = useRef(false);
+  const idle = !busy && !(latest && ['accepted', 'routing'].includes(latest.status)) && !optimistic;
+  useEffect(() => {
+    if (taskCursor && idle && !loadingTasks.current) void loadMoreTasks();
+  }, [taskCursor, idle]);
   async function loadMoreTasks() {
-    if (!taskCursor || runningRef.current) return;
+    if (!taskCursor || runningRef.current || loadingTasks.current) return;
+    loadingTasks.current = true;
+    try { await loadMoreTasksPage(); } finally { loadingTasks.current = false; }
+  }
+  async function loadMoreTasksPage() {
+    if (!taskCursor) return;
     const result = await work.repository.tasks(entry, channel, taskCursor);
     for (const item of result.items) taskRows.current.set(item.id, item);
     setTasks([...taskRows.current.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));

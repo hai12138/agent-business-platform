@@ -64,7 +64,7 @@ describe('streaming preview wiring', () => {
     expect(page).toContain('runtime.sessionView(id, turnId)');
     expect(page).toContain('window.setTimeout(() => setListReload(value => value + 1), 2000)');
     expect(page).toContain('加载更多待办');
-    expect(page).toContain('if (!taskCursor || runningRef.current) return;');
+    expect(page).toContain('if (!taskCursor || runningRef.current || loadingTasks.current) return;');
     expect(page).toContain('previewAbort.current?.abort()');
   });
 });
@@ -130,5 +130,14 @@ describe('sidebar delete and collapsible sections', () => {
     expect(page).toContain('aria-expanded={open} aria-controls={id}');
     expect(page).toContain("'（' + count + '）'");
     expect(page).toContain('readSidebarState(localStorage, sidebarStorageKey)');
+  });
+});
+
+describe('task list loading', () => {
+  it('loads the first page immediately and further pages only while no send, open or turn is in flight', () => {
+    expect(page).not.toContain('TASK_LOAD_DELAY_MS');
+    expect(page).toContain('if (taskCursor && idle && !loadingTasks.current) void loadMoreTasks();');
+    expect(page).toContain("const idle = !busy && !(latest && ['accepted', 'routing'].includes(latest.status)) && !optimistic;");
+    expect(page).toContain('turn created after 1.63 s instead of');
   });
 });

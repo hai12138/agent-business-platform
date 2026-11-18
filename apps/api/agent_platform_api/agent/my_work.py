@@ -5,8 +5,10 @@ from uuid import UUID
 
 from pydantic import Field
 
+from agent_platform_api.agent.publication import publication_resolution_cache
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.request_scope import request_read_memo
 from agent_platform_api.runtime.queries import RuntimeQueries
 from agent_platform_api.runtime.query_models import InstancePage, TaskPage
 
@@ -57,7 +59,11 @@ class AgentMyWorkService:
     ) -> AgentTaskPage | AgentInstancePage:
         # The same platform transaction/latch covers entry, immutable source resolution and
         # current per-row authorization. No creator/tester identity or permission is borrowed.
-        with self.entry.administration.repository.transaction():
+        with (
+            self.entry.administration.repository.transaction(),
+            request_read_memo(),
+            publication_resolution_cache(),
+        ):
             admitted = self.entry.require_entry(
                 configuration_id, query.channel, subject=subject, trace_id=trace_id
             )

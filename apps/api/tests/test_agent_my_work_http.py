@@ -490,3 +490,21 @@ def test_sparse_pages_keep_underlying_cursor_and_original_fact_identity(
     union = scenario.assembly((scenario.source.version, foreign))
     restored = body(scenario.request(origin, kind, configuration=union.id))["page"]
     assert restored == global_page
+
+
+@pytest.mark.parametrize("kind", ["tasks", "instances"])
+def test_response_is_identical_with_and_without_the_request_memo(
+    work_scenario: WorkScenario,
+    origin: str,
+    kind: Literal["tasks", "instances"],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+
+    from agent_platform_api.agent import my_work
+
+    work_scenario.fact(work_scenario.source.version)
+    memoized = body(work_scenario.request(origin, kind))
+    monkeypatch.setattr(my_work, "request_read_memo", lambda: nullcontext())
+    monkeypatch.setattr(my_work, "publication_resolution_cache", lambda: nullcontext())
+    assert body(work_scenario.request(origin, kind)) == memoized
