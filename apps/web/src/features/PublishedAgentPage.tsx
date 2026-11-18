@@ -14,11 +14,12 @@ import { platform } from '../data/service';
 import type { RuntimeTask, TaskInteraction } from '../data/workflow-runtime-contract';
 import { beginLogoutRedirect } from '../data/oidc';
 import { accountName } from '../data/account-labels';
-import { Alert, Badge, Button, Empty, Skeleton } from '../ui/components';
+import { Alert, Badge, Button, Empty, Modal, Skeleton } from '../ui/components';
 import { Markdown } from '../ui/markdown';
 import { Link, navigate, useLocation } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
 import { applyEvent, readTurnStream, ticketIssuer } from '../data/turn-stream';
+import { readSidebarState, sidebarKey, writeSidebarState, type SidebarState } from './sidebar-state';
 import { prefersReducedMotion, splitPartial, useRevealedText } from './stream-reveal';
 import { PublishedComposer, ThinkingDots } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
@@ -90,7 +91,7 @@ function Frame({ mobile, title, children, side }: { mobile: boolean; title: stri
   const [menu, setMenu] = useState(false);
   return <div className={'published-root' + (mobile ? ' published-mobile' : '')}>
     {mobile && <header className="published-topbar"><strong>{title}</strong><Button variant="ghost" aria-label="菜单" onClick={() => setMenu(value => !value)}>☰</Button></header>}
-    {side && (!mobile || menu) && <aside className={mobile ? 'published-sheet' : 'published-sidebar'} onClick={() => mobile && setMenu(false)}>{side}</aside>}
+    {side && (!mobile || menu) && <aside className={mobile ? 'published-sheet' : 'published-sidebar'} onClick={event => { if (mobile && (event.target as HTMLElement).closest('a')) setMenu(false); }}>{side}</aside>}
     <main className="published-main">{children}</main>
   </div>;
 }
@@ -105,6 +106,12 @@ export function SelectionView({ agents, channel, mobile, userName }: { agents: M
     </div></Frame>;
 }
 const Selection = SelectionView;
+
+function SectionHeader({ id, label, count, open, onToggle }: { id: string; label: string; count?: number | string; open: boolean; onToggle: () => void }) {
+  return <h3><button type="button" className="published-section-toggle" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={open ? 'chev open' : 'chev'}><path d="m9 6 6 6-6 6" /></svg>
+    {label}{count !== undefined ? '（' + count + '）' : ''}</button></h3>;
+}
 
 function SideFoot({ userName }: { userName: string }) {
   return <div className="published-side-foot"><span className="published-user">{userName || '核验中'}</span><Button variant="ghost" onClick={() => { try { beginLogoutRedirect(); } catch { navigate('/login?reason=logout', true); } }}>注销</Button></div>;
@@ -125,6 +132,11 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const [finalView, setFinalView] = useState<{ turnId: string; view: SessionTurnView }>();
   const [streamLive, setStreamLive] = useState(false);
   const [activeTurn, setActiveTurn] = useState<string>();
+  const sidebarStorageKey = sidebarKey(agent.agentId, channel);
+  const [sidebar, setSidebar] = useState(() => readSidebarState(localStorage, sidebarStorageKey));
+  const toggleSection = (name: keyof SidebarState) => setSidebar(current => { const next = { ...current, [name]: !current[name] }; writeSidebarState(localStorage, sidebarStorageKey, next); return next; });
+  const [deleting, setDeleting] = useState<RuntimeConversation>();
+  const [deleteBusy, setDeleteBusy] = useState(false), [deleteError, setDeleteError] = useState('');
   const [listReload, setListReload] = useState(0);
   const runningRef = useRef(false);
   const previewTextRef = useRef('');
@@ -297,6 +309,24 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     } catch (reason) { if (live.current) setError(messageOf(reason)); }
     finally { if (live.current) setBusy(false); }
   }
+  useEffect(() => {
+    if (!deleting) return;
+    const timer = window.setTimeout(() => document.getElementById('published-delete-cancel')?.focus(), 60);
+    return () => window.clearTimeout(timer);
+  }, [deleting]);
+  async function confirmDelete() {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true); setDeleteError('');
+    try {
+      const current = await runtime.get(deleting.id);
+      await runtime.archive(deleting.id, current.revision);
+      const removed = deleting.id;
+      setConversations(list => list?.filter(item => item.id !== removed));
+      setDeleting(undefined);
+      if (removed === conversationId) navigate(agentPageHref(agent.agentId, channel));
+    } catch (reason) { setDeleteError(reason instanceof HttpResponseError && reason.status === 409 ? '对话已被更新，请关闭后重试' : messageOf(reason)); }
+    finally { setDeleteBusy(false); }
+  }
   async function cancel() {
     if (!latest || !conversationId) return;
     try { await runtime.cancelTurn(conversationId, latest.id, latest.revision); setReload(value => value + 1); setLatest(undefined); } catch (reason) { setError(messageOf(reason)); }
@@ -310,14 +340,30 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const side = <>
     <div className="published-side-head"><strong>{agent.name}</strong><Badge tone={agent.environment === 'PROD' ? 'green' : 'amber'}>{ENVIRONMENT_TEXT[agent.environment]}</Badge></div>
     <Button className="published-new" onClick={() => navigate(agentPageHref(agent.agentId, channel))}>＋ 新对话</Button>
-    <nav className="published-section" aria-label="对话"><h3>对话</h3>
-      {conversations === undefined ? <Skeleton /> : conversations.length === 0 ? <p className="muted">还没有对话</p> : conversations.map(item => <Link key={item.id} className={'published-item' + (item.id === conversationId ? ' active' : '')} href={agentPageHref(agent.agentId, channel, { conversation: item.id })}><span>{conversationTitle(item.title, agent.name)}</span><small>{shortTime(item.createdAt)}</small></Link>)}
-      {more && <Button variant="ghost" onClick={() => void loadMore()}>加载更多</Button>}</nav>
-    <nav className="published-section" aria-label="我的待办"><h3>我的待办{tasks ? '（' + activeTasks.length + '）' : ''}</h3>
-      {tasks === undefined ? <Skeleton /> : activeTasks.length === 0 ? <p className="muted">暂无需要你处理的待办</p> : activeTasks.map(taskItem)}
-      {endedTasks.length > 0 && <Button variant="ghost" onClick={() => setShowEnded(value => !value)}>{showEnded ? '收起' : '已结束（' + endedTasks.length + '）'}</Button>}
-      {showEnded && endedTasks.slice(0, 30).map(taskItem)}
-      {taskCursor && <Button variant="ghost" onClick={() => void loadMoreTasks()}>加载更多待办</Button>}</nav>
+    <nav className="published-section published-section-conversations" aria-label="对话">
+      <SectionHeader id="published-conversations" label="对话" count={conversations === undefined ? undefined : conversations.length + (more ? '+' : '')} open={sidebar.conversations} onToggle={() => toggleSection('conversations')} />
+      {sidebar.conversations && <div id="published-conversations" className="published-list-scroll">
+        {conversations === undefined ? <Skeleton /> : conversations.length === 0 ? <p className="muted">还没有对话</p> : conversations.map(item => {
+          const blocked = item.id === conversationId && running;
+          return <div key={item.id} className="published-item-row">
+            <Link className={'published-item' + (item.id === conversationId ? ' active' : '')} href={agentPageHref(agent.agentId, channel, { conversation: item.id })}><span>{conversationTitle(item.title, agent.name)}</span><small>{shortTime(item.createdAt)}</small></Link>
+            <button type="button" className="published-item-delete" aria-label={'删除对话：' + conversationTitle(item.title, agent.name)} disabled={blocked} title={blocked ? '回复进行中，暂不能删除' : '删除对话'} onClick={() => { setDeleteError(''); setDeleting(item); }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 11v6M14 11v6" /></svg>
+            </button>
+          </div>;
+        })}
+        {more && <Button variant="ghost" onClick={() => void loadMore()}>加载更多</Button>}
+      </div>}
+    </nav>
+    <nav className="published-section" aria-label="我的待办">
+      <SectionHeader id="published-todos" label="我的待办" count={tasks ? activeTasks.length : undefined} open={sidebar.todos} onToggle={() => toggleSection('todos')} />
+      {sidebar.todos && <div id="published-todos">
+        {tasks === undefined ? <Skeleton /> : activeTasks.length === 0 ? <p className="muted">暂无需要你处理的待办</p> : activeTasks.map(taskItem)}
+        {endedTasks.length > 0 && <Button variant="ghost" onClick={() => setShowEnded(value => !value)}>{showEnded ? '收起' : '已结束（' + endedTasks.length + '）'}</Button>}
+        {showEnded && endedTasks.slice(0, 30).map(taskItem)}
+        {taskCursor && <Button variant="ghost" onClick={() => void loadMoreTasks()}>加载更多待办</Button>}
+      </div>}
+    </nav>
     <SideFoot userName={userName} />
   </>;
 
@@ -349,6 +395,11 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     {pendingOpening && <Alert tone="amber">会话结果待核实。<Button variant="secondary" disabled={busy} onClick={() => void recoverOpening()}>核实原会话</Button></Alert>}
   </>;
   return <Frame mobile={mobile} title={agent.name} side={side}>
+    <Modal open={!!deleting} title="删除对话" onClose={() => setDeleting(undefined)} dismissible={!deleteBusy}
+      footer={<><Button id="published-delete-cancel" variant="secondary" autoFocus disabled={deleteBusy} onClick={() => setDeleting(undefined)}>取消</Button><Button variant="danger" busy={deleteBusy} onClick={() => void confirmDelete()}>删除</Button></>}>
+      <p>「{deleting ? conversationTitle(deleting.title, agent.name) : ''}」将从对话列表中移除。已提交的业务申请和办理记录不受影响。</p>
+      {deleteError && <Alert tone="red">{deleteError}</Alert>}
+    </Modal>
     {hero ? <div className="published-hero"><div className="published-column-narrow">{notices}<div className="published-empty"><h1>{agent.name}</h1><p>{agent.description || '输入消息开始新的对话。'}</p></div></div>{composer}</div>
       : <><div className="published-column" ref={scrollRef} onScroll={onScroll}><div className="published-scroll-content" ref={contentRef}>
         {notices}

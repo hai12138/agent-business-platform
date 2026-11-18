@@ -106,3 +106,29 @@ describe('the new turn never shows an empty or skeleton state', () => {
     expect(page).toContain('view || isLast ? null : <Skeleton />');
   });
 });
+
+describe('sidebar delete and collapsible sections', () => {
+  it('archives with the current revision, updates the list in place and goes home when the open conversation is deleted', () => {
+    expect(page).toContain('const current = await runtime.get(deleting.id);');
+    expect(page).toContain('await runtime.archive(deleting.id, current.revision);');
+    expect(page).toContain('setConversations(list => list?.filter(item => item.id !== removed));');
+    expect(page).toContain('if (removed === conversationId) navigate(agentPageHref(agent.agentId, channel));');
+  });
+  it('disables delete for the running conversation with the tooltip', () => {
+    expect(page).toContain("const blocked = item.id === conversationId && running;");
+    expect(page).toContain("'回复进行中，暂不能删除'");
+  });
+  it('confirm dialog focuses 取消 first and carries the specified wording', () => {
+    expect(page).toContain('<Button id="published-delete-cancel" variant="secondary" autoFocus disabled={deleteBusy} onClick={() => setDeleting(undefined)}>取消</Button>');
+    expect(page).toContain("document.getElementById('published-delete-cancel')?.focus()");
+    expect(page).toContain("(event.target as HTMLElement).closest('a')) setMenu(false)");
+    expect(page).toContain('title="删除对话"');
+    expect(page).toContain('将从对话列表中移除。已提交的业务申请和办理记录不受影响。');
+    expect(page).toContain('<Button variant="danger" busy={deleteBusy}');
+  });
+  it('section headers are toggle buttons with aria-expanded, aria-controls and a count', () => {
+    expect(page).toContain('aria-expanded={open} aria-controls={id}');
+    expect(page).toContain("'（' + count + '）'");
+    expect(page).toContain('readSidebarState(localStorage, sidebarStorageKey)');
+  });
+});

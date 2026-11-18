@@ -325,3 +325,16 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .stream-caret::after { content: ''; display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: text-bottom; background: currentColor; opacity: .55; animation: stream-blink 1s steps(2, start) infinite; }
 @keyframes stream-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .stream-caret::after { animation: none; } }
+.published-section-toggle { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px 0; font: inherit; color: inherit; cursor: pointer; }
+.published-section-toggle:focus-visible, .published-item-delete:focus-visible { outline: 3px solid #0066cc55; outline-offset: 2px; border-radius: 4px; }
+.published-section-toggle .chev { transition: transform .15s; }
+.published-section-toggle .chev.open { transform: rotate(90deg); }
+.published-list-scroll { max-height: 45vh; overflow-y: auto; }
+.published-item-row { position: relative; }
+.published-item-row .published-item { padding-right: 34px; }
+.published-item-delete { position: absolute; top: 6px; right: 4px; width: 26px; height: 26px; display: inline-grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #6b7685; cursor: pointer; opacity: 0; }
+.published-item-row:hover .published-item-delete, .published-item-row:focus-within .published-item-delete, .published-item-delete:focus-visible { opacity: 1; }
+.published-item-delete:hover:not(:disabled) { background: #fde8ec; color: #c0264a; }
+.published-item-delete:disabled { cursor: not-allowed; }
+.published-mobile .published-item-delete { opacity: 1; width: 44px; height: 44px; top: 0; right: 0; }
+.published-mobile .published-item-row .published-item { padding-right: 48px; }

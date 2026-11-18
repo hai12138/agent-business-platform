@@ -171,6 +171,10 @@ export class ConversationRuntimeClient {
     if (row.id !== offerId || typeof row.integrity_hash !== 'string' || !Number.isSafeInteger(row.conversation_revision)) throw new DataError('validation', '操作提议无效');
     return { id: offerId, integrityHash: row.integrity_hash, conversationRevision: Number(row.conversation_revision), fields: object(request.fields), comment: typeof request.comment === 'string' ? request.comment : '' };
   }
+  /** Soft delete: the conversation leaves the owner's list; its records stay. */
+  async archive(conversationId: string, expectedRevision: number) {
+    await this.transport.request('/conversations/' + platformId(conversationId) + '/archive', 'POST', { expected_revision: expectedRevision });
+  }
   async cancelTurn(conversationId: string, turnId: string, turnRevision: number) {
     await this.transport.request('/conversations/' + platformId(conversationId) + '/turns/' + platformId(turnId) + '/cancel', 'POST', { expected_revision: turnRevision });
   }
