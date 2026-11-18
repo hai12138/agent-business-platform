@@ -40,12 +40,12 @@ from .action_projection import StartTarget, TaskTarget
 from .agent_session import (
     ACTION_TOOL_MESSAGE,
     ATTACHMENT_TOOL_NAMES,
-    ATTACHMENT_TOOLS,
     ResultFilter,
     SessionTool,
     TranscriptRecord,
     build_tools,
     filter_result,
+    fixed_tools,
     host_tool_list,
     neutral_transcript,
     resolve_tool,
@@ -63,6 +63,7 @@ from .invocation_domain import (
 from .invocations import AgentInvocationService
 from .routing import ConversationRouting
 from .session_egress import QueryResultEgress
+from .session_time import now_line, time_line
 
 EVIDENCE_LINE = (
     "平台说明：这是发布可用性检查，请调用被请求能力对应的查询工具；"
@@ -269,6 +270,7 @@ class DshAgentSessionWorker:
                 update={"status": "routing", "revision": 2, "updated_at": now}
             )
             turns.repository.save(routing_turn, accepted.revision)
+            time_text, zone_label = time_line(accepted.created_at)
             self.repository.add_run(
                 {
                     "id": str(run_id),
@@ -281,26 +283,26 @@ class DshAgentSessionWorker:
                     "configuration_revision": revision,
                     "configuration_digest": digest,
                     "model_evidence_hash": model.evidence_hash,
-                    "tools_hash": tools_hash(
-                        tools, ATTACHMENT_TOOLS if self.attachments is not None else ()
-                    ),
+                    "tools_hash": tools_hash(tools, fixed_tools(self.attachments is not None)),
                     "trace_id": str(accepted.trace_id),
                     "created_at": now.isoformat(),
+                    "time_line": time_text,
+                    "timezone": zone_label,
                 }
             )
             history = self.repository.history(conversation.id, accepted.created_at)
         schemas = tuple(tool_schema(t.name, t.description, t.parameters) for t in tools)
-        if self.attachments is not None:
-            schemas += tuple(
-                tool_schema(str(t["name"]), str(t["description"]), t["parameters"])
-                for t in ATTACHMENT_TOOLS
-            )
+        schemas += tuple(
+            tool_schema(str(t["name"]), str(t["description"]), t["parameters"])
+            for t in fixed_tools(self.attachments is not None)
+        )
         state: dict[str, Any] = {
             "step": 0,
             "calls": 0,
             "seq": 0,
             "texts": [],
             "actions": [],
+            "time_line": time_text,
             "evaluation": evaluating,
             "evidence": bool(self.evidence_link and self.evidence_link(conversation.id)),
         }
@@ -426,10 +428,11 @@ class DshAgentSessionWorker:
             "idle_timeout_ms": (AGENT_SESSION_TIMEOUT_SECONDS + IDLE_MARGIN_SECONDS) * 1000,
             "system": SYSTEM_PREFIX
             + (EVIDENCE_LINE if state["evidence"] else "")
+            + state["time_line"]
+            + "\n"
             + (ATTACHMENT_LINE if self.attachments is not None else "")
             + context.layers[1].instruction,
-            "tools": host_tool_list(tools)
-            + (list(ATTACHMENT_TOOLS) if self.attachments is not None else []),
+            "tools": host_tool_list(tools) + list(fixed_tools(self.attachments is not None)),
             "seed": [],
             "transcript": neutral_transcript(records),
             "text": text,
@@ -512,14 +515,18 @@ class DshAgentSessionWorker:
         trace: UUID,
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        assert self.attachments is not None
         name, args = str(frame["name"]), frame["args"]
-        status, result, code = "ok", None, None
+        status, code = "ok", None
+        result: dict[str, Any] | None = None
         try:
             if not isinstance(args, dict):
                 raise AgentError("session_tool_input_invalid")
-            if name == "list_attachments":
+            if name == "current_time":
                 if args:
+                    raise AgentError("session_tool_input_invalid")
+                result = {"time": now_line()[0]}
+            elif name == "list_attachments":
+                if args or self.attachments is None:
                     raise AgentError("session_tool_input_invalid")
                 result = {"attachments": self.attachments.listing(conversation_id, subject.id)}
             else:
@@ -530,6 +537,8 @@ class DshAgentSessionWorker:
                     or type(offset) is not int
                     or offset < 0
                 ):
+                    raise AgentError("session_tool_input_invalid")
+                if self.attachments is None:
                     raise AgentError("session_tool_input_invalid")
                 if self.egress is None or not isinstance(self.egress, QueryResultEgress):
                     raise AgentError("session_result_egress_unconfigured")
@@ -574,7 +583,9 @@ class DshAgentSessionWorker:
         tools: tuple[SessionTool, ...],
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        if self.attachments is not None and frame["name"] in ATTACHMENT_TOOL_NAMES:
+        if frame["name"] == "current_time" or (
+            self.attachments is not None and frame["name"] in ATTACHMENT_TOOL_NAMES
+        ):
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state
             )

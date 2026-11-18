@@ -36,6 +36,7 @@ from .agent.runtime_administration_api import (
 from .agent.runtime_composition import AgentRuntimeServices, build_agent_runtime_services
 from .agent.runtime_dependencies import RuntimeDependencyValidator
 from .agent.runtime_interaction_api import router as conversation_interaction_router
+from .agent.session_time import validate_platform_timezone
 from .agent.turn import ConversationTurns
 from .agent.turn_api import router as conversation_turn_router
 from .agent.turn_api import stream_router as turn_stream_router
@@ -292,6 +293,7 @@ def create_app(
             or getattr(access_application.directory, "_dsn", None) != database_url
         ):
             raise ValueError("Agent management requires one authenticated TEST database graph")
+    validate_platform_timezone()
     if agent_runtime_services is not None and access_application is None:
         raise ValueError("Agent Runtime composition requires an authenticated access application")
     if model_credentials is not None and access_application is None:

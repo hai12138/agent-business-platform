@@ -604,7 +604,7 @@ def test_every_step_is_one_executor_call_and_transport_is_bound_to_the_turn_tool
     )
     worker, turns, records = make_worker(host, steps, SimpleNamespace())
     worker.run(turns.turn.id)
-    assert calls == [1, 1] and [r["step_index"] for r in records.rows["add_step"]] == [1, 2]
+    assert calls == [2, 2] and [r["step_index"] for r in records.rows["add_step"]] == [1, 2]
     assert DshSessionStepTransport(()).tools == ()
 
 

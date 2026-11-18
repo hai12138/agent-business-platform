@@ -165,3 +165,12 @@ describe('offer card labels and composer chips', () => {
     expect(page).toContain('chipState.setChips([])');
   });
 });
+
+describe('turn navigator hover label', () => {
+  it('keeps the dashes collapsed and labels only the hovered or focused dash', () => {
+    expect(page).toContain('className={\'turn-nav-dash\' + (turn.id === current ? \' on\' : \'\')}');
+    expect(page).toContain('title={turn.text} aria-label={turn.text}');
+    expect(page).toContain('<span className="turn-nav-label" aria-hidden="true">{truncateTurn(turn.text)}</span>');
+    expect(page).not.toContain('turn-nav-card');
+  });
+});

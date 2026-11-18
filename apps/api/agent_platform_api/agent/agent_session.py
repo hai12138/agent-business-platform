@@ -270,6 +270,16 @@ ATTACHMENT_TOOLS: tuple[dict[str, JsonValue], ...] = (
     },
 )
 ATTACHMENT_TOOL_NAMES = tuple(str(item["name"]) for item in ATTACHMENT_TOOLS)
+CURRENT_TIME_TOOL: dict[str, JsonValue] = {
+    "name": "current_time",
+    "description": "返回服务器当前时间（含星期和昨天/今天/明天），用于长对话或用户问现在几点。",
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+
+
+def fixed_tools(with_attachments: bool) -> tuple[dict[str, JsonValue], ...]:
+    """Fixed tools offered to the model: the clock always, attachment tools when configured."""
+    return (CURRENT_TIME_TOOL, *ATTACHMENT_TOOLS) if with_attachments else (CURRENT_TIME_TOOL,)
 
 
 def host_tool_list(tools: tuple[SessionTool, ...]) -> list[dict[str, JsonValue]]:

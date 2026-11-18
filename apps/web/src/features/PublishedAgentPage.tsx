@@ -129,10 +129,14 @@ function TurnNavigator({ turns, scrollRef }: { turns: NavigatorTurn[]; scrollRef
     bubble?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   };
   return <nav className="turn-nav" aria-label="对话导航">
-    <div className="turn-nav-dashes" aria-hidden="true">{turns.map(turn => <span key={turn.id} className={turn.id === current ? 'on' : ''} />)}</div>
-    <div className={'turn-nav-card' + (turns.length > NAVIGATOR_SCROLL_AFTER ? ' scroll' : '')}>
-      {turns.map(turn => <button key={turn.id} type="button" title={turn.text} aria-current={turn.id === current ? 'true' : undefined} className={turn.id === current ? 'on' : ''} onClick={() => jump(turn.id)}>{truncateTurn(turn.text)}</button>)}
-    </div>
+    <ul className={'turn-nav-dashes' + (turns.length > NAVIGATOR_SCROLL_AFTER ? ' scroll' : '')}>
+      {turns.map(turn => <li key={turn.id}>
+        <button type="button" className={'turn-nav-dash' + (turn.id === current ? ' on' : '')} title={turn.text} aria-label={turn.text} aria-current={turn.id === current ? 'true' : undefined} onClick={() => jump(turn.id)}>
+          <span className="turn-nav-label" aria-hidden="true">{truncateTurn(turn.text)}</span>
+          <span className="turn-nav-bar" aria-hidden="true" />
+        </button>
+      </li>)}
+    </ul>
   </nav>;
 }
 

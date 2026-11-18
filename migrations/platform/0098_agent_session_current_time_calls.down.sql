@@ -1,0 +1,10 @@
+-- Disposable fixture only: retained current_time calls block this down.
+DO $downgrade$
+BEGIN
+    IF EXISTS (SELECT 1 FROM platform_conversation.session_attachment_calls WHERE tool_name='current_time') THEN
+        RAISE EXCEPTION 'current_time calls retained';
+    END IF;
+END $downgrade$;
+ALTER TABLE platform_conversation.session_attachment_calls DROP CONSTRAINT IF EXISTS session_attachment_calls_tool_name_check;
+ALTER TABLE platform_conversation.session_attachment_calls ADD CONSTRAINT session_attachment_calls_tool_name_check
+    CHECK (tool_name IN ('list_attachments','read_attachment'));
