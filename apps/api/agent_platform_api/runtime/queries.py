@@ -6,7 +6,7 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Blueprint
 from agent_platform_api.business.version import BusinessVersion
-from agent_platform_api.request_scope import memoized, request_read_memo
+from agent_platform_api.request_scope import memoized, remember, remembered, request_read_memo
 
 from .decision_batch import runtime_decision_batch
 from .diagnostics import RuntimeDiagnosticRepository
@@ -66,6 +66,57 @@ class RuntimeQueries:
         )
         return result
 
+    def prefetch_instance_tasks(
+        self, subject: Subject, business_id: UUID, instance_ids: tuple[UUID, ...]
+    ) -> None:
+        """Fill this request's memo with each listed instance's first task page.
+
+        One business-level task listing replaces a listing per instance. Every task is still read
+        and authorized individually through the same path as my_work(); an instance with 100 or
+        more tasks keeps its exact paged read by being left out.
+        """
+        if remembered(("tasks_prefetched", id(self), subject.id, business_id))[0]:
+            return
+        wanted = set(instance_ids)
+        with self.human.tasks.transaction():
+            self.require_human(subject)
+            by_instance: dict[UUID, list[HumanTask]] = {}
+            with runtime_decision_batch(self.human.authorization.repository) as batch:
+                after: UUID | None = None
+                while True:
+                    rows = self.human.tasks.list_tasks(business_id=business_id, after_id=after)
+                    batch.tasks.update({task.id: task for task in rows})
+                    for task in rows:
+                        if task.instance_id in wanted:
+                            by_instance.setdefault(task.instance_id, []).append(task)
+                    if len(rows) < 100:
+                        break
+                    after = rows[-1].id
+                for instance_id in wanted:
+                    tasks = by_instance.get(instance_id, [])
+                    if len(tasks) >= 100:
+                        continue
+                    page = self._visible_page(tasks, subject, next_cursor=None)
+                    remember(("my_work_instance", id(self), subject.id, instance_id), page)
+        remember(("tasks_prefetched", id(self), subject.id, business_id), True)
+
+    def _visible_page(
+        self,
+        rows: "list[HumanTask] | tuple[HumanTask, ...]",
+        subject: Subject,
+        next_cursor: UUID | None,
+    ) -> TaskPage:
+        visible: list[HumanTask] = []
+        for task in rows:
+            try:
+                visible.append(self._read_task_once(task.id, subject))
+            except AccessDeniedError:
+                continue
+            except RuntimeConflict as error:
+                if str(error) != "workflow_environment_mismatch":
+                    raise
+        return TaskPage(items=tuple(visible), next_cursor=next_cursor)
+
     def my_work(
         self,
         subject: Subject,
@@ -74,6 +125,10 @@ class RuntimeQueries:
         instance_id: UUID | None = None,
         after_id: UUID | None = None,
     ) -> TaskPage:
+        if instance_id is not None and business_id is None and after_id is None:
+            found, page = remembered(("my_work_instance", id(self), subject.id, instance_id))
+            if found:
+                return page  # type: ignore[no-any-return]
         with self.human.tasks.transaction():
             self.require_human(subject)
             with runtime_decision_batch(self.human.authorization.repository) as batch:

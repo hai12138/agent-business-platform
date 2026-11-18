@@ -25,6 +25,21 @@ def request_read_memo() -> Iterator[None]:
         _MEMO.reset(token)
 
 
+def remember(key: Hashable, value: Any) -> None:
+    """Keep a successfully computed read for this scope; a no-op outside one."""
+    memo = _MEMO.get()
+    if memo is not None:
+        memo[key] = value
+
+
+def remembered(key: Hashable) -> tuple[bool, Any]:
+    """(found, value) for a key already remembered in this scope; never computes."""
+    memo = _MEMO.get()
+    if memo is None or key not in memo:
+        return False, None
+    return True, memo[key]
+
+
 def memoized[Value](key: Hashable, compute: Callable[[], Value]) -> Value:
     memo = _MEMO.get()
     if memo is None:

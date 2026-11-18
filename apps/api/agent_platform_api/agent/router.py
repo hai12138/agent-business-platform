@@ -399,6 +399,10 @@ class AgentRouter:
                 ),
             )
             targets = tuple(item.id for item in items if item.version_id == version_id)
+            try:
+                self.queries.queries.prefetch_instance_tasks(subject, business_id, targets)
+            except (AccessDeniedError, RuntimeConflict, RuntimeNotFound):
+                pass  # each target then reads its own tasks exactly as before
         else:
             items = self._listing(
                 listings,

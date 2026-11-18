@@ -241,3 +241,16 @@ def test_many_open_streams_do_not_block_a_normal_request(monkeypatch: pytest.Mon
         return elapsed
 
     assert asyncio.run(scenario()) < 1.0
+
+
+def test_request_scope_remember_and_remembered_are_scoped_and_never_leak() -> None:
+    from agent_platform_api.request_scope import remember, remembered, request_read_memo
+
+    remember(("k", 1), "outside")  # a no-op outside a scope
+    assert remembered(("k", 1)) == (False, None)
+    with request_read_memo():
+        assert remembered(("k", 1)) == (False, None)
+        remember(("k", 1), "inside")
+        assert remembered(("k", 1)) == (True, "inside")
+    with request_read_memo():
+        assert remembered(("k", 1)) == (False, None)
