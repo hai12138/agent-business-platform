@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { accessToken } from '../data/access';
 import { AgentMyWorkRepository, AgentMyWorkService } from '../data/agent-my-work';
 import { agentWriteUncertain } from '../data/agent-runtime-test';
-import { HttpResponseError } from '../data/contracts';
+import { DataError, HttpResponseError } from '../data/contracts';
 import { ConversationOpeningJournal, type PendingOpening } from '../data/conversation-opening';
 import type { RetainedMessage } from '../data/conversation-recovery';
 import { ConversationRuntimeClient, type RuntimeConversation, type SessionTurnView } from '../data/conversation-runtime';
@@ -31,6 +31,7 @@ export const CONVERSATION_PAGE = 50;
 const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成，请稍后重试';
 export const OLD_CONVERSATION_TEXT = '该对话属于旧版本，请新建对话';
+export const OTHER_PAGE_OPENING_TEXT = '另一个页面正在新建对话，请稍候再发送';
 export const FOREIGN_CONVERSATION_TEXT = '该会话不属于当前智能体';
 const sendError = (reason: unknown) => reason instanceof HttpResponseError && (reason.status === 409 || reason.status === 403) ? OLD_CONVERSATION_TEXT : messageOf(reason);
 const ACTIVE = (task: RuntimeTask) => !['completed', 'cancelled'].includes(task.state);
@@ -200,7 +201,8 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   async function createConversation(title: string) {
     if (pendingOpening) throw new Error('有一个会话结果待核实，请先点击“核实原会话”');
     const pending: PendingOpening = { owner: subjectId, agent: agent.agentId, channel, key: keyFor('open') };
-    journal.begin(pending);
+    try { journal.begin(pending); }
+    catch (reason) { throw reason instanceof DataError && reason.code === 'conflict' ? new Error(OTHER_PAGE_OPENING_TEXT) : reason; }
     try {
       const created = await runtime.openReleased({ agentId: agent.agentId, configurationId: agent.configurationId, channel, title: title.trim().slice(0, 200) || '新对话', idempotencyKey: pending.key });
       journal.verify(pending, created); journal.clear(pending);

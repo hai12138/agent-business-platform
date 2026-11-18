@@ -55,17 +55,18 @@ class ProviderStepExecutor:
         self.runtime, self.scope, self.policy_usage = runtime, scope, policy_usage
         self.observer = observer
         self.stream = stream
-        self._slot = Lock()
+        self._counts_lock = Lock()
         self._step_counts: dict[UUID, int] = {}
 
     def _step_stream(self) -> StepStream | None:
         turn = CURRENT_TURN.get()
         if self.stream is None or turn is None:
             return None
-        index = self._step_counts.get(turn, 0)
-        if len(self._step_counts) > 200:
-            self._step_counts.clear()
-        self._step_counts[turn] = index + 1
+        with self._counts_lock:
+            index = self._step_counts.get(turn, 0)
+            if len(self._step_counts) > 200:
+                self._step_counts.clear()
+            self._step_counts[turn] = index + 1
         return StepStream(turn, index, self.stream)
 
     def __call__(
@@ -86,50 +87,49 @@ class ProviderStepExecutor:
             raise AgentError("agent_session_unconfigured")
         sink = self._step_stream()
         transport = DshSessionStepTransport(tools, sink)
-        with self._slot:
-            with self.runtime.credentials.repository.transaction():
-                model_policy, admission, execution = candidate_admission(
-                    self.runtime,
-                    scope,
-                    trace,
-                    transport=transport,
-                    policy_usage=self.policy_usage,
-                    limits=SESSION_LIMITS,
-                )
-                self.runtime.repository.admit(admission)
-            if self.observer is not None:
-                execution._observer = self.observer  # noqa: SLF001
-            approved = (
-                snapshot_hash(model_policy.model_dump(mode="json")),
-                snapshot_hash(scope.model_dump(mode="json")),
+        with self.runtime.credentials.repository.transaction():
+            model_policy, admission, execution = candidate_admission(
+                self.runtime,
+                scope,
+                trace,
+                transport=transport,
+                policy_usage=self.policy_usage,
+                limits=SESSION_LIMITS,
             )
-            actor = Subject(UUID(str(model_policy.approved_by)), SubjectKind.HUMAN)
+            self.runtime.repository.admit(admission)
+        if self.observer is not None:
+            execution._observer = self.observer  # noqa: SLF001
+        approved = (
+            snapshot_hash(model_policy.model_dump(mode="json")),
+            snapshot_hash(scope.model_dump(mode="json")),
+        )
+        actor = Subject(UUID(str(model_policy.approved_by)), SubjectKind.HUMAN)
 
-            def eligible() -> bool:
-                current_policy = self.runtime.policy(scope.registry_id)
-                current_scope = self.scope(policy)
-                return (
-                    not cancelled()
-                    and not self.runtime.closed
-                    and current_policy is not None
-                    and current_scope is not None
-                    and (
-                        snapshot_hash(current_policy.model_dump(mode="json")),
-                        snapshot_hash(current_scope.model_dump(mode="json")),
-                    )
-                    == approved
+        def eligible() -> bool:
+            current_policy = self.runtime.policy(scope.registry_id)
+            current_scope = self.scope(policy)
+            return (
+                not cancelled()
+                and not self.runtime.closed
+                and current_policy is not None
+                and current_scope is not None
+                and (
+                    snapshot_hash(current_policy.model_dump(mode="json")),
+                    snapshot_hash(current_scope.model_dump(mode="json")),
                 )
-
-            outcome = execution.execute(
-                admission.id,
-                "agent_session_step",
-                step_id,
-                payload,
-                subject=actor,
-                trace=trace,
-                eligibility=eligible,
-                requested_by=owner,
+                == approved
             )
+
+        outcome = execution.execute(
+            admission.id,
+            "agent_session_step",
+            step_id,
+            payload,
+            subject=actor,
+            trace=trace,
+            eligibility=eligible,
+            requested_by=owner,
+        )
         if sink is not None:
             sink.end()
         output = outcome.output

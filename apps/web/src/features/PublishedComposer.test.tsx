@@ -68,3 +68,11 @@ describe('streaming preview wiring', () => {
     expect(page).toContain('previewAbort.current?.abort()');
   });
 });
+
+describe('a second page opening a conversation', () => {
+  it('keeps the text and says another page is opening, instead of the journal wording', () => {
+    expect(page).toContain("export const OTHER_PAGE_OPENING_TEXT = '另一个页面正在新建对话，请稍候再发送'");
+    expect(page).toContain("reason instanceof DataError && reason.code === 'conflict' ? new Error(OTHER_PAGE_OPENING_TEXT)");
+    expect(page).toContain('setOptimistic(undefined); setText(message);');
+  });
+});

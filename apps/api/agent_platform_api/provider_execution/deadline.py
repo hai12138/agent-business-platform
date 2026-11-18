@@ -73,8 +73,9 @@ class NetworkDeadline:
     def resolve(self, operation: Callable[[], _Result]) -> _Result:
         # libc DNS cannot be cancelled portably. One daemon slot bounds retained
         # resolver work; caller deadline still returns, and no key enters this thread.
-        if not _resolver_slot.acquire(blocking=False):
-            raise TimeoutError("provider_resolver_busy")
+        # Concurrent calls queue for the single slot within their own deadline.
+        if not _resolver_slot.acquire(timeout=self.remaining()):
+            raise TimeoutError("provider_deadline")
         done = threading.Event()
         result: list[_Result] = []
 

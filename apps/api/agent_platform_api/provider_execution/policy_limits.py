@@ -102,7 +102,8 @@ class PolicyUsageRepository:
                   LEFT JOIN platform_provider_execution.completion f ON f.claim_id=c.id
                   LEFT JOIN platform_model_governance.policy_revision p
                     ON p.aggregate_id=a.policy_id AND p.revision=a.policy_revision
-                  WHERE c.source='agent_intent' AND (a.policy_id=%(policy)s OR
+                  WHERE c.source IN ('agent_intent','agent_session_step')
+                    AND (a.policy_id=%(policy)s OR
                     p.configuration->'parent_policy'->>'resource_id'=%(policy_text)s)
                 ) SELECT
                   count(*) FILTER(WHERE claim_id IS NULL) active,
