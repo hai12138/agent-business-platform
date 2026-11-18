@@ -378,6 +378,7 @@ def _https_exchange(
     *,
     validate: Callable[[ProviderAdmission, JsonValue], str] | None = None,
     wire_limit: int = _WIRE_LIMIT,
+    on_chunk: Callable[[bytes], None] | None = None,
 ) -> JsonValue:
     require_standalone_dispatch()
     body = validate(admission, payload) if validate is not None else _wire_body(admission, payload)
@@ -466,6 +467,11 @@ def _https_exchange(
                 if not parts:
                     observe(ProviderStage.RESPONSE_BODY_STARTED)
                 parts.extend(chunk)
+                if on_chunk is not None:
+                    try:
+                        on_chunk(chunk)
+                    except Exception:  # noqa: BLE001 -- the tap never changes the exchange
+                        on_chunk = None
                 if len(parts) <= wire_limit:
                     done = terminal.feed(chunk)
                     if done:

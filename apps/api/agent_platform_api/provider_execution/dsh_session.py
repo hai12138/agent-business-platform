@@ -175,9 +175,14 @@ class DshSessionStepTransport:
 
     evidence_kind: Literal["real_provider", "synthetic_transport"] = "real_provider"
 
-    def __init__(self, tools: tuple[dict[str, JsonValue], ...]) -> None:
+    def __init__(
+        self,
+        tools: tuple[dict[str, JsonValue], ...],
+        stream: Callable[[bytes], None] | None = None,
+    ) -> None:
         self.tools = tools
         self.validate = step_validator(tools)
+        self.stream = stream
 
     def run_claim(
         self,
@@ -201,6 +206,7 @@ class DshSessionStepTransport:
             end,
             validate=self.validate,
             wire_limit=STEP_RESPONSE_LIMIT,
+            on_chunk=self.stream,
         )
         assert isinstance(exchange, dict)
         status = exchange["status"]

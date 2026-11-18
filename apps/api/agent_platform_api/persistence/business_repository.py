@@ -18,6 +18,7 @@ from agent_platform_api.business.errors import BusinessNotFound, ModelingError, 
 from agent_platform_api.business.proposals import Proposal
 from agent_platform_api.business.readiness import DependencyImpact, references
 from agent_platform_api.business.version import BusinessVersion, snapshot_hash
+from agent_platform_api.request_scope import memoized
 
 from .connection import platform_connection
 
@@ -106,6 +107,12 @@ class PostgresBusinessRepository:
             )
 
     def version(self, business_id: UUID, version_id: UUID) -> BusinessVersion:
+        return memoized(
+            ("business_version", self._dsn, business_id, version_id),
+            lambda: self._version(business_id, version_id),
+        )
+
+    def _version(self, business_id: UUID, version_id: UUID) -> BusinessVersion:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 """SELECT v.snapshot, v.hash, e.state FROM platform_business.versions v

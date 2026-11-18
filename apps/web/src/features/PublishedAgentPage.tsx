@@ -18,6 +18,7 @@ import { Alert, Badge, Button, Empty, Skeleton } from '../ui/components';
 import { Markdown } from '../ui/markdown';
 import { Link, navigate, useLocation } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
+import { applyEvent, readTurnStream, ticketIssuer } from '../data/turn-stream';
 import { PublishedComposer, ThinkingDots } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
@@ -114,9 +115,12 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const [showEnded, setShowEnded] = useState(false);
   const [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [optimistic, setOptimistic] = useState<string>();
+  const [preview, setPreview] = useState({ text: '', thinking: false, ended: false });
+  const previewAbort = useRef<AbortController | undefined>(undefined);
   const loadedCount = useRef(0), baseline = useRef(0);
   const [pendingOpening, setPendingOpening] = useState<PendingOpening>();
   const [latest, setLatest] = useState<Latest>(), [reload, setReload] = useState(0);
+  const [taskReload, setTaskReload] = useState(0);
   const [owned, setOwned] = useState<Record<string, boolean>>({});
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -132,6 +136,10 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   useEffect(() => {
     let valid = true;
     void runtime.listPage(agent.agentId, CONVERSATION_PAGE, 0).then(rows => { if (valid) { setConversations(rows); setMore(rows.length === CONVERSATION_PAGE); } }).catch(reason => { if (valid) setError(messageOf(reason)); });
+    return () => { valid = false; };
+  }, [runtime, agent.agentId, reload]);
+  useEffect(() => {
+    let valid = true;
     void (async () => {
       const rows = new Map<string, RuntimeTask>();
       let after: string | undefined;
@@ -146,7 +154,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
       } catch { if (valid && rows.size === 0) setTasks([]); }
     })();
     return () => { valid = false; };
-  }, [runtime, work, entry, agent.agentId, reload]);
+  }, [work, entry, channel, taskReload]);
   async function loadMore() {
     const rows = await runtime.listPage(agent.agentId, CONVERSATION_PAGE, conversations?.length ?? 0);
     setConversations(current => [...(current ?? []), ...rows]); setMore(rows.length === CONVERSATION_PAGE);
@@ -203,8 +211,20 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   }
   async function sendTo(id: string, message: string) {
     const current = await runtime.get(id);
-    await runtime.send(id, { expectedRevision: current.revision, idempotencyKey: keyFor('message'), text: message });
+    return runtime.send(id, { expectedRevision: current.revision, idempotencyKey: keyFor('message'), text: message });
   }
+  function startPreview(id: string, turnId: string) {
+    previewAbort.current?.abort();
+    const abort = new AbortController();
+    previewAbort.current = abort;
+    setPreview({ text: '', thinking: false, ended: false });
+    void readTurnStream(ticketIssuer((path, method, body) => platform.http.request(path, method, body), id, turnId), event => {
+      if (abort.signal.aborted) return;
+      setPreview(current => applyEvent(current, event));
+      if (event.k === 'turn_end') { setReload(value => value + 1); setLatest(undefined); }
+    }, abort.signal).then(() => { if (!abort.signal.aborted) setPreview({ text: '', thinking: false, ended: false }); });
+  }
+  useEffect(() => () => previewAbort.current?.abort(), []);
   async function ensureConversation() {
     if (conversationId) return conversationId;
     const created = await createConversation('新对话');
@@ -219,8 +239,9 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     try {
       let id = conversationId;
       if (!id) id = (await createConversation(message)).id;
-      await sendTo(id, message);
+      const turn = await sendTo(id, message);
       if (!live.current) return;
+      startPreview(id, turn.id);
       setReload(value => value + 1);
       if (!conversationId) navigate(agentPageHref(agent.agentId, channel, { conversation: id }));
       else setLatest(undefined);
@@ -274,8 +295,8 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     {hero ? <div className="published-hero"><div className="published-column-narrow">{notices}<div className="published-empty"><h1>{agent.name}</h1><p>{agent.description || '输入消息开始新的对话。'}</p></div></div>{composer}</div>
       : <><div className="published-column">
         {notices}
-        {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setReload(value => value + 1)} />
-          : conversationId ? <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} onLatest={setLatest} onCancel={() => void cancel()}
+        {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setTaskReload(value => value + 1)} />
+          : conversationId ? <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} preview={preview} onLatest={setLatest} onCancel={() => void cancel()}
               onLoaded={count => { loadedCount.current = count; if (count > baseline.current) setOptimistic(undefined); }} />
           : <div className="published-transcript"><article className="published-turn"><div className="published-user-message">{optimistic}</div><ThinkingDots /></article></div>}
       </div>{!task && composer}</>}
@@ -298,7 +319,7 @@ function TaskDetail({ task, view, busy, onHandle, onChanged }: { task: RuntimeTa
 
 interface TurnView { message: RetainedMessage; session?: SessionTurnView; reply?: string }
 
-function Transcript({ runtime, conversationId, subjectId, reload, optimistic, onLatest, onCancel, onLoaded }: { runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (count: number) => void }) {
+function Transcript({ runtime, conversationId, subjectId, reload, optimistic, preview, onLatest, onCancel, onLoaded }: { preview?: { text: string; thinking: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (count: number) => void }) {
   const [messages, setMessages] = useState<RetainedMessage[]>();
   const [views, setViews] = useState<Record<string, TurnView>>({});
   const [count, setCount] = useState(PAGE_TURNS), [error, setError] = useState('');
@@ -356,7 +377,8 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, on
           : view?.reply ? <div className="published-agent-message"><Markdown text={view.reply} /></div> : view ? null : <Skeleton />}
       </article>;
     })}
-    {optimistic && <article className="published-turn"><div className="published-user-message">{optimistic}</div><ThinkingDots /></article>}
+    {optimistic && <article className="published-turn"><div className="published-user-message">{optimistic}</div>{!preview?.text && <ThinkingDots />}</article>}
+    {preview?.text ? <div className="published-agent-message"><Markdown text={preview.text} /></div> : preview?.thinking && !optimistic ? <ThinkingDots /> : null}
   </div>;
 }
 

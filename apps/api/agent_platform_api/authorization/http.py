@@ -115,6 +115,11 @@ class _BodyTooLarge(ValueError):
     pass
 
 
+TURN_STREAM_PATH = (
+    "/v1/turn-streams"  # authorized by a single-use ticket; streams outside the access context
+)
+
+
 class AccessMiddleware:
     """Production HTTP boundary: an unconfigured protected API never falls back to open access."""
 
@@ -134,7 +139,7 @@ class AccessMiddleware:
         path = _application_path(scope)
         if scope["type"] == "http":
             send = policy_response_send(path, send)
-        protected = path == "/v1" or path.startswith("/v1/")
+        protected = (path == "/v1" or path.startswith("/v1/")) and path != TURN_STREAM_PATH
         private = _credential_path(path)
         account_private = is_account_label_path(path)
         if (
@@ -1015,7 +1020,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/conversations/[^/]+/turns/[^/]+(?:/(?:interaction|operations|session))?", path
     ):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/conversations/[^/]+/turns/[^/]+/cancel", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/conversations/[^/]+/turns/[^/]+/(?:cancel|stream-ticket)", path
+    ):
         return _Route(None)
     if method == "POST" and path in (
         "/v1/conversations",

@@ -11,6 +11,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import require_standalone_dispatch
+from agent_platform_api.request_scope import request_read_memo
 from agent_platform_api.runtime.domain import RuntimeConflict, RuntimeNotFound
 
 from .action_projection import BusinessActionProjection, StartTarget, TaskTarget
@@ -216,6 +217,7 @@ class AgentRouter:
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             nullcontext() if short_transactions else self.conversations.repository.transaction(),
+            request_read_memo(),
             publication_resolution_cache(),
         ):
             conversation = self.conversations.get(

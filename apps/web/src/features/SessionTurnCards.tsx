@@ -30,7 +30,7 @@ export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onC
 }) {
   return <div className="session-turn">
     {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} plain={plain} />)}
-    {view.runStatus === 'running' && <Alert><p>智能体正在处理本轮…</p>{canCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>取消本轮</Button>}</Alert>}
+    {view.runStatus === 'running' && !plain && <Alert><p>智能体正在处理本轮…</p>{canCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>取消本轮</Button>}</Alert>}
     {view.runStatus === 'cancelled' && <Alert tone="amber">本轮已取消；不撤销已提交的业务事实</Alert>}
     {view.runStatus === 'failed' && <Alert tone="amber">{SESSION_FAILED}{view.errorCode && SESSION_FAILURE_REASONS[view.errorCode] ? '（' + SESSION_FAILURE_REASONS[view.errorCode] + '）' : ''}</Alert>}
   </div>;

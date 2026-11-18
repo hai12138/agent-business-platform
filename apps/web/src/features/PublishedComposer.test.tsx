@@ -57,3 +57,11 @@ describe('published page send flow', () => {
     expect(page).toContain('if (count > baseline.current) setOptimistic(undefined)');
   });
 });
+
+describe('streaming preview wiring', () => {
+  it('starts the preview after a successful send, falls back silently and reloads at turn_end', () => {
+    expect(page).toContain('startPreview(id, turn.id)');
+    expect(page).toContain("if (event.k === 'turn_end') { setReload(value => value + 1); setLatest(undefined); }");
+    expect(page).toContain('previewAbort.current?.abort()');
+  });
+});

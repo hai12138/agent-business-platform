@@ -37,6 +37,7 @@ from .agent.runtime_dependencies import RuntimeDependencyValidator
 from .agent.runtime_interaction_api import router as conversation_interaction_router
 from .agent.turn import ConversationTurns
 from .agent.turn_api import router as conversation_turn_router
+from .agent.turn_api import stream_router as turn_stream_router
 from .analyst.api import router as analyst_router
 from .analyst.application import AnalystApplication
 from .authorization.api import router as access_router
@@ -354,6 +355,7 @@ def create_app(
     application.include_router(agent_runtime_administration_router)
     application.include_router(conversation_router)
     application.include_router(conversation_turn_router)
+    application.include_router(turn_stream_router)
     application.include_router(conversation_interaction_router)
     application.include_router(agent_invocation_router)
     application.include_router(conversation_action_router)

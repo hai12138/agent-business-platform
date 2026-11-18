@@ -6,7 +6,7 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Blueprint
 from agent_platform_api.business.version import BusinessVersion
-from agent_platform_api.request_scope import request_read_memo
+from agent_platform_api.request_scope import memoized, request_read_memo
 
 from .decision_batch import runtime_decision_batch
 from .diagnostics import RuntimeDiagnosticRepository
@@ -58,6 +58,14 @@ class RuntimeQueries:
         ):
             raise AccessDeniedError()
 
+    def _read_task_once(self, task_id: UUID, subject: Subject) -> HumanTask:
+        """One authorized task read per (subject, task) within a request; denials are never kept."""
+        result: HumanTask = memoized(
+            ("task_read", id(self.actions), subject.id, task_id),
+            lambda: self.actions.read(task_id, subject=subject, trace_id=uuid4()),
+        )
+        return result
+
     def my_work(
         self,
         subject: Subject,
@@ -77,7 +85,7 @@ class RuntimeQueries:
                 for task in rows:
                     try:
                         visible.append(
-                            self.actions.read(task.id, subject=subject, trace_id=uuid4())
+                            self._read_task_once(task.id, subject)
                         )
                     except AccessDeniedError:
                         continue

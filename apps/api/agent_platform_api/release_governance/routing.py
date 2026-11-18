@@ -8,9 +8,11 @@ from pydantic import Field
 from agent_platform_api.agent.conversation import ConversationService
 from agent_platform_api.agent.conversation_domain import Conversation, ConversationRequest
 from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.agent.publication import publication_resolution_cache
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.request_scope import request_read_memo
 
 from .domain import Candidate, Channel, ReleaseError
 from .service import ReleaseService
@@ -109,7 +111,12 @@ class ReleasedConversationService:
     ) -> Conversation:
         if subject.kind is not SubjectKind.HUMAN:
             raise AccessDeniedError()
-        with self.releases.repository.transaction(), self.conversations.repository.transaction():
+        with (
+            self.releases.repository.transaction(),
+            self.conversations.repository.transaction(),
+            request_read_memo(),
+            publication_resolution_cache(),
+        ):
             original = self.conversations.repository.existing(subject.id, request.idempotency_key)
             if original is not None:
                 # Current owner/entry/knowledge authority still applies after a route rollback.

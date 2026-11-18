@@ -6,6 +6,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from agent_platform_api.business.version import BusinessVersion
+from agent_platform_api.request_scope import memoized
 from agent_platform_api.runtime.admission import DispatchAdmission
 from agent_platform_api.runtime.domain import (
     BusinessInstance,
@@ -158,6 +159,11 @@ class PostgresRuntimeRepository:
             )
 
     def instance(self, instance_id: UUID) -> BusinessInstance:
+        return memoized(
+            ("runtime_instance", self._dsn, instance_id), lambda: self._instance(instance_id)
+        )
+
+    def _instance(self, instance_id: UUID) -> BusinessInstance:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             row = connection.execute(
                 "SELECT * FROM platform_runtime.instances WHERE id = %s", (instance_id,)

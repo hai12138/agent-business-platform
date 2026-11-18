@@ -28,6 +28,7 @@ from agent_platform_api.persistence.connection import (
 from agent_platform_api.provider_boundary import AGENT_SESSION_TIMEOUT_SECONDS
 from agent_platform_api.provider_execution.domain import PRE_SEND_FAILURE_CODE, ExecutionError
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
+from agent_platform_api.provider_execution.stream_preview import CURRENT_TURN
 
 from .action_confirmation_domain import (
     ActionPreparation,
@@ -163,7 +164,9 @@ class DshAgentSessionWorker:
         cancelled: Callable[[UUID], bool] | None = None,
         evaluation_link: Callable[[UUID], bool] | None = None,
         evidence_link: Callable[[UUID], bool] | None = None,
+        turn_end: Callable[[UUID], None] | None = None,
     ) -> None:
+        self.turn_end = turn_end
         self.enabled, self.routing, self.repository = enabled, routing, repository
         self.host, self.steps, self.invocations, self.dispatcher = (
             host,
@@ -182,6 +185,18 @@ class DshAgentSessionWorker:
             return bool(self.routing.turns.repository.get(turn_id).status == "cancelled")
 
     def run(self, turn_id: UUID) -> None:
+        token = CURRENT_TURN.set(turn_id)
+        try:
+            self._run(turn_id)
+        finally:
+            CURRENT_TURN.reset(token)
+            if self.turn_end is not None:
+                try:
+                    self.turn_end(turn_id)
+                except Exception:  # noqa: BLE001 -- the preview never changes the turn outcome
+                    pass
+
+    def _run(self, turn_id: UUID) -> None:
         require_standalone_dispatch()
         turns = self.routing.turns
         prebuilt: LayeredContext | None = None
@@ -297,8 +312,9 @@ class DshAgentSessionWorker:
         except ExecutionError as failure:
             status, error = "failed", (str(failure) or "agent_session_failed")[:120]
         except Exception as failure:  # noqa: BLE001 -- class and frame only, never the message
-            status, error = "failed", _failure_code(failure).replace(
-                "session_tool_failed", "agent_session_failed", 1
+            status, error = (
+                "failed",
+                _failure_code(failure).replace("session_tool_failed", "agent_session_failed", 1),
             )
         final = self._finish(
             turn_id, run_id, subject, accepted.trace_id, status, error, bool(state["texts"])

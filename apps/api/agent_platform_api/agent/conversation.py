@@ -78,7 +78,7 @@ class ConversationService:
             return conversation
 
     def get(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> Conversation:
-        with self.repository.transaction():
+        with self.repository.transaction(), request_read_memo(), publication_resolution_cache():
             conversation = self.repository.get(identifier)
             self._authorize(conversation, subject, trace_id)
             return conversation

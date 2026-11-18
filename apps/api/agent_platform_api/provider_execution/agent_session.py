@@ -27,6 +27,7 @@ from .configured_model import ConfiguredModelRuntime
 from .dsh_session import DshSessionStepTransport
 from .observer import ProviderObserver
 from .policy_limits import PolicyUsageRepository
+from .stream_preview import CURRENT_TURN, StepStream, StreamPublisher
 
 SESSION_LIMITS = AgentAdmissionLimits(
     profile=AGENT_SESSION_EXECUTION_PROFILE,
@@ -49,10 +50,23 @@ class ProviderStepExecutor:
         *,
         policy_usage: PolicyUsageRepository | None = None,
         observer: ProviderObserver | None = None,
+        stream: StreamPublisher | None = None,
     ) -> None:
         self.runtime, self.scope, self.policy_usage = runtime, scope, policy_usage
         self.observer = observer
+        self.stream = stream
         self._slot = Lock()
+        self._step_counts: dict[UUID, int] = {}
+
+    def _step_stream(self) -> StepStream | None:
+        turn = CURRENT_TURN.get()
+        if self.stream is None or turn is None:
+            return None
+        index = self._step_counts.get(turn, 0)
+        if len(self._step_counts) > 200:
+            self._step_counts.clear()
+        self._step_counts[turn] = index + 1
+        return StepStream(turn, index, self.stream)
 
     def __call__(
         self,
@@ -70,7 +84,8 @@ class ProviderStepExecutor:
         scope = self.scope(policy)
         if scope is None:
             raise AgentError("agent_session_unconfigured")
-        transport = DshSessionStepTransport(tools)
+        sink = self._step_stream()
+        transport = DshSessionStepTransport(tools, sink)
         with self._slot:
             with self.runtime.credentials.repository.transaction():
                 model_policy, admission, execution = candidate_admission(
@@ -115,6 +130,8 @@ class ProviderStepExecutor:
                 eligibility=eligible,
                 requested_by=owner,
             )
+        if sink is not None:
+            sink.end()
         output = outcome.output
         encoded = output.get("body_base64") if isinstance(output, dict) else None
         if not isinstance(encoded, str):

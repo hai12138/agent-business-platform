@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from psycopg.rows import dict_row
 
+from agent_platform_api.request_scope import memoized
 from agent_platform_api.runtime.domain import RuntimeConflict, RuntimeEvent, RuntimeNotFound
 from agent_platform_api.runtime.tasks import HumanTask, TaskParticipant
 
@@ -40,6 +41,9 @@ class PostgresTaskRepository:
         )
 
     def task(self, task_id: UUID) -> HumanTask:
+        return memoized(("human_task", self._dsn, task_id), lambda: self._task_by_id(task_id))
+
+    def _task_by_id(self, task_id: UUID) -> HumanTask:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             row = connection.execute(
                 "SELECT * FROM platform_runtime.human_tasks WHERE id = %s", (task_id,)
