@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
 
+from .disposition import attachment_response
 from .domain import (
     AssetPage,
     AssetRecord,
@@ -151,16 +152,8 @@ def file(identity: UUID, service: Service, actor: Actor) -> FileRecord:
 
 @router.get("/v1/files/{identity}/content", response_class=Response)
 def download(identity: UUID, service: Service, actor: Actor) -> Response:
-    _, data = service.download(identity, actor, uuid4())
-    return Response(
-        data,
-        media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": 'attachment; filename="source.txt"',
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "no-store",
-        },
-    )
+    record, data = service.download(identity, actor, uuid4())
+    return attachment_response(record.name, record.media_type, data)
 
 
 @router.get("/v1/files/{identity}/text", response_model=DocumentText)

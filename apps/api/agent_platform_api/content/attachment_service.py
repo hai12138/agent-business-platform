@@ -83,11 +83,16 @@ class AttachmentService:
             )
 
     def download(self, conversation: UUID, identity: UUID, actor: Subject, trace: UUID) -> bytes:
+        return self.download_file(conversation, identity, actor, trace)[1]
+
+    def download_file(
+        self, conversation: UUID, identity: UUID, actor: Subject, trace: UUID
+    ) -> tuple[FileRecord, bytes]:
         with self.content.repository.transaction():
             record = self.get(conversation, identity, actor, trace)
             if record.state != "attached":
                 raise ContentError("attachment_removed")
-            return self.content.download(record.file_id, actor, trace)[1]
+            return self.content.download(record.file_id, actor, trace)
 
     def receipt(
         self, conversation: UUID, operation: str, key: UUID, actor: Subject, trace: UUID

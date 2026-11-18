@@ -1,3 +1,4 @@
+import { dispositionFileName } from '../features/attachment-files';
 import { BusinessModelingRepository } from './business-api';
 import { IntegrationRepository } from './integration-api';
 import { DataError, HttpResponseError, inProgressCodes, releaseConflictCodes, runtimeReasonCodes, type HttpReasonCode, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
@@ -38,6 +39,11 @@ export const INTERACTIVE_TIMEOUT_MS=60000,BACKGROUND_TIMEOUT_MS=120000,SLOW_NOTI
 export type RoleModule='platform-roles'|'business-roles';
 export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}
 /** The only fetch boundary. It sends only fields accepted by existing S1 contracts. */
+function namedBlob(blob: Blob, disposition: string | null): Blob {
+  const name = dispositionFileName(disposition);
+  return name ? new File([blob], name, { type: blob.type }) : blob;
+}
+
 export class HttpRepository implements Repository {
   readonly businesses=new BusinessModelingRepository(this);
   readonly integrations=new IntegrationRepository(this);
@@ -81,7 +87,7 @@ export class HttpRepository implements Repository {
     catch (error) { throw new DataError('network', error instanceof Error && error.name === 'TimeoutError' ? '请求超时，平台服务可能正忙，请稍后重试' : '连接失败，请检查服务后重试'); }
     if (response.status === 502 || response.status === 504) throw new DataError('network', BUSY_TEXT);
     if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();const reason=await denialReason(response,path);if(response.status===503&&reason==='identity_provider_unavailable')throw new DataError('network','平台暂时无法连接企业身份服务，请稍后重试或联系管理员');throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',reason);}
-    return response.status === 204 ? undefined : responseType === 'blob' ? await response.blob() : await response.json();
+    return response.status === 204 ? undefined : responseType === 'blob' ? namedBlob(await response.blob(), response.headers.get('Content-Disposition')) : await response.json();
   }
   async download(path:string):Promise<Blob>{return await this.request(path,'GET',undefined,'blob') as Blob;}
   async list(module: Module): Promise<RecordModel[]> { if(module==='data-sources'||module==='capabilities')return this.integrations.list(module); if(module==='businesses')return this.businesses.list(); if(module==='users'){const rows=await this.request('/platform-users');if(!Array.isArray(rows))throw new DataError('validation','用户目录响应无效');return rows.map(adaptUser);}if(module==='platform-roles'||module==='business-roles'){const rows=await this.request('/'+module);if(!Array.isArray(rows))throw new DataError('validation','角色目录响应无效');return rows.map(row=>adaptRole(module,row));}throw new DataError('unsupported', '此页面尚未接入真实数据，请使用已开放的业务或资源入口。'); }

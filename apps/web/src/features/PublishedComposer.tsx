@@ -96,8 +96,8 @@ export function PublishedComposer({ text, onText, onSend, running, onStop, disab
       </li>)}</ul>}
       <textarea ref={area} rows={1} aria-label="消息" value={text} maxLength={4000} placeholder="给智能体发消息" disabled={disabled} onChange={event => onText(event.target.value)} onKeyDown={onKeyDown} />
       <div className="pc-bar">
-        <input ref={picker} type="file" multiple hidden accept=".txt,.md" onChange={event => { void add(event.target.files); event.target.value = ''; }} />
-        <button type="button" className="pc-icon" aria-label="添加附件" title="添加附件（TXT / Markdown）" disabled={disabled} onClick={() => picker.current?.click()}>
+        <input ref={picker} type="file" multiple hidden onChange={event => { void add(event.target.files); event.target.value = ''; }} />
+        <button type="button" className="pc-icon" aria-label="添加附件" title="添加附件" disabled={disabled} onClick={() => picker.current?.click()}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21 11-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" /></svg>
         </button>
         {running

@@ -28,7 +28,7 @@ def test_file_names_never_become_paths(name: str) -> None:
 
 @pytest.mark.parametrize(
     "data",
-    [b"", b"\xff", b"abc\x00", b"\x01", b"a" * 2097153],
+    [b"", b"\xff", b"abc\x00", b"\x01", b"a" * 52428801],
     ids=["empty", "invalid_utf8", "nul", "control", "oversize"],
 )
 def test_invalid_original_bytes_are_rejected(data: bytes) -> None:
@@ -82,8 +82,8 @@ def test_duplicate_sources_and_caller_facts_rejected() -> None:
 @pytest.mark.parametrize(
     "settings",
     [
-        {"file_max_bytes": 2097153},
-        {"stored_bytes_limit": 67108865},
+        {"file_max_bytes": 52428801},
+        {"stored_bytes_limit": 1073741825},
         {"file_max_bytes": True},
         {"request_max_bytes": 10},
     ],

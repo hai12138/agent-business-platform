@@ -68,7 +68,7 @@ it.each(['conversation','instance'] as const)('keeps %s upload and explicit asso
  const view=await open(kind);expect(posts()).toHaveLength(0);
  find<Parameters<typeof Input>[0]>(view(),Input,props=>props.type==='file').props.onChange?.({target:{files:[file]}} as unknown as ChangeEvent<HTMLInputElement>);
  click(view(),'上传文件');let tree=await settle(view);expect(posts()).toHaveLength(1);const upload=posts()[0];
- expect(upload[0]).toBe('/files');expect(upload[2]).toEqual({name:file.name,media_type:'text/plain',environment:'TEST',content_base64:btoa(String.fromCharCode(...bytes)),idempotency_key:stored(kind)!.key});
+ expect(upload[0]).toBe('/files');expect(upload[2]).toEqual({name:file.name,media_type:'text/plain',environment:'TEST',content_base64:btoa(String.fromCharCode(...bytes)),purpose:'attachment',idempotency_key:stored(kind)!.key});
  expect(stored(kind)).toEqual({actor,context,revision:7,stage:'ready',key:expect.any(String),file:fileId,attachment:null});
  let html=renderToStaticMarkup(tree);expect(html).toContain(file.name);expect(html).toContain(bytes.length+' 字节');expect(html).toContain('文件已保存，尚未关联');expect(table(tree).columns.find(column=>column.key==='file')!.title).toBe('文件');
  const purpose='Original purpose 原文（虚构）';find<Parameters<typeof Input>[0]>(tree,Input,props=>props['aria-label']==='附件用途').props.onChange?.({target:{value:purpose}} as ChangeEvent<HTMLInputElement>);

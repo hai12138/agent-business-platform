@@ -14,6 +14,7 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.content_repository import PostgresContentRepository
 
 from .domain import (
+    KNOWLEDGE_MEDIA_TYPES,
     AssetPage,
     AssetRecord,
     Capabilities,
@@ -283,6 +284,8 @@ class ContentService:
                 file = self.file(source.file_id, actor, trace)
                 if file.disabled or file.environment != record.environment:
                     raise ContentError("knowledge_source_unavailable")
+                if file.media_type not in (*KNOWLEDGE_MEDIA_TYPES, "text/html"):
+                    raise ContentError("unsupported_media_type", 422)
                 sources.append(
                     SourceRecord(
                         id=uuid4(),

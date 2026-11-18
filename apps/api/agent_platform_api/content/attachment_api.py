@@ -18,6 +18,7 @@ from .attachments import (
     AttachmentRecord,
     RemoveAttachment,
 )
+from .disposition import attachment_response
 
 router = APIRouter(tags=["conversation-attachments"], route_class=ContentRoute)
 
@@ -76,15 +77,8 @@ def get(conversation: UUID, identity: UUID, service: Service, actor: Actor) -> A
 
 @router.get("/v1/conversations/{conversation}/attachments/{identity}/content")
 def download(conversation: UUID, identity: UUID, service: Service, actor: Actor) -> Response:
-    return Response(
-        service.download(conversation, identity, actor, uuid4()),
-        media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": "attachment",
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    record, data = service.download_file(conversation, identity, actor, uuid4())
+    return attachment_response(record.name, record.media_type, data)
 
 
 @router.post(

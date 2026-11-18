@@ -39,7 +39,7 @@ export class AttachmentClient {
     if(this.saved||this.busy)throw new DataError('conflict','请先完成已有附件核实');this.busy=true;
     try{await this.authorize();const context=object(await this.read(this.path()));if(this.revision(context)!==revision)throw new DataError('conflict','原上下文状态或修订已变化，文件未上传');const p:Pending={actor:this.actor,context:this.context,revision:positive(revision),stage:'upload',key:crypto.randomUUID(),file:null,attachment:null};this.save(p);
       const client=new ContentClient({request:(path,method,body)=>this.read(path,method,body)},this.token);let accepted=false;
-      try{const result=await client.upload(file,caps,'TEST',p.key);accepted=true;this.save({...p,stage:'ready',file:result.resource_id});}
+      try{const result=await client.upload(file,caps,'TEST',p.key,'attachment');accepted=true;this.save({...p,stage:'ready',file:result.resource_id});}
       catch(error){if(!accepted&&!client.pending())this.save(null);throw error;}
     }finally{this.busy=false;}
   }

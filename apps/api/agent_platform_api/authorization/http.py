@@ -131,7 +131,7 @@ class AccessMiddleware:
     ) -> None:
         self.app = app
         self.access = access
-        if type(content_request_limit) is not int or not 1 <= content_request_limit <= 3145728:
+        if type(content_request_limit) is not int or not 1 <= content_request_limit <= 75_000_000:
             raise ValueError("content_request_limit_outside_tested_envelope")
         self.content_request_limit = content_request_limit
 

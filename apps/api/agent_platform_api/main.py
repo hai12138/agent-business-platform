@@ -465,9 +465,9 @@ def create_app(
                     access_application, database_url, issuer, identity_admin
                 )
             content_settings = ContentSettings(
-                file_max_bytes=int(os.getenv("CONTENT_FILE_MAX_BYTES", "2097152")),
-                request_max_bytes=int(os.getenv("CONTENT_REQUEST_MAX_BYTES", "3145728")),
-                stored_bytes_limit=int(os.getenv("CONTENT_STORED_BYTES_LIMIT", "67108864")),
+                file_max_bytes=int(os.getenv("CONTENT_FILE_MAX_BYTES", "52428800")),
+                request_max_bytes=int(os.getenv("CONTENT_REQUEST_MAX_BYTES", "69970604")),
+                stored_bytes_limit=int(os.getenv("CONTENT_STORED_BYTES_LIMIT", "1073741824")),
             )
             application.state.content_service = ContentService(
                 PostgresContentRepository(database_url),

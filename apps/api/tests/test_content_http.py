@@ -648,6 +648,7 @@ def test_production_composition_uses_lowered_tested_limits_and_rejects_expansion
     app = create_app(access_application=scenario.secured.access)
     assert app.state.content_service.settings.file_max_bytes == 1024
     assert app.state.content_service.settings.request_max_bytes == 4096
-    monkeypatch.setenv("CONTENT_FILE_MAX_BYTES", "2097153")
+    monkeypatch.setenv("CONTENT_FILE_MAX_BYTES", "52428801")
+    monkeypatch.setenv("CONTENT_REQUEST_MAX_BYTES", "75000000")
     with pytest.raises(ValueError, match="outside_tested_envelope"):
         create_app(access_application=scenario.secured.access)

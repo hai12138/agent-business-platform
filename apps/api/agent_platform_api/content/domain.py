@@ -1,6 +1,7 @@
 import base64
 import binascii
 import json
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,15 +29,15 @@ class ContentError(Exception):
 class ContentSettings:
     """Finite original-byte test profile, independent from engine format admission."""
 
-    file_max_bytes: int = 2 * 1024 * 1024
-    request_max_bytes: int = 3 * 1024 * 1024
-    stored_bytes_limit: int = 64 * 1024 * 1024
+    file_max_bytes: int = 52428800
+    request_max_bytes: int = 69970604
+    stored_bytes_limit: int = 1024 * 1024 * 1024
 
     def __post_init__(self) -> None:
         for value, maximum in (
-            (self.file_max_bytes, 2097152),
-            (self.request_max_bytes, 3145728),
-            (self.stored_bytes_limit, 67108864),
+            (self.file_max_bytes, 52428800),
+            (self.request_max_bytes, 75_000_000),
+            (self.stored_bytes_limit, 1073741824),
         ):
             if type(value) is not int or not 1 <= value <= maximum:
                 raise ValueError("content_setting_outside_tested_envelope")
@@ -48,17 +49,30 @@ class Command(Definition):
     idempotency_key: UUID
 
 
+MEDIA_TYPE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$")
+KNOWLEDGE_MEDIA_TYPES = (
+    "text/plain", "text/markdown", "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+)
+OPAQUE_MEDIA_TYPE = "application/octet-stream"
+
+
 class Upload(Command):
     name: str = Field(min_length=1, max_length=160)
-    media_type: Literal[
-        "text/plain", "text/markdown", "application/pdf",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ]
+    media_type: str = Field(max_length=127)
     environment: Environment
     content_base64: str = Field(repr=False)
+    purpose: Literal["knowledge", "attachment"] = "knowledge"
 
     @model_validator(mode="after")
     def safe_name(self) -> Self:
+        value = self.media_type.split(";", 1)[0].strip().lower()
+        if self.purpose == "knowledge":
+            if value not in KNOWLEDGE_MEDIA_TYPES:
+                raise ValueError("unsupported_media_type")
+        else:
+            value = value if MEDIA_TYPE_PATTERN.fullmatch(value) else OPAQUE_MEDIA_TYPE
+        object.__setattr__(self, "media_type", value)
         if self.name in (".", "..") or any(
             c in "/\\:" or unicodedata.category(c).startswith("C") for c in self.name
         ):
@@ -229,10 +243,8 @@ class CommandReceipt(Definition):
 
 
 class Capabilities(Definition):
-    media_types: tuple[str, ...] = (
-        "text/plain", "text/markdown", "application/pdf",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    )
+    media_types: tuple[str, ...] = KNOWLEDGE_MEDIA_TYPES
+    attachment_media_types: Literal["any"] = "any"
     file_max_bytes: int
     request_max_bytes: int
     stored_bytes_limit: int
@@ -270,6 +282,8 @@ def decode_file(body: Upload, settings: ContentSettings) -> bytes:
     if body.media_type.endswith("wordprocessingml.document"):
         if not data.startswith(b"PK\x03\x04"):
             raise ContentError("document_parse_failed", 422)
+        return data
+    if body.media_type not in ("text/plain", "text/markdown"):
         return data
     try:
         value = data.decode("utf-8", errors="strict")

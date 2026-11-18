@@ -2,7 +2,8 @@ import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {DataError,HttpResponseError} from './contracts';
 import type {StoragePort} from './mock';
 
-export interface ContentCapabilities {media_types:string[];file_max_bytes:number;request_max_bytes:number;stored_bytes_limit:number;max_sources:number;processing_available:false;retrieval_available:false;publication_available:false;blockers:string[]}
+export function bytesToBase64(data:Uint8Array){let binary='';for(let i=0;i<data.length;i+=0x8000)binary+=String.fromCharCode(...data.subarray(i,i+0x8000));return btoa(binary);}
+export interface ContentCapabilities {media_types:string[];attachment_media_types?:'any';file_max_bytes:number;request_max_bytes:number;stored_bytes_limit:number;max_sources:number;processing_available:false;retrieval_available:false;publication_available:false;blockers:string[]}
 export interface ContentSource {id:string;file_id:string;sha256:string;label:string;position:number}
 export interface KnowledgeModelPin {id:string;revision:number}
 export interface ContentAsset {id:string;owner_id:string;environment:'TEST'|'PROD';revision:number;selected_revision:number;name:string;description:string;sources:ContentSource[];disabled:boolean;created_at:string;actor_id:string;trace_id:string;reason:string;embedding_model?:KnowledgeModelPin|null;reranker_model?:KnowledgeModelPin|null;published:false;runtime_eligible:false}
@@ -130,10 +131,11 @@ export class ContentClient {
     const key=crypto.randomUUID();this.rememberUpload({...saved,association_key:key});
     return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
-  async upload(file:File,caps:ContentCapabilities,environment:'TEST'|'PROD',key:string=crypto.randomUUID()){
-    const extension=file.name.toLowerCase().split('.').pop()??'',type=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'} as Record<string,string>)[extension];
-    if(!type||!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation','请选择容量范围内的 TXT、Markdown、PDF 或 DOCX 文件');
-    const generation=this.token.snapshot();const data=new Uint8Array(await file.arrayBuffer());if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');let binary='';for(const value of data)binary+=String.fromCharCode(value);
-    return this.command('file.create',null,{name:file.name,media_type:type,environment,content_base64:btoa(binary)},key);
+  async upload(file:File,caps:ContentCapabilities,environment:'TEST'|'PROD',key:string=crypto.randomUUID(),purpose:'knowledge'|'attachment'='knowledge'){
+    const extension=file.name.toLowerCase().split('.').pop()??'',known=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'} as Record<string,string>)[extension];
+    const type=purpose==='attachment'?(known??(file.type||'application/octet-stream')):known;
+    if(!type||purpose==='knowledge'&&!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation',purpose==='attachment'?'文件为空或超过单个文件大小上限':'请选择容量范围内的 TXT、Markdown、PDF 或 DOCX 文件');
+    const generation=this.token.snapshot();const data=new Uint8Array(await file.arrayBuffer());if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');
+    return this.command('file.create',null,{name:file.name,media_type:type,environment,content_base64:bytesToBase64(data),...(purpose==='attachment'?{purpose}:{})},key);
   }
 }

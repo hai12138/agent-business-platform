@@ -12,6 +12,7 @@ from agent_platform_api.runtime.service import RuntimeService
 
 from .api import Actor, ContentRoute
 from .api import get_service as get_content
+from .disposition import attachment_response
 from .instance_attachment_service import InstanceAttachmentService
 from .instance_attachments import (
     AttachFile,
@@ -76,15 +77,8 @@ def get(instance: UUID, identity: UUID, service: Service, actor: Actor) -> Attac
 
 @router.get("/v1/business-instances/{instance}/attachments/{identity}/content")
 def download(instance: UUID, identity: UUID, service: Service, actor: Actor) -> Response:
-    return Response(
-        service.download(instance, identity, actor, uuid4()),
-        media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": "attachment",
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    record, data = service.download_file(instance, identity, actor, uuid4())
+    return attachment_response(record.name, record.media_type, data)
 
 
 @router.post(
