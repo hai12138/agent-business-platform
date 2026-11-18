@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from agent_platform_api.capability.errors import CapabilityConflict, CapabilityNotFound
 from agent_platform_api.events.delivery import Delivery, EventEnvelope, Stream, Subscription
 
-from .connection import platform_connection, require_standalone_dispatch
+from .connection import platform_connection, platform_shared_latch, require_standalone_dispatch
 
 # Fixed platform-owned queries only. No caller text is substituted into SQL.
 _STREAMS: dict[Stream, tuple[str, str]] = {
@@ -141,6 +141,33 @@ class PostgresDeliveryRepository:
         if row is None:
             raise CapabilityNotFound("subscription_not_found")
         return Subscription.model_validate(row[0])
+
+    def peek(self, subscription_id: UUID) -> Subscription:
+        """The subscription without the row lock; the locking read stays in the scan path."""
+        with platform_shared_latch(), platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT payload FROM platform_delivery.subscriptions WHERE id=%s",
+                (subscription_id,),
+            ).fetchone()
+        if row is None:
+            raise CapabilityNotFound("subscription_not_found")
+        return Subscription.model_validate(row[0])
+
+    def has_unscanned(self, subscription: Subscription) -> bool:
+        """Read-only: is there a source event without a delivery row for this subscription."""
+        table, source = _STREAMS[subscription.stream]
+        with platform_shared_latch(), platform_connection(self._dsn) as connection:
+            exists = connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()
+            if exists is None or exists[0] is None:
+                return True  # the scan path reports the unavailable stream exactly as before
+            row = connection.execute(
+                "SELECT 1 FROM ("
+                + source
+                + ") source WHERE NOT EXISTS (SELECT 1 FROM platform_delivery.deliveries d "
+                "WHERE d.subscription_id=%s AND d.event_id=source.id) LIMIT 1",
+                (subscription.id,),
+            ).fetchone()
+        return row is not None
 
     def scan(self, subscription: Subscription, state: Literal["pending", "skipped"]) -> int:
         table, source = _STREAMS[subscription.stream]

@@ -59,9 +59,11 @@ describe('published page send flow', () => {
 });
 
 describe('streaming preview wiring', () => {
-  it('starts the preview after a successful send, falls back silently and reloads at turn_end', () => {
+  it('starts the preview after a successful send, falls back silently, reads the session view once at turn_end and pauses task paging while a turn runs', () => {
     expect(page).toContain('startPreview(id, turn.id)');
-    expect(page).toContain("if (event.k === 'turn_end') { setReload(value => value + 1); setLatest(undefined); }");
+    expect(page).toContain('void runtime.sessionView(id, turnId).then(view => setFinalView({ turnId, view }))');
+    expect(page).toContain('window.setTimeout(() => setListReload(value => value + 1), 2000)');
+    expect(page).toContain('while (page > 0 && runningRef.current && valid)');
     expect(page).toContain('previewAbort.current?.abort()');
   });
 });
