@@ -8,7 +8,7 @@ from agent_platform_api.runtime.diagnostics import DiagnosticScope, RuntimeDiagn
 from agent_platform_api.runtime.domain import RuntimeEvent
 from agent_platform_api.runtime.failures import RuntimeFailure
 
-from .connection import platform_connection
+from .connection import platform_connection, platform_shared_latch
 from .runtime_events import PostgresRuntimeEvents
 from .runtime_repository import PostgresRuntimeRepository
 
@@ -18,7 +18,10 @@ class PostgresRuntimeDiagnostics:
         self._dsn = dsn
 
     def current(self, instance_id: UUID) -> tuple[RuntimeDiagnostic, ...]:
-        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+        with (
+            platform_shared_latch(),
+            platform_connection(self._dsn, row_factory=dict_row) as connection,
+        ):
             rows = connection.execute(
                 """SELECT DISTINCT ON (scope) * FROM platform_runtime.diagnostics
                    WHERE instance_id = %s ORDER BY scope, revision DESC""",
@@ -35,6 +38,24 @@ class PostgresRuntimeDiagnostics:
             ).fetchall()
             return tuple(RuntimeDiagnostic.model_validate(row) for row in rows)
 
+    def _decide(
+        self, instance_id: UUID, scope: DiagnosticScope, failure: RuntimeFailure | None
+    ) -> tuple[bool, RuntimeDiagnostic | None]:
+        """Read-only: (True, previous) when record() would return without writing."""
+        instance = PostgresRuntimeRepository(self._dsn).instance(instance_id)
+        previous = next((item for item in self.current(instance_id) if item.scope == scope), None)
+        if (
+            scope == "timer_execution"
+            and failure is None
+            and previous
+            and previous.failure
+            and instance.workflow_state != "completed"
+        ):
+            return True, previous
+        if previous is None and failure is None or previous and previous.failure == failure:
+            return True, previous
+        return False, previous
+
     def record(
         self,
         instance_id: UUID,
@@ -43,6 +64,10 @@ class PostgresRuntimeDiagnostics:
         *,
         trace_id: UUID,
     ) -> RuntimeDiagnostic | None:
+        with platform_shared_latch():
+            settled, unchanged = self._decide(instance_id, scope, failure)
+        if settled:
+            return unchanged
         with platform_connection(self._dsn) as connection:
             instance = PostgresRuntimeRepository(self._dsn).instance(instance_id)
             previous = next(

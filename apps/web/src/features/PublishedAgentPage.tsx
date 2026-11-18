@@ -126,6 +126,8 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const [pendingOpening, setPendingOpening] = useState<PendingOpening>();
   const [latest, setLatest] = useState<Latest>(), [reload, setReload] = useState(0);
   const [taskReload, setTaskReload] = useState(0);
+  const [taskCursor, setTaskCursor] = useState<string | null>(null);
+  const taskRows = useRef(new Map<string, RuntimeTask>());
   const [owned, setOwned] = useState<Record<string, boolean>>({});
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -148,21 +150,23 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     void (async () => {
       await new Promise(resolve => setTimeout(resolve, TASK_LOAD_DELAY_MS));
       if (!valid) return;
-      const rows = new Map<string, RuntimeTask>();
-      let after: string | undefined;
       try {
-        for (let page = 0; page < 40 && valid; page++) {
-          while (page > 0 && runningRef.current && valid) await new Promise(resolve => setTimeout(resolve, 1000));
-          const result = await work.repository.tasks(entry, channel, after);
-          for (const item of result.items) rows.set(item.id, item);
-          if (valid) setTasks([...rows.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));
-          if (result.next_cursor === null || result.next_cursor === after) break;
-          after = result.next_cursor;
-        }
-      } catch { if (valid && rows.size === 0) setTasks([]); }
+        const result = await work.repository.tasks(entry, channel, undefined);
+        if (!valid) return;
+        taskRows.current = new Map(result.items.map(item => [item.id, item]));
+        setTasks([...taskRows.current.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));
+        setTaskCursor(result.next_cursor);
+      } catch { if (valid) setTasks([]); }
     })();
     return () => { valid = false; };
   }, [work, entry, channel, taskReload]);
+  async function loadMoreTasks() {
+    if (!taskCursor || runningRef.current) return;
+    const result = await work.repository.tasks(entry, channel, taskCursor);
+    for (const item of result.items) taskRows.current.set(item.id, item);
+    setTasks([...taskRows.current.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));
+    setTaskCursor(result.next_cursor);
+  }
   async function loadMore() {
     const rows = await runtime.listPage(agent.agentId, CONVERSATION_PAGE, conversations?.length ?? 0);
     setConversations(current => [...(current ?? []), ...rows]); setMore(rows.length === CONVERSATION_PAGE);
@@ -295,7 +299,8 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     <nav className="published-section" aria-label="我的待办"><h3>我的待办{tasks ? '（' + activeTasks.length + '）' : ''}</h3>
       {tasks === undefined ? <Skeleton /> : activeTasks.length === 0 ? <p className="muted">暂无需要你处理的待办</p> : activeTasks.map(taskItem)}
       {endedTasks.length > 0 && <Button variant="ghost" onClick={() => setShowEnded(value => !value)}>{showEnded ? '收起' : '已结束（' + endedTasks.length + '）'}</Button>}
-      {showEnded && endedTasks.slice(0, 30).map(taskItem)}</nav>
+      {showEnded && endedTasks.slice(0, 30).map(taskItem)}
+      {taskCursor && <Button variant="ghost" onClick={() => void loadMoreTasks()}>加载更多待办</Button>}</nav>
     <SideFoot userName={userName} />
   </>;
 

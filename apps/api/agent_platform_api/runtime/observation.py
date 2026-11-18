@@ -8,6 +8,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from agent_platform_api.business.repository import BusinessRepository
+from agent_platform_api.persistence.connection import platform_shared_latch
 
 from .domain import BusinessInstance, RuntimeConflict
 from .engine import EngineError
@@ -112,7 +113,8 @@ class RuntimeObserver:
 
     def synchronize(self, instance_id: UUID, *, allow_effects: bool = True) -> ObservationSummary:
         self.runtime.require_dispatch_boundary()
-        instance = self.runtime.instance(instance_id)
+        with platform_shared_latch():
+            instance = self.runtime.instance(instance_id)
         if not instance.process_instance_id or instance.workflow_state not in (
             "running",
             "intervention_required",
@@ -152,7 +154,8 @@ class RuntimeObserver:
             return ObservationSummary(
                 instance_id, error_code="engine_timer_observation_unavailable"
             )
-        blueprint = self.versions.version(instance.business_id, instance.version_id).blueprint
+        with platform_shared_latch():
+            blueprint = self.versions.version(instance.business_id, instance.version_id).blueprint
         if blueprint.workflow is None:
             return ObservationSummary(instance_id, error_code="workflow_definition_unavailable")
         nodes = {node.id: node for node in blueprint.workflow.nodes}

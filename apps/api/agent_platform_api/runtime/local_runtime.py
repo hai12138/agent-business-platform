@@ -23,6 +23,7 @@ from agent_platform_api.integrations.dispatcher import GovernedProviderFactory
 from agent_platform_api.persistence.capability_workflow_repository import (
     PostgresCapabilityWorkflowRepository,
 )
+from agent_platform_api.persistence.connection import platform_shared_latch
 from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
 from agent_platform_api.persistence.runtime_observations import PostgresRuntimeObservations
 from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
@@ -286,7 +287,8 @@ class WorkflowRuntime:
             self.repository.require_dispatch_boundary()
             self._require_test()
             self.last_code = "workflow_dispatch_ready"
-            commands = self.repository.pending_commands(after_id=self._command_cursor)
+            with platform_shared_latch():
+                commands = self.repository.pending_commands(after_id=self._command_cursor)
             for receipt in commands:
                 if self.stopping.is_set():
                     return
@@ -311,18 +313,22 @@ class WorkflowRuntime:
             self._command_cursor = commands[-1].id if len(commands) == 100 else None
             if self.stopping.is_set():
                 return
-            instances = self.repository.active_instances(after_id=self._instance_cursor)
+            with platform_shared_latch():
+                instances = self.repository.active_instances(after_id=self._instance_cursor)
             for instance in instances:
                 if self.stopping.is_set():
                     return
                 try:
-                    if not self._instance_supported(instance):
+                    with platform_shared_latch():
+                        supported = self._instance_supported(instance)
+                    if not supported:
                         self.last_code = "workflow_plugin_runtime_unavailable"
                         continue
                     if self.capabilities is not None and instance.workflow_state == "running":
-                        version = self.service.versions.version(
-                            instance.business_id, instance.version_id
-                        )
+                        with platform_shared_latch():
+                            version = self.service.versions.version(
+                                instance.business_id, instance.version_id
+                            )
                         definition = version.blueprint.runtime_definition
                         if definition and definition.capability_nodes:
                             self._dispatch_capability_operations(instance)
