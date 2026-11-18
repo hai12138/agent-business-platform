@@ -14,6 +14,7 @@ export interface RuntimeConversation {
   channel: 'web' | 'h5';
   title: string;
   revision: number;
+  createdAt?: string;
 }
 export interface RuntimeActionReceipt {
   invocationId: string;
@@ -101,6 +102,12 @@ export class ConversationRuntimeClient {
       if (rows.length < 100) break;
     }
     return out;
+  }
+  /** One page of this user's runtime conversations of one agent, newest first (filtered and ordered by the server). */
+  async listPage(agentId: string, limit = 50, offset = 0): Promise<RuntimeConversation[]> {
+    const rows = await this.transport.request('/conversations?mode=runtime&order=newest&agent_id=' + platformId(agentId) + '&limit=' + limit + '&offset=' + offset);
+    if (!Array.isArray(rows)) throw new DataError('validation', '会话目录无效');
+    return rows.flatMap(value => object(value).mode === 'runtime' ? [decodeConversation(value)] : []);
   }
   async list(): Promise<RuntimeConversation[]> {
     const rows = await this.transport.request('/conversations');
@@ -398,5 +405,5 @@ function decodeConversation(value: unknown): RuntimeConversation {
   const channel = row.channel;
   if ((mode !== 'runtime' && mode !== 'candidate_test') || (channel !== 'web' && channel !== 'h5') || !Number.isInteger(row.revision)) throw new DataError('validation', '会话回执无效');
   if (mode !== 'runtime') throw new DataError('permission', '候选测试环境会话不能作为普通入口');
-  return { id: platformId(String(row.id)), ownerId: platformId(String(row.owner_id)), agentId: platformId(String(row.agent_id)), mode, channel, title: String(row.title), revision: Number(row.revision) };
+  return { id: platformId(String(row.id)), ownerId: platformId(String(row.owner_id)), agentId: platformId(String(row.agent_id)), mode, channel, title: String(row.title), revision: Number(row.revision), ...(typeof row.created_at === 'string' ? { createdAt: row.created_at } : {}) };
 }

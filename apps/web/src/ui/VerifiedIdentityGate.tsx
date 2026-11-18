@@ -69,7 +69,7 @@ export function VerifiedIdentityGate({children}:{children:ReactNode}){
   };
   const notice=paused()?<div data-session-recovery><Alert tone="amber" title="登录状态已失效">
     <p>请先复制未保存的内容。重新登录或退出会离开当前页，未保存内容会丢失。</p>
-    <div className="actions"><Button onClick={relogin}>已处理输入，重新登录</Button><Button variant="secondary" onClick={logout}>退出平台会话</Button></div>
+    <div className="actions"><Button onClick={relogin}>已处理输入，重新登录</Button><Button variant="secondary" onClick={logout}>注销</Button></div>
   </Alert></div>:null;
   return <SessionRecoveryContext.Provider key={generation} value={{notice,blocked:paused}}>{notice}{children}</SessionRecoveryContext.Provider>;
 }

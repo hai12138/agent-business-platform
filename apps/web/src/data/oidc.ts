@@ -76,7 +76,7 @@ export class OidcLogin {
     if(typeof value!=='string'||!value||value.length>32768||/\s/.test(value)||expiresAt<=this.now()||!this.access.token.read())return;
     this.#logoutHint={value,generation,epoch,expiresAt,issuer:this.config.issuer,clientId:this.config.clientId,redirectUri:this.config.redirectUri};
     this.#unsubscribeHint=this.access.token.subscribe(()=>{if(generation!==this.access.token.sessionSnapshot()||!this.access.token.read())this.#clearHint();});
-    this.#hintTimer=setTimeout(()=>this.#clearHint(),expiresAt-this.now());
+    // The hint lives as long as this token generation; sign-out, a 401 or a new login clears it.
   }
   private endpoints(){
     const issuer=new URL(this.config.issuer);const redirect=new URL(this.config.redirectUri);
@@ -180,7 +180,7 @@ export class OidcLogin {
       if(!current())throw failure('callback_expired');
       if(!response.ok)throw failure('exchange_rejected');let result:unknown;try{result=await response.json();}catch{throw failure('exchange_rejected');}if(!result||typeof result!=='object')throw failure('exchange_rejected');const tokens=result as Record<string,unknown>;
       if(typeof tokens.access_token!=='string'||/\s/.test(tokens.access_token)||typeof tokens.expires_in!=='number'||typeof tokens.token_type!=='string'||tokens.token_type.toLowerCase()!=='bearer')throw failure('exchange_rejected');
-      const expiresAt=receivedAt+tokens.expires_in*1000,hintExpiresAt=Math.min(expiresAt,receivedAt+300000);
+      const expiresAt=receivedAt+tokens.expires_in*1000,hintExpiresAt=Number.MAX_SAFE_INTEGER;
       if(!Number.isFinite(expiresAt)||expiresAt<=this.now())throw failure('exchange_rejected');
       if(!current())throw failure('callback_expired');
       this.access.token.accept(tokens.access_token,(expiresAt-this.now())/1000);generation++;

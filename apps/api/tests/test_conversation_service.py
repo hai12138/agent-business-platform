@@ -69,6 +69,18 @@ def test_conversation_owner_current_entry_fixed_version_and_archive_history(
     assert service.get(created.id, subject=owner, trace_id=uuid4()) == created
     assert service.list_owned(subject=owner, trace_id=uuid4()) == (created,)
     assert service.list_owned(subject=other, trace_id=uuid4()) == ()
+    filtered = service.list_owned(
+        subject=owner,
+        trace_id=uuid4(),
+        agent_id=created.agent_id,
+        mode="candidate_test",
+        newest=True,
+    )
+    assert filtered == (created,)
+    assert service.list_owned(subject=owner, trace_id=uuid4(), mode="runtime") == ()
+    assert service.list_owned(subject=owner, trace_id=uuid4(), agent_id=uuid4()) == ()
+    with pytest.raises(AgentError, match="invalid_conversation_page"):
+        service.list_owned(subject=owner, trace_id=uuid4(), mode="bogus")
     with pytest.raises(AccessDeniedError):
         service.get(created.id, subject=other, trace_id=uuid4())
     with pytest.raises(AccessDeniedError):

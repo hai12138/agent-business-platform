@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -46,6 +46,9 @@ def list_owned(
     include_archived: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    agent_id: UUID | None = None,
+    mode: Annotated[Literal["runtime", "candidate_test"] | None, Query()] = None,
+    order: Annotated[Literal["oldest", "newest"], Query()] = "oldest",
 ) -> tuple[Conversation, ...]:
     return service.list_owned(
         subject=actor,
@@ -53,6 +56,9 @@ def list_owned(
         include_archived=include_archived,
         limit=limit,
         offset=offset,
+        agent_id=agent_id,
+        mode=mode,
+        newest=order == "newest",
     )
 
 

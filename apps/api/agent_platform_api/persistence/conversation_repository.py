@@ -61,14 +61,24 @@ class PostgresConversationRepository:
         return self._conversation(row[0], row[1]) if row else None
 
     def list_owned(
-        self, owner_id: UUID, include_archived: bool, limit: int, offset: int
+        self,
+        owner_id: UUID,
+        include_archived: bool,
+        limit: int,
+        offset: int,
+        agent_id: UUID | None = None,
+        mode: str | None = None,
+        newest: bool = False,
     ) -> tuple[Conversation, ...]:
+        order = "created_at DESC,id DESC" if newest else "created_at,id"
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 "SELECT payload,request_hash FROM platform_conversation.heads "
                 "WHERE owner_id=%s AND (%s OR status='active') "
-                "ORDER BY created_at,id LIMIT %s OFFSET %s",
-                (owner_id, include_archived, limit, offset),
+                "AND (%s::uuid IS NULL OR agent_id=%s::uuid) "
+                "AND (%s::text IS NULL OR mode=%s::text) "
+                f"ORDER BY {order} LIMIT %s OFFSET %s",
+                (owner_id, include_archived, agent_id, agent_id, mode, mode, limit, offset),
             ).fetchall()
         return tuple(self._conversation(row[0], row[1]) for row in rows)
 

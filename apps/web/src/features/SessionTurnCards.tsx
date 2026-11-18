@@ -1,3 +1,4 @@
+import { Markdown } from '../ui/markdown';
 import { useEffect, useState } from 'react';
 import { userError } from '../data/user-display';
 import type { ConversationRuntimeClient, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
@@ -23,20 +24,20 @@ export const SESSION_FAILURE_REASONS: Record<string, string> = {
 };
 
 /** Ordered agent text, query result cards and pending-action cards of one DSH session turn. */
-export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed }: {
-  view: SessionTurnView; runtime: ConversationRuntimeClient; busy: boolean; canCancel: boolean;
+export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed, plain = false }: {
+  plain?: boolean; view: SessionTurnView; runtime: ConversationRuntimeClient; busy: boolean; canCancel: boolean;
   onCancel(): void; onConfirmed(invocationId: string): void;
 }) {
   return <div className="session-turn">
-    {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} />)}
+    {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} plain={plain} />)}
     {view.runStatus === 'running' && <Alert><p>智能体正在处理本轮…</p>{canCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>取消本轮</Button>}</Alert>}
     {view.runStatus === 'cancelled' && <Alert tone="amber">本轮已取消；不撤销已提交的业务事实</Alert>}
     {view.runStatus === 'failed' && <Alert tone="amber">{SESSION_FAILED}{view.errorCode && SESSION_FAILURE_REASONS[view.errorCode] ? '（' + SESSION_FAILURE_REASONS[view.errorCode] + '）' : ''}</Alert>}
   </div>;
 }
 
-function SessionItemCard({ item, runtime, busy, onConfirmed }: { item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
-  if (item.kind === 'text') return <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
+function SessionItemCard({ item, runtime, busy, onConfirmed, plain }: { plain: boolean; item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
+  if (item.kind === 'text') return plain ? <div className="published-agent-message"><Markdown text={item.text} /></div> : <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
   if (item.toolKind === 'Query') return <Card title={'查询结果：' + item.capabilityName}>
     {item.status === 'ok' ? <QueryResult result={item.result} /> : <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '查询未完成：' + (item.errorCode ?? '等待结果')}</Alert>}
   </Card>;

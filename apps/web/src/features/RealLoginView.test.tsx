@@ -46,7 +46,7 @@ it('does not navigate with missing identity configuration',()=>{
 it('waits for a verified callback before replacing login with the requested product route',async()=>{
   window.location.search='?code=synthetic&state=synthetic';const pending=deferred<{returnTo:string}>();h.complete.mockReturnValue(pending.promise);
   expect(renderToStaticMarkup(view())).toContain('正在验证登录');mount();submit(view());expect(h.begin).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
-  pending.resolve({returnTo:'/settings/models'});await Promise.resolve();expect(h.navigate).toHaveBeenCalledExactlyOnceWith('/settings/models',true);
+  pending.resolve({returnTo:'/settings/models'});await vi.waitFor(()=>expect(h.navigate).toHaveBeenCalledExactlyOnceWith('/settings/models',true));
 });
 it('returns provider cancellation to a retryable login and ignores a callback after unmount',async()=>{
   window.location.search='?error=access_denied';h.complete.mockRejectedValueOnce(new Error('private-provider-detail'));
@@ -59,7 +59,7 @@ it('returns provider cancellation to a retryable login and ignores a callback af
 it('starts PKCE automatically once across StrictMode effect replay and uses replacement navigation',async()=>{
   const pending=deferred<string>();h.begin.mockReturnValue(pending.promise);
   view();const cleanup=mount();cleanup();mount();
-  expect(h.begin).toHaveBeenCalledExactlyOnceWith('/dashboard',false);
+  expect(h.begin).toHaveBeenCalledExactlyOnceWith('/',false);
   pending.resolve('https://identity.example/authorize');await Promise.resolve();
   expect(window.location.replace).toHaveBeenCalledExactlyOnceWith('https://identity.example/authorize');
 });
@@ -104,7 +104,7 @@ it('restores a refreshed product page without claiming a session error or forcin
 });
 it.each(['?reason=logout','?state=synthetic',''])('retains captured logout intent after another tab clears pause (%s)',search=>{
   window.location.search=search;h.paused=true;h.begin.mockReturnValue(new Promise(()=>{}));const element=view();mount();h.paused=false;
-  submit(view());expect(h.begin).toHaveBeenCalledExactlyOnceWith('/dashboard',true);expect(renderToStaticMarkup(element)).toContain('平台会话已退出');
+  submit(view());expect(h.begin).toHaveBeenCalledExactlyOnceWith('/',true);expect(renderToStaticMarkup(element)).toContain('平台会话已退出');
 });
 it('refreshing or returning to the explicit logout route does not auto-start SSO',()=>{
   h.begin.mockReturnValue(new Promise(()=>{}));for(let page=0;page<3;page++){h.slots=[];window.location.search='?reason=logout';view();const cleanup=mount();cleanup();}
@@ -133,7 +133,7 @@ it('retries a failed callback with forced provider login and offers account swit
   const retry=view(),buttons=elements(retry).filter(node=>node.type===Button);
   expect(buttons[0].props.children).toBe('重新登录');expect(buttons.map(node=>node.props.children)).toContain('切换账号');
   expect(renderToStaticMarkup(retry)).toContain('重新登录需要重新输入账号和密码，可以输入其他账号。');
-  submit(retry);await Promise.resolve();expect(h.begin).toHaveBeenCalledWith('/dashboard',true);
+  submit(retry);await Promise.resolve();expect(h.begin).toHaveBeenCalledWith('/',true);
 });
 it('switches account through provider logout and reports a failed logout',async()=>{
   window.location.search='?code=synthetic&state=synthetic';h.complete.mockRejectedValue(new h.LoginError('account_not_provisioned'));

@@ -1,0 +1,359 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { accessToken } from '../data/access';
+import { AgentMyWorkRepository, AgentMyWorkService } from '../data/agent-my-work';
+import { agentWriteUncertain } from '../data/agent-runtime-test';
+import { HttpResponseError } from '../data/contracts';
+import { ConversationOpeningJournal, type PendingOpening } from '../data/conversation-opening';
+import type { RetainedMessage } from '../data/conversation-recovery';
+import { ConversationRuntimeClient, type RuntimeConversation, type SessionTurnView } from '../data/conversation-runtime';
+import {
+  ENVIRONMENT_GROUP_TEXT, ENVIRONMENT_TEXT, MyAgentsClient, agentPageHref, entryDestination, groupByEnvironment, taskHandlingMessage, toRuntimeEntry, type MyAgent,
+} from '../data/my-agents';
+import { runtimeClient } from '../data/runtime-client';
+import { platform } from '../data/service';
+import type { RuntimeTask, TaskInteraction } from '../data/workflow-runtime-contract';
+import { beginLogoutRedirect } from '../data/oidc';
+import { accountName } from '../data/account-labels';
+import { Alert, Badge, Button, Empty, Skeleton, Textarea } from '../ui/components';
+import { Markdown } from '../ui/markdown';
+import { Link, navigate, useLocation } from '../ui/router';
+import { useAccountLabels } from '../ui/use-account-labels';
+import { ConversationAttachments } from './ConversationAttachments';
+import { InstanceTimeline } from './RealRuntime';
+import { RuntimeInteraction } from './RuntimeInteraction';
+import { SessionTurnCards } from './SessionTurnCards';
+import { runtimeLabel } from './runtime-labels';
+
+const PAGE_TURNS = 20;
+export const CONVERSATION_PAGE = 50;
+const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
+const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成，请稍后重试';
+export const OLD_CONVERSATION_TEXT = '该对话属于旧版本，请新建对话';
+export const FOREIGN_CONVERSATION_TEXT = '该会话不属于当前智能体';
+const sendError = (reason: unknown) => reason instanceof HttpResponseError && (reason.status === 409 || reason.status === 403) ? OLD_CONVERSATION_TEXT : messageOf(reason);
+const ACTIVE = (task: RuntimeTask) => !['completed', 'cancelled'].includes(task.state);
+
+/** Secondary time line of a sidebar item: MM-DD HH:mm in local time. */
+export function shortTime(value: string | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
+/** A title equal to the agent name carries no information; show 对话 instead. */
+export const conversationTitle = (title: string, agentName: string) => !title.trim() || title.trim() === agentName ? '对话' : title;
+export const taskReference = (view: TaskInteraction | undefined, task: RuntimeTask) => (view?.summary.business_name ?? '业务事项') + ' ' + task.instance_id.slice(0, 8);
+
+export function PublishedAgentPage({ mobile = false }: { mobile?: boolean }) {
+  const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
+  return <PageSession key={generation + ':' + mobile} mobile={mobile} />;
+}
+
+function PageSession({ mobile }: { mobile: boolean }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.split('?')[1] ?? '');
+  const agentParam = params.get('agent') ?? '';
+  const channel = mobile ? 'h5' : 'web';
+  const runtime = useMemo(() => new ConversationRuntimeClient(platform.http), []);
+  const [agents, setAgents] = useState<MyAgent[]>();
+  const [subjectId, setSubjectId] = useState('');
+  const [error, setError] = useState('');
+  const labels = useAccountLabels(subjectId ? [subjectId] : [], !!subjectId);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([runtime.subject(), new MyAgentsClient(platform.http).list(channel)])
+      .then(([subject, list]) => { if (live) { setSubjectId(subject); setAgents(list); } })
+      .catch(reason => { if (live) setError(messageOf(reason)); });
+    return () => { live = false; };
+  }, [runtime, channel]);
+  const userName = subjectId ? accountName(subjectId, labels) : '';
+  const destination = agents ? entryDestination(agents) : undefined;
+  useEffect(() => {
+    if (!agentParam && destination?.kind === 'agent') navigate(agentPageHref(destination.agent.agentId, channel), true);
+  }, [agentParam, destination, channel]);
+  const agent = agents?.find(item => item.agentId === agentParam);
+  if (error) return <Frame mobile={mobile} title="智能体"><Alert tone="red">{error}</Alert></Frame>;
+  if (!agents) return <Frame mobile={mobile} title="智能体"><Skeleton /></Frame>;
+  if (!agentParam) return <Selection agents={agents} channel={channel} mobile={mobile} userName={userName} />;
+  if (!agent) return <Frame mobile={mobile} title="智能体"><Empty title="无法打开这个智能体" description="该智能体尚未发布到此渠道，或你不在该渠道的可访问人员中。" action={<Link href={mobile ? '/h5' : '/portal'}>查看可访问的智能体</Link>} /></Frame>;
+  return <AgentPage key={agent.agentId} agent={agent} runtime={runtime} subjectId={subjectId} userName={userName} channel={channel} mobile={mobile} conversationParam={params.get('conversation') ?? ''} taskParam={params.get('task') ?? ''} />;
+}
+
+function Frame({ mobile, title, children, side }: { mobile: boolean; title: string; children: ReactNode; side?: ReactNode }) {
+  const [menu, setMenu] = useState(false);
+  return <div className={'published-root' + (mobile ? ' published-mobile' : '')}>
+    {mobile && <header className="published-topbar"><strong>{title}</strong><Button variant="ghost" aria-label="菜单" onClick={() => setMenu(value => !value)}>☰</Button></header>}
+    {side && (!mobile || menu) && <aside className={mobile ? 'published-sheet' : 'published-sidebar'} onClick={() => mobile && setMenu(false)}>{side}</aside>}
+    <main className="published-main">{children}</main>
+  </div>;
+}
+
+/** Same frame for the agent list, grouped 生产/测试; used by the page and its render tests. */
+export function SelectionView({ agents, channel, mobile, userName }: { agents: MyAgent[]; channel: 'web' | 'h5'; mobile: boolean; userName: string }) {
+  const groups = groupByEnvironment(agents);
+  return <Frame mobile={mobile} title="选择智能体" side={<SideFoot userName={userName} />}>
+    <div className="published-column"><h1>选择智能体</h1>
+      {!groups.length ? <Empty title="暂无可访问的已发布智能体" description="请联系管理员发布智能体，或把你加入渠道的可访问人员。" /> : groups.map(group => <section key={group.environment}><h2>{ENVIRONMENT_GROUP_TEXT[group.environment]}</h2>
+        <ul className="published-agent-list">{group.agents.map(item => <li key={item.agentId}><Link className="published-agent-item" href={agentPageHref(item.agentId, channel)}><strong>{item.name}</strong><Badge tone={item.environment === 'PROD' ? 'green' : 'amber'}>{ENVIRONMENT_TEXT[item.environment]}</Badge><small>{item.description}</small></Link></li>)}</ul></section>)}
+    </div></Frame>;
+}
+const Selection = SelectionView;
+
+function SideFoot({ userName }: { userName: string }) {
+  return <div className="published-side-foot"><span className="published-user">{userName || '核验中'}</span><Button variant="ghost" onClick={() => { try { beginLogoutRedirect(); } catch { navigate('/login?reason=logout', true); } }}>注销</Button></div>;
+}
+
+interface Latest { id: string; revision: number; status: string }
+
+function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conversationParam, taskParam }: { agent: MyAgent; runtime: ConversationRuntimeClient; subjectId: string; userName: string; channel: 'web' | 'h5'; mobile: boolean; conversationParam: string; taskParam: string }) {
+  const [conversations, setConversations] = useState<RuntimeConversation[]>();
+  const [more, setMore] = useState(false);
+  const [tasks, setTasks] = useState<RuntimeTask[]>();
+  const [views, setViews] = useState<Record<string, TaskInteraction>>({});
+  const [showEnded, setShowEnded] = useState(false);
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [attach, setAttach] = useState(false);
+  const [pendingOpening, setPendingOpening] = useState<PendingOpening>();
+  const [latest, setLatest] = useState<Latest>(), [reload, setReload] = useState(0);
+  const [owned, setOwned] = useState<Record<string, boolean>>({});
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const work = useMemo(() => new AgentMyWorkService(new AgentMyWorkRepository(platform.http)), []);
+  const journal = useMemo(() => new ConversationOpeningJournal(localStorage), []);
+  const entry = useMemo(() => toRuntimeEntry(agent), [agent]);
+
+  useEffect(() => {
+    if (!subjectId) return;
+    try { const pending = journal.read(subjectId, channel); setPendingOpening(pending && pending.agent === agent.agentId ? pending : undefined); }
+    catch { setError('原会话请求无法核实，请保留记录'); }
+  }, [journal, subjectId, channel, agent.agentId]);
+  useEffect(() => {
+    let valid = true;
+    void runtime.listPage(agent.agentId, CONVERSATION_PAGE, 0).then(rows => { if (valid) { setConversations(rows); setMore(rows.length === CONVERSATION_PAGE); } }).catch(reason => { if (valid) setError(messageOf(reason)); });
+    void (async () => {
+      const rows = new Map<string, RuntimeTask>();
+      let after: string | undefined;
+      try {
+        for (let page = 0; page < 40 && valid; page++) {
+          const result = await work.repository.tasks(entry, channel, after);
+          for (const item of result.items) rows.set(item.id, item);
+          if (valid) setTasks([...rows.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));
+          if (result.next_cursor === null || result.next_cursor === after) break;
+          after = result.next_cursor;
+        }
+      } catch { if (valid && rows.size === 0) setTasks([]); }
+    })();
+    return () => { valid = false; };
+  }, [runtime, work, entry, agent.agentId, reload]);
+  async function loadMore() {
+    const rows = await runtime.listPage(agent.agentId, CONVERSATION_PAGE, conversations?.length ?? 0);
+    setConversations(current => [...(current ?? []), ...rows]); setMore(rows.length === CONVERSATION_PAGE);
+  }
+
+  const activeTasks = (tasks ?? []).filter(ACTIVE), endedTasks = (tasks ?? []).filter(item => !ACTIVE(item));
+  const loadView = useCallback(async (ids: string[]) => {
+    for (let i = 0; i < ids.length; i += 4) {
+      await Promise.all(ids.slice(i, i + 4).map(id => runtimeClient.interaction(id).then(view => { if (live.current) setViews(current => ({ ...current, [id]: view })); }).catch(() => undefined)));
+    }
+  }, []);
+  const activeKey = activeTasks.map(item => item.id).join(',');
+  useEffect(() => { void loadView(activeTasks.filter(item => !views[item.id]).map(item => item.id)); }, [activeKey]);
+  useEffect(() => { if (showEnded) void loadView(endedTasks.slice(0, 30).filter(item => !views[item.id]).map(item => item.id)); }, [showEnded, endedTasks.length]);
+  const task = tasks?.find(item => item.id === taskParam);
+  useEffect(() => { if (task && !views[task.id]) void loadView([task.id]); }, [task?.id]);
+
+  const listed = !!conversationParam && !!conversations?.some(item => item.id === conversationParam);
+  useEffect(() => {
+    if (!conversationParam || listed || conversations === undefined || conversationParam in owned) return;
+    let valid = true;
+    void runtime.get(conversationParam).then(row => { if (valid) setOwned(current => ({ ...current, [conversationParam]: row.agentId === agent.agentId && row.channel === channel })); })
+      .catch(() => { if (valid) setOwned(current => ({ ...current, [conversationParam]: false })); });
+    return () => { valid = false; };
+  }, [conversationParam, listed, conversations, owned, runtime, agent.agentId, channel]);
+  const foreign = !!conversationParam && !listed && conversations !== undefined && owned[conversationParam] === false;
+  const conversationId = conversationParam && !foreign ? conversationParam : '';
+  const running = !!latest && ['accepted', 'routing'].includes(latest.status);
+
+  async function createConversation(title: string) {
+    if (pendingOpening) throw new Error('有一个会话结果待核实，请先点击“核实原会话”');
+    const pending: PendingOpening = { owner: subjectId, agent: agent.agentId, channel, key: keyFor('open') };
+    journal.begin(pending); setPendingOpening(pending);
+    try {
+      const created = await runtime.openReleased({ agentId: agent.agentId, configurationId: agent.configurationId, channel, title: title.trim().slice(0, 200) || '新对话', idempotencyKey: pending.key });
+      journal.verify(pending, created); journal.clear(pending); setPendingOpening(undefined);
+      if (created.agentId !== agent.agentId) throw new Error(FOREIGN_CONVERSATION_TEXT);
+      return created;
+    } catch (reason) {
+      if (!agentWriteUncertain(reason)) { try { journal.clear(pending); setPendingOpening(undefined); } catch { /* the record stays and blocks a second open */ } }
+      throw reason;
+    }
+  }
+  async function recoverOpening() {
+    if (!pendingOpening || busy) return;
+    setBusy(true); setError('');
+    try {
+      const created = await runtime.recoverOpening(pendingOpening.key);
+      journal.verify(pendingOpening, created); journal.clear(pendingOpening); setPendingOpening(undefined);
+      navigate(agentPageHref(agent.agentId, channel, { conversation: created.id }));
+    } catch (reason) { setError(reason instanceof HttpResponseError && reason.status === 404 ? '暂未找到原会话，保留待核实状态。' : messageOf(reason)); }
+    finally { if (live.current) setBusy(false); }
+  }
+  async function sendTo(id: string, message: string) {
+    const current = await runtime.get(id);
+    await runtime.send(id, { expectedRevision: current.revision, idempotencyKey: keyFor('message'), text: message });
+  }
+  async function send(message = text) {
+    if (!message.trim() || busy || running) return;
+    setBusy(true); setError('');
+    try {
+      let id = conversationId;
+      if (!id) id = (await createConversation(message)).id;
+      await sendTo(id, message.trim());
+      if (!live.current) return;
+      setText(''); setReload(value => value + 1);
+      if (!conversationId) navigate(agentPageHref(agent.agentId, channel, { conversation: id }));
+      else setLatest(undefined);
+    } catch (reason) { if (live.current) setError(conversationId ? sendError(reason) : messageOf(reason)); }
+    finally { if (live.current) setBusy(false); }
+  }
+  async function handleInChat(item: RuntimeTask) {
+    if (busy) return;
+    const view = views[item.id];
+    setBusy(true); setError('');
+    try {
+      const label = view?.node_name ?? '待办';
+      const created = await createConversation('办理：' + label);
+      await sendTo(created.id, taskHandlingMessage(label, taskReference(view, item)));
+      if (live.current) navigate(agentPageHref(agent.agentId, channel, { conversation: created.id }));
+    } catch (reason) { if (live.current) setError(messageOf(reason)); }
+    finally { if (live.current) setBusy(false); }
+  }
+  async function cancel() {
+    if (!latest || !conversationId) return;
+    try { await runtime.cancelTurn(conversationId, latest.id, latest.revision); setReload(value => value + 1); setLatest(undefined); } catch (reason) { setError(messageOf(reason)); }
+  }
+
+  const taskItem = (item: RuntimeTask) => {
+    const view = views[item.id];
+    return <Link key={item.id} className={'published-item' + (item.id === taskParam ? ' active' : '') + (ACTIVE(item) ? '' : ' muted')} href={agentPageHref(agent.agentId, channel, { task: item.id })}>
+      <span>{view?.node_name ?? '待办'}</span><small>{(view?.summary.business_name ?? '') + ' ' + shortTime(item.updated_at)}</small></Link>;
+  };
+  const side = <>
+    <div className="published-side-head"><strong>{agent.name}</strong><Badge tone={agent.environment === 'PROD' ? 'green' : 'amber'}>{ENVIRONMENT_TEXT[agent.environment]}</Badge></div>
+    <Button className="published-new" onClick={() => navigate(agentPageHref(agent.agentId, channel))}>＋ 新对话</Button>
+    <nav className="published-section" aria-label="对话"><h3>对话</h3>
+      {conversations === undefined ? <Skeleton /> : conversations.length === 0 ? <p className="muted">还没有对话</p> : conversations.map(item => <Link key={item.id} className={'published-item' + (item.id === conversationId ? ' active' : '')} href={agentPageHref(agent.agentId, channel, { conversation: item.id })}><span>{conversationTitle(item.title, agent.name)}</span><small>{shortTime(item.createdAt)}</small></Link>)}
+      {more && <Button variant="ghost" onClick={() => void loadMore()}>加载更多</Button>}</nav>
+    <nav className="published-section" aria-label="我的待办"><h3>我的待办{tasks ? '（' + activeTasks.length + '）' : ''}</h3>
+      {tasks === undefined ? <Skeleton /> : activeTasks.length === 0 ? <p className="muted">暂无需要你处理的待办</p> : activeTasks.map(taskItem)}
+      {endedTasks.length > 0 && <Button variant="ghost" onClick={() => setShowEnded(value => !value)}>{showEnded ? '收起' : '已结束（' + endedTasks.length + '）'}</Button>}
+      {showEnded && endedTasks.slice(0, 30).map(taskItem)}</nav>
+    <SideFoot userName={userName} />
+  </>;
+
+  return <Frame mobile={mobile} title={agent.name} side={side}>
+    <div className="published-column">
+      {foreign && <Alert tone="amber">{FOREIGN_CONVERSATION_TEXT}</Alert>}
+      {pendingOpening && <Alert tone="amber">会话结果待核实。<Button variant="secondary" disabled={busy} onClick={() => void recoverOpening()}>核实原会话</Button></Alert>}
+      {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setReload(value => value + 1)} />
+        : conversationId ? <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} onLatest={setLatest} onCancel={() => void cancel()} />
+        : <div className="published-empty"><h1>{agent.name}</h1><p>{agent.description || '输入消息开始新的对话。'}</p></div>}
+    </div>
+    {!task && <form className="published-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+      {error && <Alert tone="red">{error}</Alert>}
+      {attach && conversationId && subjectId && <ConversationAttachments conversation={conversationId} actor={subjectId} />}
+      <div className="published-composer-row">
+        {conversationId && <Button type="button" variant="ghost" aria-label="附件" title="会话附件" onClick={() => setAttach(value => !value)}>📎</Button>}
+        <Textarea aria-label="消息" value={text} maxLength={4000} placeholder="输入消息，回车发送，Shift+Enter 换行" disabled={busy || running || foreign} onChange={event => setText(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+        {running && <Button type="button" variant="secondary" onClick={() => void cancel()}>取消本轮</Button>}
+        <Button type="submit" variant={text.trim() ? 'primary' : 'secondary'} disabled={!text.trim() || busy || running || foreign}>发送</Button>
+      </div>
+    </form>}
+  </Frame>;
+}
+
+function TaskDetail({ task, view, busy, onHandle, onChanged }: { task: RuntimeTask; view: TaskInteraction | undefined; busy: boolean; onHandle: () => void; onChanged: () => void }) {
+  const [timeline, setTimeline] = useState(false);
+  const active = ACTIVE(task);
+  return <section className="published-task">
+    <header className="published-task-head"><h1>{view?.node_name ?? '待办'}</h1><Badge tone={active ? 'amber' : 'muted'}>{runtimeLabel(task.state)}</Badge>
+      {active && <Button disabled={busy} onClick={onHandle}>在对话中办理</Button>}</header>
+    <div className="published-task-card">
+      {view && <dl className="record-details"><div><dt>业务事项</dt><dd>{taskReference(view, task)}</dd></div><div><dt>业务状态</dt><dd>{view.summary.business_status_label}</dd></div><div><dt>更新时间</dt><dd>{shortTime(task.updated_at)}</dd></div></dl>}
+      {active ? <RuntimeInteraction taskId={task.id} onChanged={onChanged} /> : <p className="muted">该待办已结束，不能再办理。</p>}
+    </div>
+    <details onToggle={event => setTimeline((event.target as HTMLDetailsElement).open)}><summary>查看办理记录</summary>{timeline && <InstanceTimeline id={task.instance_id} />}</details>
+  </section>;
+}
+
+interface TurnView { message: RetainedMessage; session?: SessionTurnView; reply?: string }
+
+function Transcript({ runtime, conversationId, subjectId, reload, onLatest, onCancel }: { runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; onLatest: (value: Latest | undefined) => void; onCancel: () => void }) {
+  const [messages, setMessages] = useState<RetainedMessage[]>();
+  const [views, setViews] = useState<Record<string, TurnView>>({});
+  const [count, setCount] = useState(PAGE_TURNS), [error, setError] = useState('');
+  useEffect(() => {
+    if (!subjectId) return;
+    let valid = true;
+    setMessages(undefined); setViews({});
+    void runtime.messages(conversationId, subjectId).then(list => { if (valid) setMessages(list); }).catch(reason => { if (valid) setError(messageOf(reason)); });
+    return () => { valid = false; };
+  }, [runtime, conversationId, subjectId, reload]);
+  const shown = messages?.slice(-count) ?? [];
+  const lastId = messages?.at(-1)?.turnId;
+  const load = useCallback(async (message: RetainedMessage) => {
+    const session = await runtime.sessionView(conversationId, message.turnId).catch(() => undefined);
+    let reply: string | undefined;
+    if (session && !session.isSession) {
+      try { reply = (await runtime.interactionView(conversationId, message.turnId)).response.text; } catch { reply = undefined; }
+    }
+    return { message, session: session?.isSession ? session : undefined, reply } as TurnView;
+  }, [runtime, conversationId]);
+  useEffect(() => {
+    let valid = true;
+    for (const message of shown) {
+      if (message.turnId === lastId || views[message.turnId]) continue;
+      void load(message).then(view => { if (valid) setViews(current => ({ ...current, [message.turnId]: view })); });
+    }
+    return () => { valid = false; };
+  }, [shown.map(item => item.turnId).join(','), load]);
+  useEffect(() => {
+    if (!lastId || !messages) return;
+    let valid = true, timer: number | undefined;
+    const tick = async () => {
+      try {
+        const status = await runtime.turnStatus(conversationId, lastId);
+        const view = await load(messages.at(-1) as RetainedMessage);
+        if (!valid) return;
+        onLatest({ id: lastId, revision: status.turnRevision, status: status.status });
+        setViews(current => ({ ...current, [lastId]: view }));
+        if (status.status === 'accepted' || status.status === 'routing') timer = window.setTimeout(() => void tick(), 1000);
+      } catch (reason) { if (valid) setError(messageOf(reason)); }
+    };
+    void tick();
+    return () => { valid = false; window.clearTimeout(timer); onLatest(undefined); };
+  }, [runtime, conversationId, lastId, messages, load, onLatest]);
+  if (error) return <Alert tone="red">{error}</Alert>;
+  if (!messages) return <Skeleton />;
+  return <div className="published-transcript">
+    {messages.length > shown.length && <Button variant="ghost" onClick={() => setCount(value => value + PAGE_TURNS)}>加载更早的消息</Button>}
+    {shown.map(message => {
+      const view = views[message.turnId];
+      const isLast = message.turnId === lastId;
+      return <article key={message.id} className="published-turn">
+        <div className="published-user-message">{message.text}</div>
+        {view?.session ? <SessionTurnCards plain view={view.session} runtime={runtime} busy={false} canCancel={isLast} onCancel={onCancel} onConfirmed={() => undefined} />
+          : view?.reply ? <div className="published-agent-message"><Markdown text={view.reply} /></div> : view ? null : <Skeleton />}
+      </article>;
+    })}
+  </div>;
+}
+
+/** `/conversation/:agentId?conversation=` keeps working and lands on the agent page. */
+export function LegacyConversationRedirect({ agentId, search }: { agentId: string; search: string }) {
+  const conversation = new URLSearchParams(search).get('conversation');
+  useEffect(() => { navigate(agentPageHref(agentId, 'web', conversation ? { conversation } : {}), true); }, [agentId, conversation]);
+  return <Skeleton />;
+}

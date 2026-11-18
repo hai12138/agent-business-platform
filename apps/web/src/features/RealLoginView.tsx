@@ -2,6 +2,8 @@ import { useCallback,useEffect,useRef,useState } from 'react';
 import { beginLoginRedirect,beginLogoutRedirect,completeLoginRedirect,completeLogoutRedirect,loginPausedAfterLogout,LoginError,oidcLogin,onLoginRetry,type LoginFailureReason } from '../data/oidc';
 import { Alert,Button,Card } from '../ui/components';
 import { navigate } from '../ui/router';
+import { access } from '../data/access';
+import { NO_RETURN_TO,landingFor } from '../data/landing';
 
 const RETRY_MESSAGE='平台正在启动或暂时不可用，正在重试…';
 const LOGIN_FAILURE_MESSAGES:Record<LoginFailureReason,string>={
@@ -19,7 +21,7 @@ const LOGIN_FAILURE_MESSAGES:Record<LoginFailureReason,string>={
 
 /** Preserve the formal login composition; only the identity provider collects credentials. */
 export function RealLoginView(){
-  const [entry]=useState(()=>{const params=new URLSearchParams(window.location.search);const callback=params.has('code')||params.has('error');return {callback,logoutCallback:!callback&&params.has('state'),logout:params.get('reason')==='logout'||loginPausedAfterLogout()||!callback&&params.has('state'),returnTo:params.get('returnTo')??'/dashboard'};});
+  const [entry]=useState(()=>{const params=new URLSearchParams(window.location.search);const callback=params.has('code')||params.has('error');return {callback,logoutCallback:!callback&&params.has('state'),logout:params.get('reason')==='logout'||loginPausedAfterLogout()||!callback&&params.has('state'),returnTo:params.get('returnTo')??NO_RETURN_TO};});
   const {callback}=entry;
   const [logoutVerified,setLogoutVerified]=useState(false);
   const [error,setError]=useState('');
@@ -46,7 +48,7 @@ export function RealLoginView(){
       let active=true;
       // Invoke immediately so callback URL scrubbing still precedes the first await.
       void (async()=>{
-        try{const result=await completeLoginRedirect();if(active)navigate(result.returnTo,true);}
+        try{const result=await completeLoginRedirect();const target=await landingFor(result.returnTo,request=>access.decide(request));if(active)navigate(target,true);}
         catch(cause){if(active){setLoginReason(cause instanceof LoginError?cause.reason:'unknown');setError('');setPhase('ready');entered.current=false;}}
       })();
       return()=>{active=false;};

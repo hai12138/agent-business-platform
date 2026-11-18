@@ -49,9 +49,9 @@ it.each(['expired','timer','cancel','replacement','401','epoch','issuer','client
   if(boundary==='new-login')await f.login.begin('/dashboard');
   f.login.redirectLogout();expect(f.posted).toEqual([]);expect(f.replace).toHaveBeenCalledOnce();expect(f.replace.mock.calls[0][0]).not.toContain(tokens.id_token);expect(f.token.read()).toBe('');
 });
-it('retains same identity hint across policy rechecks and bounds even long-lived responses to five minutes',async()=>{
+it('retains the identity hint for the whole token generation, far beyond five minutes and the first token expiry',async()=>{
   vi.useFakeTimers();const f=fixture();await f.complete({expires_in:3600});f.token.recheck();f.setNow(300999);vi.advanceTimersByTime(299999);f.login.redirectLogout();expect(f.posted).toHaveLength(1);
-  const g=fixture();await g.complete({expires_in:3600});g.setNow(301000);vi.advanceTimersByTime(300000);g.login.redirectLogout();expect(g.posted).toEqual([]);expect(g.replace).toHaveBeenCalledOnce();
+  const g=fixture();await g.complete({expires_in:3600});g.setNow(3600000);vi.advanceTimersByTime(3500000);g.login.redirectLogout();expect(g.posted).toHaveLength(1);
 });
 it('does not renew hint expiry while the platform Human check is delayed',async()=>{
   const f=fixture(),late=deferred<Response>();f.transport.mockResolvedValueOnce(Response.json(tokens)).mockReturnValueOnce(late.promise);
@@ -98,13 +98,12 @@ it('the AppShell redirect wrapper consumes the hint before clearing the singleto
   try{const module=await import('./oidc');location.href=callback(await module.beginLoginRedirect('/dashboard'));await module.completeLoginRedirect();module.beginLogoutRedirect();expect(f.posted).toHaveLength(1);expect(f.posted[0].fields.id_token_hint).toBe(tokens.id_token);}
   finally{vi.unstubAllEnvs();vi.resetModules();}
 });
-it.each([0,2000])('successful renewal never refreshes the original hint deadline after body delay %s',async delay=>{
+it.each([0,2000])('successful renewal keeps the original hint, never replaced by the renewed id token, after body delay %s',async delay=>{
   vi.useFakeTimers();const f=fixture(),body=deferred<unknown>(),response=Response.json({}),read=vi.spyOn(response,'json').mockReturnValue(body.promise);
   f.transport.mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json(human));
   const pending=f.login.complete(callback(await f.login.begin('/dashboard')));
   await vi.waitFor(()=>expect(read).toHaveBeenCalledOnce());f.setNow(1000+delay);body.resolve(tokens);await pending;
   f.transport.mockResolvedValueOnce(Response.json({...tokens,access_token:'synthetic-renewed',expires_in:120,id_token:'must-not-replace-original-hint'})).mockResolvedValueOnce(Response.json(human));
   f.setNow(56000);await f.login.wake();expect(f.token.read()).toBe('synthetic-renewed');
-  f.setNow(61001);f.login.redirectLogout();expect(f.posted).toEqual([]);expect(f.replace).toHaveBeenCalledOnce();
-  expect(f.replace.mock.calls[0][0]).not.toContain('must-not-replace-original-hint');
+  f.setNow(61001);f.login.redirectLogout();expect(f.posted).toHaveLength(1);expect(f.posted[0].fields.id_token_hint).not.toBe('must-not-replace-original-hint');
 });

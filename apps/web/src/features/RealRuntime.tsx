@@ -20,7 +20,7 @@ export function RuntimeTimeline({value}:{value:Timeline}){
   {value.diagnostics.some(d=>d.failure)&&<div className="stack spaced"><h3>运行诊断</h3>{value.diagnostics.filter(d=>d.failure).map(d=><Alert key={d.id} tone="amber" title={runtimeScopeLabel(d.scope)}>{d.failure&&userError(d.failure.code)} · {runtimeRecoveryLabel(d.failure?.recovery)}。此诊断不是业务结论。</Alert>)}</div>}
  </>;
 }
-function InstanceTimeline({id}:{id:string}){const read=useCallback(()=>runtimeClient.timeline(id),[id]),state=useRuntimeRead(read);return state.loading?<Skeleton/>:state.error?<ErrorState message={userError(state.error)} onRetry={state.reload}/>:state.data?<RuntimeTimeline value={state.data}/>:null;}
+export function InstanceTimeline({id}:{id:string}){const read=useCallback(()=>runtimeClient.timeline(id),[id]),state=useRuntimeRead(read);return state.loading?<Skeleton/>:state.error?<ErrorState message={userError(state.error)} onRetry={state.reload}/>:state.data?<RuntimeTimeline value={state.data}/>:null;}
 export function RuntimeStateCards({summary,tasks}:{summary:RuntimeSummary;tasks:RuntimeTask[]}){
  const open=tasks.filter(t=>t.state!=='completed'&&t.state!=='cancelled');
  return <div className="metrics four-metrics"><Card><small className="muted">业务状态</small><p><Status value={summary.business_status_label}/></p></Card><Card><small className="muted">流程状态</small><p>{runtimeLabel(summary.workflow_state)}</p></Card><Card><small className="muted">任务状态</small><p>{open.length?open.map(t=>runtimeLabel(t.state)).filter((s,i,a)=>a.indexOf(s)===i).join(' / '):'无可见活动任务'}</p></Card><Card><small className="muted">集成状态</small><p>{runtimeLabel(summary.integration_status)}</p></Card></div>;

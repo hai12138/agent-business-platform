@@ -12,6 +12,7 @@ from .conversation_domain import Conversation, ConversationRepository, Conversat
 from .entry import AgentEntryService
 from .entry_domain import AgentEntryContext
 from .errors import AgentError
+from .publication import publication_resolution_cache
 
 
 class ConversationService:
@@ -90,10 +91,17 @@ class ConversationService:
         include_archived: bool = False,
         limit: int = 100,
         offset: int = 0,
+        agent_id: UUID | None = None,
+        mode: str | None = None,
+        newest: bool = False,
     ) -> tuple[Conversation, ...]:
-        if not 1 <= limit <= 100 or offset < 0:
+        if not 1 <= limit <= 100 or offset < 0 or mode not in (None, "runtime", "candidate_test"):
             raise AgentError("invalid_conversation_page")
-        with self.repository.transaction(), request_read_memo():
+        with (
+            self.repository.transaction(),
+            request_read_memo(),
+            publication_resolution_cache(),
+        ):
             principal = self.entry.administration.authority.directory.principal(subject)
             if (
                 subject.kind is not SubjectKind.HUMAN
@@ -101,7 +109,9 @@ class ConversationService:
                 or not principal.facts_complete
             ):
                 raise AccessDeniedError()
-            rows = self.repository.list_owned(subject.id, include_archived, limit, offset)
+            rows = self.repository.list_owned(
+                subject.id, include_archived, limit, offset, agent_id, mode, newest
+            )
             permitted = []
             for row in rows:
                 try:

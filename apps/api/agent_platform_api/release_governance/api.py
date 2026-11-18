@@ -31,7 +31,7 @@ from .domain import (
     UpdateChannel,
 )
 from .repository import Kind
-from .routing import ReleasedConversationService, RoutedConversationRequest
+from .routing import MyAgent, ReleasedConversationService, RoutedConversationRequest
 from .service import ReleaseService
 from .source import PlatformReleaseSource
 
@@ -64,6 +64,19 @@ def open_current_route(
 ) -> Conversation:
     runtime = get_services(request)
     return ReleasedConversationService(service, runtime.conversations).open(body, actor, uuid4())
+
+
+@router.get("/my-agents", response_model=tuple[MyAgent, ...])
+def my_agents(
+    channel: Annotated[Literal["web", "h5"], Query()],
+    service: Service,
+    request: Request,
+    actor: Actor,
+) -> tuple[MyAgent, ...]:
+    runtime = get_services(request)
+    return ReleasedConversationService(service, runtime.conversations).my_agents(
+        channel, actor, uuid4()
+    )
 
 
 @router.get("/conversation-receipts/{key}", response_model=Conversation)

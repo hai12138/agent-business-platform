@@ -12,7 +12,7 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
 
-from .domain import ReleaseError
+from .domain import Candidate, Channel, ReleaseError
 from .service import ReleaseService
 
 
@@ -24,6 +24,19 @@ class RoutedConversationRequest(Definition):
     # Compatibility for an existing TEST entry which has no release-center binding yet.
     # Once a binding exists, it alone selects the version; this never bypasses a paused route.
     fallback_configuration_id: UUID | None = None
+
+
+class MyAgent(Definition):
+    agent_id: UUID
+    name: str
+    description: str
+    environment: Literal["TEST", "PROD"]
+    channel_id: UUID
+    deployment_id: UUID
+    configuration_id: UUID
+    configuration_revision: int
+    agent_version_id: UUID
+    agent_hash: str
 
 
 class ReleasedConversationService:
@@ -38,6 +51,58 @@ class ReleasedConversationService:
             if original is None or original.mode != "runtime":
                 raise AgentError("conversation_not_found")
             return self.conversations.get(original.id, subject=subject, trace_id=trace)
+
+    def released_candidate(self, channel: Channel, subject: Subject, trace: UUID) -> Candidate:
+        """The one openability check: enabled, bound, audience member and a ready binding."""
+        if (
+            not channel.enabled
+            or channel.deployment_id is None
+            or subject.id not in channel.configuration.audience_user_ids
+        ):
+            raise AccessDeniedError()
+        deployment = self.releases.repository.deployment(channel.deployment_id)
+        try:
+            return self.releases.binding_ready(channel, deployment, subject, trace)
+        except ReleaseError as error:
+            raise AccessDeniedError() from error
+
+    def my_agents(
+        self, channel_kind: Literal["web", "h5"], subject: Subject, trace: UUID
+    ) -> tuple[MyAgent, ...]:
+        """Published agents this Human can open on a channel; self-scoped, TEST routing only."""
+        if subject.kind is not SubjectKind.HUMAN:
+            raise AccessDeniedError()
+        found: dict[UUID, MyAgent] = {}
+        with self.releases.repository.transaction():
+            for offset in range(0, 1000, 100):
+                ids = self.releases.repository.ids("channel", "TEST", 100, offset)
+                for identifier in ids:
+                    channel = self.releases.repository.channel(identifier)
+                    if channel.configuration.settings.kind != channel_kind:
+                        continue
+                    try:
+                        candidate = self.released_candidate(channel, subject, trace)
+                    except (AccessDeniedError, ReleaseError):
+                        continue
+                    version, configuration = (
+                        candidate.source.version,
+                        candidate.source.configuration,
+                    )
+                    found[channel.agent_id] = MyAgent(
+                        agent_id=channel.agent_id,
+                        name=version.configuration.name,
+                        description=version.configuration.description,
+                        environment=channel.environment,
+                        channel_id=channel.id,
+                        deployment_id=channel.deployment_id,  # type: ignore[arg-type]
+                        configuration_id=configuration.id,
+                        configuration_revision=configuration.revision,
+                        agent_version_id=version.id,
+                        agent_hash=version.integrity_hash,
+                    )
+                if len(ids) < 100:
+                    break
+        return tuple(sorted(found.values(), key=lambda item: item.name))
 
     def open(
         self, request: RoutedConversationRequest, subject: Subject, trace: UUID
@@ -63,17 +128,7 @@ class ReleasedConversationService:
                 if configuration_id is None:
                     raise AccessDeniedError()
             else:
-                if (
-                    not channel.enabled
-                    or channel.deployment_id is None
-                    or subject.id not in channel.configuration.audience_user_ids
-                ):
-                    raise AccessDeniedError()
-                deployment = self.releases.repository.deployment(channel.deployment_id)
-                try:
-                    candidate = self.releases.binding_ready(channel, deployment, subject, trace)
-                except ReleaseError as error:
-                    raise AccessDeniedError() from error
+                candidate = self.released_candidate(channel, subject, trace)
                 configuration_id = candidate.source.configuration.id
             entry = self.conversations.entry.require_entry(
                 configuration_id, request.channel, subject=subject, trace_id=trace

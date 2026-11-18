@@ -68,7 +68,7 @@ it('keeps one provider identity and two child slots across rotation and authenti
   expect(rotated.type).toBe(before.type);expect(rotated.key).toBe(before.key);expect(rotated.props.children).toEqual([null,child]);
   accessToken.invalidate();const paused=provider();expect(paused.type).toBe(before.type);expect(paused.key).toBe(before.key);
   expect(paused.props.children[1]).toBe(child);expect(paused.props.children[0]).toBe(paused.props.value.notice);
-  expect(recovery().map(button=>button.children)).toEqual(['已处理输入，重新登录','退出平台会话']);
+  expect(recovery().map(button=>button.children)).toEqual(['已处理输入，重新登录','注销']);
   expect(JSON.stringify(paused.props.value)).toContain('未保存内容会丢失');expect(h.end).not.toHaveBeenCalled();expect(h.navigate).not.toHaveBeenCalled();
 });
 it('shares a live identity-bound block predicate with dialogs and capture without waiting for a rerender',async()=>{

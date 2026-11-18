@@ -51,11 +51,23 @@ class Conversations:
         self.rows[value.id] = value
 
     def list_owned(
-        self, owner_id: UUID, include_archived: bool, limit: int, offset: int
+        self,
+        owner_id: UUID,
+        include_archived: bool,
+        limit: int,
+        offset: int,
+        agent_id: UUID | None = None,
+        mode: str | None = None,
+        newest: bool = False,
     ) -> tuple[Conversation, ...]:
-        return tuple(r for r in self.rows.values() if r.owner_id == owner_id)[
-            offset : offset + limit
+        rows = [
+            r
+            for r in self.rows.values()
+            if r.owner_id == owner_id
+            and (agent_id is None or r.agent_id == agent_id)
+            and (mode is None or r.mode == mode)
         ]
+        return tuple(reversed(rows) if newest else rows)[offset : offset + limit]
 
     def history(self, identifier: UUID) -> tuple[Conversation, ...]:
         return (self.get(identifier),)
@@ -258,3 +270,47 @@ def test_http_routes_are_closed_without_composition(monkeypatch: pytest.MonkeyPa
         )
     schema = app.openapi()["components"]["schemas"]["RoutedConversationRequest"]
     assert schema["additionalProperties"] is False
+
+
+def test_my_agents_lists_only_what_open_would_accept() -> None:
+    s = RouteScenario()
+    channel = s.channel()
+    # unbound channel: not openable, not listed
+    assert s.routing.my_agents("web", s.actor, uuid4()) == ()
+    deployment = s.bind(channel.id, 2)
+    listed = s.routing.my_agents("web", s.actor, uuid4())
+    assert [item.agent_id for item in listed] == [s.source.version.agent_id]
+    item = listed[0]
+    assert (item.environment, item.channel_id, item.deployment_id) == (
+        "TEST",
+        channel.id,
+        deployment,
+    )
+    assert item.configuration_id == s.source.configuration.id and item.name
+    # the same agent opens through the routed conversation service
+    assert s.open(s.request()).agent_id == item.agent_id
+    # other channel kind has no channel
+    assert s.routing.my_agents("h5", s.actor, uuid4()) == ()
+    # a human outside the audience sees nothing and open is still denied
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    assert s.routing.my_agents("web", stranger, uuid4()) == ()
+    with pytest.raises(AccessDeniedError):
+        s.routing.open(
+            s.request().model_copy(update={"idempotency_key": "x-" + str(uuid4())}),
+            stranger,
+            uuid4(),
+        )
+    # non-human subjects are refused outright
+    with pytest.raises(AccessDeniedError):
+        s.routing.my_agents("web", Subject(uuid4(), SubjectKind.SERVICE), uuid4())
+
+
+def test_my_agents_drops_a_paused_deployment_like_open_does() -> None:
+    s = RouteScenario()
+    channel = s.channel()
+    deployment = s.bind(channel.id, 2)
+    assert len(s.routing.my_agents("web", s.actor, uuid4())) == 1
+    s.run("pause", Lifecycle(**base(), expected_revision=1), deployment)
+    assert s.routing.my_agents("web", s.actor, uuid4()) == ()
+    with pytest.raises(AccessDeniedError):
+        s.open(s.request().model_copy(update={"idempotency_key": "paused-" + str(uuid4())}))
