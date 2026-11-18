@@ -171,6 +171,15 @@ export class ConversationRuntimeClient {
     if (row.id !== offerId || typeof row.integrity_hash !== 'string' || !Number.isSafeInteger(row.conversation_revision)) throw new DataError('validation', '操作提议无效');
     return { id: offerId, integrityHash: row.integrity_hash, conversationRevision: Number(row.conversation_revision), fields: object(request.fields), comment: typeof request.comment === 'string' ? request.comment : '' };
   }
+  async sessionOfferDisplay(offerId: string): Promise<Record<string, { label: string | null; fileName: string | null }>> {
+    const row = object(await this.transport.request('/conversation-action-offers/' + platformId(offerId) + '/display'));
+    const result: Record<string, { label: string | null; fileName: string | null }> = {};
+    for (const [key, value] of Object.entries(row)) {
+      const item = object(value);
+      result[key] = { label: typeof item.label === 'string' ? item.label : null, fileName: typeof item.file_name === 'string' ? item.file_name : null };
+    }
+    return result;
+  }
   /** Soft delete: the conversation leaves the owner's list; its records stay. */
   async archive(conversationId: string, expectedRevision: number) {
     await this.transport.request('/conversations/' + platformId(conversationId) + '/archive', 'POST', { expected_revision: expectedRevision });

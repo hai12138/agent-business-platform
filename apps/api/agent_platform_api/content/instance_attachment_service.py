@@ -125,7 +125,13 @@ class InstanceAttachmentService:
                 or record.file_sha256 != file.sha256
             ):
                 raise ContentError("attachment_source_conflict")
-            return record
+            return record.model_copy(
+                update={
+                    "file_name": file.name,
+                    "media_type": file.media_type,
+                    "byte_length": file.byte_length,
+                }
+            )
 
     def page(
         self, instance: UUID, actor: Subject, trace: UUID, limit: int, offset: int
@@ -209,6 +215,45 @@ class InstanceAttachmentService:
             return self.repository.save_receipt(
                 actor.id, record, "attach", body.idempotency_key, request_digest, event
             )
+
+    def attach_for_action(
+        self,
+        instance: UUID,
+        file_id: UUID,
+        purpose: str,
+        actor: Subject,
+        trace: UUID,
+        *,
+        identity: UUID | None = None,
+    ) -> AttachmentRecord:
+        """Trusted attach inside a confirmed conversation action's transaction.
+
+        Same instance-read and business_attachment read+attach decisions, audit and rules as
+        `attach`; only the expected-revision check is skipped because the action owns it.
+        """
+        with (
+            event_context(actor_id=actor.id, actor_kind=actor.kind.value, trace_id=trace),
+            self.content.repository.transaction(),
+        ):
+            context = self.context(instance, actor, trace, None, "attach")
+            file = self.file(file_id, actor, trace)
+            record = self.repository.existing(instance, file.id)
+            if record:
+                if record.state != "attached" or record.purpose != purpose:
+                    raise ContentError("attachment_existing_conflict")
+                return record
+            if len(self.repository.ids(instance, 101, 0)) >= 100:
+                raise ContentError("attachment_context_capacity", 413)
+            record, _event = self.repository.attach(
+                context,
+                file,
+                purpose,
+                trace,
+                actor.id,
+                self.runtime.repository.deployment(context.deployment_id).snapshot_hash,
+                identity,
+            )
+            return record
 
     def remove(
         self,

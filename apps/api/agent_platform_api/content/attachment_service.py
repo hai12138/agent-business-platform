@@ -62,7 +62,13 @@ class AttachmentService:
                 or record.file_sha256 != file.sha256
             ):
                 raise ContentError("attachment_source_conflict")
-            return record
+            return record.model_copy(
+                update={
+                    "file_name": file.name,
+                    "media_type": file.media_type,
+                    "byte_length": file.byte_length,
+                }
+            )
 
     def page(
         self, conversation: UUID, actor: Subject, trace: UUID, limit: int, offset: int

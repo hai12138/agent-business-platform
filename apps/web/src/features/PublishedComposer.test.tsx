@@ -150,3 +150,18 @@ describe('main-area scroller and turn navigator wiring', () => {
     expect(page).toContain('navigatorVisible(turns.length, viewportWidth, mobile)');
   });
 });
+
+describe('offer card labels and composer chips', () => {
+  it('shows field labels and the file name from the offer display, never the raw id', async () => {
+    const cards = (await import('./SessionTurnCards.tsx?raw')).default;
+    expect(cards).toContain('runtime.sessionOfferDisplay(offerId)');
+    expect(cards).toContain('display[id]?.label ?? id');
+    expect(cards).toContain('display[id]?.fileName ?? String(value)');
+  });
+  it('keeps chip state in the page so it survives the composer remount', () => {
+    expect(composerSource).toContain('export function useComposerChips()');
+    expect(composerSource).toContain('chipState ?? ownChips');
+    expect(page).toContain('chipState={chipState}');
+    expect(page).toContain('chipState.setChips([])');
+  });
+});

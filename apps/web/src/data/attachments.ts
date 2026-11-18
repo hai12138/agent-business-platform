@@ -4,7 +4,7 @@ import {DataError,HttpResponseError} from './contracts';
 import type {StoragePort} from './mock';
 
 interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>;download?(path:string):Promise<Blob>}
-interface AttachmentBase {id:string;file_id:string;file_sha256:string;purpose:string;revision:1|2;state:'attached'|'removed';created_at:string;removed_at:string|null}
+interface AttachmentBase {id:string;file_id:string;file_sha256:string;purpose:string;revision:1|2;state:'attached'|'removed';created_at:string;removed_at:string|null;file_name?:string|null;media_type?:string|null;byte_length?:number|null}
 export type Attachment = AttachmentBase & ({conversation_id:string;owner_id:string;agent_version_id:string;agent_hash:string}|{instance_id:string;creator_id:string;business_id:string;business_version_id:string;business_hash:string});
 type Receipt = {idempotency_key:string;operation:'attach'|'remove';attachment_id:string;accepted_revision:1|2;event_id:string;created_at:string} & ({conversation_id:string}|{instance_id:string});
 interface Pending {actor:string;context:string;revision:number;stage:'upload'|'ready'|'attach'|'remove';key:string;file:string|null;attachment:string|null}

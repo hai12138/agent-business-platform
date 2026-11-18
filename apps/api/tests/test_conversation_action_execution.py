@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -41,7 +41,11 @@ from agent_platform_api.persistence.action_execution_repository import (
 )
 from agent_platform_api.runtime.admission import DispatchAdmission
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher
-from agent_platform_api.runtime.domain import BusinessStart, RuntimeValidationError
+from agent_platform_api.runtime.domain import (
+    BusinessInstance,
+    BusinessStart,
+    RuntimeValidationError,
+)
 from agent_platform_api.runtime.service import RuntimeService
 
 pytestmark = [
@@ -224,3 +228,38 @@ def test_current_capability_revocation_blocks_queued_conversation_action_before_
     assert repository.events(invocation.id) == events
     assert confirmations.repository.get(invocation.id) == invocation
     assert confirmations.repository.offer(offer.id) == offer
+
+
+def test_start_attach_callback_runs_after_the_instance_exists_and_failure_rolls_it_back(
+    action_execution_database: str,
+    start_action_scenario: StartActionScenario,
+) -> None:
+    scenario = start_action_scenario
+    human = scenario.source.services.testing.queries.human
+    runtime = human.runtime
+    offer, invocation = confirmed_start(scenario)
+    before = (runtime.list_instances(), runtime.pending_commands())
+    service = RuntimeService(runtime, human.versions)
+    request = BusinessStart(
+        deployment_id=scenario.deployment_id,
+        source="conversation",
+        idempotency_key="attach-callback-" + str(invocation.id),
+        fields=offer.request.fields,
+    )
+    seen: list[UUID] = []
+
+    def fail(instance: BusinessInstance) -> None:
+        seen.append(instance.id)
+        assert runtime.instance(instance.id).workflow_state == "starting"
+        raise AgentError("attach_failed")
+
+    with pytest.raises(AgentError, match="attach_failed"):
+        service.start_from_conversation(
+            request,
+            actor_id=scenario.source.other.id,
+            trace_id=uuid4(),
+            confirmation_ref=invocation.id,
+            attach_files=fail,
+        )
+    assert (runtime.list_instances(), runtime.pending_commands()) == before
+    assert len(seen) == 1

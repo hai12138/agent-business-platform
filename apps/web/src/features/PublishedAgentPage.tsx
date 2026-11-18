@@ -22,7 +22,7 @@ import { applyEvent, readTurnStream, ticketIssuer } from '../data/turn-stream';
 import { readSidebarState, sidebarKey, writeSidebarState, type SidebarState } from './sidebar-state';
 import { currentTurnId, navigatorVisible, NAVIGATOR_SCROLL_AFTER, truncateTurn, type NavigatorTurn } from './turn-navigator';
 import { prefersReducedMotion, splitPartial, useRevealedText } from './stream-reveal';
-import { PublishedComposer, ThinkingDots } from './PublishedComposer';
+import { PublishedComposer, ThinkingDots, useComposerChips } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
 import { SessionTurnCards } from './SessionTurnCards';
@@ -418,6 +418,12 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     pinnedRef.current = true; setPinned(true);
     element.scrollTo({ top: element.scrollHeight, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' });
   }, []);
+  const chipState = useComposerChips();
+  const previousConversation = useRef(conversationId);
+  useEffect(() => {
+    if (previousConversation.current && previousConversation.current !== conversationId) chipState.setChips([]);
+    previousConversation.current = conversationId;
+  }, [conversationId]);
   const hero = !task && !conversationId && !optimistic;
   useEffect(() => {
     const element = scrollRef.current, content = contentRef.current;
@@ -432,7 +438,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     const near = element.scrollHeight - element.scrollTop - element.clientHeight <= NEAR_BOTTOM_PX;
     if (near !== pinnedRef.current) { pinnedRef.current = near; setPinned(near); }
   };
-  const composer = <PublishedComposer text={text} onText={setText} onSend={() => void send()} running={running} onStop={() => void cancel()} disabled={busy || foreign} canSend={!!text.trim() && !busy && !running && !foreign}
+  const composer = <PublishedComposer chipState={chipState} text={text} onText={setText} onSend={() => void send()} running={running} onStop={() => void cancel()} disabled={busy || foreign} canSend={!!text.trim() && !busy && !running && !foreign}
     conversationId={conversationId} subjectId={subjectId} ensureConversation={ensureConversation} hero={hero} error={error} />;
   const notices = <>
     {foreign && <Alert tone="amber">{FOREIGN_CONVERSATION_TEXT}</Alert>}

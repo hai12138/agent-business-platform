@@ -128,8 +128,9 @@ class PostgresInstanceAttachmentRepository:
         trace: UUID,
         actor: UUID,
         business_hash: str,
+        identity: UUID | None = None,
     ) -> tuple[AttachmentRecord, UUID]:
-        identity = uuid4()
+        identity = identity or uuid4()
         event = self.event(instance.id, identity, actor, trace, "attached")
         with platform_connection(self.dsn) as connection:
             connection.execute(

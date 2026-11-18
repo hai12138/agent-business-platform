@@ -29,6 +29,7 @@ from .action_confirmation_domain import (
     TaskActionPreparation,
 )
 from .action_projection import BusinessActionProjection, TaskTarget
+from .attachment_bridge import AgentAttachments
 from .conversation_domain import Conversation
 from .domain import AssembledCapability
 from .errors import AgentError
@@ -56,6 +57,33 @@ class ConversationActions:
     ) -> None:
         self.repository, self.routing, self.projections = repository, routing, projections
         self.executed_authority: ExecutedActionAuthority | None = None
+        self.attachments: AgentAttachments | None = None
+
+    def _resolved(
+        self, request: ActionPreparation, conversation_id: UUID, subject: Subject
+    ) -> ActionPreparation:
+        """Task offers hold the id execution sends: a conversation attachment whose file is
+        already attached to the instance is replaced by that instance attachment's id."""
+        bridge = self.attachments
+        if bridge is None or not isinstance(request, TaskActionPreparation) or not request.fields:
+            return request
+        task = self.projections.queries.human.tasks.task(request.target.task_id)
+        fields = dict(request.fields)
+        for key, value in request.fields.items():
+            if not isinstance(value, str):
+                continue
+            try:
+                file_id = bridge.conversation_file(conversation_id, subject.id, UUID(value))
+            except ValueError:
+                continue
+            existing = (
+                bridge.instance_attachment_for_file(task.instance_id, file_id)
+                if file_id is not None
+                else None
+            )
+            if existing is not None and str(existing) != value:
+                fields[key] = str(existing)
+        return request.model_copy(update={"fields": fields})
 
     def prepare(
         self,
@@ -71,6 +99,7 @@ class ConversationActions:
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
         ):
+            request = self._resolved(request, conversation_id, subject)
             conversation, response, reference, projection_hash = self._selection(
                 conversation_id, turn_id, request, subject, trace_id
             )
@@ -127,6 +156,7 @@ class ConversationActions:
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
         ):
+            request = self._resolved(request, call.conversation_id, subject)
             conversation, _, reference, projection_hash = self._selection(
                 call.conversation_id, call.turn_id, request, subject, trace_id, call=call
             )
@@ -180,6 +210,7 @@ class ConversationActions:
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),
         ):
+            request = self._resolved(request, call.conversation_id, subject)
             self._selection(
                 call.conversation_id, call.turn_id, request, subject, trace_id, call=call
             )
@@ -252,6 +283,30 @@ class ConversationActions:
             invocation = self.repository.get(identifier)
             self._confirmed_current(invocation, subject, trace_id)
             return invocation
+
+    def offer_display(
+        self, identifier: UUID, *, subject: Subject, trace_id: UUID
+    ) -> dict[str, dict[str, str | None]]:
+        """Field label (and, for file fields, the file name) per field id of an offer."""
+        offer = self.read_offer(identifier, subject=subject, trace_id=trace_id)
+        reference = offer.capability
+        definitions = self.projections.queries.human.versions.version(
+            reference.business_id, reference.business_version_id
+        ).blueprint.fields
+        by_id = {str(item.id): item for item in definitions}
+        result: dict[str, dict[str, str | None]] = {}
+        for key, value in offer.request.fields.items():
+            field = by_id.get(key)
+            name = None
+            if (
+                field is not None
+                and field.field_type == "file"
+                and isinstance(value, str)
+                and self.attachments is not None
+            ):
+                name = self.attachments.file_name(offer.conversation_id, subject.id, value)
+            result[key] = {"label": field.name if field is not None else None, "file_name": name}
+        return result
 
     def read_offer(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> ActionOffer:
         with self.repository.transaction():
@@ -419,10 +474,23 @@ class ConversationActions:
                         interaction.actions[0].action,
                     )
         stored_attachments: Callable[[str], bool] | None = None
+        bridge = self.attachments
+        conversation_files = (
+            (lambda value: bridge.conversation_attached(conversation.id, subject.id, value))
+            if bridge is not None
+            else None
+        )
         if isinstance(request, TaskActionPreparation) and isinstance(interaction, TaskInteraction):
-            stored_attachments = instance_attachment_check(
+            on_instance = instance_attachment_check(
                 self.projections.queries.human.runtime, instance.id
             )
+            stored_attachments = (
+                (lambda value: on_instance(value) or conversation_files(value))
+                if conversation_files is not None
+                else on_instance
+            )
+        else:
+            stored_attachments = conversation_files
         if required_ids is None:
             validate_fields(version.blueprint.fields, values, attachments=stored_attachments)
         else:

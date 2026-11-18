@@ -19,14 +19,22 @@ async function revisionOf(client: AttachmentClient) {
   return revision;
 }
 
-export function PublishedComposer({ text, onText, onSend, running, onStop, disabled, canSend, conversationId, subjectId, ensureConversation, hero, error }: {
-  text: string; onText: (value: string) => void; onSend: () => void; running: boolean; onStop: () => void; disabled: boolean; canSend: boolean;
-  conversationId: string; subjectId: string; ensureConversation: () => Promise<string>; hero: boolean; error: string;
-}) {
-  const area = useRef<HTMLTextAreaElement>(null), picker = useRef<HTMLInputElement>(null);
+/** Chip state lives in the page so it survives the composer remount when the first attachment creates the conversation. */
+export function useComposerChips() {
   const [chips, setChips] = useState<Chip[]>([]);
   const queued = useRef<{ chip: Chip; conversation: string }[]>([]);
   const working = useRef(false);
+  return { chips, setChips, queued, working };
+}
+export type ComposerChips = ReturnType<typeof useComposerChips>;
+
+export function PublishedComposer({ chipState, text, onText, onSend, running, onStop, disabled, canSend, conversationId, subjectId, ensureConversation, hero, error }: {
+  chipState?: ComposerChips; text: string; onText: (value: string) => void; onSend: () => void; running: boolean; onStop: () => void; disabled: boolean; canSend: boolean;
+  conversationId: string; subjectId: string; ensureConversation: () => Promise<string>; hero: boolean; error: string;
+}) {
+  const area = useRef<HTMLTextAreaElement>(null), picker = useRef<HTMLInputElement>(null);
+  const ownChips = useComposerChips();
+  const { chips, setChips, queued, working } = chipState ?? ownChips;
   const patch = useCallback((id: string, update: Partial<Chip>) => setChips(current => current.map(chip => chip.id === id ? { ...chip, ...update } : chip)), []);
 
   useEffect(() => {

@@ -165,6 +165,29 @@ class PostgresAgentSessionRepository:
                 ),
             )
 
+    def add_attachment_call(self, call: dict[str, Any]) -> None:
+        call = sealed(call)
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_conversation.session_attachment_calls (id,run_id,turn_id,"
+                "conversation_id,owner_id,tool_name,input,status,result,error_code,created_at,"
+                "integrity_hash) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    call["id"],
+                    call["run_id"],
+                    call["turn_id"],
+                    call["conversation_id"],
+                    call["owner_id"],
+                    call["tool_name"],
+                    Jsonb(call["input"]),
+                    call["status"],
+                    None if call["result"] is None else Jsonb(call["result"]),
+                    call["error_code"],
+                    call["created_at"],
+                    call["integrity_hash"],
+                ),
+            )
+
     def add_message(self, message: dict[str, Any]) -> None:
         message = sealed(message)
         with platform_connection(self._dsn) as connection:

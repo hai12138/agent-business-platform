@@ -1,4 +1,5 @@
 import hashlib
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -110,6 +111,7 @@ class RuntimeService:
         actor_id: UUID,
         trace_id: UUID,
         confirmation_ref: UUID,
+        attach_files: Callable[[BusinessInstance], None] | None = None,
     ) -> CommandReceipt:
         """Trusted owning transaction only, never the public start route.
 
@@ -120,7 +122,9 @@ class RuntimeService:
         if request.source != "conversation":
             raise RuntimeValidationError("conversation_start_source_required")
         with self.repository.transaction():
-            receipt = self._start(request, actor_id=actor_id, trace_id=trace_id)
+            receipt = self._start(
+                request, actor_id=actor_id, trace_id=trace_id, attach_files=attach_files
+            )
             expected = DispatchAdmission(
                 authority="conversation_action", reference_id=confirmation_ref
             )
@@ -147,7 +151,14 @@ class RuntimeService:
                 raise RuntimeConflict("trigger_start_admission_conflict")
             return receipt
 
-    def _start(self, request: BusinessStart, *, actor_id: UUID, trace_id: UUID) -> CommandReceipt:
+    def _start(
+        self,
+        request: BusinessStart,
+        *,
+        actor_id: UUID,
+        trace_id: UUID,
+        attach_files: Callable[[BusinessInstance], None] | None = None,
+    ) -> CommandReceipt:
         if request.source not in ("api", "admin_test", "conversation", "event", "schedule"):
             raise RuntimeValidationError("start_source_not_enabled")
         request_hash = snapshot_hash({"kind": "start", "request": request.model_dump(mode="json")})
@@ -178,10 +189,13 @@ class RuntimeService:
             initial = [status.id for status in version.blueprint.statuses if status.initial]
             if len(initial) != 1:
                 raise ValueError("initial_business_status_required")
+            # With an attach callback (confirmed conversation action) file values are only
+            # format-checked here; they are attached below and fully checked on the instance.
             validate_fields(
                 version.blueprint.fields,
                 request.fields,
                 required_ids=start_required_ids(version.blueprint),
+                attachments=(lambda _value: True) if attach_files is not None else None,
             )
             now = datetime.now(UTC)
             instance = BusinessInstance(
@@ -216,4 +230,13 @@ class RuntimeService:
                 updated_at=now,
             )
             self.repository.store_instance(instance, receipt)
+            if attach_files is not None:
+                attach_files(instance)
+                attached = getattr(self.repository, "instance_attachment_attached", None)
+                validate_fields(
+                    version.blueprint.fields,
+                    request.fields,
+                    required_ids=start_required_ids(version.blueprint),
+                    attachments=lambda value: bool(attached and attached(instance.id, UUID(value))),
+                )
             return receipt

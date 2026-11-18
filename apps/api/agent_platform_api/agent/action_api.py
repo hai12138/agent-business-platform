@@ -65,6 +65,13 @@ def read_offer(offer_id: UUID, service: Confirmations, actor: Actor) -> ActionOf
     return service.read_offer(offer_id, subject=actor, trace_id=uuid4())
 
 
+@router.get("/v1/conversation-action-offers/{offer_id}/display")
+def offer_display(
+    offer_id: UUID, service: Confirmations, actor: Actor
+) -> dict[str, dict[str, str | None]]:
+    return service.offer_display(offer_id, subject=actor, trace_id=uuid4())
+
+
 @router.post(
     "/v1/conversation-action-offers/{offer_id}/confirm",
     response_model=ConfirmedActionInvocation,

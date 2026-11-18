@@ -1,6 +1,7 @@
 """Resolve a stored Human confirmation and enqueue the owning Runtime command atomically."""
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import (
@@ -13,7 +14,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.admission import DispatchAdmission, PluginRuntimeAdmission
-from agent_platform_api.runtime.domain import BusinessStart, CommandReceipt
+from agent_platform_api.runtime.domain import BusinessInstance, BusinessStart, CommandReceipt
 from agent_platform_api.runtime.service import RuntimeService
 from agent_platform_api.runtime.tasks import TaskActionRequest
 
@@ -105,6 +106,20 @@ class ConversationActionExecution:
                         invocation.id, subject=subject, trace_id=invocation.trace_id
                     )
                     if isinstance(offer.request, StartActionPreparation):
+                        deployment = self.runtime.deployment(offer.request.target.deployment_id)
+                        start_fields, start_jobs = self._file_plan(
+                            deployment.business_id,
+                            deployment.version_id,
+                            offer.request.fields,
+                            invocation,
+                        )
+
+                        def attach_files(
+                            instance: BusinessInstance,
+                            jobs: list[tuple[UUID, str, UUID]] = start_jobs,
+                        ) -> None:
+                            self._attach(instance.id, jobs, subject, invocation.trace_id)
+
                         command = RuntimeService(
                             self.runtime,
                             self.projections.queries.human.versions,
@@ -113,19 +128,37 @@ class ConversationActionExecution:
                             BusinessStart(
                                 deployment_id=offer.request.target.deployment_id,
                                 source="conversation",
-                                fields=offer.request.fields,
+                                fields=start_fields,
                                 idempotency_key="conversation-action:" + str(invocation.id),
                             ),
                             actor_id=invocation.owner_id,
                             trace_id=invocation.trace_id,
                             confirmation_ref=invocation.id,
+                            attach_files=attach_files if start_jobs else None,
                         )
                         instance_id = command.target_id
                     else:
                         actions = self.projections.queries.actions
+                        task = actions.human.tasks.task(offer.request.target.task_id)
+                        task_instance = self.runtime.instance(task.instance_id)
+                        task_fields, task_jobs = self._file_plan(
+                            task_instance.business_id,
+                            task_instance.version_id,
+                            offer.request.fields,
+                            invocation,
+                        )
+                        actual = self._attach(
+                            task_instance.id, task_jobs, subject, invocation.trace_id
+                        )
+                        task_fields = {
+                            key: str(actual.get(UUID(value), UUID(value)))
+                            if isinstance(value, str) and _is_uuid(value)
+                            else value
+                            for key, value in task_fields.items()
+                        }
                         command = actions.submit(
                             offer.request.target.task_id,
-                            self._task_request(offer, invocation.id),
+                            self._task_request(offer, invocation.id, task_fields),
                             subject=subject,
                             trace_id=invocation.trace_id,
                         )
@@ -307,7 +340,60 @@ class ConversationActionExecution:
             raise AgentError("action_execution_source_conflict")
         return offer
 
-    def _task_request(self, offer: ActionOffer, invocation_id: UUID) -> TaskActionRequest:
+    def _file_plan(
+        self,
+        business_id: UUID,
+        version_id: UUID,
+        fields: dict[str, Any],
+        invocation: ConfirmedActionInvocation,
+    ) -> tuple[dict[str, Any], list[tuple[UUID, str, UUID]]]:
+        """Attach jobs for conversation-attachment file values. The instance attachment reuses
+        the conversation attachment's id, so the stored offer fields stay exactly the instance
+        fields (the execution source guard compares them) and retries create the same row."""
+        bridge = self.confirmations.attachments
+        if bridge is None:
+            return fields, []
+        definitions = self.projections.queries.human.versions.version(
+            business_id, version_id
+        ).blueprint.fields
+        result, jobs = dict(fields), []
+        for definition in definitions:
+            key = str(definition.id)
+            value = fields.get(key)
+            if definition.field_type != "file" or not isinstance(value, str):
+                continue
+            try:
+                file_id = bridge.conversation_file(
+                    invocation.conversation_id, invocation.owner_id, UUID(value)
+                )
+            except ValueError:
+                continue
+            if file_id is None:
+                continue
+            jobs.append((file_id, definition.name[:500], UUID(value)))
+        return result, jobs
+
+    def _attach(
+        self,
+        instance_id: UUID,
+        jobs: list[tuple[UUID, str, UUID]],
+        subject: Subject,
+        trace_id: UUID,
+    ) -> dict[UUID, UUID]:
+        """Planned id -> actual instance attachment id (differs only if the file was attached
+        to the instance earlier under another id)."""
+        bridge = self.confirmations.attachments
+        actual: dict[UUID, UUID] = {}
+        for file_id, purpose, identity in jobs:
+            assert bridge is not None
+            actual[identity] = bridge.attach_for_action(
+                instance_id, file_id, purpose, subject, trace_id, identity
+            )
+        return actual
+
+    def _task_request(
+        self, offer: ActionOffer, invocation_id: UUID, fields: dict[str, Any] | None = None
+    ) -> TaskActionRequest:
         if not isinstance(offer.request, TaskActionPreparation):
             raise AgentError("action_execution_source_conflict")
         candidate = self.projections.publications.resolve_available(offer.capability.publication_id)
@@ -321,7 +407,7 @@ class ConversationActionExecution:
             confirmed=True,
             target_user_id=offer.request.target_user_id,
             comment=offer.request.comment,
-            fields=offer.request.fields,
+            fields=offer.request.fields if fields is None else fields,
         )
 
     def _receipt(
@@ -385,3 +471,11 @@ class ConversationActionExecution:
             result_ref=link.id,
             result=ActionCommandResult(command_ref=command.id, state=command.state),
         )
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True

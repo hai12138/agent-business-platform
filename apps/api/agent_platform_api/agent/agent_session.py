@@ -122,9 +122,14 @@ def _field_properties(fields: Any) -> tuple[dict[str, JsonValue], list[JsonValue
     for field in fields:
         if field.readonly:
             continue
+        description = str(field.label)[:200]
+        if field.field_type == "file":
+            description += (
+                "（值为附件ID：来自 list_attachments 的 attachment_id，或该流程已有的文件字段附件）"
+            )
         properties[str(field.id)] = {
             "type": _JSON_TYPE.get(field.field_type, "string"),
-            "description": str(field.label)[:200],
+            "description": description,
         }
         if field.required:
             required.append(str(field.id))
@@ -230,12 +235,41 @@ def build_tools(context: LayeredContext) -> tuple[SessionTool, ...]:
     return tuple(tools)
 
 
-def tools_hash(tools: tuple[SessionTool, ...]) -> str:
+def tools_hash(tools: tuple[SessionTool, ...], fixed: tuple[dict[str, JsonValue], ...] = ()) -> str:
+    """Hash of every tool the model is offered; fixed tools are included only when offered."""
     rows = [
         [t.name, t.description, t.parameters, str(t.capability.reference.publication_id)]
         for t in tools
     ]
-    return snapshot_hash({"tools": rows})
+    if not fixed:
+        return snapshot_hash({"tools": rows})
+    return snapshot_hash({"tools": rows, "fixed": list(fixed)})
+
+
+ATTACHMENT_TOOLS: tuple[dict[str, JsonValue], ...] = (
+    {
+        "name": "list_attachments",
+        "description": "列出用户在本对话中上传的附件：attachment_id、文件名、类型、大小。",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "read_attachment",
+        "description": (
+            "读取一个附件的文字内容（txt/md/pdf/docx/html）。每次最多返回 20000 个字符，"
+            "内容较长时用 next_offset 继续读取；图片和其他格式无法读取。"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "attachment_id": {"type": "string", "description": "附件ID"},
+                "offset": {"type": "integer", "description": "起始字符位置，默认0"},
+            },
+            "required": ["attachment_id"],
+            "additionalProperties": False,
+        },
+    },
+)
+ATTACHMENT_TOOL_NAMES = tuple(str(item["name"]) for item in ATTACHMENT_TOOLS)
 
 
 def host_tool_list(tools: tuple[SessionTool, ...]) -> list[dict[str, JsonValue]]:

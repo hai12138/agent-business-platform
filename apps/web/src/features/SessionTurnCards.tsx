@@ -59,12 +59,14 @@ function QueryResult({ result }: { result: unknown }) {
 
 function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: string; state?: 'pending_confirmation' | 'confirmed'; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   const [offer, setOffer] = useState<SessionOffer>();
+  const [display, setDisplay] = useState<Record<string, { label: string | null; fileName: string | null }>>({});
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [done, setDone] = useState(state === 'confirmed');
   useEffect(() => {
     let valid = true;
     void runtime.sessionOffer(offerId).then(value => { if (valid) setOffer(value); }, reason => { if (valid) setError(messageOf(reason)); });
+    void runtime.sessionOfferDisplay(offerId).then(value => { if (valid) setDisplay(value); }, () => undefined);
     return () => { valid = false; };
   }, [runtime, offerId]);
   async function confirm() {
@@ -76,7 +78,7 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
   }
   return <div>
     <p>智能体已生成待确认的操作，需你在此确认后才会执行。</p>
-    {offer && <dl>{Object.entries(offer.fields).map(([id, value]) => <div key={id}><dt>{id}</dt><dd>{value === null ? '—' : String(value)}</dd></div>)}</dl>}
+    {offer && <dl>{Object.entries(offer.fields).map(([id, value]) => <div key={id}><dt>{display[id]?.label ?? id}</dt><dd>{value === null ? '—' : display[id]?.fileName ?? String(value)}</dd></div>)}</dl>}
     {offer?.comment && <p>处理意见：{offer.comment}</p>}
     {error && <Alert tone="red">{error}</Alert>}
     <Button disabled={!offer || busy || working || done} onClick={() => void confirm()}>{done ? '已确认' : '确认办理'}</Button>

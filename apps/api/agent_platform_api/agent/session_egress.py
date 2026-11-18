@@ -83,6 +83,22 @@ class QueryResultEgress:
             return {**result, "withheld": names}
         return result
 
+    def allows(self, field: DataField, business: UUID, policy: ResourceReference) -> bool:
+        """The egress decision for one field of one business, as applied to query results."""
+        destination = self.destination(policy)
+        if destination is None:
+            raise AgentError("session_result_egress_destination_unavailable")
+        current = tuple(
+            item
+            for item in self.policies()
+            if item.environment == "TEST"
+            and (
+                item.scope == "platform"
+                or (item.scope == "business" and item.business_id == business)
+            )
+        )
+        return self._decide(field, current, business, destination)
+
     @staticmethod
     def _decide(
         field: DataField, current: tuple[EgressPolicy, ...], business: UUID, destination: UUID

@@ -39,6 +39,8 @@ from .action_confirmations import ConversationActions
 from .action_projection import StartTarget, TaskTarget
 from .agent_session import (
     ACTION_TOOL_MESSAGE,
+    ATTACHMENT_TOOL_NAMES,
+    ATTACHMENT_TOOLS,
     ResultFilter,
     SessionTool,
     TranscriptRecord,
@@ -50,6 +52,7 @@ from .agent_session import (
     tools_hash,
 )
 from .agent_session_host import AgentSessionHost
+from .attachment_bridge import AgentAttachments
 from .context import LayeredContext
 from .errors import AgentError
 from .invocation_domain import (
@@ -59,10 +62,15 @@ from .invocation_domain import (
 )
 from .invocations import AgentInvocationService
 from .routing import ConversationRouting
+from .session_egress import QueryResultEgress
 
 EVIDENCE_LINE = (
     "平台说明：这是发布可用性检查，请调用被请求能力对应的查询工具；"
     "目标不明确时直接选择第一个候选，不要追问。\n"
+)
+ATTACHMENT_LINE = (
+    "用户上传的附件可以用 list_attachments 查看、用 read_attachment 读取文字内容；"
+    "提交业务动作时，文件字段的值填附件ID。读不到的内容不要猜测。\n"
 )
 SYSTEM_PREFIX = (
     "你是业务助手。信息不足时先用一句话追问；需要业务数据时调用提供的工具，"
@@ -165,8 +173,10 @@ class DshAgentSessionWorker:
         evaluation_link: Callable[[UUID], bool] | None = None,
         evidence_link: Callable[[UUID], bool] | None = None,
         turn_end: Callable[[UUID], None] | None = None,
+        attachments: AgentAttachments | None = None,
     ) -> None:
         self.turn_end = turn_end
+        self.attachments = attachments
         self.enabled, self.routing, self.repository = enabled, routing, repository
         self.host, self.steps, self.invocations, self.dispatcher = (
             host,
@@ -271,13 +281,20 @@ class DshAgentSessionWorker:
                     "configuration_revision": revision,
                     "configuration_digest": digest,
                     "model_evidence_hash": model.evidence_hash,
-                    "tools_hash": tools_hash(tools),
+                    "tools_hash": tools_hash(
+                        tools, ATTACHMENT_TOOLS if self.attachments is not None else ()
+                    ),
                     "trace_id": str(accepted.trace_id),
                     "created_at": now.isoformat(),
                 }
             )
             history = self.repository.history(conversation.id, accepted.created_at)
         schemas = tuple(tool_schema(t.name, t.description, t.parameters) for t in tools)
+        if self.attachments is not None:
+            schemas += tuple(
+                tool_schema(str(t["name"]), str(t["description"]), t["parameters"])
+                for t in ATTACHMENT_TOOLS
+            )
         state: dict[str, Any] = {
             "step": 0,
             "calls": 0,
@@ -409,8 +426,10 @@ class DshAgentSessionWorker:
             "idle_timeout_ms": (AGENT_SESSION_TIMEOUT_SECONDS + IDLE_MARGIN_SECONDS) * 1000,
             "system": SYSTEM_PREFIX
             + (EVIDENCE_LINE if state["evidence"] else "")
+            + (ATTACHMENT_LINE if self.attachments is not None else "")
             + context.layers[1].instruction,
-            "tools": host_tool_list(tools),
+            "tools": host_tool_list(tools)
+            + (list(ATTACHMENT_TOOLS) if self.attachments is not None else []),
             "seed": [],
             "transcript": neutral_transcript(records),
             "text": text,
@@ -483,6 +502,67 @@ class DshAgentSessionWorker:
         if outcome["end"].get("aborted") or cancelled():
             raise AgentError("turn_cancelled")
 
+    def _attachment_tool(
+        self,
+        frame: dict[str, Any],
+        run_id: UUID,
+        turn_id: UUID,
+        conversation_id: UUID,
+        subject: Subject,
+        trace: UUID,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        assert self.attachments is not None
+        name, args = str(frame["name"]), frame["args"]
+        status, result, code = "ok", None, None
+        try:
+            if not isinstance(args, dict):
+                raise AgentError("session_tool_input_invalid")
+            if name == "list_attachments":
+                if args:
+                    raise AgentError("session_tool_input_invalid")
+                result = {"attachments": self.attachments.listing(conversation_id, subject.id)}
+            else:
+                offset = args.get("offset", 0)
+                if (
+                    set(args) - {"attachment_id", "offset"}
+                    or not isinstance(args.get("attachment_id"), str)
+                    or type(offset) is not int
+                    or offset < 0
+                ):
+                    raise AgentError("session_tool_input_invalid")
+                if self.egress is None or not isinstance(self.egress, QueryResultEgress):
+                    raise AgentError("session_result_egress_unconfigured")
+                result = self.attachments.read(
+                    conversation_id,
+                    subject,
+                    trace,
+                    state["policy"],
+                    self.egress,
+                    args["attachment_id"],
+                    offset,
+                )
+        except AgentError as failure:
+            status, code = "error", str(failure)[:120]
+        self.repository.add_attachment_call(
+            {
+                "id": str(uuid4()),
+                "run_id": str(run_id),
+                "turn_id": str(turn_id),
+                "conversation_id": str(conversation_id),
+                "owner_id": str(subject.id),
+                "tool_name": name,
+                "input": dict(args) if isinstance(args, dict) else {},
+                "status": status,
+                "result": result,
+                "error_code": code,
+                "created_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        if status == "error":
+            return {"error": code}
+        return {"result": result}
+
     def _tool(
         self,
         frame: dict[str, Any],
@@ -494,6 +574,10 @@ class DshAgentSessionWorker:
         tools: tuple[SessionTool, ...],
         state: dict[str, Any],
     ) -> dict[str, Any]:
+        if self.attachments is not None and frame["name"] in ATTACHMENT_TOOL_NAMES:
+            return self._attachment_tool(
+                frame, run_id, turn_id, conversation_id, subject, trace, state
+            )
         tool, target = resolve_tool(tools, frame["name"], frame["args"])
         state["calls"] += 1
         state["seq"] += 1

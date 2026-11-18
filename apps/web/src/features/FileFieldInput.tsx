@@ -8,7 +8,7 @@ import {Alert,Button,Input,Select} from '../ui/components';
 import {AttachmentPreview} from './AttachmentPreview';
 import {saveBlob,sizeLimitText} from './attachment-files';
 
-export const attachmentLabel=(row:Attachment)=>row.purpose;
+export const attachmentLabel=(row:Attachment)=>row.file_name||row.purpose;
 
 /** A file field holds the id of an attachment of the same instance (CR 5e). */
 export function FileFieldInput({fieldName,instanceId,value,disabled=false,readOnly=false,onChange}:{fieldName:string;instanceId:string;value:string|null;disabled?:boolean;readOnly?:boolean;onChange?:(value:string|null)=>void}){

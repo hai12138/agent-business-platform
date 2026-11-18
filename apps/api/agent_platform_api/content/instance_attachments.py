@@ -36,6 +36,9 @@ class AttachmentRecord(Definition):
     state: Literal["attached", "removed"]
     created_at: datetime
     removed_at: datetime | None = None
+    file_name: str | None = None
+    media_type: str | None = None
+    byte_length: int | None = None
 
 
 class AttachmentPage(Definition):

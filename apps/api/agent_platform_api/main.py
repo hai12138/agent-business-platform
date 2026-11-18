@@ -17,6 +17,7 @@ from .agent.action_api import router as conversation_action_router
 from .agent.api import agent_error
 from .agent.api import router as agent_router
 from .agent.assembly import AgentAssemblyService
+from .agent.attachment_bridge import AgentAttachments
 from .agent.composition import build_publication_services
 from .agent.conversation import ConversationService
 from .agent.conversation_api import router as conversation_router
@@ -671,6 +672,12 @@ def create_app(
         application.state.conversation_actions = agent_runtime_services.confirmations
         application.state.conversation_action_execution = agent_runtime_services.execution
         application.state.conversation_operations = agent_runtime_services.operations
+        content_service = getattr(application.state, "content_service", None)
+        runtime_service = getattr(application.state, "runtime_service", None)
+        if database_url and content_service is not None and runtime_service is not None:
+            attachments = AgentAttachments(database_url, content_service, runtime_service)
+            agent_runtime_services.confirmations.attachments = attachments
+            application.state.agent_attachments = attachments
     if type(release_management_enabled) is not bool:
         raise ValueError("release activation must be explicit boolean")
     if release_management_enabled:
