@@ -9,6 +9,7 @@ import pytest
 from test_knowledge_execution_authority import Fixture as AuthorityFixture
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError  # noqa: E402
 from agent_platform_api.content.execution_domain import BudgetUsage, ExecutionError, ExecutionState
 from agent_platform_api.content.execution_service import (
     ConfirmKnowledgeBudget,
@@ -22,6 +23,15 @@ class Fixture(AuthorityFixture):
         super().__init__()
         self.actor = Subject(id=self.budget.owner_id, kind=SubjectKind.HUMAN)
         self.content.repository.published_coverage = Mock(return_value=None)
+        self.admins: set = set()
+        real_require = self.content.require
+
+        def require(actor, resource, *rest):
+            if resource == "installation_admin" and actor.id not in self.admins:
+                raise AccessDeniedError()
+            return real_require(actor, resource, *rest)
+
+        self.content.require = require
         self.generation = self.configurations.repository.generation.return_value
         self.generation.id = self.budget.generation_id
         self.generation.asset_id = self.command.asset_id
@@ -246,3 +256,59 @@ def test_classification_is_offer_bound_and_retained_in_confirmed_budget():
     _, view = f.confirm()
     assert f.budgets[view.id].classification == "Public"
     assert f.authority.require.call_args.args[1].classification == "Public"
+
+
+def _body(f, offer, **changes):
+    return ConfirmKnowledgeBudget(
+        generation_id=f.generation.id,
+        kind=offer.kind,
+        offer_digest=offer.digest(),
+        limit=f.budget.limit,
+        expires_at=f.budget.expires_at,
+        idempotency_key=uuid4(),
+    ).model_copy(update=changes)
+
+
+def test_installation_admin_can_offer_and_confirm_while_the_budget_stays_model_owned():
+    from agent_platform_api.content.execution_publication import NormalKnowledgePublications
+
+    f = Fixture()
+    admin = Subject(id=uuid4(), kind=SubjectKind.HUMAN)
+    f.admins.add(admin.id)
+    publications = Mock(spec=NormalKnowledgePublications)
+    publications.by_version.return_value = Mock(id=uuid4(), generation_id=f.generation.id)
+    f.authority.publications = publications
+    offer = f.service.offer(f.command.asset_id, f.generation.id, "retrieve", admin, uuid4())
+    body = _body(f, offer, kind="retrieve", audience="authorized_knowledge_readers")
+    view = f.service.confirm_budget(f.command.asset_id, body, admin, uuid4())
+    saved = f.budgets[view.id]
+    assert saved.owner_id == f.authority.installed.model.owner_id != admin.id
+    assert saved.audience == "authorized_knowledge_readers" and saved.kind == "retrieve"
+
+
+def test_non_admin_non_owner_is_still_refused_and_the_owner_still_works():
+    f = Fixture()
+    stranger = Subject(id=uuid4(), kind=SubjectKind.HUMAN)
+    with pytest.raises(ExecutionError, match="knowledge_budget_owner_required"):
+        f.service.offer(f.command.asset_id, f.generation.id, "process", stranger, uuid4())
+    offer = f.service.offer(f.command.asset_id, f.generation.id, "process", f.actor, uuid4())
+    with pytest.raises(ExecutionError, match="knowledge_budget_owner_required"):
+        f.service.confirm_budget(f.command.asset_id, _body(f, offer), stranger, uuid4())
+    assert not f.budgets
+    view = f.service.confirm_budget(f.command.asset_id, _body(f, offer), f.actor, uuid4())
+    assert f.budgets[view.id].owner_id == f.actor.id
+
+
+def test_budget_lifetime_is_at_most_ninety_days():
+    f = Fixture()
+    offer = f.service.offer(f.command.asset_id, f.generation.id, "process", f.actor, uuid4())
+    assert offer.max_lifetime_seconds == 7776000
+    now = f.repository.now.return_value
+    ok = _body(f, offer, expires_at=now + timedelta(seconds=7776000))
+    assert (
+        f.service.confirm_budget(f.command.asset_id, ok, f.actor, uuid4()).expires_at
+        == ok.expires_at
+    )
+    too_long = _body(f, offer, expires_at=now + timedelta(seconds=7776001))
+    with pytest.raises(ExecutionError, match="knowledge_budget_expired"):
+        f.service.confirm_budget(f.command.asset_id, too_long, f.actor, uuid4())

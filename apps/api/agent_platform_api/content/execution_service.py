@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from pydantic import AwareDatetime, Field
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.connection import platform_connection
 
@@ -42,7 +43,7 @@ class KnowledgeBudgetOffer(Value):
     rate_numerator: int
     rate_denominator: int
     ceiling: SpendLimit
-    max_lifetime_seconds: Literal[2678400] = 2678400
+    max_lifetime_seconds: Literal[7776000] = 7776000
 
     def digest(self) -> str:
         return digest(self.model_dump(mode="json"))
@@ -157,13 +158,25 @@ class NormalKnowledgeService:
             **body.model_dump(exclude={"generation_id"}),
         )
 
+    def _require_budget_authority(self, actor: Subject, trace: UUID) -> None:
+        """The installed model's owner or an installation administrator (Human decision 2026-11-19).
+
+        The budget itself stays owned by the model owner (database owner/model equality); the
+        confirming actor is recorded by the event context.
+        """
+        if actor.id == self.authority.installed.model.owner_id:
+            return
+        try:
+            self.content.require(actor, "installation_admin", "access", None, "TEST", trace)
+        except AccessDeniedError:
+            raise ExecutionError("knowledge_budget_owner_required") from None
+
     def offer(
         self, asset: UUID, generation: UUID, kind: Kind, actor: Subject, trace: UUID
     ) -> KnowledgeBudgetOffer:
         with self.repository.transaction():
             value = self._generation(asset, generation, actor, trace, kind)
-            if actor.id != self.authority.installed.model.owner_id:
-                raise ExecutionError("knowledge_budget_owner_required")
+            self._require_budget_authority(actor, trace)
             self.configurations.catalog.resolve(value.configuration.reference())
             # The offer is not authority to spend. Confirmation rechecks exact binding/model.
             return self._offer(value, kind)
@@ -198,7 +211,9 @@ class NormalKnowledgeService:
             self.repository.transaction(),
         ):
             generation = self._generation(asset, body.generation_id, actor, trace, body.kind)
-            old = self.repository.budget_receipt(actor.id, body.idempotency_key)
+            old = self.repository.budget_receipt(
+                self.authority.installed.model.owner_id, body.idempotency_key
+            )
             offer = self._offer(generation, body.kind)
             if old:
                 if (old.generation_id, old.kind, old.audience, old.limit, old.expires_at) != (
@@ -212,14 +227,13 @@ class NormalKnowledgeService:
                 return self._budget_view(asset, old, actor, trace)
             if body.offer_digest != offer.digest() or not body.limit.within(offer.ceiling):
                 raise ExecutionError("knowledge_budget_offer_changed")
-            if actor.id != self.authority.installed.model.owner_id:
-                raise ExecutionError("knowledge_budget_owner_required")
+            self._require_budget_authority(actor, trace)
             now = self.repository.now()
             if not 0 < (body.expires_at - now).total_seconds() <= offer.max_lifetime_seconds:
                 raise ExecutionError("knowledge_budget_expired")
             budget = ExecutionBudget(
                 id=uuid4(),
-                owner_id=actor.id,
+                owner_id=self.authority.installed.model.owner_id,
                 generation_id=generation.id,
                 configuration_digest=generation.configuration_digest,
                 kind=body.kind,

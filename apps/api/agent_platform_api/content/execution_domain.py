@@ -89,7 +89,7 @@ class ExecutionBudget(Value):
 
     @model_validator(mode="after")
     def bounded_delegate(self) -> Self:
-        if not timedelta(0) < self.expires_at - self.created_at <= timedelta(days=31):
+        if not timedelta(0) < self.expires_at - self.created_at <= timedelta(days=90):
             raise ValueError("invalid_budget_lifetime")
         if self.owner_id != self.model.owner_id:
             raise ValueError("budget_credential_owner_mismatch")

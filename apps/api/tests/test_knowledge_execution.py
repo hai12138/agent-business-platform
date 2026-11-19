@@ -103,7 +103,7 @@ def test_cost_rejects_invalid_usage(tokens: int) -> None:
     [
         {"audience": "authorized_knowledge_readers"},
         {"owner_id": uuid4()},
-        {"expires_at": datetime.now(UTC) + timedelta(days=32)},
+        {"expires_at": datetime.now(UTC) + timedelta(days=91)},
         {"expires_at": datetime.now(UTC) - timedelta(days=1)},
     ],
 )
@@ -173,3 +173,13 @@ def test_terminal_commands_cannot_restart_and_unknown_cannot_redispatch() -> Non
     assert not allows_transition("unknown", "running")
     assert allows_transition("running", "waiting_engine")
     assert allows_transition("waiting_engine", "completed")
+
+
+def test_budget_lifetime_allows_ninety_days_and_rejects_one_second_more() -> None:
+    created = datetime.now(UTC)
+    base = budget().model_dump() | {"created_at": created}
+    ExecutionBudget.model_validate({**base, "expires_at": created + timedelta(days=90)})
+    with pytest.raises(ValidationError):
+        ExecutionBudget.model_validate(
+            {**base, "expires_at": created + timedelta(days=90, seconds=1)}
+        )

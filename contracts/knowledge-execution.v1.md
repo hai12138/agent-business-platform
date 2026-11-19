@@ -229,3 +229,13 @@ The response must carry a finite numeric similarity in [0,1]; malformed scores a
 verified chunks below the floor are excluded. A zero-hit result stays empty. This normal setting
 does not change the retained legacy rc2 codec. It is a conservative current-local default, not a
 claim of general semantic QA quality or support for all cross-language paraphrases.
+
+## 修订：安装管理员可确认知识预算，预算最长 90 天 — 2026-11-19
+
+用户决定（2026-11-19）：“允许安装管理员确认”；“放宽到 90 天”。本节修订上文预算“由模型所有者确认”和一次预算最长 31 天（2678400 秒）的规定，原文保留为历史记录。
+
+- 预算报价（`offer`）与确认（`POST budgets`）除已安装嵌入模型的所有者外，也接受安装管理员（沿用既有 `installation_admin/access` 判定，显式 DENY 仍然优先）；其他人员仍返回 `knowledge_budget_owner_required`。
+- 预算记录的所有者仍是已安装模型的所有者（数据库约束要求预算所有者等于模型所有者，计费与凭据权限仍按其当前权限核验）；实际确认人记入事件上下文（审计）。
+- 管理员只能确认共享的检索预算（`retrieve` + `authorized_knowledge_readers`）；`owner` 受众的处理预算仍只能由所有者使用。
+- 预算最长存续由 31 天放宽到 90 天（7776000 秒）：报价字段 `max_lifetime_seconds`、预算领域校验同步修改；数据库只要求到期晚于创建，无需迁移。上限、幂等与其他确认校验不变。
+
