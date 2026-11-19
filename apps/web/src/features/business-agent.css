@@ -112,3 +112,19 @@
 .business-revision-history::-webkit-scrollbar { width: 8px; height: 8px; }
 .business-revision-history::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 8px; }
 .business-revision-history::-webkit-scrollbar-track { background: var(--canvas); border-radius: 8px; }
+
+.agent-bounded-list {
+  max-height: min(560px, calc(100vh - 340px)); overflow-y: auto; overflow-wrap: anywhere;
+  overscroll-behavior: contain; scrollbar-gutter: stable; padding-inline-end: 6px;
+}
+.agent-bounded-list::-webkit-scrollbar, .agent-assembly .formal-map > article::-webkit-scrollbar { width: 8px; height: 8px; }
+.agent-bounded-list::-webkit-scrollbar-thumb, .agent-assembly .formal-map > article::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 8px; }
+.agent-bounded-list::-webkit-scrollbar-track, .agent-assembly .formal-map > article::-webkit-scrollbar-track { background: var(--canvas); border-radius: 8px; }
+.agent-assembly .formal-map > article { max-height: min(560px, calc(100vh - 340px)); overflow-y: auto; overscroll-behavior: contain; }
+.agent-side { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.agent-config-row { display: grid; gap: 8px; padding-block: 10px; border-bottom: 1px solid var(--line); justify-items: start; }
+.agent-config-row:last-of-type { border-bottom: 0; }
+.agent-config-row p { margin: 0; overflow-wrap: anywhere; }
+.agent-config-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.agent-chips { display: grid; gap: 6px; }
+.agent-chip { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
