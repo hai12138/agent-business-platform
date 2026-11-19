@@ -101,6 +101,8 @@ export function decodeVersion(value: unknown): FrozenAgentVersion {
 }
 
 /** Exact S5 assembly contracts. Freezing a version never deploys an entry or invents a TEST pass. */
+export interface KnowledgeOption { assetId: string; name: string; description: string; publishedVersion: string }
+
 export class AgentAssemblyClient {
   constructor(private readonly transport: Transport) {}
   async list(limit = 100, offset = 0): Promise<AgentDraft[]> {
@@ -147,6 +149,13 @@ export class AgentAssemblyClient {
     }
     if (result.agent_id !== id || result.revision !== expected) throw invalid();
     return result;
+  }
+  /** Published knowledge the person may select; the server resolves the exact published version. */
+  async knowledgeOptions(): Promise<KnowledgeOption[]> {
+    return array(await this.transport.request('/agents/knowledge-options'), item => {
+      const row = object(item);
+      return { assetId: platformId(row.asset_id), name: text(row.name, 200, true), description: text(row.description, 4000), publishedVersion: text(row.published_version, 200, true) };
+    }, 500);
   }
   async versions(id: string): Promise<FrozenAgentVersion[]> {
     const result = array(await this.transport.request('/agents/' + platformId(id) + '/versions'), decodeVersion, 10000);

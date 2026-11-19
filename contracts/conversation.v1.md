@@ -192,3 +192,11 @@ at test/availability, each turn and history reads. Unresolved knowledge denies;
 resolved knowledge never enters the provider prompt. Knowledge provenance and limits
 are defined in `agent-published-knowledge.v1.md`. Existing capability routing, separate
 Human confirmation, revocation, idempotency, metering and unknown/no-retry rules remain.
+
+## 修订：智能体会话可检索知识并把原文交给模型 — 2026-11-19
+
+用户决定（2026-11-19）：“检索到的原文可以发给模型”；“在智能体里选了知识库就是同意”。本节修订上文
+“已解析知识永不进入模型提示”的规则，原文保留为历史记录。智能体会话在该智能体有 `extra_knowledge` 时提供固定工具
+`search_knowledge(query)`，返回 `{"hits":[{knowledge,version,source,location,text,receipt}],"omitted":n}`；
+调用记入 `session_attachment_calls`，不属于能力工具调用，评估与路由判定忽略它。详细规则见
+`agent-published-knowledge.v1.md` 的同日修订。

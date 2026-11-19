@@ -277,9 +277,28 @@ CURRENT_TIME_TOOL: dict[str, JsonValue] = {
 }
 
 
-def fixed_tools(with_attachments: bool) -> tuple[dict[str, JsonValue], ...]:
-    """Fixed tools offered to the model: the clock always, attachment tools when configured."""
-    return (CURRENT_TIME_TOOL, *ATTACHMENT_TOOLS) if with_attachments else (CURRENT_TIME_TOOL,)
+SEARCH_KNOWLEDGE_TOOL: dict[str, JsonValue] = {
+    "name": "search_knowledge",
+    "description": "检索本智能体知识库，返回带出处的原文片段。",
+    "parameters": {
+        "type": "object",
+        "properties": {"query": {"type": "string", "description": "检索问题，1 到 500 个字符"}},
+        "required": ["query"],
+        "additionalProperties": False,
+    },
+}
+KNOWLEDGE_TOOL_NAME = "search_knowledge"
+
+
+def fixed_tools(
+    with_attachments: bool, with_knowledge: bool = False
+) -> tuple[dict[str, JsonValue], ...]:
+    """Fixed tools: the clock always; attachment and knowledge tools only when configured."""
+    return (
+        CURRENT_TIME_TOOL,
+        *(ATTACHMENT_TOOLS if with_attachments else ()),
+        *((SEARCH_KNOWLEDGE_TOOL,) if with_knowledge else ()),
+    )
 
 
 def host_tool_list(tools: tuple[SessionTool, ...]) -> list[dict[str, JsonValue]]:

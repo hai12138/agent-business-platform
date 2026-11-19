@@ -280,7 +280,10 @@ approval; Query tools execute through the existing invocation path with current 
 Action tools only create offers that still require explicit Human confirmation. The platform keeps
 the authoritative transcript (messages, tool calls, results) and seeds each turn from it; no DSH
 session type is persisted. Conversation history becomes model input for Agent sessions; field
-egress policies still filter every value sent to the model. There is no per-turn step cap; a turn
+egress policies still filter every value sent to the model. Knowledge quotes from the Agent's selected
+exact published knowledge become model input through the session tool `search_knowledge` (Human decision
+2026-11-19: selecting a knowledge base in the Agent is the consent; each search re-checks current read
+authority and returns whole verified citations only). There is no per-turn step cap; a turn
 can be cancelled.
 
 Data Egress Policy combines platform, Business/Agent and deployment constraints. Lower scopes may

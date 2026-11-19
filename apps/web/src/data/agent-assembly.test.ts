@@ -208,3 +208,11 @@ it('shows a non-split directory page directly and re-reads exact versions only w
   expect(urls).toHaveLength(4);
   expect(later).toEqual(groups);
 });
+
+it('reads the published knowledge options with the server-resolved version', async () => {
+  const asset = 'a1100000-0000-4000-8000-0000000000a1';
+  const urls: string[] = [];
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async input => { urls.push(String(input)); return Response.json([{ asset_id: asset, name: '设备报修', description: '说明', published_version: '3' }]); }));
+  expect(await client.knowledgeOptions()).toEqual([{ assetId: asset, name: '设备报修', description: '说明', publishedVersion: '3' }]);
+  expect(urls).toEqual(['/api/v1/agents/knowledge-options']);
+});

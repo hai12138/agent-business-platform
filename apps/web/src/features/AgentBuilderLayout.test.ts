@@ -29,8 +29,12 @@ describe('agent assembly page layout', () => {
     expect(builder).toContain('未选择知识库（业务流程自带的资料由业务管理）');
   });
 
-  it('stores exact knowledge references from the asset revision and reads the list only when the picker opens', () => {
-    expect(picker).toContain('({ resource_id: asset.id, version: String(asset.selected_revision) })');
+  it('stores the published version from the knowledge options and reads the list only when the picker opens', () => {
+    expect(picker).toContain('({ resource_id: option.assetId, version: option.publishedVersion })');
+    expect(picker).toContain('knowledgeOptions()');
+    expect(picker).not.toContain('ContentClient');
+    expect(picker).not.toContain('保存时的服务端校验');
+    expect(picker).toContain('const kept = selected.filter(item => chosen.includes(item.resource_id));');
     expect(picker).toContain('useEffect');
     expect(builder).toContain("{dialog === 'knowledge' && <AgentKnowledgePicker");
     expect(builder).toContain('saveConfiguration({ extra_knowledge: next }');

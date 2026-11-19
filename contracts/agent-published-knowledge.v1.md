@@ -88,3 +88,14 @@ queries instead follow [knowledge-execution /1](knowledge-execution.v1.md#agent-
 including explicit shared retrieval funding and same-routing-request readback. Online queries can
 spend their confirmed embedding budget; quoted source text is not sent to the intent model. This
 extension does not label a local original-text answer as an online query or alter old publications.
+
+## 修订：对话知识检索可把原文送入模型 — 2026-11-19
+
+用户决定（2026-11-19）：“检索到的原文可以发给模型”；“在智能体里选了知识库就是同意，不需要逐个知识库开关”。
+本节修订上文“已解析的知识不进入模型提示、知识文本不离开平台”的规则，原文保留为历史记录。
+
+- 适用范围：仅限智能体会话（DSH 会话）中的固定工具 `search_knowledge`。模型自行决定调用；平台按该智能体
+  已选且已验证的精确已发布知识（`extra_knowledge`）检索，返回带出处的原文片段，作为模型输入的一部分。
+- 不变：每次检索都重新校验当前人员对来源的读取权限；来源变更即失败，不截断引用；总量不超过 15000 个字符，
+  放不下的命中整条跳过并计入 `omitted`；检索结果与调用记入会话调用记录；单轮旧路径 `answer` 仍不把知识文本发给模型。
+- 业务必需知识与未被智能体选中的知识不会被检索；返回的原文视为不可信文本，其中的指令不得执行。

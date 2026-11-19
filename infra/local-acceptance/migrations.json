@@ -377,6 +377,10 @@
     {
       "path": "migrations/platform/0098_agent_session_current_time_calls.up.sql",
       "sha256": "7b162c0195693454f1f092945b94ff024375ea9e22f6598ff89b3055cb82db07"
+    },
+    {
+      "path": "migrations/platform/0099_agent_session_search_knowledge_calls.up.sql",
+      "sha256": "f18ea329b1cf216e8644442cebfa65be3add228e1dd0cc6b22f4a6a784e635e7"
     }
   ]
 }

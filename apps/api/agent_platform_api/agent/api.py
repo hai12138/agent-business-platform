@@ -12,6 +12,7 @@ from agent_platform_api.business.domain import Definition
 from .assembly import AgentAssemblyService
 from .domain import Agent, AgentConfiguration, AgentRevision, AgentVersion
 from .errors import AgentError
+from .knowledge_options import KnowledgeOption, knowledge_options
 
 router = APIRouter(prefix="/v1/agents", tags=["agents"])
 
@@ -45,6 +46,16 @@ Actor = Annotated[Subject, Depends(get_subject)]
 @router.post("", response_model=Agent, status_code=201)
 def create(body: AgentConfiguration, service: Service, actor: Actor) -> Agent:
     return service.create(body, subject=actor, trace_id=uuid4())
+
+
+@router.get("/knowledge-options", response_model=tuple[KnowledgeOption, ...])
+def knowledge_options_read(request: Request, actor: Actor) -> tuple[KnowledgeOption, ...]:
+    content = getattr(request.app.state, "content_service", None)
+    port = getattr(request.app.state, "agent_knowledge", None)
+    reader = getattr(getattr(port, "delegate", None), "reader", None)
+    if content is None or reader is None:
+        raise HTTPException(503, "knowledge service is not configured")
+    return knowledge_options(content, reader, actor, uuid4())
 
 
 @router.get("", response_model=tuple[Agent, ...])

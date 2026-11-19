@@ -1,6 +1,12 @@
-"""Bounded platform-local original-text answers; references and text never enter a model."""
+"""Bounded platform-local original-text answers.
+
+Original text of the Agent's selected exact published knowledge may enter the model only through
+the session `search_knowledge` tool (user decision 2026-11-19: selecting a knowledge base in the
+Agent is the consent). The single-turn `answer` path still never sends knowledge text to a model.
+"""
 
 import re
+from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
@@ -13,6 +19,35 @@ from agent_platform_api.content.published_knowledge import (
 )
 
 from .errors import AgentError
+
+SEARCH_TEXT_LIMIT = 15000
+SEARCH_QUERY_LIMIT = 500
+
+
+@dataclass(frozen=True)
+class KnowledgeSearchResult:
+    hits: tuple[dict[str, str | None], ...]
+    omitted: int
+
+
+def checked_query(query: str) -> str:
+    if not query.strip() or len(query) > SEARCH_QUERY_LIMIT:
+        raise AgentError("knowledge_query_invalid")
+    return query
+
+
+def fit_hits(candidates: list[dict[str, str | None]]) -> KnowledgeSearchResult:
+    """Whole citations only: a hit that does not fit the total budget is skipped and counted."""
+    hits: list[dict[str, str | None]] = []
+    used = omitted = 0
+    for hit in candidates:
+        size = len(hit["text"] or "")
+        if size > SEARCH_TEXT_LIMIT or used + size > SEARCH_TEXT_LIMIT:
+            omitted += 1
+            continue
+        hits.append(hit)
+        used += size
+    return KnowledgeSearchResult(tuple(hits), omitted)
 
 
 class AgentKnowledge(Protocol):
@@ -28,6 +63,15 @@ class AgentKnowledge(Protocol):
         subject: Subject,
         trace_id: UUID,
     ) -> str | None: ...
+
+    def search(
+        self,
+        references: tuple[ResourceReference, ...],
+        query: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> KnowledgeSearchResult: ...
 
 
 class ConfiguredAgentKnowledge:
@@ -50,6 +94,16 @@ class ConfiguredAgentKnowledge:
         trace_id: UUID,
     ) -> str | None:
         return self.delegate.answer(references, text, subject=subject, trace_id=trace_id)
+
+    def search(
+        self,
+        references: tuple[ResourceReference, ...],
+        query: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> KnowledgeSearchResult:
+        return self.delegate.search(references, query, subject=subject, trace_id=trace_id)
 
 
 # Language-only retrieval cues, never Business names, workflow actions or permission rules.
@@ -182,3 +236,40 @@ class LocalAgentKnowledge:
                 return None
             ranked.sort(key=lambda item: item[0], reverse=True)
             return ranked[0][1]
+
+    def search(
+        self,
+        references: tuple[ResourceReference, ...],
+        query: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> KnowledgeSearchResult:
+        checked_query(query)
+        with self.reader.transaction():
+            assets = self._read(references, subject, trace_id)
+            terms = _terms(query)
+            ranked: list[tuple[int, dict[str, str | None]]] = []
+            for asset in assets:
+                for source in asset.sources:
+                    available = _terms(
+                        " ".join((asset.name, *asset.coverage, source.label, source.text))
+                    )
+                    overlap = terms & available
+                    if not overlap or (len(overlap) < 2 and len(overlap) / len(terms) < 0.3):
+                        continue
+                    ranked.append(
+                        (
+                            len(overlap),
+                            {
+                                "knowledge": asset.name,
+                                "version": asset.reference.version,
+                                "source": source.label,
+                                "location": "原文",
+                                "text": source.text,
+                                "receipt": None,
+                            },
+                        )
+                    )
+            ranked.sort(key=lambda item: item[0], reverse=True)
+            return fit_hits([hit for _, hit in ranked])

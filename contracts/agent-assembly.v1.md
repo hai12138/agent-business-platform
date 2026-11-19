@@ -60,6 +60,11 @@ Base: `/v1/agents`. All routes use the existing verified Human HTTP boundary and
 | POST `/{id}/versions` | expected_revision, confirmed: true | `agent_definition/freeze` |
 | GET `/{id}/versions` | None | `agent_definition/read` |
 | GET `/{id}/versions/{version_id}` | None | `agent_definition/read` |
+| GET `/knowledge-options` | None | per-asset knowledge read |
+
+`GET /v1/agents/knowledge-options` (2026-11-19, read-only) returns `[{asset_id, name, description,
+published_version}]`: enabled TEST knowledge assets the current Human may read that resolve through the same
+trusted published-knowledge reader as `knowledge.validate`, so a listed option always passes validation.
 
 Unauthenticated requests return 401; denied authority 403; missing objects 404; closed-input
 violations 422; stale revisions or unavailable dependencies 409. Unconfigured services fail 503.

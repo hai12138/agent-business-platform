@@ -615,6 +615,16 @@ D5 设计（2026-11-16 用户决定：追问由平台自动作答；撤销上次
   session_attachment_calls（迁移 0098 放宽其 tool_name 约束，回退在存在已保留的 current_time 调用时拒绝）；始终提供，
   计入 tools_hash；评估与路由判定只看能力工具调用，忽略该工具。
 
+6A-7 对话知识检索（2026-11-19 用户决定：“检索到的原文可以发给模型”；“在智能体里选了知识库就是同意，不需要逐个知识库开关”）。
+- 背景：DSH 会话没有知识工具，选了“额外知识”的智能体在对话里用不上知识库（`routing.py` 的 `knowledge_answer` 只在旧单轮路径运行）。
+- 修订的冻结规则：“解析后的知识不进入模型提示 / 知识文本不离开平台”（`agent-published-knowledge.v1.md`、`conversation.v1.md`、
+  `agent/knowledge.py` 文档串）；原文保留为历史，新增修订段。
+- 方案：知识端口增加 `search(references, query, subject, trace_id)`；正常发布走既有 `retrieval.query`（幂等、共享预算）并逐条校验引用，
+  旧引用走词法选择；每次重新校验当前读取权限，来源变更即失败，不截断引用，总量不超过 15000 字符，放不下的命中整条跳过并计入 `omitted`；
+  不做“是否知识类问题”的判断（由模型决定调用）。固定会话工具 `search_knowledge(query)` 仅在智能体有 `extra_knowledge` 时提供，计入 tools_hash，
+  系统提示追加 KNOWLEDGE_LINE；调用记入 `session_attachment_calls`（迁移 0099 放宽 tool_name 约束），评估与路由判定忽略。
+- 选择器只列已发布知识：新增只读 `GET /v1/agents/knowledge-options`，沿用 `knowledge.validate` 的可信解析，列出的选项必然通过校验。
+
 ## 兼容、验证与回退
 
 - 旧路由与深链继续可用；已有业务/智能体/实例/发布与审计数据不迁移、不改写。
@@ -689,3 +699,10 @@ D5 设计（2026-11-16 用户决定：追问由平台自动作答；撤销上次
 - 一键启动脚本（`045610d`、`7f27a93`）：PASS_WITH_LIMITATIONS。start-platform.sh/.ps1/.cmd 与 tools/start_platform.py，本机配置 .local/start-profile.json
   （不入库），先 docker start 既有容器，再按序启动并跳过已健康服务、拒绝占用端口。13 项测试通过；冷启动约 5 秒、重复启动幂等已实测。
   限制：没有停止命令（停止 API 后其网关进程会残留）；PowerShell/cmd 包装与 Linux 未运行验证；需要 Python 3.9+（可用 ABP_PYTHON 指定）。
+- 6A-7 对话知识检索（2026-11-19，未提交）：PASS_WITH_LIMITATIONS。知识端口 `search()`、固定会话工具 `search_knowledge`（仅有 extra_knowledge 时提供，计入 tools_hash，
+  KNOWLEDGE_LINE，调用记入 session_attachment_calls，迁移 0099）、只读 `GET /v1/agents/knowledge-options` 与只列已发布知识的选择器；契约/架构基线/文档串已记修订。
+  验证：新增 `test_agent_knowledge_search.py`（10 项，含迁移 0099 up/down/up）、`test_agent_knowledge_options.py`、web 4 项；会话、附件、动作 PG 套件通过
+  （`test_agent_knowledge_migration` 的 75 条清单断言为既有失败）。真实：智能体 d0c73ca9（模型同 6a2e、选知识库“设备报修检索验证”并冻结）测试对话 2 轮共 5 个提供方步骤：
+  知识问题调用 search_knowledge 并带出处作答、如实说明缺少响应时限；无关问题检索无命中并如实说明。限制：本次命中走旧词法路径（回执为空），正常发布的 `retrieval.query` 路径只有单元测试，
+  未做真实验证；人工视觉未确认；同时加载 8 个按提交说明仅格式变化的候选文件（AST 一致）。
+
