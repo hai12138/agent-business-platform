@@ -10,6 +10,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.application import ModelingApplication
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import BusinessVersion
+from agent_platform_api.request_scope import memoized, request_read_memo
 
 from .errors import PublicationError
 from .publication import (
@@ -54,7 +55,11 @@ class BusinessPublicationCatalogue:
         ):
             raise AccessDeniedError()
         items: list[PublicationCatalogueItem] = []
-        with self.publications.repository.transaction(), publication_resolution_cache():
+        with (
+            self.publications.repository.transaction(),
+            request_read_memo(),
+            publication_resolution_cache(),
+        ):
             for publication in self.publications.repository.publication_page(
                 limit, offset, business_id, version_id
             ):
@@ -96,4 +101,7 @@ class BusinessPublicationCatalogue:
     def _version(
         self, business_id: UUID, version_id: UUID, _actor: UUID, _trace: UUID
     ) -> BusinessVersion:
-        return self.modeling.service.version(business_id, version_id)
+        return memoized(
+            ("publication_catalogue_business_version", business_id, version_id),
+            lambda: self.modeling.service.version(business_id, version_id),
+        )

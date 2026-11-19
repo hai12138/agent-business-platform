@@ -156,18 +156,24 @@ export class AgentAssemblyClient {
   async businesses(limit = 100, offset = 0): Promise<AgentBusinessGroup[]> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) throw invalid();
     const page = await this.businessPage('/business-capability-publications?limit=' + limit + '&offset=' + offset, limit);
-    // A directory page can split a Business. Selection always reads its exact version separately.
-    return Promise.all(page.groups.map(async observed => {
-      const path = '/business-capability-publications?limit=100&offset=0&business_id=' + observed.businessId + '&business_version_id=' + observed.versionId;
-      const exact = await this.businessPage(path, 100);
-      if (exact.count === 100) {
-        const next = await this.businessPage(path.replace('offset=0', 'offset=100'), 100);
-        if (next.count) throw new DataError('validation', '该业务超出智能体可装配的 100 个发布项上限，不能部分装配');
-      }
-      const complete = exact.groups[0];
-      if (exact.groups.length !== 1 || !complete || complete.key !== observed.key || complete.hash !== observed.hash || complete.revision !== observed.revision) throw new DataError('conflict', '业务目录已变化，请重新读取后选择');
-      return complete;
-    }));
+    // Only the groups touching a page boundary can be split; the rest of a directory page is already complete.
+    const split = (index: number) => (page.count === limit && index === page.groups.length - 1) || (offset > 0 && index === 0);
+    return Promise.all(page.groups.map((observed, index) => split(index) ? this.exactBusiness(observed) : observed));
+  }
+  /** Selection always works from the exact version read, never from a directory page that may split a Business. */
+  exactBusinesses(groups: readonly AgentBusinessGroup[]): Promise<AgentBusinessGroup[]> {
+    return Promise.all(groups.map(group => this.exactBusiness(group)));
+  }
+  private async exactBusiness(observed: AgentBusinessGroup): Promise<AgentBusinessGroup> {
+    const path = '/business-capability-publications?limit=100&offset=0&business_id=' + observed.businessId + '&business_version_id=' + observed.versionId;
+    const exact = await this.businessPage(path, 100);
+    if (exact.count === 100) {
+      const next = await this.businessPage(path.replace('offset=0', 'offset=100'), 100);
+      if (next.count) throw new DataError('validation', '该业务超出智能体可装配的 100 个发布项上限，不能部分装配');
+    }
+    const complete = exact.groups[0];
+    if (exact.groups.length !== 1 || !complete || complete.key !== observed.key || complete.hash !== observed.hash || complete.revision !== observed.revision) throw new DataError('conflict', '业务目录已变化，请重新读取后选择');
+    return complete;
   }
   private async businessPage(path: string, maximum: number): Promise<{ groups: AgentBusinessGroup[]; count: number }> {
     const rows = array(await this.transport.request(path), object, maximum);

@@ -20,8 +20,9 @@ describe('pre-release checklist wiring', () => {
   });
   it('navigates to the release center with the configuration preselected and only when allowed', () => {
     const code = source('./PreReleaseChecklist.tsx');
-    expect(code).toContain("'/releases?configuration=' + configuration.id");
-    expect(code).toContain("view.canRelease ? <Button onClick={() => navigate('/releases?configuration=' + configuration.id)}>去发布</Button>");
+    expect(code).toContain("'/agents/' + configuration.version.agent_id + '/releases'");
+    expect(code).toContain("'?configuration=' + configuration.id");
+    expect(code).toContain("view.canRelease ? <Button onClick={() => navigate((configuration.version.agent_id");
     expect(source('./RealReleaseCenter.tsx')).toContain("get('configuration')");
   });
   it('uses the standard Badge tones: green done, amber pending, blue running, red failed', () => {

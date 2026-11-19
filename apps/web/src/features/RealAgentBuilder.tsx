@@ -86,7 +86,12 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
   const save = (keys?: readonly string[]) => run(async () => {
     if (keys && !catalogueReady) throw new DataError('validation', '业务目录仍在读取，请稍后再试；不会静默移除未知引用');
     if (keys && unknown.length) throw new DataError('validation', '当前目录尚未读取全部已装配引用，请继续读取目录；不会静默移除未知引用');
-    const configuration = keys ? client.selectBusinesses(draft.configuration, groups, keys) : draft.configuration;
+    let exactGroups = groups;
+    if (keys) {
+      const exact = await client.exactBusinesses(groups.filter(group => keys.includes(group.key)));
+      exactGroups = groups.map(group => exact.find(item => item.key === group.key) ?? group);
+    }
+    const configuration = keys ? client.selectBusinesses(draft.configuration, exactGroups, keys) : draft.configuration;
     const saved = await client.save(draft.id, draft.revision, configuration);
     if (current()) { setDraft(saved); setDialog(''); setNotice('已保存当前修订'); }
   });
@@ -108,7 +113,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
   });
   return <div className="formal-workspace agent-assembly">
     <PageHeader title={draft.configuration.name} description="装配已发布业务与知识。"
-      actions={<><Button variant="secondary" disabled={busy} onClick={() => navigate('/testing?agent=' + id + '&revision=' + draft.revision)}>测试草稿</Button><Button variant="secondary" busy={busy} disabled={prerequisites.length > 0} onClick={() => void run(async () => { const version = await client.freeze(id, draft.revision); if (current()) navigate('/testing?agent=' + id + '&version=' + version.id); })}>冻结用于测试环境</Button><Button busy={busy} onClick={() => void save()}>保存草稿</Button></>} />
+      actions={<><Button variant="secondary" disabled={busy} onClick={() => navigate('/agents/' + id + '/testing?revision=' + draft.revision)}>测试草稿</Button><Button variant="secondary" busy={busy} disabled={prerequisites.length > 0} onClick={() => void run(async () => { const version = await client.freeze(id, draft.revision); if (current()) navigate('/agents/' + id + '/testing?version=' + version.id); })}>冻结用于测试环境</Button><Button busy={busy} onClick={() => void save()}>保存草稿</Button></>} />
     <AgentTabs id={id} view="builder" />
     {error && <Alert tone="red">{error}</Alert>}{notice && <Alert>{notice}</Alert>}
     <Alert title={draft.configuration.name + ' · 草稿修订 ' + draft.revision}>{selected.length} 个业务 / {owned.size} 个已发布业务能力</Alert>
@@ -120,8 +125,8 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
         </div>)}</div>}<Button variant="secondary" className="spaced" disabled={busy || !catalogueReady} onClick={openBusiness}>添加已有业务</Button>
         <Button variant="secondary" className="spaced" busy={busy} disabled={!catalogueReady} onClick={() => void more()}>继续读取目录</Button>
       </Card>
-      <Card title="能力地图">
-        <div className="projection-root spaced">{draft.configuration.name}</div>{!catalogueReady ? <Skeleton rows={3} /> : <div className="formal-map">{selected.map(group => <article key={group.key} tabIndex={0} role="region" aria-label={'业务能力 ' + group.name}><h3>{group.name}</h3>
+      <Card title="能力地图" actions={<Button variant="secondary" disabled={!catalogueReady || !selected.length} onClick={() => setDialog('map')}>全屏预览</Button>}>
+        <div className="projection-root spaced">{draft.configuration.name}</div>{!catalogueReady ? <Skeleton rows={3} /> : <div className="formal-map agent-map-row">{selected.map(group => <article key={group.key} tabIndex={0} role="region" aria-label={'业务能力 ' + group.name}><h3>{group.name}</h3>
           {group.capabilities.filter(capability => owned.has(capability.publicationId)).map(capability => <p key={capability.publicationId}>{capability.name} · {displayBusinessCapabilityKind(capability.kind)}</p>)}
           <small>业务版本 {group.versionId}</small></article>)}</div>}
         {!owned.size && catalogueReady && <Empty title="尚未装配业务" description="选择已发布业务与明确版本。" action={<Button disabled={busy} onClick={openBusiness}>添加已有业务</Button>} />}
@@ -148,6 +153,11 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
     </div>
 
     {dialog === 'configuration' && <AgentConfigurationEditor initial={draft} client={client} onClose={() => setDialog('')} onSaved={value => { if (current()) { setDraft(value); setDialog(''); setNotice('已保存当前修订 ' + value.revision + '；请重新冻结后测试。'); } }} />}
+    <Modal open={dialog === 'map'} title="能力地图" scrollBody onClose={() => setDialog('')} footer={<Button variant="secondary" onClick={() => setDialog('')}>关闭</Button>}>
+      <div className="agent-map-full">{selected.map(group => <article key={group.key}><h3>{group.name}</h3>
+        {group.capabilities.filter(capability => owned.has(capability.publicationId)).map(capability => <p key={capability.publicationId}>{capability.name} · {displayBusinessCapabilityKind(capability.kind)}</p>)}
+        <small>业务版本 {group.versionId}</small></article>)}</div>
+    </Modal>
     {dialog === 'knowledge' && <AgentKnowledgePicker selected={knowledge} busy={busy} onClose={() => { if (!busy) setDialog(''); }} onConfirm={(next: KnowledgeReference[]) => void saveConfiguration({ extra_knowledge: next }, '')} />}
     <Modal open={dialog === 'business'} title="选择业务与版本" onClose={() => { if (!busy) setDialog(''); }} dismissible={!busy}
       footer={<><Button variant="secondary" disabled={busy} onClick={() => setDialog('')}>取消</Button><Button disabled={unknown.length > 0} busy={busy} onClick={() => void save([...selection])}>应用业务选择</Button></>}>

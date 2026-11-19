@@ -46,7 +46,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
   const {draft,versions}=detail,configuration=draft.configuration,snapshot=currentAgentSnapshot(detail);
   const humanIds=view==='overview'?[draft.created_by]:view==='capabilities'?(snapshot?[snapshot.actor_id]:[]):view==='versions'?versions.map(version=>version.actor_id):[];
   const labels=useAccountLabels(humanIds,humanIds.length>0);
-  const base='/agents/'+draft.id,test='/testing?agent='+draft.id+'&revision='+draft.revision;
+  const base='/agents/'+draft.id,test='/agents/'+draft.id+'/testing?revision='+draft.revision;
   return <div className="formal-workspace">
     <PageHeader title={view==='capabilities'?'业务权限矩阵':configuration.name} description="查看装配与冻结版本。" actions={<><Link className="button button-secondary" href={test}>进入测试环境</Link><Link className="button button-primary" href={base+'/builder'}>编辑智能体装配</Link></>}/>
     <AgentTabs id={draft.id} view={view}/>
@@ -83,7 +83,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
         {key:'version',title:'智能体版本 ID',render:version=>version.id},{key:'revision',title:'源草稿修订',render:version=>version.revision},{key:'time',title:'冻结时间',render:version=>formatDateTime(version.frozen_at)},
         {key:'capabilities',title:'能力数',render:version=>version.capabilities.length},{key:'state',title:'状态',render:()=> '已冻结'},
         {key:'provenance',title:'精确依赖',render:version=><VersionProvenance version={version} labels={labels}/>},
-        {key:'test',title:'测试环境',render:version=><Link href={'/testing?agent='+draft.id+'&version='+version.id}>进入此版本测试环境</Link>},
+        {key:'test',title:'测试环境',render:version=><Link href={'/agents/'+draft.id+'/testing?version='+version.id}>进入此版本测试环境</Link>},
       ]}/>{!versions.length&&<Empty title="尚无已冻结智能体版本" description="请先完成装配并冻结版本。"/>}
     </Card>}
   </div>;

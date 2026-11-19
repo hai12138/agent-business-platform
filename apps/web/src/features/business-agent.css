@@ -128,3 +128,18 @@
 .agent-config-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .agent-chips { display: grid; gap: 6px; }
 .agent-chip { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.agent-assembly .agent-map-row { display: flex; flex-wrap: nowrap; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 8px; scrollbar-width: auto; }
+.agent-assembly .agent-map-row::-webkit-scrollbar { height: 8px; }
+.agent-assembly .agent-map-row::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 8px; }
+.agent-assembly .agent-map-row::-webkit-scrollbar-track { background: var(--canvas); border-radius: 8px; }
+.agent-assembly .agent-map-row > article { flex: 0 0 220px; width: 220px; min-height: 220px; }
+.modal:has(.agent-map-full) { width: 90vw; max-width: 90vw; }
+.modal.modal-scroll-body[open]:has(.agent-map-full) { height: 85vh; }
+.modal:has(.agent-map-full) > .modal-body { overflow-x: hidden; }
+.agent-map-full { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; min-width: 0; }
+.agent-map-full > article { padding: 14px; background: var(--blue-soft); border-radius: 8px; overflow-wrap: anywhere; min-width: 0; }
+.agent-map-full > article:nth-child(3n+2) { background: #e7f7ef; }
+.agent-map-full > article:nth-child(3n) { background: #f1edff; }
+.agent-map-full h3 { margin-bottom: 12px; }
+.agent-map-full p { margin-block: 10px; }

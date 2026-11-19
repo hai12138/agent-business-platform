@@ -37,7 +37,7 @@ function click(node:ReactNode,label:string){button(node,label).props.onClick?.({
 function check(node:ReactNode,group:AgentBusinessGroup,checked:boolean){find<Parameters<typeof Checkbox>[0]>(node,Checkbox,props=>props.label===group.name+' / '+group.versionId+' · '+group.capabilities.length+' 项能力').props.onChange?.({target:{checked}} as ChangeEvent<HTMLInputElement>);}
 async function flush(){for(let index=0;index<12;index++)await Promise.resolve();}
 function deferred<T>(){let resolve!:(value:T)=>void;return {promise:new Promise<T>(done=>{resolve=done;}),resolve:(value:T)=>resolve(value)};}
-async function loaded(draft:AgentDraft,groups:AgentBusinessGroup[]){vi.spyOn(AgentAssemblyClient.prototype,'get').mockResolvedValue(draft);vi.spyOn(AgentAssemblyClient.prototype,'businesses').mockResolvedValue(groups);view();h.effects.forEach(effect=>effect());await flush();return view();}
+async function loaded(draft:AgentDraft,groups:AgentBusinessGroup[]){vi.spyOn(AgentAssemblyClient.prototype,'get').mockResolvedValue(draft);vi.spyOn(AgentAssemblyClient.prototype,'businesses').mockResolvedValue(groups);vi.spyOn(AgentAssemblyClient.prototype,'exactBusinesses').mockImplementation(async exact=>[...exact]);view();h.effects.forEach(effect=>effect());await flush();return view();}
 beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.effects=[];vi.mocked(navigate).mockClear();accessToken.accept('synthetic-builder-only',600);vi.stubGlobal('location',{search:''});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
 
@@ -85,11 +85,11 @@ it.each(['publications','model','channel'] as const)('retains the %s freeze prer
 it('keeps freeze single-flight and navigates only with the original saved version ID',async()=>{
  const {draft,groups}=fixture(),original=structuredClone(draft),pending=deferred<FrozenAgentVersion>();
  const freeze=vi.spyOn(AgentAssemblyClient.prototype,'freeze').mockReturnValue(pending.promise);await loaded(draft,groups);
- expect(button(view(),'冻结用于测试环境').props.disabled).toBe(false);click(view(),'测试草稿');expect(navigate).toHaveBeenLastCalledWith('/testing?agent='+id+'&revision=7');
+ expect(button(view(),'冻结用于测试环境').props.disabled).toBe(false);click(view(),'测试草稿');expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/testing?revision=7');
  click(view(),'冻结用于测试环境');click(view(),'冻结用于测试环境');expect(freeze).toHaveBeenCalledExactlyOnceWith(id,7);
  expect(button(view(),'冻结用于测试环境').props.busy).toBe(true);expect(button(view(),'测试草稿').props.disabled).toBe(true);
  pending.resolve({id:uuid(50),agent_id:id,revision:7,configuration:draft.configuration,capabilities:[],integrity_hash:digest,actor_id:actor,trace_id:uuid(51),frozen_at:'2026-10-17T02:00:00Z'});await flush();
- expect(navigate).toHaveBeenLastCalledWith('/testing?agent='+id+'&version='+uuid(50));expect(draft).toEqual(original);
+ expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/testing?version='+uuid(50));expect(draft).toEqual(original);
 });
 
 it('discards a completed freeze after the current identity changes',async()=>{

@@ -9,8 +9,8 @@ type Lifecycle = 'pause' | 'resume' | 'disable';
 const lifecycleText: Record<Lifecycle, string> = { pause: '暂停', resume: '恢复', disable: '停用' };
 const kindText = { web: '网页', h5: 'H5', wecom: '企业微信', feishu: '飞书', api: 'API' } as const;
 
-export function AgentReleaseOverview({ client, journal, actor, deployments, channels, candidates, tests, disabled, onChanged }: {
-  client: ReleaseCenterClient; journal: ReleaseJournal; actor: string; deployments: readonly Deployment[]; channels: readonly Channel[]; candidates: readonly Candidate[]; tests: readonly TestVersion[]; disabled: boolean; onChanged: () => void;
+export function AgentReleaseOverview({ client, journal, actor, deployments, channels, candidates, tests, truncated = false, disabled, onChanged }: {
+  client: ReleaseCenterClient; journal: ReleaseJournal; actor: string; deployments: readonly Deployment[]; channels: readonly Channel[]; candidates: readonly Candidate[]; tests: readonly TestVersion[]; truncated?: boolean; disabled: boolean; onChanged: () => void;
 }) {
   const [ask, setAsk] = useState<{ deployment: Deployment; action: Lifecycle; name: string }>();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -25,7 +25,7 @@ export function AgentReleaseOverview({ client, journal, actor, deployments, chan
     finally { setBusy(false); }
   }
   return <Card title="智能体发布概览">
-    {!rows.length ? <Empty title="还没有已发布的智能体" description="在业务测试页完成发布前检查后，点“去发布”。" /> : <Table caption="智能体发布概览" rows={rows} rowKey={row => row.agentId} columns={[
+    {truncated && <Alert tone="amber">列表过长，仅显示部分</Alert>}{!rows.length && truncated ? null : !rows.length ? <Empty title="还没有已发布的智能体" description="在业务测试页完成发布前检查后，点“去发布”。" /> : <Table caption="智能体发布概览" rows={rows} rowKey={row => row.agentId} columns={[
       { key: 'name', title: '智能体', render: row => row.name },
       { key: 'deployment', title: '测试环境部署', render: row => row.deployment ? <span>{row.versionText} <Badge tone={row.deployment.state === 'active' ? 'green' : row.deployment.state === 'paused' ? 'amber' : 'muted'}>{deploymentStateText[row.deployment.state]}</Badge></span> : '未发布' },
       { key: 'channels', title: '渠道', render: row => row.channels.length ? row.channels.map(channel => <div key={channel.id}>{kindText[channel.configuration.settings.kind]} · {channel.enabled ? '已启用' : '未启用'} · {channel.deployment_id ? '已绑定' : '未绑定'}</div>) : '无渠道' },

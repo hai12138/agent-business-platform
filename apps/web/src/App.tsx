@@ -14,6 +14,7 @@ import {BusinessTestingOverview} from './features/BusinessTestingOverview';
 import {BusinessTestingDetail} from './features/BusinessTestingDetail';
 import {platform} from './data/service';
 import { RealReleaseCenter } from './features/RealReleaseCenter';
+import { AgentReferences } from './features/AgentReferences';
 import { ReleaseWorkspace as Releases } from './features/ReleaseWorkspace';
 import { TestingWorkspace as Testing } from './features/TestingWorkspace';
 import { Models, ModelPolicy } from './features/System';
@@ -54,6 +55,12 @@ function ProductRoutes() {
   if(path==='/login') return <Login/>;
   const capability=realCapabilityState(location,{real:realAccessEnabled,runtime:realRuntimeEnabled(),agents:platform.modeFor('agents')==='api'});
   if(capability)return <AppShell><RealCapabilityState state={capability}/></AppShell>;
+  const scopedAgent=matchRoute('/agents/:id/:view',path);
+  if(scopedAgent&&platform.modeFor('agents')==='api'){
+    if(scopedAgent.view==='testing')return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={scopedAgent.id} scopedTabs/></AppShell>;
+    if(scopedAgent.view==='releases'&&realAccessEnabled)return <AppShell><RealReleaseCenter view="overview" agentId={scopedAgent.id}/></AppShell>;
+    if(scopedAgent.view==='references'&&realAccessEnabled)return <AppShell><AgentReferences id={scopedAgent.id}/></AppShell>;
+  }
   if(realAccessEnabled&&(path==='/search'||path==='/settings/policy'||path==='/resources/assets'||path==='/resources/dependencies'||resource?.kind==='assets'))return <AppShell><RealResourceGovernance key={location} mode={path==='/search'?'search':path==='/settings/policy'?'policies':path==='/resources/dependencies'?'dependencies':'assets'} id={resource?.id}/></AppShell>;
   if(realAccessEnabled&&path==='/security/users') return <AppShell><RealSecurityDirectories view="users"/></AppShell>;
   if(realAccessEnabled&&user) return <AppShell><RealSecurityDirectories view="user" id={user.id}/></AppShell>;

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import builder from './RealAgentBuilder.tsx?raw';
 import editor from './AgentConfigurationEditor.tsx?raw';
+import app from '../App.tsx?raw';
+import shared from './BusinessAgentShared.tsx?raw';
+import overview from './AgentReleaseOverview.tsx?raw';
+import releases from './RealReleaseCenter.tsx?raw';
+import policy from '../ui/product-policy.ts?raw';
 import picker from './AgentKnowledgePicker.tsx?raw';
 
 describe('agent assembly page layout', () => {
@@ -35,5 +40,44 @@ describe('agent assembly page layout', () => {
     expect(builder).toContain('channels.includes(channel) && channels.length === 1');
     expect(builder).toContain('saveConfiguration({ channel_intent:');
     expect(builder).toContain('agentWriteUncertain(reason)');
+  });
+});
+
+describe('agent assembly page map and exact reads', () => {
+  it('lays the map out in one scrollable row and offers a fullscreen preview modal', () => {
+    expect(builder).toContain('className="formal-map agent-map-row"');
+    expect(builder).toContain('全屏预览');
+    expect(builder).toContain("<Modal open={dialog === 'map'} title=\"能力地图\" scrollBody");
+    expect(builder).toContain('className="agent-map-full"');
+  });
+
+  it('re-reads the exact versions of the selected groups before applying a selection', () => {
+    expect(builder).toContain('await client.exactBusinesses(groups.filter(group => keys.includes(group.key)))');
+    expect(builder).toContain('client.selectBusinesses(draft.configuration, exactGroups, keys)');
+  });
+});
+
+describe('agent-scoped tabs', () => {
+  it('points the tabs at agent routes and dispatches them inside the agent', () => {
+    expect(shared).toContain("['references','资源引用','/references']");
+    expect(shared).toContain("href={'/agents/'+id+suffix}");
+    expect(shared).not.toContain("'/testing?agent='+id");
+    for (const route of ['/agents/:id/testing', '/agents/:id/releases', '/agents/:id/references']) expect(policy).toContain(route);
+    expect(app).toContain("matchRoute('/agents/:id/:view',path)");
+    expect(app).toContain('<RealAgentRuntimeTest agentId={scopedAgent.id} scopedTabs/>');
+    expect(app).toContain('<RealReleaseCenter view="overview" agentId={scopedAgent.id}/>');
+    expect(app).toContain('<AgentReferences id={scopedAgent.id}/>');
+    expect(app).toContain("path==='/testing'&&(realRuntimeEnabled()");
+  });
+
+  it('keeps the global release center unfiltered and scopes it only with an agent id', () => {
+    expect(releases).toContain('items.push(...last.items.filter(item => agentOf(item) === agentId))');
+    expect(releases).toContain('const SCOPED_PAGE_CAP = 20;');
+    expect(releases).toContain('pages < SCOPED_PAGE_CAP');
+    expect(releases).toContain('if (next !== null) setScopeTruncated(true)');
+    expect(releases).toContain('agentId ? null : <Pagination');
+    expect(overview).toContain('列表过长，仅显示部分');
+    expect(overview).toContain('!rows.length && truncated ? null');
+    expect(releases).toContain('<AgentTabs id={agentId} view="releases" />');
   });
 });

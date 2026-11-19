@@ -69,7 +69,7 @@ it('renders translated centre tabs while retaining source names, reference versi
  const tabs=find<Parameters<typeof Tabs>[0]>(tree,Tabs);expect(tabs.props.tabs.map(tab=>[tab.id,tab.label])).toEqual([['overview','概览'],['business','关联业务'],['capability','能力'],['knowledge','知识'],['testing','测试'],['releases','发布']]);
  for(const [key,label,raw] of [['business','关联的已发布业务',versionId],['capability','已发布业务能力','cap.raw.3'],['knowledge','固定知识版本','knowledge.raw.2'],['releases','部署与渠道','读取该智能体的精确上下文']] as const){tabs.props.onChange(key);const markup=renderToStaticMarkup(view());expect(markup).toContain(label);expect(markup).toContain(raw);}
  click(view(),'编辑装配');expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/builder');
- click(view(),'进入测试');expect(navigate).toHaveBeenLastCalledWith('/testing?agent='+id);
+ click(view(),'进入测试');expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/testing');
  expect({agent,catalogue}).toEqual(original);
 });
 

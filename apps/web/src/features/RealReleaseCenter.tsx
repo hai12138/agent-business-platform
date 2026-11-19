@@ -5,6 +5,7 @@ import { agentWriteUncertain } from '../data/agent-runtime-test';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { platform } from '../data/service';
 import { ROUTING_GATE_PERCENT, checkLabels, releaseErrorMessage, ReleaseCenterClient, ReleaseJournal, requestHash, type Candidate, type Channel, type ChannelConfig, type ChannelKind, type Check, type Deployment, type Environment, type Operation, type Page, type Pending, type Preflight, type Receipt, type Source, type TestPage } from '../data/release-center';
+import { AgentTabs } from './BusinessAgentShared';
 import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, PageHeader, Select, Skeleton, Table, Textarea } from '../ui/components';
 import { BusinessTestPublicationClient } from '../data/business-test-publication';
 import { publicationReader, resolveCapabilityNames } from '../data/release-capability-names';
@@ -22,11 +23,21 @@ const short = (s: string) => s.slice(0, 8);
 const time = (s: string) => formatDateTime(s);
 const errorText = releaseErrorMessage;
 interface Draft { operation: Operation; target: string | null; name: string; fields: Record<string, unknown> }
-export function RealReleaseCenter({ view = 'overview' }: { view?: string }) {
+export function RealReleaseCenter({ view = 'overview', agentId }: { view?: string; agentId?: string }) {
   const generation = useSyncExternalStore(accessToken.subscribe, accessToken.sessionSnapshot, accessToken.sessionSnapshot);
-  return <ReleaseSession key={generation} view={view} />;
+  return <ReleaseSession key={generation + ':' + (agentId ?? '')} view={view} agentId={agentId} />;
 }
-function ReleaseSession({ view }: { view: string }) {
+const SCOPED_PAGE_CAP = 20;
+
+function ReleaseSession({ view, agentId }: { view: string; agentId?: string }) {
+  const [scopeTruncated, setScopeTruncated] = useState(false);
+  const everyPage = async <T,>(fetchPage: (offset: number) => Promise<Page<T>>, agentOf: (item: T) => string, join: (page: Page<T>, items: T[]) => Page<T>): Promise<Page<T>> => {
+    const items: T[] = [];
+    let next: number | null = 0, last: Page<T> | undefined, pages = 0;
+    while (next !== null && pages < SCOPED_PAGE_CAP) { last = await fetchPage(next); items.push(...last.items.filter(item => agentOf(item) === agentId)); next = last.next_offset; pages += 1; }
+    if (next !== null) setScopeTruncated(true);
+    return join(last as Page<T>, items);
+  };
   const [client] = useState(() => new ReleaseCenterClient(platform.http));
   const [journal] = useState(() => new ReleaseJournal(localStorage));
   const [actor, setActor] = useState(''), [tests, setTests] = useState<TestPage>(), [testError, setTestError] = useState('');
@@ -56,7 +67,13 @@ function ReleaseSession({ view }: { view: string }) {
     const generation = ++serial.current; setLoading(true); setTests(undefined); setTestError(''); setCandidates(undefined); setDeployments(undefined); setChannels(undefined); setManagementErrors({});
     const valid = () => current() && serial.current === generation;
     const read = async <T,>(key: string, request: Promise<T>, save: (value: T) => void) => { try { const value = await request; if (valid()) save(value); } catch (e) { if (valid()) { if (key === 'test') setTestError(errorText(e)); else setManagementErrors(old => ({ ...old, [key]: errorText(e) })); } } };
-    void Promise.all([read('test', client.tests(offset), setTests), read('candidate', client.candidates(environment, pageOffsets.candidate), setCandidates), read('deployment', client.deployments(environment, pageOffsets.deployment), setDeployments), read('channel', client.channels(environment, pageOffsets.channel), setChannels)]).finally(() => { if (valid()) setLoading(false); });
+    setScopeTruncated(false);
+    const plain = (page: Page<unknown>, items: unknown[]) => ({ ...page, items, next_offset: null });
+    void Promise.all([
+      read('test', agentId ? (everyPage(next => client.tests(next), item => item.version.agent_id, (page, items) => ({ ...page, items, next_offset: null, version_count: items.length, enabled_count: items.filter(item => item.state === 'enabled').length })) as Promise<TestPage>) : client.tests(offset), setTests),
+      read('candidate', agentId ? everyPage(next => client.candidates(environment, next), item => item.source.version.agent_id, plain as never) : client.candidates(environment, pageOffsets.candidate), setCandidates),
+      read('deployment', agentId ? everyPage(next => client.deployments(environment, next), item => item.agent_id, plain as never) : client.deployments(environment, pageOffsets.deployment), setDeployments),
+      read('channel', agentId ? everyPage(next => client.channels(environment, next), item => item.agent_id, plain as never) : client.channels(environment, pageOffsets.channel), setChannels)]).finally(() => { if (valid()) setLoading(false); });
   }, [client, environment, offset, pageOffsets, load]);
   useEffect(() => { let active = true; setHistory(undefined); setHistoryError(''); if (selectedChannel) void client.history(selectedChannel).then(value => { if (active && current()) setHistory(value); }).catch(e => { if (active && current()) setHistoryError(errorText(e)); }); return () => { active = false; }; }, [client, selectedChannel, load]);
   const disabled = !actor || !!pending || !!locked || busy;
@@ -81,7 +98,7 @@ function ReleaseSession({ view }: { view: string }) {
   }
   async function recover() { if (!pending || busy) return; setBusy(true); setNotice(''); try { await complete(await client.recover(pending), pending); } catch (e) { if (current()) setNotice(e instanceof HttpResponseError && e.status === 404 ? '暂未找到原回执，保留待核实状态。' : errorText(e)); } finally { if (current()) setBusy(false); } }
   const move = (kind: keyof typeof pageOffsets, n: number) => setPageOffsets(old => ({ ...old, [kind]: n }));
-  const paginator = (kind: keyof typeof pageOffsets, page: Page<unknown> | undefined) => <Pagination offset={pageOffsets[kind]} next={page?.next_offset} onChange={n => move(kind, n)} />;
+  const paginator = (kind: keyof typeof pageOffsets, page: Page<unknown> | undefined) => agentId ? null : <Pagination offset={pageOffsets[kind]} next={page?.next_offset} onChange={n => move(kind, n)} />;
   const preselectedId = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('configuration');
   const preselected = preselectedId ? tests?.items.find(x => x.configuration.id === preselectedId) : undefined;
   const sources = [...(tests?.items ?? []).map(x => ({ id: x.version.id, source: x })), ...(candidates?.items ?? []).map(x => ({ id: x.source.version.id, source: x.source }))].filter((row, i, all) => all.findIndex(x => x.id === row.id) === i);
@@ -90,13 +107,14 @@ function ReleaseSession({ view }: { view: string }) {
   const left = sources.find(x => x.id === compare[0])?.source, right = sources.find(x => x.id === compare[1])?.source;
   return <div className="formal-workspace release-center">
     <PageHeader title="发布与运行" actions={<><Select aria-label="发布环境" value={environment} onChange={e => { setEnvironment(e.target.value as Environment); setPageOffsets({ candidate: 0, deployment: 0, channel: 0 }); setSelected(''); setSelectedChannel(''); }}><option value="TEST">测试环境</option><option value="PROD">生产环境</option></Select><Button variant="secondary" busy={loading} onClick={refresh}>刷新</Button></>} />
+    {agentId && <AgentTabs id={agentId} view="releases" />}
     {locked && <Alert tone="red">{locked}</Alert>}
     {pending && <Alert tone="amber" title={labels[pending.operation] + (busy ? ' · 处理中' : ' · 待核实')}><p>请求 {short(pending.key)}</p>{!busy && <Button variant="secondary" onClick={() => void recover()}>核实原请求</Button>}</Alert>}
     {notice && <Alert tone="amber">{notice}</Alert>}
     {receipt && <Alert tone="green" title={labels[receipt.operation] + '已记录'}>回执 {short(receipt.id)} · {time(receipt.recorded_at)}<span className="muted"> 当前状态见下方列表</span>{receipt.operation === 'preflight' && <Button variant="ghost" onClick={() => void client.preflight(receipt.result_id).then(report => { if (current()) setPreflight(report); }).catch(e => { if (current()) setNotice(errorText(e)); })}>查看原预检</Button>}</Alert>}
     {view === 'overview' && <>
       {preselectedId && <ReleaseWizard key={preselectedId} configurationId={preselectedId} onChanged={refresh} />}
-      <AgentReleaseOverview client={client} journal={journal} actor={actor} deployments={deployments?.items ?? []} channels={channels?.items ?? []} candidates={candidates?.items ?? []} tests={tests?.items ?? []} disabled={disabled} onChanged={refresh} />
+      <AgentReleaseOverview client={client} journal={journal} actor={actor} deployments={deployments?.items ?? []} channels={channels?.items ?? []} candidates={candidates?.items ?? []} tests={tests?.items ?? []} truncated={scopeTruncated} disabled={disabled} onChanged={refresh} />
       <details className="advanced-section spaced"><summary>高级（发布记录）</summary>
       <div className="release-overview-metrics spaced">{[['测试版本 · 本页', tests?.version_count], ['测试已启用 · 本页', tests?.enabled_count], [environmentName(environment) + '部署 · 本页', deployments?.items.length], ['可用部署 · 本页', deployments?.items.filter(x => x.state === 'active').length], ['已启用渠道 · 本页', channels?.items.filter(x => x.enabled).length]].map(([label, value]) => <Card key={String(label)}><small>{label}</small><p className="metric-value">{value ?? '—'}</p></Card>)}</div>
       <div className="release-overview-layout"><div className="stack"><Card title={environmentName(environment) + '发布部署'}>{managementErrors.deployment ? <ErrorState message={managementErrors.deployment} onRetry={refresh} /> : !deployments ? <Skeleton /> : <><Table rows={deployments.items} rowKey={x => x.id} columns={[{ key: 'name', title: '版本', render: x => <button className="link-button" onClick={() => setSelected(x.id)}>{versionName(x.agent_version_id)}</button> }, { key: 'state', title: '状态', render: x => <Badge>{stateNames[x.state]}</Badge> }, { key: 'time', title: '更新时间', render: x => time(x.changed_at) }]} />{paginator('deployment', deployments)}</>}</Card>

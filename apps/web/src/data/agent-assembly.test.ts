@@ -189,3 +189,22 @@ it('rejects a Business above 100 publications without returning or writing a par
   ]);
   expect(configuration).toEqual(before);
 });
+
+it('shows a non-split directory page directly and re-reads exact versions only when asked to apply a selection', async () => {
+  const candidateId = 'a1100000-0000-4000-8000-000000000005';
+  const entry = { publication: { id: publication, candidate_id: candidateId, enabled: true, revision: 1 },
+    candidate: { id: candidateId, mapping: { business_id: id, business_version_id: versionId, capability_id: actor, operation: 'instances' },
+      declaration: { id: actor, name: '查看记录', version: '1', kind: 'Query', input_fields: [], output_fields: [], semantics: 'Read facts', side_effects: 'None' }, digest: 'b'.repeat(64), business_hash: 'c'.repeat(64) },
+    business_name: '独立业务', business_purpose: '授权事实', business_revision: 4, selectable: true };
+  const urls: string[] = [];
+  const client = new AgentAssemblyClient(new HttpRepository('/api', async input => { urls.push(String(input)); return Response.json([entry]); }));
+  const groups = await client.businesses();
+  expect(urls).toEqual(['/api/v1/business-capability-publications?limit=100&offset=0']);
+  const exact = await client.exactBusinesses(groups);
+  expect(urls).toHaveLength(2);
+  expect(urls[1]).toContain('business_id=' + id + '&business_version_id=' + versionId);
+  expect(exact).toEqual(groups);
+  const later = await client.businesses(100, 100);
+  expect(urls).toHaveLength(4);
+  expect(later).toEqual(groups);
+});

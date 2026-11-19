@@ -9,6 +9,7 @@ import { AgentTestPendingStore, type PendingAgentTest } from '../data/agent-test
 import { platform } from '../data/service';
 import { Alert, Button, Card, Checkbox, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
+import { AgentTabs } from './BusinessAgentShared';
 import { useAccountLabels } from '../ui/use-account-labels';
 import { PeoplePicker, RolePicker, RoleNames } from './EntryPickers';
 import { useRuntimeRead } from './RuntimeInteraction';
@@ -29,13 +30,19 @@ function HumanAccountPeople({ ids, enabled }: { ids: readonly string[]; enabled:
   return <AccountPeople ids={ids} labels={labels} />;
 }
 
-export function RealAgentRuntimeTest({ agentId, version, embedded = false }: { agentId: string; version?: string; embedded?: boolean }) {
-  const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
-  const location = useLocation();
-  return <AgentTestSession key={agentId + ':' + generation + ':' + (embedded ? version : location)} agentId={agentId} forcedVersion={version} embedded={embedded} />;
+/** Stays inside the agent tabs when the test page is opened from `/agents/:id/testing`. */
+function testingHref(agentId: string, query: string): string {
+  const scoped = typeof window !== 'undefined' && window.location.pathname === '/agents/' + agentId + '/testing';
+  return (scoped ? '/agents/' + agentId + '/testing?' : '/testing?agent=' + agentId + '&') + query;
 }
 
-function AgentTestSession({ agentId, forcedVersion, embedded = false }: { agentId: string; forcedVersion?: string; embedded?: boolean }) {
+export function RealAgentRuntimeTest({ agentId, version, embedded = false, scopedTabs = false }: { agentId: string; version?: string; embedded?: boolean; scopedTabs?: boolean }) {
+  const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
+  const location = useLocation();
+  return <AgentTestSession key={agentId + ':' + generation + ':' + (embedded ? version : location)} agentId={agentId} forcedVersion={version} embedded={embedded} scopedTabs={scopedTabs} />;
+}
+
+function AgentTestSession({ agentId, forcedVersion, embedded = false, scopedTabs = false }: { agentId: string; forcedVersion?: string; embedded?: boolean; scopedTabs?: boolean }) {
   const [assembly] = useState(() => new AgentAssemblyClient(platform.http));
   const [client] = useState(() => new AgentRuntimeTestClient(platform.http));
   const location = useLocation(), params = new URLSearchParams(location.split('?')[1]);
@@ -49,10 +56,10 @@ function AgentTestSession({ agentId, forcedVersion, embedded = false }: { agentI
   const state = useRuntimeRead(read);
   const versions = state.data?.versions ?? [];
   const version = versions.find(item => item.id === (requestedVersion ?? selected)) ?? (!requestedVersion && !selected ? versions.find(item => item.revision === Number(desiredRevision ?? state.data?.draft.revision)) : undefined);
-  return <><PageHeader title="调试与测试" description="配置、测试并启用智能体。" actions={<Link className="button button-secondary" href={'/agents/' + agentId + '/builder'}>返回智能体装配</Link>} />
+  return <><PageHeader title="调试与测试" description="配置、测试并启用智能体。" actions={<Link className="button button-secondary" href={'/agents/' + agentId + '/builder'}>返回智能体装配</Link>} />{scopedTabs && <AgentTabs id={agentId} view="testing" />}
     <div className="test-workspace agent-test-lifecycle"><Card title="目标候选版本">
       {state.loading ? <Skeleton /> : state.error ? <Alert tone="red">{displayAgentError(state.error)}</Alert> : <><p>{state.data?.draft.configuration.name}</p><p>智能体 {agentId}</p><p>当前草稿修订 {state.data?.draft.revision}</p>
-        <Field label="智能体版本"><Select value={version?.id ?? ''} disabled={!!retainedId || embedded} onChange={event => { setSelected(event.target.value); if (!embedded) navigate('/testing?agent=' + agentId + '&version=' + event.target.value); }}><option value="">请选择精确冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
+        <Field label="智能体版本"><Select value={version?.id ?? ''} disabled={!!retainedId || embedded} onChange={event => { setSelected(event.target.value); if (!embedded) navigate(testingHref(agentId, 'version=' + event.target.value)); }}><option value="">请选择精确冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version && <Alert tone="amber">当前草稿尚未冻结，请先完成版本配置。</Alert>}</>}
     </Card>{version && state.data ? <ConfiguredTest key={version.id + ':' + retainedId} version={version} draft={state.data.draft} ownerId={state.data.ownerId} client={client} retainedId={retainedId} advancedCollapsed={embedded} /> : <Card title="调试工作台"><Empty title="等待精确智能体版本" description="核对智能体版本与入口状态。" /></Card>}</div>
   </>;
@@ -150,7 +157,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
       const saved = await client.request(configuration, ownerId, pending.channel, input.trim(), pending.key);
       if (!current()) return;
       store.accepted(pending, saved.id); setClaim(saved);
-      navigate('/testing?agent=' + configuration.version.agent_id + '&version=' + configuration.version.id + '&claim=' + saved.id);
+      navigate(testingHref(configuration.version.agent_id, 'version=' + configuration.version.id + '&claim=' + saved.id));
     } catch (reason) { if (current()) {
       if (!hadPending && !agentWriteUncertain(reason)) {
         try { store.clear(ownerId, configuration.version.id); request.current = null; setError(errorText(reason) + '；本次请求明确被拒绝，输入保留，可核对前置条件后重新提交。'); }
@@ -169,7 +176,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     finally { inFlight.current = false; if (current()) setBusy(false); }
   }
   const oldPending = request.current && !request.current.claimId && (request.current.revision !== configuration.revision || request.current.digest !== configuration.digest);
-  const newTest = () => navigate('/testing?agent=' + configuration.version.agent_id + '&version=' + configuration.version.id + '&new_test=' + crypto.randomUUID());
+  const newTest = () => navigate(testingHref(configuration.version.agent_id, 'version=' + configuration.version.id + '&new_test=' + crypto.randomUUID()));
   const beginNewTest = () => {
     if (!store) { setError(persistence.error); return; }
     try { const pending = store.load(ownerId, configuration.version.id); if (!pending || pending.key === result?.claim.key && (!pending.claimId || pending.claimId === result.claim.id)) store.clear(ownerId, configuration.version.id); newTest(); }

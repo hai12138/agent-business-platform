@@ -48,7 +48,7 @@ it.each(['revision','configuration'])('does not query a historical freezing acto
 it('renders overview from saved metadata in the formal three-region structure',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="overview"/>);
   for(const text of ['formal-overview','API Agent name','API purpose','Saved instructions','policy-r3','智能体定义','知识与模型','发布与运行','已冻结智能体版本','查看知识引用','运行状态请进入测试环境查看'])expect(markup).toContain(text);
-  expect(markup).toContain('href="/agents/'+id+'/builder"');expect(markup).toContain('href="/testing?agent='+id+'&amp;revision=2"');
+  expect(markup).toContain('href="/agents/'+id+'/builder"');expect(markup).toContain('href="/agents/'+id+'/testing?revision=2"');
   expect(markup).not.toContain('<input');expect(markup).not.toContain('<textarea');
 });
 it('renders actual current capability provenance without inventing permission results',()=>{
@@ -67,7 +67,7 @@ it('renders exact extra knowledge while keeping missing required details explici
 });
 it('renders each immutable version and a TEST link pinned to its actual version ID',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="versions"/>);
-  expect(markup).toContain(versionId);expect(markup).toContain("已冻结");expect(markup).toContain('c'.repeat(64));expect(markup).toContain('href="/testing?agent='+id+'&amp;version='+versionId+'"');
+  expect(markup).toContain(versionId);expect(markup).toContain("已冻结");expect(markup).toContain('c'.repeat(64));expect(markup).toContain('href="/agents/'+id+'/testing?version='+versionId+'"');
   expect(markup).not.toContain('部署成功');expect(markup).not.toContain('启用智能体');
 });
 it('shows explicit empty states without fabricating resources or runtime status',()=>{

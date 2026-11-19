@@ -117,7 +117,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
       {line('①', '自动测试', automatic, <Button variant="secondary" onClick={onOpenAutomaticTest}>去自动测试</Button>)}
       {line('②', '发布测试证据', evidence, <Button disabled={!view.canGenerate || !!busy} busy={busy === 'generate'} onClick={() => void generate()}>一键生成</Button>)}
       {line('③', '启用测试环境', availabilityRow, <Button disabled={!view.canEnable || !!busy} busy={busy === 'enable'} onClick={() => void enable()}>启用测试环境</Button>)}
-      {line('④', '发布', release, view.canRelease ? <Button onClick={() => navigate('/releases?configuration=' + configuration.id)}>去发布</Button> : <Button disabled>去发布</Button>)}
+      {line('④', '发布', release, view.canRelease ? <Button onClick={() => navigate((configuration.version.agent_id ? '/agents/' + configuration.version.agent_id + '/releases' : '/releases') + '?configuration=' + configuration.id)}>去发布</Button> : <Button disabled>去发布</Button>)}
     </ul>
     {notice && <Alert>{notice}</Alert>}{error && <Alert tone="red">{error}</Alert>}
     <p className="muted">每次操作后会重新读取最新状态；这里只做测试环境的检查，不会自动发布。</p>
