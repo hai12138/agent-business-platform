@@ -14,9 +14,9 @@ export function truncateTurn(text: string, max = NAVIGATOR_LABEL_CHARS): string 
   return chars.length > max ? chars.slice(0, max).join('') + '…' : line;
 }
 
-/** The turn being read: the last one whose top is at or above the reading line; the first turn before any reaches it. */
-export function currentTurnId(tops: ReadonlyArray<{ id: string; top: number }>, scrollTop: number, line = 24): string | undefined {
+/** The latest turn the user can see: the last one whose top is above the visible bottom; the first turn before any qualifies. */
+export function currentTurnId(tops: ReadonlyArray<{ id: string; top: number }>, scrollTop: number, viewportHeight: number, margin = 24): string | undefined {
   let current = tops[0]?.id;
-  for (const item of tops) { if (item.top <= scrollTop + line) current = item.id; else break; }
+  for (const item of tops) { if (item.top <= scrollTop + viewportHeight - margin) current = item.id; else break; }
   return current;
 }

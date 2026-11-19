@@ -14,12 +14,14 @@ describe('turn navigator rules', () => {
     expect(truncateTurn('a\n\n  b   c')).toBe('a b c');
     expect(Array.from(truncateTurn('一二三四五六七八九十一二三四五六七八九十')).length).toBe(19);
   });
-  it('picks the last turn at or above the reading line, the first before any reaches it', () => {
-    const tops = [{ id: 'a', top: 0 }, { id: 'b', top: 400 }, { id: 'c', top: 900 }];
-    expect(currentTurnId(tops, 0)).toBe('a');
-    expect(currentTurnId(tops, 380)).toBe('b');
-    expect(currentTurnId(tops, 900)).toBe('c');
-    expect(currentTurnId([{ id: 'x', top: 300 }], 0)).toBe('x');
-    expect(currentTurnId([], 0)).toBeUndefined();
+  it('picks the latest turn whose top is above the visible bottom, the first before any qualifies', () => {
+    const tops = [{ id: 'a', top: 0 }, { id: 'b', top: 400 }, { id: 'c', top: 1000 }];
+    expect(currentTurnId(tops, 0, 600)).toBe('b');
+    expect(currentTurnId(tops, 500, 600)).toBe('c');
+    expect(currentTurnId([{ id: 'a', top: 0 }, { id: 'b', top: 100 }], 2000, 600)).toBe('b');
+    expect(currentTurnId([{ id: 'x', top: 900 }], 0, 600)).toBe('x');
+    expect(currentTurnId(tops, 0, 600, 0)).toBe('b');
+    expect(currentTurnId([], 0, 600)).toBeUndefined();
   });
+
 });

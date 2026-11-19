@@ -54,7 +54,11 @@ describe('published page send flow', () => {
   it('adds the message optimistically, clears the composer and restores both on a definite failure', () => {
     expect(page).toContain('setOptimistic(message); setText(\'\');');
     expect(page).toContain('setOptimistic(undefined); setText(message);');
-    expect(page).toContain('if (count > baseline.current) setOptimistic(undefined)');
+    expect(page).toContain('message.turnId === sent');
+    expect(page).toContain('optimisticTurn.current = turn.id;');
+    expect(page).not.toContain('baseline.current');
+    expect(page).not.toContain('loadedCount');
+    expect(page).not.toContain('count > ');
   });
 });
 

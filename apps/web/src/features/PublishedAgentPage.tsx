@@ -116,12 +116,13 @@ function TurnNavigator({ turns, scrollRef }: { turns: NavigatorTurn[]; scrollRef
     const compute = () => {
       const base = scroller.getBoundingClientRect().top;
       const tops = [...scroller.querySelectorAll<HTMLElement>('[data-turn-id]')].map(element => ({ id: element.dataset.turnId as string, top: element.getBoundingClientRect().top - base + scroller.scrollTop }));
-      setCurrent(currentTurnId(tops, scroller.scrollTop));
+      setCurrent(currentTurnId(tops, scroller.scrollTop, scroller.clientHeight));
     };
     compute();
     scroller.addEventListener('scroll', compute, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(compute);
     observer?.observe(scroller);
+    if (scroller.firstElementChild) observer?.observe(scroller.firstElementChild);
     return () => { scroller.removeEventListener('scroll', compute); observer?.disconnect(); };
   }, [ids]);
   const jump = (id: string) => {
@@ -180,7 +181,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const scrollRef = useRef<HTMLDivElement>(null), contentRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const [pinned, setPinned] = useState(true);
-  const loadedCount = useRef(0), baseline = useRef(0);
+  const optimisticTurn = useRef<string | undefined>(undefined);
   const [pendingOpening, setPendingOpening] = useState<PendingOpening>();
   const [latest, setLatest] = useState<Latest>(), [reload, setReload] = useState(0);
   const [taskReload, setTaskReload] = useState(0);
@@ -328,13 +329,14 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   async function send() {
     const message = text.trim();
     if (!message || busy || running) return;
-    baseline.current = loadedCount.current;
+    optimisticTurn.current = undefined;
     pinnedRef.current = true; setPinned(true);
     setBusy(true); setError(''); setOptimistic(message); setText('');
     try {
       let id = conversationId;
       if (!id) id = (await createConversation(message)).id;
       const turn = await sendTo(id, message);
+      optimisticTurn.current = turn.id;
       if (!live.current) return;
       setActiveTurn(turn.id);
       startPreview(id, turn.id);
@@ -342,7 +344,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
       if (!conversationId) navigate(agentPageHref(agent.agentId, channel, { conversation: id }));
       else setLatest(undefined);
     } catch (reason) {
-      if (live.current) { setOptimistic(undefined); setText(message); setError(conversationId ? sendError(reason) : messageOf(reason)); }
+      if (live.current) { optimisticTurn.current = undefined; setOptimistic(undefined); setText(message); setError(conversationId ? sendError(reason) : messageOf(reason)); }
     } finally { if (live.current) setBusy(false); }
   }
   async function handleInChat(item: RuntimeTask) {
@@ -459,7 +461,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
         {notices}
         {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setTaskReload(value => value + 1)} />
           : <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} preview={preview} finalView={finalView} streaming={streamLive} activeTurnId={activeTurn} onTurns={setTurns} onLatest={setLatest} onCancel={() => void cancel()}
-              onLoaded={count => { loadedCount.current = count; if (count > baseline.current) setOptimistic(undefined); }} />
+              onLoaded={list => { const sent = optimisticTurn.current; if (sent && list.some(message => message.turnId === sent)) { optimisticTurn.current = undefined; setOptimistic(undefined); } }} />
         }
       </div>{!pinned && !task && <button type="button" className="published-to-bottom" onClick={() => toBottom(true)}>↓ 回到底部</button>}</div></div>{!task && composer}{!task && navigatorShown && <TurnNavigator turns={turns} scrollRef={scrollRef} />}</>}
   </Frame>;
@@ -491,7 +493,7 @@ function StreamingText({ text, ended }: { text: string; ended: boolean }) {
   </div>;
 }
 
-function Transcript({ runtime, conversationId, subjectId, reload, optimistic, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onLoaded }: { onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (count: number) => void }) {
+function Transcript({ runtime, conversationId, subjectId, reload, optimistic, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onLoaded }: { onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (list: RetainedMessage[]) => void }) {
   const [messages, setMessages] = useState<RetainedMessage[]>();
   const [views, setViews] = useState<Record<string, TurnView>>({});
   const [count, setCount] = useState(PAGE_TURNS), [error, setError] = useState('');
@@ -502,7 +504,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, pr
     // Only a switch to a different existing conversation clears; a reload or the first id of a new conversation merges in place.
     if (loadedFor.current && loadedFor.current !== conversationId) { setMessages(undefined); setViews({}); }
     loadedFor.current = conversationId;
-    void runtime.messages(conversationId, subjectId).then(list => { if (valid) { setMessages(list); onLoaded(list.length); } }).catch(reason => { if (valid) setError(messageOf(reason)); });
+    void runtime.messages(conversationId, subjectId).then(list => { if (valid) { setMessages(list); onLoaded(list); } }).catch(reason => { if (valid) setError(messageOf(reason)); });
     return () => { valid = false; };
   }, [runtime, conversationId, subjectId, reload]);
   const shown = messages?.slice(-count) ?? [];
