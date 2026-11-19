@@ -1,5 +1,23 @@
 # Project Status
 
+## Current-local platform catch-up — 2026-11-19
+
+**PASS_WITH_LIMITATIONS; L08 IN_PROGRESS.** 2026-11-09 至 11-19 的 95 个提交已补记到
+[CR-PLATFORM-SIMPLIFY-001 执行记录](tasks/CR-PLATFORM-SIMPLIFY-001-20261106.md)：账号/人员/服务身份、模型页与按模型审批、
+业务向导、测试与评估（5a–5m）、DSH 智能体会话（阶段 D）、6A 发布向导与发布页改版、提速与模型并发、
+附件通用化（含对话附件衔接流程与读取附件工具）、所有智能体默认知道服务器日期时间（断网可用，`PLATFORM_TIMEZONE`，迁移 0098）。
+人工视觉验收只有 11-09 的导航；其余页面均为人工视觉未确认。
+
+开发已移到主工作区 `/Users/dongzhihai/project/agent-business-platform`，分支 `codex/backend-closure-20261015`，
+由 `codex/local-system-plan-20261104` 快进而来，当前提交 `fdfa307`。启动全部服务：`./start-platform.sh`
+（`status` 只检查；本机配置 `.local/start-profile.json` 不入库，格式见 `infra/local-acceptance/start-profile.example.json`；
+需要 Python 3.9+，可用 `ABP_PYTHON` 指定解释器）。
+
+仍未完成：6B 正式环境；L08 余项（Conversation API、企业微信/飞书适配器与协议回放、完整环境桥接）；L09 回归与全产品评审。
+已知失败/缺口：`zh-cn-regression`、2 个 `business-catalog` 测试、因 PG 环境冲突失败的套件、缺少模块的投递测试；
+平台写锁仍有其他持有路径；带文件发起、重复执行不重复挂附件、任务动作带对话文件三条路径只有真实运行验证、没有自动化集成测试，智能体读取实例附件只有单元测试；
+没有停止命令（停止 API 后网关进程会残留）；加载脚本的 `WT` 仍指向旧 worktree，基线 `baseline.json` 需为主工作区重新生成。
+
 ## Current-local L08 Human Task binding increment — 2026-11-06
 
 **PASS_WITH_LIMITATIONS for this increment; L08 IN_PROGRESS.** Task/instance authority now resolves
