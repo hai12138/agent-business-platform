@@ -1,0 +1,42 @@
+{
+  "docker": {
+    "containers": ["example-db-1", "example-keycloak-1"],
+    "health": ["https://localhost:19445/realms/example/.well-known/openid-configuration"]
+  },
+  "ca_file": "path/to/python-ca-bundle.pem",
+  "log_dir": "run/logs",
+  "portal_urls": ["https://localhost:19443", "https://localhost:19443/portal"],
+  "services": [
+    {
+      "name": "api",
+      "argv": ["path/to/venv/bin/python", "-I", "-B", "path/to/serve_agent.py", "candidate"],
+      "cwd": "path/to/repo-root",
+      "env": {
+        "inherit": [
+          "HOME", "PATH", "TMPDIR",
+          {"key": "LANG", "default": "en_US.UTF-8"},
+          {"key": "LC_CTYPE", "default": "en_US.UTF-8"}
+        ],
+        "set": {"SSL_CERT_FILE": "path:path/to/python-ca-bundle.pem"}
+      },
+      "health": ["https://localhost:19444/health"],
+      "ready_timeout_s": 180
+    },
+    {
+      "name": "web",
+      "argv": ["path/to/node", "path/to/vite.js", "--config", "path/to/vite.local-acceptance.config.mjs"],
+      "cwd": "path/to/web",
+      "env": {
+        "inherit": ["HOME", "PATH", "TMPDIR", {"key": "LANG", "default": "en_US.UTF-8"}],
+        "set": {
+          "LOCAL_ACCEPTANCE_LAUNCH_MODE": "strict",
+          "LOCAL_ACCEPTANCE_CERTIFICATE": "path:path/to/server.pem",
+          "LOCAL_ACCEPTANCE_PRIVATE_KEY": "path:path/to/server-key.pem",
+          "NODE_EXTRA_CA_CERTS": "path:path/to/ca.pem"
+        }
+      },
+      "health": ["https://localhost:19443/", "https://localhost:19443/api/health"],
+      "ready_timeout_s": 60
+    }
+  ]
+}
