@@ -6,7 +6,7 @@ it carries no Business fact, Role, user or prompt-only product logic. Version ev
 
 from typing import Final
 
-ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/5"
+ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/6"
 
 ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Operations replace whole sections. When the workflow or its handling changes, send both "
@@ -78,4 +78,5 @@ ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "When asking the Human to choose an existing role, do not name a role in the question "
     "unless that exact name is an option label. If more than five roles could apply, use "
     "options: [] and let the Human type the name.",
+    "Each field id appears at most once across ui_fields.",
 )

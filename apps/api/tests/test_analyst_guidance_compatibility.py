@@ -36,6 +36,8 @@ def retained_rules(version: str) -> tuple[str, ...]:
         return rules[:17] if version.endswith("/2") else rules
     if version == "analyst-modeling-guidance/4":
         return ANALYST_GUIDANCE_RULES[:19]
+    if version == "analyst-modeling-guidance/5":
+        return ANALYST_GUIDANCE_RULES[:-1]
     return ANALYST_GUIDANCE_RULES
 
 
@@ -80,7 +82,7 @@ def test_supported_context_versions_preserve_canonical_bytes_and_hashes(
             assert sha256(canonical(rules).encode()).hexdigest() == LEGACY_RULE_HASHES[version]
 
 
-@pytest.mark.parametrize("version", ["3", "4", "5"])
+@pytest.mark.parametrize("version", ["3", "4", "5", "6"])
 def test_new_context_and_question_metadata_read_together_without_new_generation(
     version: str,
 ) -> None:
@@ -92,14 +94,14 @@ def test_new_context_and_question_metadata_read_together_without_new_generation(
 
 
 @pytest.mark.parametrize(
-    "version", ["analyst-modeling-guidance/0", "analyst-modeling-guidance/6", ""]
+    "version", ["analyst-modeling-guidance/0", "analyst-modeling-guidance/7", ""]
 )
 def test_unknown_context_version_fails_even_with_consistent_hashes(version: str) -> None:
     with pytest.raises(ValidationError, match="version"):
         ProviderAnalystTurn.model_validate(with_guidance(version))
 
 
-@pytest.mark.parametrize("version", ["3", "4", "5"])
+@pytest.mark.parametrize("version", ["3", "4", "5", "6"])
 @pytest.mark.parametrize("fault", ["context_hash", "context_canonical", "result_context"])
 def test_new_version_does_not_relax_context_evidence(fault: str, version: str) -> None:
     raw = with_guidance(f"analyst-modeling-guidance/{version}")
@@ -114,7 +116,7 @@ def test_new_version_does_not_relax_context_evidence(fault: str, version: str) -
 
 def test_default_and_current_writer_versions_remain_selected_explicitly() -> None:
     assert ModelingGuidance(rules=ANALYST_GUIDANCE_RULES).version == "analyst-modeling-guidance/1"
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/5"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/6"
     _, raw = retained(rich=False)
     assert raw["job"]["context"]["modeling_guidance"] == {
         "version": ANALYST_GUIDANCE_VERSION, "rules": list(ANALYST_GUIDANCE_RULES),

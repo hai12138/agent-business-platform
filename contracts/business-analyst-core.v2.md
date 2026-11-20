@@ -17,6 +17,15 @@ transfer, delegate, withdraw and cancel stay actions on the current human task; 
 handler with no named Human is a claimable pool; a role question does not name a role
 that is not an option. /1–/4 bodies, hashes and receipts stay unchanged.
 
+The Human-approved 2026-11-20 repairability follow-up adds `analyst-modeling-guidance/6`
+readers and selects it as the writer. /6 appends one statement already enforced by
+Blueprint validation: each field id appears at most once across ui_fields. /1–/5 bodies,
+hashes and receipts stay unchanged. Separately, a platform-rejected proposal Turn may now
+queue exactly one automatic repair Turn whose stored request text is the same
+"按以上问题修正后重新生成" the Human was asked to send; it owns its own trusted admission,
+metered claim and receipt, and a failure that is not platform validation feedback never
+queues a repair.
+
 Authority: Human-approved CR-S6-ANALYST-CORE-002 (2026-10-14). Retain existing
 Conversation/Proposal/confirmation/Draft boundaries. This is not live activation.
 

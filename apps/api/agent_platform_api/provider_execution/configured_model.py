@@ -9,7 +9,12 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import Field, field_validator
 
-from agent_platform_api.analyst.domain import AnalystError, AnalystTurn
+from agent_platform_api.analyst.domain import (
+    AnalystError,
+    AnalystMessageRequest,
+    AnalystTurn,
+    ProviderAnalystTurn,
+)
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.analyst.provider_worker import ProviderAnalystWorker
 from agent_platform_api.authorization.domain import Subject
@@ -612,5 +617,63 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 eligibility=eligible,
             )
             worker.run(conversation_id, turn_id)
+            repair_id = self._analyst_repair(analyst, conversation_id, turn_id, trace)
+            if repair_id is None:
+                return
+            # One automatic repair round for platform-rejected proposals; the repair
+            # Turn/message is stored under the owner exactly like the Human's own
+            # "按以上问题修正后重新生成" reply and gets its own metered admission.
+            with self.credentials.repository.transaction():
+                policy, admission, execution = self._analyst_candidate(
+                    registry, conversation_id, repair_id, actor, trace, analyst
+                )
+                self.repository.admit(admission)
+            worker = ProviderAnalystWorker(
+                analyst,
+                self.access,
+                execution,
+                admissions={repair_id: admission.id},
+                eligibility=eligible,
+            )
+            worker.run(conversation_id, repair_id)
         finally:
             self.slot.release()
+
+    def _analyst_repair(
+        self,
+        analyst: ProviderAnalystService,
+        conversation_id: UUID,
+        turn_id: UUID,
+        trace: UUID,
+    ) -> UUID | None:
+        """Return a new repair Turn id when the failed proposal looks model-repairable."""
+        try:
+            with analyst.repository.transaction():
+                conversation = analyst.repository.get(conversation_id)
+                turn = analyst.repository.turn(conversation_id, turn_id)
+                if (
+                    not isinstance(turn, ProviderAnalystTurn)
+                    or turn.status != "failed"
+                    or turn.failure is None
+                ):
+                    return None
+                code = turn.failure.code
+                if code == "analyst_output_truncated" or code.startswith("analyst_output_"):
+                    return None
+                if turn.request.idempotency_key.startswith("analyst-repair:"):
+                    return None
+                business = analyst.modeling.get(conversation.business_id)
+                repair = analyst.analyst.send(
+                    conversation,
+                    AnalystMessageRequest(
+                        expected_conversation_revision=conversation.revision,
+                        expected_business_revision=business.revision,
+                        idempotency_key=f"analyst-repair:{turn_id}",
+                        text="按以上问题修正后重新生成",
+                    ),
+                    trace,
+                )
+                return repair.id
+        except Exception:
+            # A repair that cannot be queued must not mask the original failure.
+            return None

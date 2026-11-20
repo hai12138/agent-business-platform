@@ -138,7 +138,7 @@ def test_owned_postgres_questions_commit_full_evidence_without_draft_changes(
     assert retained.response.model_dump(mode="json") == response
     assert result.questions == tuple(response["questions"]) and result.proposal_id is None
     assert result.job.context.modeling_guidance is not None
-    assert result.job.context.modeling_guidance.version == "analyst-modeling-guidance/5"
+    assert result.job.context.modeling_guidance.version == "analyst-modeling-guidance/6"
     assert result.job.context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES
     assert json.loads(result.job.context_canonical) == result.job.context.model_dump(mode="json")
     assert result.job.context_hash == snapshot_hash(result.job.context.model_dump(mode="json"))

@@ -107,7 +107,13 @@ def test_invalid_blueprint_ends_failed_retains_passed_ledger_and_allows_new_turn
     assert receipt.evidence_kind == "synthetic_transport" and receipt.cost_minor_units == 1
     assert execution_status(retained, case.ledger).execution_state == "completed"
     assert case.modeling.get(conversation.business_id) == before
-    assert not case.state.data["proposals"] and runtime.wire.sent == 2
+    # The platform-rejected proposal triggered exactly one automatic repair Turn,
+    # which ran the same invalid generation and failed as well.
+    assert not case.state.data["proposals"] and runtime.wire.sent == 3
+    repair_message = analyst.repository.messages(conversation.id)[-2]
+    assert repair_message.role == "user" and "修正后重新生成" in repair_message.text
+    repair = analyst.repository.turn(conversation.id, repair_message.turn_id)
+    assert isinstance(repair, ProviderAnalystTurn) and repair.status == "failed"
     with pytest.raises(AnalystError, match="^analyst_turn_not_accepted$"):
         runtime.run_analyst(
             case.registry_id, conversation.id, turn.id, case.actor, uuid4(), analyst
@@ -119,7 +125,7 @@ def test_invalid_blueprint_ends_failed_retains_passed_ledger_and_allows_new_turn
             turn.request.model_copy(update={"idempotency_key": "correct-domain-rejected-output"}),
         )
         assert fresh.id != retained.id and fresh.status == "accepted" and fresh.job is None
-    assert runtime.wire.sent == len(case.state.data["claims"]) == 2
+    assert runtime.wire.sent == len(case.state.data["claims"]) == 3
     assert case.ledger.completion(retained.job.id) == receipt
     assert case.modeling.get(conversation.business_id) == before
 
@@ -147,11 +153,19 @@ def test_every_domain_rejection_is_a_definite_failed_result_with_feedback(
     receipt = case.ledger.completion(retained.job.id)
     assert receipt is not None and receipt.status == "passed"
     assert execution_status(retained, case.ledger).execution_state == "completed"
-    feedback = analyst.repository.messages(conversation.id)[-1]
-    assert feedback.role == "assistant" and feedback.turn_id == turn.id
+    # One automatic repair Turn followed the failed proposal; its identical
+    # generation failed again, and the feedback names the same problems.
+    messages = analyst.repository.messages(conversation.id)
+    assert len(messages) == 4
+    repair_message = messages[-2]
+    assert repair_message.role == "user" and "修正后重新生成" in repair_message.text
+    repair = analyst.repository.turn(conversation.id, repair_message.turn_id)
+    assert isinstance(repair, ProviderAnalystTurn) and repair.status == "failed"
+    feedback = messages[-1]
+    assert feedback.role == "assistant" and feedback.turn_id == repair.id
     assert "proposal_not_executable" in feedback.text and "pool requires claim" in feedback.text
     assert case.modeling.get(conversation.business_id) == before
-    assert not case.state.data["proposals"] and runtime.wire.sent == 2
+    assert not case.state.data["proposals"] and runtime.wire.sent == 3
 
 
 @pytest.mark.parametrize("fault", ["storage", "authority", "revision", "unknown"])
