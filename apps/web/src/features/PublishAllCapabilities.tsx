@@ -58,10 +58,10 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
       if (evidence.state !== 'passed') throw new Error('操作测试未通过。');
       return { instanceId: receipt.target_id };
     },
-    async taskTest(candidate, current, action, key) {
+    async taskTest(candidate, current, action, key, targetUserId) {
       const item = candidateOf(candidate.id);
       const ids = item.declaration.input_fields.filter(id => current.editableFieldIds.includes(id));
-      const intent = await client.action(item, ownerId, { kind: 'task_action', task_id: current.task.id, ...taskBody(current, action, key, { ...pick(ids), ...(await testFiles(current, action, ids)) }) }).submit();
+      const intent = await client.action(item, ownerId, { kind: 'task_action', task_id: current.task.id, ...taskBody(current, action, key, { ...pick(ids), ...(await testFiles(current, action, ids)) }, targetUserId ?? null) }).submit();
       await pollCommand(() => client.receipt(intent, item), 90, wait);
       const evidence = await client.evidence(intent, item);
       if (evidence.state !== 'passed') throw new Error('操作测试未通过。');
@@ -197,7 +197,7 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
       ]} /></>}
 
     <h4>执行计划</h4>
-    <p>主流程 {summary.main} 条（通过路径）+ 驳回流程 {summary.rejectInstances} 条（每个驳回能力一条），共 {summary.runnable} 项能力待发布{summary.skipped ? '，另有 ' + summary.skipped + ' 项已发布或无法自动发布' : ''}。</p>
+    <p>主流程 {summary.main} 条（通过路径）+ 独立实例 {summary.rejectInstances} 条（驳回、退回、撤回、取消、转交、委派、加签各用一条测试实例），共 {summary.runnable} 项能力待发布{summary.skipped ? '，另有 ' + summary.skipped + ' 项已发布或无法自动发布' : ''}。</p>
     <Alert tone="amber">测试流程、待办和填写的数据会保留在测试环境，目前无法删除。</Alert>
     <Checkbox label="我确认按以上计划在测试环境执行测试并发布这些能力" checked={confirmed} disabled={running} onChange={event => setConfirmed(event.target.checked)} />
     <div className="actions spaced">

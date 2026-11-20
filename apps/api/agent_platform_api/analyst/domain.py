@@ -155,6 +155,7 @@ class ModelingGuidance(Definition):
         "analyst-modeling-guidance/1", "analyst-modeling-guidance/2", "analyst-modeling-guidance/3",
         "analyst-modeling-guidance/4",
         "analyst-modeling-guidance/5", "analyst-modeling-guidance/6",
+        "analyst-modeling-guidance/7",
     ] = "analyst-modeling-guidance/1"
     rules: tuple[str, ...] = Field(min_length=1, max_length=40)
 

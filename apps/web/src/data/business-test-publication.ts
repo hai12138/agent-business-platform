@@ -225,6 +225,15 @@ export const RUNTIME_REASON_TEXT: Record<string, string> = {
   field_too_long: '字段内容过长',
   field_too_short: '字段内容过短',
   invalid_choice: '所选项不在可选范围内',
+  action_target_mismatch: '该动作需要指定目标对象，或不能携带目标对象，未执行。',
+  invalid_action_request: '操作请求不符合动作契约，未执行。',
+  reason_required: '该动作需要填写原因。',
+  invalid_comment_encoding: '原因内容含有非法字符。',
+  target_human_not_eligible: '目标对象当前不符合该动作的接收条件。',
+  task_action_not_available: '当前状态下不能执行该动作。',
+  nested_delegation_prohibited: '已委派的任务不能再次委派。',
+  participant_placement_required: '该动作需要声明加签位置。',
+  task_not_releasable: '当前任务不能释放。',
 };
 export function businessPublicationError(reason: unknown): string {
   if (reason instanceof HttpResponseError && reason.reasonCode && RUNTIME_REASON_TEXT[reason.reasonCode]) return RUNTIME_REASON_TEXT[reason.reasonCode];

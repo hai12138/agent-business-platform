@@ -76,3 +76,85 @@ field id），用户必须手动回复"按以上问题修正后重新生成"才�
 - 环境依赖的 `test_analyst_question_postgres.py`（owned_postgres 清洁环境）
   与 `test_dsh_prompt_schema_integration.py`（DSH 宿主驱动）未在本机运行，
   与本次改动无关。
+
+---
+
+# 参数化任务动作：一键发布契约失败修复（2026-11-20，同一批准）
+
+## 背景与批准
+
+同日"一键发布全部能力"中，`办理「接单」-转交`、`办理「处理」-转交` 等转交类
+能力反复失败（HTTP 422 通用文案"提交字段不符合既有契约"），重试无效，且流程
+蓝图里没有转交节点。用户确认转交无独立节点属正确建模后，要求按平台缺陷根治
+（构建校验 + 就绪解析 + 测试构造 + 诊断透传），一次性完成。
+
+## 根因（三层缺陷）
+
+1. **提交契约：**`TaskActionRequest`（runtime/tasks.py）对
+   transfer/delegate/add_participant 强制要求 `target_user_id` 非空，否则
+   pydantic `action_target_mismatch` → FastAPI 裸 422（无 reasonCode）。测试
+   驱动固定提交 `target_user_id: null`。
+2. **必填字段语义：**`phase_required_ids`（runtime/fields.py）对
+   transfer/delegate/add_participant/withdraw/cancel/release 返回 `None` →
+   要求提交**全部**必填业务字段。生命周期动作本无业务字段语义，真实用户转交
+   同样必挂——迁移期潜伏缺陷，一键发布测试首次暴露。
+3. **无执行路径：**`runPublishAll` 只在主实例上执行 claim/前进动作、驳回有
+   专属实例；return/withdraw/cancel/transfer/delegate/add_participant 从未被
+   执行（等待匹配的动作永远不会发生）。
+
+## 改动
+
+### 运行时（后端）
+
+- `runtime/fields.py`：新增 `LIFECYCLE_ONLY`（claim/release/transfer/delegate/
+  add_participant/withdraw/cancel）→ 必填集 `frozenset()`；随附字段仍做类型
+  校验。`phase_required_ids` 不再对已知动作返回 `None`。
+- `agent/capability_actions.py`：`enqueue_test` 中
+  `TaskActionRequest.model_validate` 的 `ValueError` 转为
+  `RuntimeValidationError(code)`（`action_target_mismatch`/`reason_required`/
+  `invalid_comment_encoding`/`invalid_action_request`）→ 带 reasonCode 的
+  422，前端可逐条展示。
+
+### 蓝图校验（构建层）
+
+- `business/domain.py`：transfer/delegate/add_participant 必须声明
+  `target_scope`（与 executable 检查同义，将部署期失败提前为提案校验失败，
+  可被自动修复轮覆盖）。
+- `analyst/guidance.py`：`analyst-modeling-guidance/7`，规则末尾追加该约束；
+  `analyst/domain.py` 版本枚举加 `/7`；`contracts/business-analyst-core.v2.md`
+  补 /7 记录。
+
+### 前端
+
+- `data/test-runtime-driver.ts`：TaskOption 透出服务端
+  `eligible_target_ids`；`taskBody` 支持 `targetUserId`。
+- `data/publish-all.ts`：`SIDE_ACTIONS`（reject/return/withdraw/cancel/
+  transfer/delegate/add_participant）统一走独立测试实例；目标类动作取
+  `eligible_target_ids[0]`（服务端已排除本人，自我转交本被禁止）；目标不可
+  解析时如实报"目标范围内没有合格的接收人"而非契约失败。
+- `data/contracts.ts`+`http.ts`：`runtimeReasonCodes` 补新码；`denialReason`
+  同时读取响应 `detail`（runtime 422 的具体码在 detail 而非 code）。
+- `data/business-test-publication.ts`：9 条新失败码的中文文案。
+- `features/PublishAllCapabilities.tsx`：taskTest 透传目标；汇总文案
+  "驳回流程"改为"独立实例"。
+
+## 测试
+
+- `tests/test_phase_required_fields.py`：旧的"transfer→None"断言改写为
+  参数化断言生命周期动作返回 `frozenset()`。
+- `apps/web/src/data/publish-all.test.ts`：fakeServer 支持 extraActions；新增
+  两条用例（转交经独立实例带目标发布成功；目标不可解析报可读原因）。
+- `features/PublishAllCapabilities.test.tsx`：新增目标透传用例；汇总文案断言
+  同步。
+- 分析师版本断言 /6→/7，规则数 23→24，未知版本改 `/8`，retained 加 /6 分支。
+
+验证（本机）：前端 42+114 项相关测试通过；tsc、eslint 干净；ruff 干净；
+后端 fields/analyst/domain 相关测试全部通过（trigger/input-safety 的 postgres
+依赖用例为既有环境限制，stash 后同样失败）；`tools/validate_baseline.py` PASS。
+
+## 限制
+
+- 副作用动作测试会留下测试实例（与驳回一致），沿用既有"遗留测试实例"清理工具。
+- 目标范围内仅有本人时如实报"不可测"（服务端禁止自我转交），不静默跳过。
+- `return/withdraw/cancel` 的执行路径按动作语义通用处理，本机未对每个动作
+  单独实测端到端。

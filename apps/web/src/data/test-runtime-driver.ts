@@ -36,7 +36,7 @@ export function buildTestRuntimeDriver(context: TestRuntimeDriverContext) {
     const interaction = await runtimeClient.interaction(taskId);
     return {
       task: { id: interaction.task.id, nodeId: interaction.task.node_id, state: interaction.task.state as 'unclaimed', revision: revisionHint ?? interaction.task.revision },
-      actions: interaction.actions.map(item => ({ action: item.action, enabled: item.enabled })),
+      actions: interaction.actions.map(item => ({ action: item.action, enabled: item.enabled, eligibleTargetIds: item.eligible_target_ids })),
       editableFieldIds: interaction.fields.filter(field => !field.readonly).map(field => field.id),
       instanceId: interaction.task.instance_id,
     };
@@ -72,8 +72,8 @@ export function buildTestRuntimeDriver(context: TestRuntimeDriverContext) {
     const start = await runtimeClient.startInteraction(deploymentId);
     return pick(start.fields.filter(field => !field.readonly).map(field => field.id));
   };
-  const taskBody = (current: TaskView, action: RuntimeActionName, key: string, fields: Record<string, RuntimeValue>) => ({
-    action, expected_revision: current.task.revision, idempotency_key: key, confirmed: true as const, comment: context.comment ?? '一键发布测试', target_user_id: null, fields,
+  const taskBody = (current: TaskView, action: RuntimeActionName, key: string, fields: Record<string, RuntimeValue>, targetUserId: string | null = null) => ({
+    action, expected_revision: current.task.revision, idempotency_key: key, confirmed: true as const, comment: context.comment ?? '一键发布测试', target_user_id: targetUserId, fields,
   });
   return {
     pick, view, testFiles, taskBody, stepName,

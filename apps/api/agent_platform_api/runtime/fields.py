@@ -10,6 +10,11 @@ from .domain import FieldValue, RuntimeValidationError
 
 POSITIVE_COMPLETION = frozenset({"submit", "approve", "complete"})
 RELEASE_WITHOUT_NODE_FIELDS = frozenset({"reject", "return"})
+# Lifecycle-only actions never submit business fields themselves; any fields still
+# sent with them are type-checked but nothing is required.
+LIFECYCLE_ONLY = frozenset(
+    {"claim", "release", "transfer", "delegate", "add_participant", "withdraw", "cancel"}
+)
 
 
 def edited_by_human_tasks(blueprint: Blueprint) -> frozenset[str]:
@@ -45,7 +50,7 @@ def phase_required_ids(
     )
     if action in POSITIVE_COMPLETION:
         return node_required
-    if action == "claim":
+    if action in LIFECYCLE_ONLY:
         return frozenset()
     if action in RELEASE_WITHOUT_NODE_FIELDS:
         # A later task's input may legitimately be absent after a phase-aware start.

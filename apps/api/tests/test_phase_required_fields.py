@@ -115,13 +115,15 @@ def test_reject_return_and_claim_do_not_require_the_node_field() -> None:
     validate_fields(blueprint.fields, {}, required_ids=claim_ids)
 
 
-def test_other_actions_keep_the_historical_required_rule() -> None:
+@pytest.mark.parametrize(
+    "action", ["transfer", "delegate", "add_participant", "withdraw", "cancel", "release"]
+)
+def test_lifecycle_actions_require_no_business_fields(action: str) -> None:
     starter, later = _field("Reason", required=True), _field("Decision", required=True)
     blueprint = _blueprint(starter, later)
     editable = blueprint.runtime_definition.human_tasks[0].editable_field_ids  # type: ignore[union-attr]
-    assert phase_required_ids(blueprint, editable, "transfer") is None
-    with pytest.raises(RuntimeValidationError, match="required_business_field"):
-        validate_fields(blueprint.fields, {str(starter.id): "borrow"})
+    assert phase_required_ids(blueprint, editable, action) == frozenset()
+    validate_fields(blueprint.fields, {}, required_ids=frozenset())
 
 
 @pytest.mark.parametrize("action", ["reject", "return"])

@@ -24,6 +24,10 @@ export interface CapabilityPlanRow {
 
 const FORWARD: RuntimeActionName[] = ['approve', 'complete', 'submit'];
 export const FORWARD_ACTIONS: readonly RuntimeActionName[] = FORWARD;
+/** Actions that fork or end the tested instance; each gets a dedicated test instance. */
+export const SIDE_ACTIONS: ReadonlySet<RuntimeActionName> = new Set(['reject', 'return', 'withdraw', 'cancel', 'transfer', 'delegate', 'add_participant']);
+/** Actions whose submission must name a receiving person inside the declared scope. */
+export const TARGET_ACTIONS: ReadonlySet<RuntimeActionName> = new Set(['transfer', 'delegate', 'add_participant']);
 
 const operationOf = (declaration: Declaration): RuntimeActionName | 'start' | null =>
   (declaration as { authorization_requirement?: { workflow_operation?: string | null } }).authorization_requirement?.workflow_operation as RuntimeActionName | 'start' | null ?? null;
@@ -99,9 +103,9 @@ export interface PublishPlanSummary { runnable: number; main: number; rejectInst
 export function summarizePlan(version: BusinessVersion, rows: CapabilityPlanRow[]): PublishPlanSummary {
   const tasks = version.blueprint.runtime_definition?.human_tasks ?? [];
   const runnable = rows.filter(rowRunnable);
-  const rejects = runnable.filter(row => row.taskAction === 'reject');
+  const side = runnable.filter(row => !!row.taskAction && SIDE_ACTIONS.has(row.taskAction));
   const roles = [...new Set(tasks.flatMap(task => requiredNodeRoles(version.blueprint, task)))];
-  return { runnable: runnable.length, main: runnable.length > rejects.length ? 1 : 0, rejectInstances: rejects.length, skipped: rows.length - runnable.length, roles };
+  return { runnable: runnable.length, main: runnable.length > side.length ? 1 : 0, rejectInstances: side.length, skipped: rows.length - runnable.length, roles };
 }
 
 /* ------------------------------------------------------------------ test data */
@@ -159,7 +163,7 @@ export interface RowState { status: RowStatus; reason?: string }
 
 export interface PublishCandidate { id: string }
 export interface OpenTask { id: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; revision: number }
-export interface TaskOption { action: RuntimeActionName; enabled: boolean }
+export interface TaskOption { action: RuntimeActionName; enabled: boolean; eligibleTargetIds?: string[] }
 export interface TaskView { task: OpenTask; actions: TaskOption[]; editableFieldIds: string[]; instanceId?: string }
 export const TEST_FILE_CONTENT = 'Agent业务产出平台一键发布测试生成的示例文件，仅用于测试环境。';
 export const testFileName = (fieldName: string) => '测试-' + fieldName + '.txt';
@@ -173,7 +177,7 @@ export interface PublishAllDeps {
   queryTest(candidate: PublishCandidate, instanceId: string): Promise<void>;
   /** Submit a capability action test, wait for the command, record evidence; resolves the command target. */
   startTest(candidate: PublishCandidate, deploymentId: string, key: string): Promise<{ instanceId: string }>;
-  taskTest(candidate: PublishCandidate, view: TaskView, action: RuntimeActionName, key: string): Promise<void>;
+  taskTest(candidate: PublishCandidate, view: TaskView, action: RuntimeActionName, key: string, targetUserId?: string): Promise<void>;
   /** Ordinary runtime start / task action (no evidence); waits for the command. */
   plainStart(deploymentId: string, key: string): Promise<{ instanceId: string }>;
   plainTask(view: TaskView, action: RuntimeActionName, key: string): Promise<void>;
@@ -267,8 +271,8 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
     }
   }
 
-  const mainRows = [...todo.values()].filter(row => row.taskAction !== 'reject');
-  const rejectRows = [...todo.values()].filter(row => row.taskAction === 'reject');
+  const mainRows = [...todo.values()].filter(row => !row.taskAction || !SIDE_ACTIONS.has(row.taskAction));
+  const sideRows = [...todo.values()].filter(row => !!row.taskAction && SIDE_ACTIONS.has(row.taskAction));
 
   if (mainRows.length) {
     let instanceId: string | undefined;
@@ -309,8 +313,9 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
     }
   }
 
-  for (const row of rejectRows) {
-    if (result[row.capabilityId].status !== 'pending') continue;
+  for (const row of sideRows) {
+    if (result[row.capabilityId].status !== 'pending' || !row.taskAction) continue;
+    const action = row.taskAction;
     try {
       if (versionBlocked) throw new Error(VERSION_BLOCKED_MESSAGE);
       const { instanceId } = await deps.plainStart(deploymentId, deps.newKey());
@@ -322,15 +327,18 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
           if (view.task.state === 'unclaimed' && usable(view, 'claim')) { await deps.plainTask(view, 'claim', deps.newKey()); continue; }
           target = view; break;
         }
-        const forward = view.task.state === 'unclaimed' && usable(view, 'claim') ? 'claim' as const : FORWARD.find(action => usable(view, action));
+        const forward = view.task.state === 'unclaimed' && usable(view, 'claim') ? 'claim' as const : FORWARD.find(item => usable(view, item));
         if (!forward) throw new Error('当前步骤没有可执行的前进动作，测试流程无法继续。');
         await deps.plainTask(view, forward, deps.newKey());
       }
-      if (!target) throw new Error('测试流程没有走到「驳回」所在的步骤。');
-      if (!usable(target, 'reject')) throw new Error('此步骤当前不能执行驳回。');
+      if (!target) throw new Error('测试流程没有走到此能力所在的步骤。');
+      const option = target.actions.find(item => item.action === action);
+      const targetUserId = TARGET_ACTIONS.has(action) ? option?.eligibleTargetIds?.[0] : undefined;
+      if (TARGET_ACTIONS.has(action) && !targetUserId) throw new Error('目标范围内没有合格的接收人（需要除本人以外的可用对象），无法自动测试。');
+      if (!usable(target, action)) throw new Error('此步骤当前不能执行该动作。');
       const candidate = await prepared(row);
       if (!candidate) continue;
-      await deps.taskTest(candidate, target, 'reject', deps.newKey());
+      await deps.taskTest(candidate, target, action, deps.newKey(), targetUserId);
       await passed(row, candidate);
     } catch (reason) {
       if (result[row.capabilityId].status !== 'failed') fail(row, reason);

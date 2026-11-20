@@ -17,7 +17,9 @@ async function denialReason(response:Response,path:string):Promise<HttpReasonCod
       for(;;){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>1024)return undefined;text+=decoder.decode(next.value,{stream:true});}
       text+=decoder.decode();const value:unknown=JSON.parse(text);
       if(!value||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'code'))return undefined;
-      const code=(value as Record<string,unknown>).code;return typeof code==='string'&&allowed.includes(code)?code as HttpReasonCode:undefined;
+      const row=value as Record<string,unknown>,code=row.code;
+      if(typeof code==='string'&&allowed.includes(code))return code as HttpReasonCode;
+      const detail=row.detail;return typeof detail==='string'&&allowed.includes(detail)?detail as HttpReasonCode:undefined;
     }catch{return undefined;}
   };
   try{return await Promise.race([read(),new Promise<undefined>(resolve=>{timer=setTimeout(()=>resolve(undefined),200);})]);}

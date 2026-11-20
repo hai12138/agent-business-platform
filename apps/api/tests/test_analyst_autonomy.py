@@ -431,7 +431,7 @@ def test_context_catalog_and_guidance_are_optional_and_hash_neutral_when_absent(
 
 def test_current_modeling_guidance_version_is_v2() -> None:
     """Keep the historical test ID while checking the explicitly selected current writer."""
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/6"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/7"
 
 
 def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
@@ -459,11 +459,12 @@ def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
     assert all("A field first filled by a later task stays required: false." not in rule
                for rule in ANALYST_GUIDANCE_RULES)
     assert all("If statuses exist" not in rule for rule in ANALYST_GUIDANCE_RULES)
-    assert len(ANALYST_GUIDANCE_RULES) == 23
-    assert "Transfer, delegate, withdraw and cancel are actions" in ANALYST_GUIDANCE_RULES[-4]
-    assert "uses pool mode" in ANALYST_GUIDANCE_RULES[-3]
-    assert "do not name a role in the question" in ANALYST_GUIDANCE_RULES[-2]
-    assert "at most once" in ANALYST_GUIDANCE_RULES[-1]
+    assert len(ANALYST_GUIDANCE_RULES) == 24
+    assert "Transfer, delegate, withdraw and cancel are actions" in ANALYST_GUIDANCE_RULES[-5]
+    assert "uses pool mode" in ANALYST_GUIDANCE_RULES[-4]
+    assert "do not name a role in the question" in ANALYST_GUIDANCE_RULES[-3]
+    assert "at most once" in ANALYST_GUIDANCE_RULES[-2]
+    assert "target_scope" in ANALYST_GUIDANCE_RULES[-1]
 
 
 def test_current_modeling_guidance_round_trips() -> None:
@@ -488,7 +489,7 @@ def test_existing_v1_modeling_guidance_remains_readable() -> None:
 def test_unknown_modeling_guidance_version_is_rejected() -> None:
     with pytest.raises(ValidationError, match="version"):
         ModelingGuidance.model_validate(
-            {"version": "analyst-modeling-guidance/7", "rules": list(ANALYST_GUIDANCE_RULES)}
+            {"version": "analyst-modeling-guidance/8", "rules": list(ANALYST_GUIDANCE_RULES)}
         )
 
 
@@ -498,7 +499,7 @@ def test_provider_context_records_current_modeling_guidance_version() -> None:
     provider = ProviderAnalystService(case.analyst.service, case.ledger)
     context = provider.context(conversation, turn.id)
     assert context.modeling_guidance is not None
-    assert context.modeling_guidance.version == "analyst-modeling-guidance/6"
+    assert context.modeling_guidance.version == "analyst-modeling-guidance/7"
     assert context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES
 
 

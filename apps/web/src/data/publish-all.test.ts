@@ -132,7 +132,7 @@ describe('test data', () => {
 
 /* ---------------------------------- orchestrator with a fake server ---------------------------------- */
 
-function fakeServer(options: { failTask?: (nodeName: string, action: string) => boolean } = {}) {
+function fakeServer(options: { failTask?: (nodeName: string, action: string) => boolean; extraActions?: Record<string, { action: RuntimeActionName; enabled: boolean; eligibleTargetIds?: string[] }[]> } = {}) {
   const instances = new Map<string, { index: number; claimed: boolean; done: boolean }>();
   const log: string[] = [];
   const rowStates: Record<string, RowState[]> = {};
@@ -153,7 +153,7 @@ function fakeServer(options: { failTask?: (nodeName: string, action: string) => 
     const open = !claim || instance.claimed;
     return {
       task: { id: id + ':' + instance.index, nodeId: node.id, state: claim && !instance.claimed ? 'unclaimed' : 'assigned', revision: 1 },
-      actions: node.actions.map(action => ({ action, enabled: action === 'claim' ? !instance.claimed : open })),
+      actions: node.actions.map(action => ({ action, enabled: action === 'claim' ? !instance.claimed : open })).concat(options.extraActions?.[node.name] ?? []),
       editableFieldIds: [u(33)],
     };
   };
@@ -231,6 +231,35 @@ describe('publish-all orchestration', () => {
     expect(state('查询「测试业务」进度').status).toBe('published');
     expect(state('办理「复试」·驳回').status).toBe('published');
     expect(state('办理「初试」·驳回').status).toBe('published');
+  });
+
+  const withTransferCapability = () => {
+    const base = version();
+    const runtime = structuredClone(base.blueprint.runtime_definition)!;
+    const task = runtime.human_tasks.find(item => item.node_id === NODES[5].id)!;
+    (task.actions as unknown[]).push({ action: 'transfer', actor: 'assignee', outcome: null, target_node_id: null, confirmation: true, target_scope: { role_ids: [ROLE.clerk], organization_unit_ids: [] } });
+    return version({
+      capabilities: [...capabilities(), capability(50, '办理「入职办理」·转交', 'Action', 'transfer', [ROLE.clerk], [u(33)])],
+      runtime_definition: runtime,
+    });
+  };
+
+  it('tests a transfer capability on a dedicated instance with an eligible target', async () => {
+    const rows = planCapabilities(withTransferCapability());
+    const server = fakeServer({ extraActions: { 入职办理: [{ action: 'transfer', enabled: true, eligibleTargetIds: ['target-1'] }] } });
+    const result = await runPublishAll(server.deps, rows);
+    const row = byName(rows, '办理「入职办理」·转交');
+    expect(result[row.capabilityId].status).toBe('published');
+    expect(server.deps.taskTest).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'transfer', expect.anything(), 'target-1');
+  });
+
+  it('reports an unresolvable transfer target instead of a contract failure', async () => {
+    const rows = planCapabilities(withTransferCapability());
+    const server = fakeServer({ extraActions: { 入职办理: [{ action: 'transfer', enabled: false, eligibleTargetIds: [] }] } });
+    const result = await runPublishAll(server.deps, rows);
+    const row = byName(rows, '办理「入职办理」·转交');
+    expect(result[row.capabilityId].status).toBe('failed');
+    expect(result[row.capabilityId].reason).toContain('目标范围内没有合格的接收人');
   });
 
   it('retries only the failed rows on a new main instance without re-testing published ones', async () => {

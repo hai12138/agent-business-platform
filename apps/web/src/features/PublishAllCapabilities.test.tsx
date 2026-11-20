@@ -92,7 +92,7 @@ it('shows the pre-check plan with test-data labels and the permanence warning', 
   expect(page).toContain('发起「测试」');
   expect(page).toContain('发起业务');
   expect(page).toContain('将自动创建此版本的测试部署');
-  expect(page).toContain('主流程 1 条（通过路径）+ 驳回流程 0 条');
+  expect(page).toContain('主流程 1 条（通过路径）+ 独立实例 0 条');
   expect(page).toContain('以下均为测试数据');
   expect(page).toContain('测试流程、待办和填写的数据会保留在测试环境，目前无法删除。');
   expect(page).toContain('我确认按以上计划在测试环境执行测试并发布这些能力');
@@ -225,6 +225,21 @@ function describe_file_fields() {
     const input = actionClient.mock.calls[0][2] as { fields: Record<string, unknown>; kind: string };
     expect(input.kind).toBe('task_action');
     expect(input.fields[FILE]).toBe(ATTACHMENT);
+  });
+
+  it('sends the resolved target user on a parameterized action test', async () => {
+    const intent = { id: 'intent-2' };
+    const submit = vi.fn(async () => intent);
+    const actionClient = vi.spyOn(BusinessTestPublicationClient.prototype, 'action').mockReturnValue({ submit } as never);
+    vi.spyOn(BusinessTestPublicationClient.prototype, 'prepare').mockResolvedValue({ id: 'cand-1', declaration: { input_fields: [] } } as never);
+    vi.spyOn(BusinessTestPublicationClient.prototype, 'receipt').mockResolvedValue({ state: 'succeeded', id: 'c1', error_code: null } as never);
+    vi.spyOn(BusinessTestPublicationClient.prototype, 'evidence').mockResolvedValue({ state: 'passed' } as never);
+    const deps = build();
+    const candidate = await deps.prepare({ capabilityId: u(200), operation: 'start', nodeId: null, taskAction: null } as never);
+    await deps.taskTest(candidate, taskView(), 'transfer', 'key-9', u(90));
+    const input = actionClient.mock.calls[0][2] as { action: string; target_user_id: string | null };
+    expect(input.action).toBe('transfer');
+    expect(input.target_user_id).toBe(u(90));
   });
 
   it('does not upload for claim, and fails the step in Chinese when text/plain is not allowed', async () => {

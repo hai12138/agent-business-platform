@@ -26,6 +26,12 @@ queue exactly one automatic repair Turn whose stored request text is the same
 metered claim and receipt, and a failure that is not platform validation feedback never
 queues a repair.
 
+The Human-approved 2026-11-20 parameterized-action follow-up adds
+`analyst-modeling-guidance/7` readers and selects it as the writer. /7 appends one
+statement already enforced by Blueprint validation: transfer, delegate and
+add_participant actions must declare an explicit target_scope naming the roles that
+may receive the task. /1–/6 bodies, hashes and receipts stay unchanged.
+
 Authority: Human-approved CR-S6-ANALYST-CORE-002 (2026-10-14). Retain existing
 Conversation/Proposal/confirmation/Draft boundaries. This is not live activation.
 

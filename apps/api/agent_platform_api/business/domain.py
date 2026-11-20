@@ -680,6 +680,11 @@ class Blueprint(Definition):
                         raise ValueError("unknown task action rule")
                     if action.target_node_id is not None and action.target_node_id not in nodes:
                         raise ValueError("unknown runtime action target")
+                    if (
+                        action.action in ("transfer", "delegate", "add_participant")
+                        and action.target_scope is None
+                    ):
+                        raise ValueError("target scope required for parameterized action")
         if self.workflow and any(
             n.precondition_rule_id is not None and n.precondition_rule_id not in rules
             for n in self.workflow.nodes

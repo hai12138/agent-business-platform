@@ -11,7 +11,12 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.admission import DispatchAdmission, PluginRuntimeAdmission
-from agent_platform_api.runtime.domain import BusinessStart, CommandReceipt, RuntimeConflict
+from agent_platform_api.runtime.domain import (
+    BusinessStart,
+    CommandReceipt,
+    RuntimeConflict,
+    RuntimeValidationError,
+)
 from agent_platform_api.runtime.service import RuntimeService
 from agent_platform_api.runtime.task_action_service import TaskActionService
 from agent_platform_api.runtime.tasks import TaskActionRequest
@@ -20,6 +25,15 @@ from .action_intents import ActionInput, ActionIntent, ActionIntentRepository, S
 from .authorization import BusinessCapabilityAuthorization
 from .errors import PublicationError
 from .publication import BusinessPublicationService, PublicationCandidate
+
+
+def _action_request_code(error: ValueError) -> str:
+    """Surface the named request-contract failure instead of a bare HTTP 422."""
+    text = str(error)
+    for code in ("action_target_mismatch", "reason_required", "invalid_comment_encoding"):
+        if code in text:
+            return code
+    return "invalid_action_request"
 
 
 class BusinessCapabilityActions:
@@ -82,11 +96,15 @@ class BusinessCapabilityActions:
                     trace_id=trace_id,
                 )
             else:
+                try:
+                    action_request = TaskActionRequest.model_validate(
+                        {**request.model_dump(exclude={"kind", "task_id"}), "idempotency_key": key}
+                    )
+                except ValueError as error:
+                    raise RuntimeValidationError(_action_request_code(error)) from error
                 command = self.tasks.submit(
                     request.task_id,
-                    TaskActionRequest.model_validate(
-                        {**request.model_dump(exclude={"kind", "task_id"}), "idempotency_key": key}
-                    ),
+                    action_request,
                     subject=subject,
                     trace_id=trace_id,
                 )
