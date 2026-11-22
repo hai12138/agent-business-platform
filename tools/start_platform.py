@@ -1,14 +1,16 @@
 """One-command local start of every platform service (stdlib only, mac/Linux/Windows).
 
-Commands: `start` (default) and `status`. Everything machine specific lives in a local profile
+Commands: `start` (default), `status` and `stop` (`--force` for SIGKILL / taskkill /F). Everything machine specific lives in a local profile
 JSON (see infra/local-acceptance/start-profile.example.json); this file holds no paths or secrets.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import signal
 import socket
 import ssl
 import subprocess
@@ -25,7 +27,16 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_PROFILE = REPO / ".local" / "start-profile.json"
 PROFILE_ENV = "ABP_START_PROFILE"
-TOP_KEYS = {"docker", "ca_file", "services", "log_dir", "portal_urls"}
+TOP_KEYS = {
+    "docker",
+    "ca_file",
+    "services",
+    "log_dir",
+    "portal_urls",
+    "container_files",
+}
+CONTAINER_FILE_KEYS = {"container", "source", "target", "after", "restart"}
+STOP_WAIT_S = 15.0
 SERVICE_KEYS = {"name", "argv", "cwd", "env", "health", "ready_timeout_s"}
 ENV_KEYS = {"inherit", "set"}
 
@@ -46,6 +57,15 @@ class Service:
 
 
 @dataclass(frozen=True)
+class ContainerFile:
+    container: str
+    source: Path
+    target: str
+    after: tuple[str, ...]
+    restart: bool
+
+
+@dataclass(frozen=True)
 class Profile:
     containers: tuple[str, ...]
     ca_file: Path | None
@@ -53,6 +73,7 @@ class Profile:
     log_dir: Path
     docker_health: tuple[str, ...] = ()
     portal_urls: tuple[str, ...] = field(default=())
+    container_files: tuple[ContainerFile, ...] = field(default=())
 
 
 def _path(value: Any, base: Path, where: str) -> Path:
@@ -158,6 +179,31 @@ def load_profile(path: Path) -> Profile:
                 ready_timeout_s=float(timeout),
             )
         )
+    container_files = []
+    for index, item in enumerate(raw.get("container_files", [])):
+        where = f"container_files[{index}]"
+        if not isinstance(item, dict) or set(item) - CONTAINER_FILE_KEYS:
+            raise ProfileError(f"{where}: 只允许 {sorted(CONTAINER_FILE_KEYS)}")
+        missing = {"container", "source", "target"} - set(item)
+        if missing:
+            raise ProfileError(f"{where}: 缺少字段 {sorted(missing)}")
+        for key in ("container", "target"):
+            if not isinstance(item[key], str) or not item[key]:
+                raise ProfileError(f"{where}.{key}: 需要非空字符串")
+        restart = item.get("restart", False)
+        if not isinstance(restart, bool):
+            raise ProfileError(f"{where}.restart: 需要布尔值")
+        container_files.append(
+            ContainerFile(
+                container=item["container"],
+                source=_path(item["source"], base, f"{where}.source"),
+                target=item["target"],
+                after=_strings(item["after"], f"{where}.after")
+                if item.get("after")
+                else (),
+                restart=restart,
+            )
+        )
     ca = raw.get("ca_file")
     return Profile(
         containers=containers,
@@ -168,6 +214,7 @@ def load_profile(path: Path) -> Profile:
         portal_urls=_strings(raw["portal_urls"], "portal_urls")
         if raw.get("portal_urls")
         else (),
+        container_files=tuple(container_files),
     )
 
 
@@ -300,6 +347,7 @@ def start_service(
             stderr=subprocess.STDOUT,
             **popen_options(),
         )
+    write_pid_file(profile, service, process.pid)
     deadline = time.monotonic() + service.ready_timeout_s
     while time.monotonic() < deadline:
         if process.poll() is not None:
@@ -315,19 +363,220 @@ def start_service(
     )
 
 
+def _file_sha256(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise ProfileError(f"容器文件的来源无法读取 {path}: {error}") from None
+
+
+def _container_sha256(entry: ContainerFile) -> str | None:
+    result = _docker("exec", entry.container, "sha256sum", entry.target)
+    if result.returncode != 0 or not result.stdout.split():
+        return None
+    return result.stdout.split()[0]
+
+
+def _wait_container(name: str, deadline_s: float = 180.0) -> None:
+    deadline = time.monotonic() + deadline_s
+    state = "missing"
+    while time.monotonic() < deadline:
+        state = container_state(name)
+        if state in ("healthy", "running"):
+            return
+        time.sleep(2)
+    raise ProfileError(f"容器重启后未就绪: {name} ({state})")
+
+
+def sync_container_files(
+    entries: tuple[ContainerFile, ...], apply: bool
+) -> dict[str, str]:
+    """Keep configured host files (for example the CA bundle) installed in their containers."""
+    results: dict[str, str] = {}
+    for entry in entries:
+        key = f"docker-file:{entry.container}:{entry.target}"
+        if _file_sha256(entry.source) == _container_sha256(entry):
+            results[key] = "match"
+            continue
+        if not apply:
+            results[key] = "mismatch"
+            continue
+        print(
+            f"容器文件不一致，复制 {entry.source} -> {entry.container}:{entry.target}"
+        )
+        copied = _docker("cp", str(entry.source), f"{entry.container}:{entry.target}")
+        if copied.returncode != 0:
+            raise ProfileError(
+                f"docker cp 失败 ({entry.container}): {copied.stderr.strip()[:300]}"
+            )
+        if entry.after:
+            print(f"在 {entry.container} 中执行 {' '.join(entry.after)}")
+            ran = _docker("exec", entry.container, *entry.after)
+            if ran.returncode != 0:
+                raise ProfileError(
+                    f"{' '.join(entry.after)} 失败 ({entry.container}): "
+                    f"{(ran.stderr or ran.stdout).strip()[:300]}"
+                )
+        if entry.restart:
+            print(f"重启容器 {entry.container}")
+            restarted = _docker("restart", entry.container)
+            if restarted.returncode != 0:
+                raise ProfileError(
+                    f"docker restart 失败 ({entry.container}): {restarted.stderr.strip()[:300]}"
+                )
+            _wait_container(entry.container)
+        results[key] = "updated"
+    return results
+
+
+def list_processes() -> list[tuple[int, int, str]]:
+    """(pid, ppid, exact command line) of every process."""
+    if os.name == "nt":
+        script = (
+            "Get-CimInstance Win32_Process | "
+            'ForEach-Object { "$($_.ProcessId)|$($_.ParentProcessId)|$($_.CommandLine)" }'
+        )
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        ).stdout
+    else:
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,ppid=,command="],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        ).stdout
+    rows: list[tuple[int, int, str]] = []
+    for line in out.splitlines():
+        parts = (
+            line.replace("|", " ", 2).split(None, 2)
+            if os.name == "nt"
+            else line.split(None, 2)
+        )
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            rows.append((int(parts[0]), int(parts[1]), parts[2].strip()))
+    return rows
+
+
+def send_stop(pid: int, force: bool) -> None:
+    if os.name == "nt":
+        args = ["taskkill", "/PID", str(pid), "/T"] + (["/F"] if force else [])
+        subprocess.run(args, capture_output=True, check=False, timeout=60)
+        return
+    try:
+        os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+
+def pid_file(profile: Profile, service: Service) -> Path:
+    return profile.log_dir.parent / f"{service.name}.pid"
+
+
+def write_pid_file(profile: Profile, service: Service, pid: int) -> None:
+    path = pid_file(profile, service)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "pid": pid,
+        "argv": list(service.argv),
+        "cwd": str(service.cwd),
+        "started": datetime.now(timezone.utc).isoformat(),
+    }
+    path.write_text(json.dumps(record), encoding="utf-8")
+    path.chmod(0o600)
+
+
+def find_owned_root(
+    profile: Profile, service: Service, processes: list[tuple[int, int, str]]
+) -> int | None:
+    """A live process that provably is this service: the PID file's PID when its command line is
+    exactly the profile argv, else an exact argv match. Never ports, never name patterns."""
+    expected = " ".join(service.argv)
+    commands = {pid: command for pid, _ppid, command in processes}
+    path = pid_file(profile, service)
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        pid = int(record["pid"])
+        if record.get("argv") == list(service.argv) and commands.get(pid) == expected:
+            return pid
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    matches = [pid for pid, command in commands.items() if command == expected]
+    return matches[0] if len(matches) == 1 else None
+
+
+def process_tree(root: int, processes: list[tuple[int, int, str]]) -> list[int]:
+    """The root and every descendant, children before parents."""
+    children: dict[int, list[int]] = {}
+    for pid, ppid, _command in processes:
+        children.setdefault(ppid, []).append(pid)
+    order: list[int] = []
+    stack = [root]
+    while stack:
+        pid = stack.pop()
+        order.append(pid)
+        stack.extend(children.get(pid, []))
+    return list(reversed(order))
+
+
+def stop_services(
+    profile: Profile, force: bool, wait_s: float = STOP_WAIT_S
+) -> dict[str, str]:
+    results: dict[str, str] = {}
+    for service in reversed(profile.services):
+        processes = list_processes()
+        root = find_owned_root(profile, service, processes)
+        if root is None:
+            results[service.name] = "stopped"
+            pid_file(profile, service).unlink(missing_ok=True)
+            continue
+        tree = process_tree(root, processes)
+        print(f"停止 {service.name}：进程 {tree}")
+        for pid in tree:
+            send_stop(pid, force)
+        deadline = time.monotonic() + (0 if force else wait_s)
+        while True:
+            alive = [
+                pid for pid in tree if pid in {p for p, _pp, _c in list_processes()}
+            ]
+            if not alive or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        if alive and force:
+            time.sleep(0.5)
+            alive = [
+                pid for pid in tree if pid in {p for p, _pp, _c in list_processes()}
+            ]
+        if alive:
+            results[service.name] = f"仍在运行 {alive}（可加 --force）"
+        else:
+            results[service.name] = "stopped"
+            pid_file(profile, service).unlink(missing_ok=True)
+    return results
+
+
 def status(profile: Profile) -> dict[str, str]:
-    return {
+    results = {
         service.name: "up"
         if all(url_ok(url, profile.ca_file) for url in service.health)
         else "stopped"
         for service in profile.services
     }
+    if profile.container_files:
+        results.update(sync_container_files(profile.container_files, apply=False))
+    return results
 
 
 def run_start(profile: Profile, source_env: dict[str, str]) -> dict[str, str]:
     results: dict[str, str] = {}
     for name, state in start_containers(profile.containers).items():
         results[f"docker:{name}"] = state
+    results.update(sync_container_files(profile.container_files, apply=True))
     for url in profile.docker_health:
         deadline = time.monotonic() + 120
         while not url_ok(url, profile.ca_file):
@@ -339,13 +588,18 @@ def run_start(profile: Profile, source_env: dict[str, str]) -> dict[str, str]:
     return results
 
 
-LABELS = {"up": "运行中", "running": "已在运行（跳过）", "started": "已启动", "stopped": "未运行"}
+LABELS = {
+    "up": "运行中",
+    "running": "已在运行（跳过）",
+    "started": "已启动",
+    "stopped": "未运行",
+}
 
 
 def summarize(results: dict[str, str], profile: Profile) -> None:
     print("平台服务状态：")
     for name, state in results.items():
-        label = state if name.startswith("docker:") else LABELS.get(state, state)
+        label = state if name.startswith("docker") else LABELS.get(state, state)
         print(f"  {name}: {label}")
     for url in profile.portal_urls:
         print(f"入口: {url}")
@@ -354,7 +608,10 @@ def summarize(results: dict[str, str], profile: Profile) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", nargs="?", choices=("start", "status"), default="start"
+        "command", nargs="?", choices=("start", "status", "stop"), default="start"
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="stop: SIGKILL / taskkill /F"
     )
     parser.add_argument(
         "--profile", default=os.environ.get(PROFILE_ENV, str(DEFAULT_PROFILE))
@@ -362,6 +619,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         profile = load_profile(Path(args.profile))
+        if args.command == "stop":
+            results = stop_services(profile, args.force)
+            summarize(results, profile)
+            return 0 if all(state == "stopped" for state in results.values()) else 1
         if args.command == "status":
             results = status(profile)
         else:
@@ -370,7 +631,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"失败: {error}", file=sys.stderr)
         return 1
     summarize(results, profile)
-    return 0 if all(state != "stopped" for state in results.values()) else 1
+    return (
+        0
+        if all(state not in ("stopped", "mismatch") for state in results.values())
+        else 1
+    )
 
 
 if __name__ == "__main__":

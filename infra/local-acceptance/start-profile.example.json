@@ -38,5 +38,14 @@
       "health": ["https://localhost:19443/", "https://localhost:19443/api/health"],
       "ready_timeout_s": 60
     }
+  ],
+  "container_files": [
+    {
+      "container": "example-ragflow-1",
+      "source": "path/to/ca.pem",
+      "target": "/usr/local/share/ca-certificates/example-ca.crt",
+      "after": ["update-ca-certificates"],
+      "restart": true
+    }
   ]
 }

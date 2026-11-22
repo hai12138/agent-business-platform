@@ -12,6 +12,7 @@
 由 `codex/local-system-plan-20261104` 快进而来，当前提交 `fdfa307`。启动全部服务：`./start-platform.sh`
 （`status` 只检查；本机配置 `.local/start-profile.json` 不入库，格式见 `infra/local-acceptance/start-profile.example.json`；
 需要 Python 3.9+，可用 `ABP_PYTHON` 指定解释器）。
+`./start-platform.sh stop`（`--force` 才发送 SIGKILL；Windows 用 `taskkill /T`，`--force` 加 `/F`）先停 Web，再停 API 及其 Gateway 与 Worker：只停启动器能证明属于自己的进程（`.local/run/<服务>.pid` 与配置 argv 核对，或与配置 argv 完全一致的唯一进程及其子进程树），不按端口或名称模式杀进程，不停 Docker 容器。配置里可选的 `container_files`（`container`、`source`、`target`、`after`、`restart`）会在 `start` 时把宿主文件（如 CA）与容器内文件比对，不一致才 `docker cp`、执行 `after` 并按需重启容器；`status` 只报告是否一致。
 
 仍未完成：6B 正式环境；L08 余项（Conversation API、企业微信/飞书适配器与协议回放、完整环境桥接）；L09 回归与全产品评审。
 已知失败/缺口：`zh-cn-regression`、2 个 `business-catalog` 测试、因 PG 环境冲突失败的套件、缺少模块的投递测试；
