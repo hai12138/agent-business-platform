@@ -158,3 +158,15 @@ field id），用户必须手动回复"按以上问题修正后重新生成"才�
 - 目标范围内仅有本人时如实报"不可测"（服务端禁止自我转交），不静默跳过。
 - `return/withdraw/cancel` 的执行路径按动作语义通用处理，本机未对每个动作
   单独实测端到端。
+
+## 核对补充（2026-11-20）
+
+用户 2026-11-20 批准（“补上吧，第四项要自动修复吧”）。结果：
+
+1. 前端跟随自动修正轮：`useAnalystInterview` 在“可修正失败”（provider_execution、失败码不是 `analyst_output_truncated`、请求幂等键不以 `analyst-repair:` 开头）后显示“平台校验未通过，正在自动修正…”，发送被阻止（`sendBlocked` 与 `send()` 内部都拦截），约 15 秒内有界读取会话消息，找到失败轮之后的另一轮用户消息即读取并接管该轮，恢复正常轮询；窗口内未出现或修正轮被取消则回到原手动提示；修正轮再次失败显示“已自动修正一次仍未通过…”。向导与工作台共用该 Hook，两处提示已同步。解码器新增 `failure.code`（服务端载荷已含该字段）。只有本页面亲眼看到该轮从进行中变为失败时才等待修正轮；打开页面时最后一轮已是失败（历史失败、权限被拒未排队等）不等待、可直接发送。测试：`useAnalystInterview.test.ts` 6 项（加载时已失败不等待、发现修正轮并阻止发送、修正轮失败、截断不等待、窗口内未找到、修正轮取消）。
+2. 离线工具 `tools/analyst_core_offline.py` 接受 /6、/7。
+3. `contracts/business-analyst-questions.v1.md` 记录 /6（ui_fields 唯一）与 /7（target_scope）读写者。
+4. 后端：内容拒绝（invalid_json、schema）也自动修正，仅截断与修正轮本身不再修正；排队前用与 Human 发送相同的 `business_definition` propose 决定检查所有者权限（`AnalystWorkerAuthority.authorize_propose`）；修正轮无法准入时经所有者取消路径取消，原失败不变。测试 `test_analyst_repair_hardening.py`（6 项，含内存运行时的“准入失败后修正轮被取消且会话可继续发送”）；契约 `business-analyst-core.v2.md` 已同步。未新增 PG 的 provider 分析修正测试（现有 PG 运行时 harness 为内存运行时，已覆盖）。
+5. `contracts/workflow-runtime.v1.md` 已写明 claim、release、transfer、delegate、add_participant、withdraw、cancel 不需要业务字段值。
+6. 补测试：`test_business_blueprint.py`（三种参数化动作缺 target_scope 被拒、带上被接受）、`test_action_intent_http.py`（`_action_request_code` 映射三个已命名原因与兜底 `invalid_action_request`；未新增任务动作端点的 422 HTTP 用例，现有 harness 只覆盖 start）、`http.test.ts`（code 存在但不是原因码时读取 detail，未知 detail 与缺 code 的响应忽略）。
+

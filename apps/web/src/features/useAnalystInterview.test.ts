@@ -640,3 +640,65 @@ it.each([
  const state=await mount();
  expect(state.modelId).toBe('');
 });
+
+async function reopenFailedProvider(code:string,key='user-key'){
+ const retained=await h.analyst.send();
+ const failed={...retained,execution_kind:'provider_execution',revision:2,status:'failed',request:{idempotency_key:key},message_id:id(700),failure:{code}};
+ h.analyst.send.mockResolvedValue({...failed,status:'generating',failure:undefined});
+ await reopen('generating');await effects();
+ h.analyst.turn.mockResolvedValue(failed);
+ await vi.advanceTimersByTimeAsync(600);render();await effects();render();await effects();
+ return {state:render(),failed};
+}
+async function reopenHistoricalFailure(code:string){
+ const retained=await h.analyst.send();
+ const failed={...retained,execution_kind:'provider_execution',revision:2,status:'failed',request:{idempotency_key:'user-key'},message_id:id(700),failure:{code}};
+ h.analyst.send.mockResolvedValue(failed);
+ return {state:await reopen('failed'),failed};
+}
+const repairHistory=(failedId:string)=>[{id:id(700),role:'user',turn_id:failedId},{id:id(701),role:'assistant',turn_id:failedId},{id:id(702),role:'user',turn_id:id(800)}];
+it('follows the automatic repair turn after a repairable failure and keeps sending blocked meanwhile',async()=>{
+ vi.useFakeTimers();const {state,failed}=await reopenFailedProvider('analyst_output_schema');
+ expect(state.repairing).toBe(true);expect(state.sendBlocked).toBe(true);expect(await state.send('Synthetic','again')).toBe(false);
+ h.analyst.messages.mockResolvedValue(repairHistory(failed.id));
+ const repair={...failed,id:id(800),status:'generating',request:{idempotency_key:'analyst-repair:'+failed.id},message_id:id(702),failure:undefined};
+ h.analyst.turn.mockImplementation(async(_c,turnId)=>turnId===id(800)?repair:failed);
+ await vi.advanceTimersByTimeAsync(2000);await effects();
+ const next=render();expect(next.turn?.id).toBe(id(800));expect(next.repairing).toBe(false);expect(next.secondFailure).toBe(false);
+});
+it('shows the second-failure text when the repair turn itself fails',async()=>{
+ vi.useFakeTimers();const {failed}=await reopenFailedProvider('analyst_output_invalid_json');
+ h.analyst.messages.mockResolvedValue(repairHistory(failed.id));
+ const repair={...failed,id:id(800),status:'failed',request:{idempotency_key:'analyst-repair:'+failed.id},message_id:id(702),failure:{code:'analyst_output_schema'}};
+ h.analyst.turn.mockImplementation(async(_c,turnId)=>turnId===id(800)?repair:failed);
+ await vi.advanceTimersByTimeAsync(2000);await effects();
+ const next=render();expect(next.turn?.id).toBe(id(800));expect(next.secondFailure).toBe(true);expect(next.repairing).toBe(false);
+});
+it('does not wait for a repair after truncation or after a repair turn failure',async()=>{
+ vi.useFakeTimers();const {state}=await reopenFailedProvider('analyst_output_truncated');
+ const reads=h.analyst.messages.mock.calls.length;
+ expect(state.repairing).toBe(false);await vi.advanceTimersByTimeAsync(20000);
+ expect(h.analyst.messages.mock.calls).toHaveLength(reads);
+});
+it('falls back to the manual hint when no repair turn appears within the window',async()=>{
+ vi.useFakeTimers();const {failed}=await reopenFailedProvider('analyst_output_schema');
+ h.analyst.messages.mockResolvedValue([{id:id(700),role:'user',turn_id:failed.id}]);
+ await vi.advanceTimersByTimeAsync(16000);await effects();
+ const next=render();expect(next.turn?.id).toBe(failed.id);expect(next.repairing).toBe(false);expect(next.secondFailure).toBe(false);
+});
+it('falls back to the manual hint when the repair turn was cancelled',async()=>{
+ vi.useFakeTimers();const {failed}=await reopenFailedProvider('analyst_output_schema');
+ h.analyst.messages.mockResolvedValue(repairHistory(failed.id));
+ const repair={...failed,id:id(800),status:'cancelled',request:{idempotency_key:'analyst-repair:'+failed.id},message_id:id(702),failure:undefined};
+ h.analyst.turn.mockImplementation(async(_c,turnId)=>turnId===id(800)?repair:failed);
+ await vi.advanceTimersByTimeAsync(2000);await effects();
+ const next=render();expect(next.repairCancelled).toBe(true);expect(next.repairing).toBe(false);
+});
+
+it('does not wait for a repair when a repairable failed turn is already the last turn at load',async()=>{
+ vi.useFakeTimers();const {state}=await reopenHistoricalFailure('analyst_output_schema');
+ const reads=h.analyst.messages.mock.calls.length;
+ expect(state.repairing).toBe(false);expect(state.sendBlocked).toBe(false);
+ await vi.advanceTimersByTimeAsync(20000);await effects();
+ expect(h.analyst.messages.mock.calls).toHaveLength(reads);expect(render().repairing).toBe(false);
+});

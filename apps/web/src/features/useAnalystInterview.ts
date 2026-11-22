@@ -31,6 +31,10 @@ function httpFailure(reason: unknown): string | undefined {
   }
   if (reason instanceof DataError && reason.code === 'permission') return '当前账号无权执行此操作，请联系管理员核对权限。';
 }
+const REPAIR_KEY_PREFIX='analyst-repair:';
+const REPAIR_LOOKUP_DELAYS_MS=[500,1000,2000,3000,4000,4500];
+const isRepairTurn=(turn:AnalystTurn)=>(turn.request as {idempotency_key?:string}|undefined)?.idempotency_key?.startsWith(REPAIR_KEY_PREFIX)===true;
+const repairableFailure=(turn:AnalystTurn|undefined)=>!!turn&&turn.status==='failed'&&turn.execution_kind==='provider_execution'&&!!turn.failure&&turn.failure.code!=='analyst_output_truncated'&&!isRepairTurn(turn);
 const pendingTurn=(turn:AnalystTurn)=>turn.status==='accepted'||turn.status==='generating';
 const stopsPolling=(value:AnalystExecutionStatus|undefined)=>!!value&&['unknown','blocked','result_pending'].includes(value.execution_state);
 // Cancelling the Turn ends the dialogue lifecycle, never the retained provider receipt.
@@ -91,6 +95,9 @@ export function useAnalystInterview() {
   const [reading,setReading]=useState(false);
   const [readFeedback,setReadFeedback]=useState<{turnId:string;sequence:number;message:string}>();
   const readSequence=useRef(0);
+  const [repairLookup,setRepairLookup]=useState<{turnId:string;state:'waiting'|'notfound'}>();
+  const repairLookedUp=useRef<string|undefined>(undefined);
+  const sawPending=useRef(new Set<string>());
   const observation=useRef<{key:string;deadline:number;reads:number;maxReads:number;maxDelayMs:number;paused:boolean}|undefined>(undefined);
   const [scopeGeneration,setScopeGeneration]=useState(generation),[readVersion,setReadVersion]=useState(0);
   const queryModelId=new URL(location,window.location.origin).searchParams.get('model')??'';
@@ -210,6 +217,32 @@ export function useAnalystInterview() {
     return () => { active = false; };
   }, [identifier,generation,readVersion,routeEpoch,availability]);
 
+  if(turn&&pendingTurn(turn))sawPending.current.add(turn.id);
+  useEffect(() => {
+    if(!api||!conversation||!turn||!repairableFailure(turn)||loading||!currentRead(identifier)||scopeGeneration!==generation||conversation.id!==identifier||repairLookedUp.current===turn.id||!sawPending.current.has(turn.id))return;
+    repairLookedUp.current=turn.id;
+    const failed=turn,owner=conversation;let active=true;
+    setRepairLookup({turnId:failed.id,state:'waiting'});
+    void (async()=>{
+      for(const delay of REPAIR_LOOKUP_DELAYS_MS){
+        await new Promise<void>(resolve=>{setTimeout(resolve,delay);});
+        if(!active)return;
+        try{
+          const history=await analyst.messages(owner);
+          const index=history.findIndex(message=>message.id===failed.message_id);
+          const repair=index<0?undefined:history.slice(index+1).find(message=>message.role==='user'&&message.turn_id!==failed.id);
+          if(repair){
+            const next=await analyst.turn(owner,repair.turn_id);
+            if(!active)return;
+            setMessages(history);setTurn(next);setPollingPaused(false);return;
+          }
+        }catch{/* retried inside the bounded window */}
+      }
+      if(active)setRepairLookup({turnId:failed.id,state:'notfound'});
+    })();
+    return()=>{active=false;};
+  }, [conversation?.id,turn?.id,turn?.status,loading,api,generation,identifier,scopeGeneration]);
+
   useEffect(() => {
     if (!currentRead(identifier)||loading||api&&modelLoading||scopeGeneration!==generation||conversation?.id!==identifier||!conversation||!turn||dispatchIssue||readIssue||pollingPaused||!pendingTurn(turn)) return;
     // Qualification starts in another effect; its loading state may not have rendered yet.
@@ -284,7 +317,7 @@ export function useAnalystInterview() {
   }, [conversation,draft?.revision,generation,identifier,readVersion,availability,routeEpoch]);
 
   async function send(name: string, text: string) {
-    if (!currentRead(identifier)||pendingWrite.current||unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
+    if (!currentRead(identifier)||pendingWrite.current||unresolvedCurrentTurn||repairing||endRequested||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
     const operation=beginOperation();let recorded=false;
     setBusy(true);setError('');
     const current=()=>currentOperation(operation)&&(!api||modelRef.current===modelTarget);
@@ -468,9 +501,12 @@ export function useAnalystInterview() {
   const operational=!api||accessToken.isAvailable()&&!!accessToken.read();
   const canEndTurn=operational&&scoped&&conversation?.status==='active'&&turn?.status==='generating'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!endRequested;
   const canStartNewRound=operational&&scoped&&conversation?.status==='active'&&turn?.status==='failed'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!historicalRoundReleased;
+  const repairing=scoped&&api&&repairableFailure(turn)&&!!turn&&sawPending.current.has(turn.id)&&!(repairLookup?.turnId===turn?.id&&repairLookup?.state==='notfound');
+  const secondFailure=scoped&&!!turn&&turn.status==='failed'&&isRepairTurn(turn);
+  const repairCancelled=scoped&&!!turn&&turn.status==='cancelled'&&isRepairTurn(turn);
   const canContinue=operational&&!pendingWrite.current&&scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
   return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft:(value:Parameters<typeof setDraft>[0])=>{if(currentRead(identifier))setDraft(value);},messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
-    sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,reading:scoped&&reading,readFeedback:scoped&&readFeedback?.turnId===turn?.id?readFeedback:undefined,readAnalysis,waiting,canContinue,continueAnalysis,canEndTurn,endCurrentTurn,canStartNewRound,startNewRound,historicalRoundReleased,rolesLoading,rolesError,
+    sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,reading:scoped&&reading,readFeedback:scoped&&readFeedback?.turnId===turn?.id?readFeedback:undefined,readAnalysis,waiting,repairing,secondFailure,repairCancelled,canContinue,continueAnalysis,canEndTurn,endCurrentTurn,canStartNewRound,startNewRound,historicalRoundReleased,rolesLoading,rolesError,
     inputBlocked:conversation?.status==='archived'||busy||loading||!scoped||!!identifier&&!conversation,
-    sendBlocked:!operational||!!pendingWrite.current||unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
+    sendBlocked:!operational||repairing||!!pendingWrite.current||unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
 }

@@ -77,6 +77,15 @@ absent guidance and original /1–/3 bodies, canonical evidence, claims and rece
 rewriting history. A rollback must retain /4 read support while disabling /4 generation;
 the same disposable PostgreSQL and fixed-DSH validation gates above still apply.
 
+The Human-approved 2026-11-20 repairability follow-up adds `analyst-modeling-guidance/6`
+readers and selects the /6 writer: each field id appears at most once across `ui_fields`, a rule
+Blueprint validation already enforces. The Human-approved 2026-11-20 parameterized-action
+follow-up then adds /7 readers and selects the /7 writer: `target_scope` is required for the
+transfer, delegate and add_participant task actions, again a projection of existing Blueprint
+validation. Both leave `analyst-question-set/1`, its output schema and the /1–/5 bodies, hashes
+and receipts unchanged; readers preserve absent guidance and earlier versions without rewriting
+history, and a rollback retains /6 and /7 read support while disabling their generation.
+
 ## B02 question interaction and answer message
 
 The existing conversation column shows one question at a time, its number/total and answered count.

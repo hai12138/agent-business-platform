@@ -187,3 +187,34 @@ def test_rule_condition_has_a_value_shape_matching_its_operator(
 
     with pytest.raises(ValidationError, match="condition value"):
         Condition.model_validate({"field_id": uuid4(), "operator": operator, "value": value})
+
+
+@pytest.mark.parametrize("action", ["transfer", "delegate", "add_participant"])
+def test_parameterized_task_actions_require_a_target_scope(action: str) -> None:
+    from test_analyst_autonomy import ROLE, draft, interview_of, pool_interview, service
+
+    payload = pool_interview()
+    task = payload["interview"]["operations"][2]["value"]["human_tasks"][0]
+    task["actions"].append(
+        {"action": "transfer", "actor": "assignee", "target_scope": {"role_ids": [str(ROLE)]}}
+    )
+    modeling = service()
+    candidate = modeling.propose(
+        draft(modeling),
+        1,
+        interview_of(payload),
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        normalize=False,
+    ).proposed
+    dumped = candidate.model_dump(mode="json")
+    tasks = dumped["runtime_definition"]["human_tasks"]
+    scoped = [a for t in tasks for a in t["actions"] if a["action"] == "transfer"]
+    for entry in scoped:
+        entry["action"] = action
+    Blueprint.model_validate(dumped)
+    assert scoped and all(a.get("target_scope") for a in scoped)
+    for entry in scoped:
+        entry.pop("target_scope")
+    with pytest.raises(ValidationError, match="target scope required"):
+        Blueprint.model_validate(dumped)

@@ -81,3 +81,13 @@ def test_action_http_requires_verified_human_confirmation_and_never_accepts_evid
     assert access_request(app, "GET", read_path, headers=bearer("admin-token"))[0] == 403
     assert "ActionIntent" in app.openapi()["components"]["schemas"]
     assert "StartActionInput" in app.openapi()["components"]["schemas"]
+
+
+def test_action_request_failures_name_their_reason_code() -> None:
+    from agent_platform_api.agent.capability_actions import _action_request_code
+
+    for code in ("action_target_mismatch", "reason_required", "invalid_comment_encoding"):
+        assert _action_request_code(ValueError(f"1 validation error: Value error, {code}")) == code
+    assert _action_request_code(ValueError("target_user_id none is not valid")) == (
+        "invalid_action_request"
+    )

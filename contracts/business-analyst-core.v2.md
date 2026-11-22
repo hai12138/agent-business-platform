@@ -23,8 +23,13 @@ Blueprint validation: each field id appears at most once across ui_fields. /1–
 hashes and receipts stay unchanged. Separately, a platform-rejected proposal Turn may now
 queue exactly one automatic repair Turn whose stored request text is the same
 "按以上问题修正后重新生成" the Human was asked to send; it owns its own trusted admission,
-metered claim and receipt, and a failure that is not platform validation feedback never
-queues a repair.
+metered claim and receipt. Content rejections (`analyst_output_invalid_json`,
+`analyst_output_schema`) and platform validation failures are repaired the same way; only
+`analyst_output_truncated` and a repair Turn itself never queue another. Before queueing, the owner's
+current `business_definition` propose authority is checked with the same decision a Human send uses;
+a denied owner gets no repair. A repair Turn that cannot be admitted is cancelled through the owner
+cancellation path so the conversation is not left with an open Turn; the original failure is kept.
+(Human-approved 2026-11-20.)
 
 The Human-approved 2026-11-20 parameterized-action follow-up adds
 `analyst-modeling-guidance/7` readers and selects it as the writer. /7 appends one

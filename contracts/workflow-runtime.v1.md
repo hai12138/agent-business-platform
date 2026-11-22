@@ -206,8 +206,10 @@ disposable test database and uses RESTRICT, never cross-schema CASCADE.
   A required field listed in any human task `editable_field_ids` may be absent at start.
   `submit`, `approve` and `complete` require the required fields in that node's
   `editable_field_ids`. `reject` and `return` require only the start-required fields, so missing
-  fields owned by any human task cannot block early rejection or return. `claim` requires no
-  field values. Supplied values still follow the existing type, bounds and source checks.
+  fields owned by any human task cannot block early rejection or return. `claim`, `release`,
+  `transfer`, `delegate`, `add_participant`, `withdraw` and `cancel` require no business field
+  values (Human-approved 2026-11-20; `runtime/fields.py` `LIFECYCLE_ONLY`). Supplied values are
+  still type-, bounds- and source-checked.
   File input requires an attachment capability not yet implemented; it is not silently accepted.
 - `GET /v1/business-instances/{id}` requires current exact Business/Version `business_resource / read`
   in TEST, using the stable instance ID as resource selector and the stored applicant as owner.

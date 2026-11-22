@@ -48,6 +48,10 @@ class AnalystWorkerAuthority:
         ):
             raise AnalystError("analyst_turn_source_conflict")
         self.service.active(conversation, turn.request.expected_conversation_revision)
+        return self.authorize_propose(conversation, turn.trace_id)
+
+    def authorize_propose(self, conversation: AnalystConversation, trace_id: UUID) -> Subject:
+        """The owner's current `business_definition` propose decision, audited like a send."""
         subject = Subject(conversation.owner_id, SubjectKind.HUMAN)
         snapshot = self.access_repository.policy_snapshot()
         principal = self.directory.principal(subject)
@@ -62,7 +66,7 @@ class AnalystWorkerAuthority:
             AuthorizationContext(principal, "propose", resource),
             snapshot.policies,
             policy_version=snapshot.version,
-            trace_id=str(turn.trace_id),
+            trace_id=str(trace_id),
         )
         self.access_repository.append_audit(decision)
         if not decision.allowed:

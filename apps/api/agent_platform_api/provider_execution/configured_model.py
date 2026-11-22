@@ -10,6 +10,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from pydantic import Field, field_validator
 
 from agent_platform_api.analyst.domain import (
+    AnalystCancellationRequest,
     AnalystError,
     AnalystMessageRequest,
     AnalystTurn,
@@ -17,6 +18,7 @@ from agent_platform_api.analyst.domain import (
 )
 from agent_platform_api.analyst.provider_service import ProviderAnalystService
 from agent_platform_api.analyst.provider_worker import ProviderAnalystWorker
+from agent_platform_api.analyst.worker import AnalystWorkerAuthority
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition, ResourceReference
@@ -623,11 +625,15 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             # One automatic repair round for platform-rejected proposals; the repair
             # Turn/message is stored under the owner exactly like the Human's own
             # "按以上问题修正后重新生成" reply and gets its own metered admission.
-            with self.credentials.repository.transaction():
-                policy, admission, execution = self._analyst_candidate(
-                    registry, conversation_id, repair_id, actor, trace, analyst
-                )
-                self.repository.admit(admission)
+            try:
+                with self.credentials.repository.transaction():
+                    policy, admission, execution = self._analyst_candidate(
+                        registry, conversation_id, repair_id, actor, trace, analyst
+                    )
+                    self.repository.admit(admission)
+            except Exception:
+                self._cancel_repair(analyst, conversation_id, repair_id, trace)
+                return
             worker = ProviderAnalystWorker(
                 analyst,
                 self.access,
@@ -638,6 +644,32 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             worker.run(conversation_id, repair_id)
         finally:
             self.slot.release()
+
+    def _cancel_repair(
+        self,
+        analyst: ProviderAnalystService,
+        conversation_id: UUID,
+        repair_id: UUID,
+        trace: UUID,
+    ) -> None:
+        """A repair Turn that cannot be admitted must not leave the conversation blocked."""
+        try:
+            with analyst.repository.transaction():
+                conversation = analyst.repository.get(conversation_id)
+                turn = analyst.repository.turn(conversation_id, repair_id)
+                if turn.status != "accepted":
+                    return
+                analyst.analyst.cancel(
+                    conversation,
+                    repair_id,
+                    AnalystCancellationRequest(
+                        expected_conversation_revision=conversation.revision,
+                        expected_turn_revision=turn.revision,
+                    ),
+                    trace,
+                )
+        except Exception:  # noqa: BLE001 -- the original failure stays authoritative
+            return
 
     def _analyst_repair(
         self,
@@ -657,11 +689,17 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                     or turn.failure is None
                 ):
                     return None
-                code = turn.failure.code
-                if code == "analyst_output_truncated" or code.startswith("analyst_output_"):
+                if turn.failure.code == "analyst_output_truncated":
                     return None
                 if turn.request.idempotency_key.startswith("analyst-repair:"):
                     return None
+                AnalystWorkerAuthority(
+                    analyst.analyst,
+                    self.access.repository,
+                    self.access.directory,
+                    self.access.authorization,
+                    environment=self.access.environment,
+                ).authorize_propose(conversation, trace)
                 business = analyst.modeling.get(conversation.business_id)
                 repair = analyst.analyst.send(
                     conversation,

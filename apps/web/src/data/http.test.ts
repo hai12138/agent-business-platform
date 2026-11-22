@@ -104,3 +104,19 @@ it.each(['unknown code','oversized','wrong content type','wrong status'])('drops
  const error=await http.request('/release-center/channels/synthetic/bind','POST',{}).catch(reason=>reason);
  checkedFailure(error);expect(error.reasonCode).toBeUndefined();expect(JSON.stringify(error)).not.toContain('PRIVATE');
 });
+
+it('reads a runtime reason code from detail only when code is present but not a reason code, and ignores unknown detail', async () => {
+ const path = '/business-capability-publications/candidates/synthetic/action-tests';
+ const fromDetail = new HttpRepository('/api', async () => Response.json({code:'validation_error',detail:'reason_required'}, {status:422}));
+ const named = await fromDetail.request(path,'POST',{}).catch(reason=>reason);
+ checkedFailure(named);expect(named.reasonCode).toBe('reason_required');
+ const direct = new HttpRepository('/api', async () => Response.json({code:'action_target_mismatch',detail:'UNTRUSTED'}, {status:422}));
+ const exact = await direct.request(path,'POST',{}).catch(reason=>reason);
+ checkedFailure(exact);expect(exact.reasonCode).toBe('action_target_mismatch');expect(JSON.stringify(exact)).not.toContain('UNTRUSTED');
+ const unknown = new HttpRepository('/api', async () => Response.json({code:'validation_error',detail:'PRIVATE_DETAIL'}, {status:422}));
+ const ignored = await unknown.request(path,'POST',{}).catch(reason=>reason);
+ checkedFailure(ignored);expect(ignored.reasonCode).toBeUndefined();expect(JSON.stringify(ignored)).not.toContain('PRIVATE_DETAIL');
+ const noCode = new HttpRepository('/api', async () => Response.json({detail:'reason_required'}, {status:422}));
+ const missing = await noCode.request(path,'POST',{}).catch(reason=>reason);
+ checkedFailure(missing);expect(missing.reasonCode).toBeUndefined();
+});

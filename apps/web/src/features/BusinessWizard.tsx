@@ -186,8 +186,8 @@ function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll
         {executionNotice && <p className="business-analysis-progress" role="status">{executionNotice}{diagnostic && diagnosticLabels[diagnostic]}</p>}
         {interview.pollingPaused && !executionNotice && !interview.readIssue && !interview.dispatchIssue && interview.waiting && <p className="business-analysis-progress" role="status">已暂停自动查询，后台结果待核实。可手动读取状态。</p>}
         {interview.turn?.status === 'questions' && <p className="muted">请继续补充说明，业务分析助手会结合前面的对话继续分析。</p>}
-        {interview.turn?.status === 'failed' && !executionNotice && <Alert tone="red">本次分析未完成，输入和历史已保留；不会自动重试。</Alert>}
-        {interview.turn?.status === 'cancelled' && !executionNotice && <Alert tone="amber">本轮分析已取消，输入和历史已保留。</Alert>}
+        {(interview.turn?.status === 'failed' || interview.repairCancelled) && !executionNotice && (interview.repairing ? <Alert tone="blue">平台校验未通过，正在自动修正…</Alert> : <Alert tone="red">{interview.secondFailure ? '已自动修正一次仍未通过，请按以上问题补充说明后重新发送。' : '本次分析未完成，输入和历史已保留；不会自动重试。'}</Alert>)}
+        {interview.turn?.status === 'cancelled' && !interview.repairCancelled && !executionNotice && <Alert tone="amber">本轮分析已取消，输入和历史已保留。</Alert>}
         {interview.proposal && <div className="formal-chat-bubble"><strong>业务分析助手</strong><p>{interview.proposal.status === 'pending' ? '已形成业务变更建议。' : interview.proposal.status === 'confirmed' ? '变更已确认并保存到草稿。' : '变更已退回，可以继续补充说明。'}</p>{hasPendingProposal && <Button variant="secondary" onClick={() => { if (ui.current()) goStep('process'); }}>查看本次变更</Button>}</div>}
         {questions.draft && <AnalystQuestionCard draft={questions.draft} catalogRoles={interview.roles.map(role => role.name)} readOnly={!ui.available || interview.busy} submitBlocked={questionSendBlocked} busy={interview.busy && !interview.reading} onAnswer={questions.answer} onShow={questions.show} onSubmit={sendAnswers} />}
       </div>
