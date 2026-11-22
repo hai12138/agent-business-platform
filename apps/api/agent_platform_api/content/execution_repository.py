@@ -135,7 +135,7 @@ class PostgresKnowledgeExecution:
                 ),
             )
 
-    def enqueue(self, value: ExecutionCommand) -> ExecutionCommand:
+    def enqueue(self, value: ExecutionCommand, delegated: bool = False) -> ExecutionCommand:
         with platform_connection(self.dsn) as c:
             previous = self.receipt(value.actor_id, value.asset_id, value.idempotency_key)
             if previous:
@@ -148,7 +148,11 @@ class PostgresKnowledgeExecution:
                 budget.generation_id != value.generation_id
                 or budget.configuration_digest != value.configuration_digest
                 or budget.kind != value.kind
-                or (budget.owner_id != value.actor_id and budget.audience == "owner")
+                or (
+                    budget.owner_id != value.actor_id
+                    and budget.audience == "owner"
+                    and not delegated
+                )
                 or not budget.created_at <= self.now() < budget.expires_at
             ):
                 raise ExecutionError("knowledge_budget_context")

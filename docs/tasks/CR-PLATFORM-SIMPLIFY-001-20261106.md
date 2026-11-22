@@ -705,7 +705,21 @@ D5 设计（2026-11-16 用户决定：追问由平台自动作答；撤销上次
   （`test_agent_knowledge_migration` 的 75 条清单断言为既有失败）。真实：智能体 d0c73ca9（模型同 6a2e、选知识库“设备报修检索验证”并冻结）测试对话 2 轮共 5 个提供方步骤：
   知识问题调用 search_knowledge 并带出处作答、如实说明缺少响应时限；无关问题检索无命中并如实说明。限制：本次命中走旧词法路径（回执为空），正常发布的 `retrieval.query` 路径只有单元测试，
   未做真实验证；人工视觉未确认；同时加载 8 个按提交说明仅格式变化的候选文件（AST 一致）。
-- 6A-7 补充（2026-11-19，未提交）：用户决定“允许安装管理员确认”知识预算、“放宽到 90 天”。`NormalKnowledgeService` 报价/确认接受已安装模型所有者或安装管理员
+- 6A-7 补充（2026-11-19）：用户决定“允许安装管理员确认”知识预算、“放宽到 90 天”。`NormalKnowledgeService` 报价/确认接受已安装模型所有者或安装管理员
   （`installation_admin/access`，显式 DENY 优先）；预算仍归模型所有者（数据库约束 `budget_check4` 要求预算所有者等于模型所有者，故无迁移），实际确认人记入事件上下文；
   管理员只能确认共享检索预算。预算最长存续 31→90 天（报价类型与 `ExecutionBudget` 校验）。契约见 `contracts/knowledge-execution.v1.md` 同日修订。
+- 6A-7 知识运行时重建（2026-11-19）：用户决定“采用第 10 版”（出口策略 `c218cfd7…` 第 4→10 版）、“提高到 500次/5元”、“选 A：重建”。
+  第 4→10 版差异（据 `platform_egress.outbox`）：新增目的地 `38442c64`（L06 本地 HTTPS 连接器）、`64a9ab82`（L06 本地 PostgreSQL）、`189957ce`（L06 事件源）、`28d75f45`（百炼模型，11-10 加入，两个百炼登记共用）；
+  分类 Public → Public、Internal（第 7 版）、Sensitive（第 10 版，11-16 管理员设置）。已重新固定：`normal-knowledge-facts.json`（`installed.engine_egress/provider_egress` 修订 10、sha256 `de5678a0…`，
+  `installed.ceiling` = 500 次/500 分/4,096,000 令牌/2,731,000 字节，`request_max_tokens` 8192，该上限由处理与检索共用，`existing_catalog_sha256`）、`rc2-current-facts.json`（`configuration.egress`/`egress` 修订 10 与 sha256，
+  `configuration.revision` 1→2：配置快照按 id+修订不可变，沿用修订 1 会得到 `knowledge_configuration_revision_conflict`）、`rc2_current_runtime.py`（事实文件 sha256）、`prepared.json`（两处哈希）；旧文件另存为 `.before-egress10`。
+  知识库“本地知识多来源验收”修订 7→8（说明加注），新生成 `9276ed2b-396e-4026-b6f9-0a1c34060999`（第 10 版策略、配置修订 2）；旧生成与旧发布（修订 7）保留为历史，但因出口引用不一致不能再用于检索。
+  阻塞：处理预算只能由已安装模型所有者使用（数据库约束 `kind='retrieve' OR audience='owner'`，且命令执行人须等于预算所有者），安装管理员确认处理预算返回 `knowledge_budget_context`；尚未处理、发布，智能体与检索预算未改。
+  已知问题：此后任何出口策略新修订都会再次使固定的知识运行时失效；“按引用跟随当前策略”的设计修复待办。
+- 6A-7 完成（2026-11-19）：用户决定“也允许安装管理员”（确认处理预算并启动知识处理）。迁移 `0100_knowledge_command_installation_admin` 只放宽命令守卫的“预算所有者必须是命令执行人”：
+  执行人还可以是持有生效的 `installation_admin/access` 允许策略的平台角色成员；代码侧 `execution_authority._may_use_budget`、`execution_repository.enqueue(delegated=…)`、`_budget_view` 同步放宽，预算仍归模型所有者、命令记录真实执行人（管理员）。已加载并实际应用迁移。
+  重建结果：处理预算 `2dbc9b92-6d20-4bd6-935d-78baae04d6c4`（12 次/12 分/98304 令牌，30 天）；第一次处理失败（`knowledge_engine_processing_failed`）：RAGFlow 容器信任库里是 11-02 的旧 CA，已于 11-08 过期，
+  已把当前 `ca.pem` 装入容器（旧文件备份为 `local-acceptance-manual.crt.before-20261122`）并重启容器；第二次处理 `8144d295-36a9-4315-93d7-30a25daa7e80` 完成，发布 `6a88bc53-6281-4a9a-b325-ca7795b94ddf`（来源修订 8，生成 `9276ed2b…`）。
+  智能体 `d0c73ca9` 改选新发布版本 8，冻结版本 `ef78f8dd-a2d6-492e-af7c-5cca44178137`；共享检索预算 `1da72ac4-a5c3-4dd7-90fe-8ecf5759bc46`（500 次/500 分/4,096,000 令牌/2,731,000 字节，2027-02-19 到期）。
+  实测：`search_knowledge` 命中带回执 `8f65f1b2-6fcb-4ed4-b599-8c70fa87f234`（检索命令完成，嵌入用量已记录），回答引用来源。限制：处理阶段的嵌入逐次用量未查到；人工视觉未确认。
 

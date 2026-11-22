@@ -236,6 +236,14 @@ claim of general semantic QA quality or support for all cross-language paraphras
 
 - 预算报价（`offer`）与确认（`POST budgets`）除已安装嵌入模型的所有者外，也接受安装管理员（沿用既有 `installation_admin/access` 判定，显式 DENY 仍然优先）；其他人员仍返回 `knowledge_budget_owner_required`。
 - 预算记录的所有者仍是已安装模型的所有者（数据库约束要求预算所有者等于模型所有者，计费与凭据权限仍按其当前权限核验）；实际确认人记入事件上下文（审计）。
-- 管理员只能确认共享的检索预算（`retrieve` + `authorized_knowledge_readers`）；`owner` 受众的处理预算仍只能由所有者使用。
+- 管理员只能确认共享的检索预算（`retrieve` + `authorized_knowledge_readers`）；`owner` 受众的处理预算仍只能由所有者使用。 （已由下方“追加（2026-11-19）：安装管理员也可确认处理预算”取代。）
 - 预算最长存续由 31 天放宽到 90 天（7776000 秒）：报价字段 `max_lifetime_seconds`、预算领域校验同步修改；数据库只要求到期晚于创建，无需迁移。上限、幂等与其他确认校验不变。
+
+### 追加（2026-11-19）：安装管理员也可确认处理预算并启动知识处理
+
+用户决定（2026-11-19）：“也允许安装管理员”。预算仍归已安装模型的所有者（花费记在嵌入模型上），受众仍为 `owner`；实际执行人（安装管理员）作为命令的真实执行人记录，不冒充所有者。
+
+- 授权：预算确认、命令启动与续跑接受预算所有者或安装管理员（`installation_admin/access`，显式 DENY 优先）。
+- 数据库：迁移 `0100_knowledge_command_installation_admin` 只放宽命令守卫的“预算所有者必须是命令执行人”规则：执行人还可以是持有生效的 `installation_admin/access` 允许策略的平台角色成员；其余守卫（代数、配置摘要、过期）不变。降级时若存在仅由该规则允许的命令则拒绝。
+- 不变：上限、费率、幂等、生成/配置摘要与出口检查。
 

@@ -158,6 +158,13 @@ class NormalKnowledgeService:
             **body.model_dump(exclude={"generation_id"}),
         )
 
+    def _is_installation_admin(self, actor: Subject, trace: UUID) -> bool:
+        try:
+            self.content.require(actor, "installation_admin", "access", None, "TEST", trace)
+        except AccessDeniedError:
+            return False
+        return True
+
     def _require_budget_authority(self, actor: Subject, trace: UUID) -> None:
         """The installed model's owner or an installation administrator (Human decision 2026-11-19).
 
@@ -166,10 +173,8 @@ class NormalKnowledgeService:
         """
         if actor.id == self.authority.installed.model.owner_id:
             return
-        try:
-            self.content.require(actor, "installation_admin", "access", None, "TEST", trace)
-        except AccessDeniedError:
-            raise ExecutionError("knowledge_budget_owner_required") from None
+        if not self._is_installation_admin(actor, trace):
+            raise ExecutionError("knowledge_budget_owner_required")
 
     def offer(
         self, asset: UUID, generation: UUID, kind: Kind, actor: Subject, trace: UUID
@@ -186,7 +191,11 @@ class NormalKnowledgeService:
     ) -> KnowledgeBudgetView:
         self._generation(asset, budget.generation_id, actor, trace, budget.kind)
         owned = budget.owner_id == actor.id
-        if not owned and budget.audience != "authorized_knowledge_readers":
+        if (
+            not owned
+            and budget.audience != "authorized_knowledge_readers"
+            and not self._is_installation_admin(actor, trace)
+        ):
             raise ExecutionError("knowledge_budget_not_found")
         return KnowledgeBudgetView(
             id=budget.id,
@@ -357,7 +366,12 @@ class NormalKnowledgeService:
                 is not None
             ):
                 raise ExecutionError("knowledge_version_already_published")
-            command = self.repository.enqueue(command)
+            budget = self.repository.budget(body.budget_id)
+            command = (
+                self.repository.enqueue(command, delegated=True)
+                if budget.owner_id != actor.id and budget.audience == "owner"
+                else self.repository.enqueue(command)
+            )
             receipt = self._read(asset, command, actor, trace)
         self.launch(command.id)
         return receipt

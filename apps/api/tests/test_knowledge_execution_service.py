@@ -67,7 +67,8 @@ class Fixture(AuthorityFixture):
         self.budgets[budget.id] = budget
         return budget
 
-    def enqueue(self, command):
+    def enqueue(self, command, delegated=False):
+        self.delegated = delegated
         self.commands[command.id] = command
         self.states[command.id] = ExecutionState(
             command_id=command.id, revision=1, status="queued", created_at=self.repository.now()
@@ -312,3 +313,34 @@ def test_budget_lifetime_is_at_most_ninety_days():
     too_long = _body(f, offer, expires_at=now + timedelta(seconds=7776001))
     with pytest.raises(ExecutionError, match="knowledge_budget_expired"):
         f.service.confirm_budget(f.command.asset_id, too_long, f.actor, uuid4())
+
+
+def test_installation_admin_confirms_a_process_budget_and_starts_processing_as_itself():
+    f = Fixture()
+    admin = Subject(id=uuid4(), kind=SubjectKind.HUMAN)
+    f.admins.add(admin.id)
+    offer = f.service.offer(f.command.asset_id, f.generation.id, "process", admin, uuid4())
+    view = f.service.confirm_budget(f.command.asset_id, _body(f, offer), admin, uuid4())
+    saved = f.budgets[view.id]
+    assert saved.owner_id == f.authority.installed.model.owner_id != admin.id
+    assert saved.audience == "owner" and saved.kind == "process"
+    request = StartKnowledgeCommand(
+        generation_id=f.generation.id, budget_id=saved.id, kind="process", idempotency_key=uuid4()
+    )
+    result = f.service.start(f.command.asset_id, request, admin, uuid4())
+    assert result.command.actor_id == admin.id and f.delegated is True
+    f.launch.assert_called_once()
+
+
+def test_non_admin_non_owner_cannot_start_against_an_owner_budget():
+    f = Fixture()
+    _body_, budget = f.confirm()
+    stranger = Subject(id=uuid4(), kind=SubjectKind.HUMAN)
+    request = StartKnowledgeCommand(
+        generation_id=f.generation.id, budget_id=budget.id, kind="process", idempotency_key=uuid4()
+    )
+    with pytest.raises(ExecutionError, match="knowledge_budget_context"):
+        f.service.start(f.command.asset_id, request, stranger, uuid4())
+    assert not f.commands
+    result = f.service.start(f.command.asset_id, request, f.actor, uuid4())
+    assert result.command.actor_id == f.actor.id and f.delegated is False

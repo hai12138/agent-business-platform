@@ -381,6 +381,10 @@
     {
       "path": "migrations/platform/0099_agent_session_search_knowledge_calls.up.sql",
       "sha256": "f18ea329b1cf216e8644442cebfa65be3add228e1dd0cc6b22f4a6a784e635e7"
+    },
+    {
+      "path": "migrations/platform/0100_knowledge_command_installation_admin.up.sql",
+      "sha256": "76124a51abf20ad70f41a8af60f4ca2571767a45a3e5ff12ab922ba15fd2575f"
     }
   ]
 }

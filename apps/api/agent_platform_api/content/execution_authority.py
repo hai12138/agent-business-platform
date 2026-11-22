@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field, SecretStr, model_validator
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.capability.egress import Classification, EgressService, TestEgressRequest
 from agent_platform_api.content_provider.domain import sha
 from agent_platform_api.knowledge_engine.normal_rc2 import projection_filename
@@ -166,6 +167,23 @@ class NormalExecutionAuthority:
         except Exception:
             raise ExecutionError("knowledge_current_authority_denied") from None
 
+    def _may_use_budget(self, budget: ExecutionBudget, command: ExecutionCommand) -> bool:
+        """Owner, shared audience, or an installation administrator (Human decision 2026-11-19)."""
+        if budget.owner_id == command.actor_id or budget.audience == "authorized_knowledge_readers":
+            return True
+        try:
+            self.content.require(
+                self.actor(command.actor_id),
+                "installation_admin",
+                "access",
+                None,
+                "TEST",
+                command.trace_id,
+            )
+        except AccessDeniedError:
+            return False
+        return True
+
     def _require(self, command: ExecutionCommand, budget: ExecutionBudget) -> None:
         now = self.repository.now()
         if (
@@ -178,10 +196,7 @@ class NormalExecutionAuthority:
                 command.configuration_digest,
                 command.kind,
             )
-            or (
-                budget.owner_id != command.actor_id
-                and budget.audience != "authorized_knowledge_readers"
-            )
+            or not self._may_use_budget(budget, command)
             or not budget.limit.within(self.installed.ceiling)
         ):
             raise ExecutionError("knowledge_budget_context")
