@@ -136,9 +136,7 @@ def test_shared_query_keeps_caller_source_rights_separate_from_owner_model_right
     f.credentials.resolve_for_use.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "change", ["disabled", "revision", "model", "source", "egress"]
-)
+@pytest.mark.parametrize("change", ["disabled", "revision", "model", "source", "egress"])
 def test_each_current_change_denies_before_secret(change: str) -> None:
     f = Fixture()
     if change == "disabled":
@@ -235,3 +233,49 @@ def test_public_workload_does_not_override_changed_or_denied_policy() -> None:
     with pytest.raises(ExecutionError, match="knowledge_egress_changed"):
         f.authority.require(f.command, f.budget)
     f.credentials.resolve_for_use.assert_not_called()
+
+
+def _bump(f: "Fixture", **changes: object) -> EgressPolicy:
+    policy = f.egress.policies.return_value[0]
+    bumped = policy.model_copy(update={"revision": policy.revision + 1, **changes})
+    f.egress.policies.return_value = (bumped,)
+    return bumped
+
+
+def test_a_loosening_or_noop_policy_revision_keeps_the_generation_usable_and_reports_it() -> None:
+    f = Fixture()
+    assert f.authority.require(f.command, f.budget) == {"engine": 1, "provider": 1}
+    _bump(f)
+    assert f.authority.require(f.command, f.budget) == {"engine": 2, "provider": 2}
+    _bump(f, classifications=("Public", "Internal"))
+    assert f.authority.require(f.command, f.budget) == {"engine": 3, "provider": 3}
+    assert f.authority.generation(f.command) is f.configurations.repository.generation.return_value
+
+
+@pytest.mark.parametrize("tightening", ["destination", "classification", "disabled", "deny"])
+def test_every_tightening_policy_revision_fails_closed(tightening: str) -> None:
+    f = Fixture()
+    policy = f.egress.policies.return_value[0]
+    if tightening == "destination":
+        _bump(f, destinations=(uuid4(),))
+    elif tightening == "classification":
+        _bump(f, classifications=("Public",))
+    elif tightening == "disabled":
+        _bump(f, enabled=False)
+    else:
+        deny = policy.model_copy(update={"id": uuid4(), "revision": 1, "effect": "deny"})
+        _bump(f)
+        f.egress.policies.return_value = (*f.egress.policies.return_value, deny)
+    with pytest.raises(ExecutionError, match="knowledge_egress_changed"):
+        f.authority.require(f.command, f.budget)
+    f.credentials.resolve_for_use.assert_not_called()
+
+
+def test_a_different_egress_policy_id_is_a_context_mismatch() -> None:
+    f = Fixture()
+    generation = f.configurations.repository.generation.return_value
+    generation.configuration.egress = generation.configuration.egress.model_copy(
+        update={"id": uuid4()}
+    )
+    with pytest.raises(ExecutionError, match="knowledge_execution_context_changed"):
+        f.authority.require(f.command, f.budget)

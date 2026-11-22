@@ -122,6 +122,17 @@ class PostgresKnowledgeExecution:
             command.trace_id,
         )
 
+    def record_egress(self, command: ExecutionCommand, revisions: dict[str, int]) -> None:
+        """Traceability: the egress policy revisions actually checked for this command."""
+        self.content.event(
+            "knowledge_execution.egress_checked",
+            command.asset_id,
+            command.actor_id,
+            command.trace_id,
+            {"command_id": str(command.id)}
+            | {f"egress_{role}_revision": revision for role, revision in revisions.items()},
+        )
+
     def _state(self, value: ExecutionState, command: ExecutionCommand) -> None:
         with platform_connection(self.dsn) as c:
             c.execute(

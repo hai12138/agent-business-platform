@@ -120,9 +120,14 @@ class NormalExecutionAuthority:
                 generation.configuration.engine,
                 generation.configuration.processing,
                 generation.configuration.embedding,
-                generation.configuration.egress,
+                generation.configuration.egress.id,
             )
-            != (binding.engine, binding.processing, binding.model.model, binding.engine_egress)
+            != (
+                binding.engine,
+                binding.processing,
+                binding.model.model,
+                binding.engine_egress.id,
+            )
         ):
             raise ExecutionError("knowledge_execution_context_changed")
         self.configurations.catalog.resolve(generation.configuration.reference())
@@ -159,9 +164,10 @@ class NormalExecutionAuthority:
             model.id, model.revision, expected.credential_generation, owner, trace
         )
 
-    def require(self, command: ExecutionCommand, budget: ExecutionBudget) -> None:
+    def require(self, command: ExecutionCommand, budget: ExecutionBudget) -> dict[str, int]:
+        """Raises on any context change; returns the egress policy revisions actually used."""
         try:
-            self._require(command, budget)
+            return self._require(command, budget)
         except ExecutionError:
             raise
         except Exception:
@@ -184,7 +190,7 @@ class NormalExecutionAuthority:
             return False
         return True
 
-    def _require(self, command: ExecutionCommand, budget: ExecutionBudget) -> None:
+    def _require(self, command: ExecutionCommand, budget: ExecutionBudget) -> dict[str, int]:
         now = self.repository.now()
         if (
             not budget.created_at <= now < budget.expires_at
@@ -206,16 +212,17 @@ class NormalExecutionAuthority:
         self._model(budget)
         policies = self.egress.policies()
         owner, trace = self.actor(budget.owner_id), command.trace_id
-        for reference, destination in (
-            (self.installed.engine_egress, self.installed.engine_destination),
-            (self.installed.provider_egress, self.installed.provider_destination),
+        used: dict[str, int] = {}
+        # Follow the current policy by id: the installed revision/sha stay as installation evidence,
+        # but every execution needs the current decision to allow both destinations.
+        for role, reference, destination in (
+            ("engine", self.installed.engine_egress, self.installed.engine_destination),
+            ("provider", self.installed.provider_egress, self.installed.provider_destination),
         ):
             self.content.require(owner, "data_egress_policy", "read", reference.id, "TEST", trace)
             policy = next((value for value in policies if value.id == reference.id), None)
             if (
                 policy is None
-                or policy.revision != reference.revision
-                or digest(policy.model_dump(mode="json")) != reference.sha256
                 or not EgressService()
                 .decide_test(
                     TestEgressRequest(
@@ -227,6 +234,8 @@ class NormalExecutionAuthority:
                 .allowed
             ):
                 raise ExecutionError("knowledge_egress_changed")
+            used[role] = policy.revision
+        return used
 
     def sources(self, command: ExecutionCommand) -> tuple[DocumentText, ...]:
         generation = self.generation(command)

@@ -34,7 +34,14 @@ class PostgresContentRepository:
         with platform_connection(self.dsn):
             yield
 
-    def event(self, operation: str, identity: UUID, actor: UUID, trace: UUID) -> UUID:
+    def event(
+        self,
+        operation: str,
+        identity: UUID,
+        actor: UUID,
+        trace: UUID,
+        extra: dict[str, int | str] | None = None,
+    ) -> UUID:
         identity_event = uuid4()
         with platform_connection(self.dsn) as connection:
             connection.execute(
@@ -49,6 +56,7 @@ class PostgresContentRepository:
                             "resource_id": str(identity),
                             "actor_id": str(actor),
                             "trace_id": str(trace),
+                            **(extra or {}),
                         }
                     ),
                 ),

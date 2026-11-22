@@ -359,7 +359,7 @@ class NormalKnowledgeService:
                 if old.model_dump(exclude=excluded) != command.model_dump(exclude=excluded):
                     raise ExecutionError("knowledge_idempotency_conflict")
                 return self._read(asset, old, actor, trace)
-            self.authority.require(command, self.repository.budget(body.budget_id))
+            revisions = self.authority.require(command, self.repository.budget(body.budget_id))
             if (
                 body.kind == "process"
                 and self.content.repository.published_coverage(asset, generation.source_revision)
@@ -372,6 +372,9 @@ class NormalKnowledgeService:
                 if budget.owner_id != actor.id and budget.audience == "owner"
                 else self.repository.enqueue(command)
             )
+            record = getattr(self.repository, "record_egress", None)
+            if record is not None:
+                record(command, revisions)
             receipt = self._read(asset, command, actor, trace)
         self.launch(command.id)
         return receipt

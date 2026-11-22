@@ -247,3 +247,11 @@ claim of general semantic QA quality or support for all cross-language paraphras
 - 数据库：迁移 `0100_knowledge_command_installation_admin` 只放宽命令守卫的“预算所有者必须是命令执行人”规则：执行人还可以是持有生效的 `installation_admin/access` 允许策略的平台角色成员；其余守卫（代数、配置摘要、过期）不变。降级时若存在仅由该规则允许的命令则拒绝。
 - 不变：上限、费率、幂等、生成/配置摘要与出口检查。
 
+## 修订：知识运行时按策略 ID 跟随当前出口策略 — 2026-11-20
+
+用户批准（2026-11-20，“批准”）：已安装配置与生成中固定的出口策略修订不再要求与当前修订一致。
+
+- 生成的出口引用与安装配置只按策略 `id` 比对（引擎、处理方案、嵌入模型仍精确比对）；安装时的 `revision`/`sha256` 保留为安装证据，不改写。
+- 每次命令（处理、检索、预算报价与确认）检查：该策略存在，读取权限仍在，且当前决定仍允许引擎与模型两个目的地对安装分类放行；策略缺失、停用、被拒绝、目的地或分类被移除，仍返回 `knowledge_egress_changed`。
+- 追溯：每个启动的命令在内容事件中记录实际检查的出口策略修订（`knowledge_execution.egress_checked`，含 `egress_engine_revision`、`egress_provider_revision`）；不新增列、不改命令载荷。
+- 未改变：旧版 RC2 内容准入路径（`reference_resolution`）仍按精确修订固定。
