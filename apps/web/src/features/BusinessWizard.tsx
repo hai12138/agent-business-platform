@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { submitOnEnter } from '../ui/submit-on-enter';
 import { adminError } from '../data/admin-display';
 import { analystDraftDefinition, createAnalystWorkspace } from '../data/analyst-workspace';
@@ -152,7 +152,7 @@ export function ContinueWizardButton({ businessId }: { businessId: string }) {
 
 function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll }: {
   interview: Interview; readOnly: boolean; ui: UiActions;
-  input: string; setInput: (value: string) => void;
+  input: string; setInput: Dispatch<SetStateAction<string>>;
   goStep: (step: WizardStepId) => void; scroll: RefObject<HTMLDivElement | null>;
 }) {
   const [name, setName] = useState('');
@@ -167,6 +167,8 @@ function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll
   const diagnostic = interview.executionStatus?.diagnostic_code;
   const automaticQueryStopped = interview.pollingPaused || interview.readIssue || interview.dispatchIssue || !!executionNotice;
   const send = () => ui.run(() => interview.send(name, input), () => setInput(''));
+  const accepted = interview.acceptedInput;
+  useEffect(() => { if (accepted) setInput(current => current === accepted.text ? '' : current); }, [accepted?.sequence]);
   const questionSendBlocked = readOnly || !ui.available || interview.sendBlocked || interview.conversation?.status === 'archived' || interview.api && (interview.modelLoading || !interview.modelQualification?.runtime_eligible);
   const sendAnswers = () => {
     const message = questions.message;

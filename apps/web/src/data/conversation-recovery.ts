@@ -4,7 +4,7 @@ import { decodeRuntimeProjection, type RuntimeProjection } from './workflow-runt
 import type { ActionPreparation, PreparedActionOffer, RuntimeActionReceipt } from './conversation-runtime';
 import type { RuntimeValue } from './workflow-runtime-contract';
 
-export interface RetainedMessage { id: string; turnId: string; text: string }
+export interface RetainedMessage { id: string; turnId: string; text: string; createdAt?: string }
 export type RetainedOperation =
   | { kind: 'action'; offer: PreparedActionOffer; confirmationId?: string; confirmationKey?: string; receipt?: RuntimeActionReceipt }
   | { kind: 'query'; id: string; executionId: string; result?: RuntimeProjection };
@@ -35,7 +35,7 @@ export async function readRetainedMessages(transport: RecoveryTransport, convers
     for (const value of rows) {
       const row = object(value), id = platformId(row.id);
       if (row.conversation_id !== conversationId || row.owner_id !== ownerId || row.role !== 'user' || typeof row.text !== 'string' || !row.text.trim() || Array.from(row.text).length > 16000 || ids.has(id)) throw invalid();
-      ids.add(id); messages.push({ id, turnId: platformId(row.turn_id), text: row.text });
+      ids.add(id); messages.push({ id, turnId: platformId(row.turn_id), text: row.text, createdAt: typeof row.created_at === 'string' ? row.created_at : undefined });
     }
     if (rows.length < 100) return messages;
   }

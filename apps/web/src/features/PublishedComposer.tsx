@@ -28,6 +28,10 @@ export function useComposerChips() {
 }
 export type ComposerChips = ReturnType<typeof useComposerChips>;
 
+/** Chips that were uploaded and sent leave the composer; uploading and failed chips stay. */
+export const sentChips = (chips: readonly Chip[]) => chips.filter(chip => chip.state === 'done');
+export const withoutChips = (chips: readonly Chip[], sent: readonly Chip[]) => chips.filter(chip => !sent.some(item => item.id === chip.id));
+
 export function PublishedComposer({ chipState, text, onText, onSend, running, onStop, disabled, canSend, conversationId, subjectId, ensureConversation, hero, error }: {
   chipState?: ComposerChips; text: string; onText: (value: string) => void; onSend: () => void; running: boolean; onStop: () => void; disabled: boolean; canSend: boolean;
   conversationId: string; subjectId: string; ensureConversation: () => Promise<string>; hero: boolean; error: string;

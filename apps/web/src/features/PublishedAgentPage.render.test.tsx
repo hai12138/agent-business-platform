@@ -29,3 +29,22 @@ describe('agent selection page', () => {
     expect(conversationTitle('办理：复试', '测试业务')).toBe('办理：复试');
   });
 });
+
+describe('turn attachments', () => {
+  it('shows the file names under the user message and nothing when there are none', async () => {
+    const { FileChips } = await import('./PublishedAgentPage');
+    expect(renderToStaticMarkup(<FileChips names={['说明.txt', 'b.csv']} />)).toContain('说明.txt');
+    expect(renderToStaticMarkup(<FileChips names={[]} />)).toBe('');
+  });
+  it('drops only the sent chips from the composer', async () => {
+    const { sentChips, withoutChips } = await import('./PublishedComposer');
+    const file = new File(['x'], 'x.txt');
+    const chips = [
+      { id: '1', name: 'done.txt', state: 'done' as const, file }, { id: '2', name: 'up.txt', state: 'uploading' as const, file },
+      { id: '3', name: 'bad.txt', state: 'failed' as const, file },
+    ];
+    const sent = sentChips(chips);
+    expect(sent.map(chip => chip.id)).toEqual(['1']);
+    expect(withoutChips(chips, sent).map(chip => chip.id)).toEqual(['2', '3']);
+  });
+});

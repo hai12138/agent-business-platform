@@ -105,6 +105,8 @@ export function BusinessInterview() {
   const selectedRoleNode=roleNode||roleNeeds[0]?.source_node_id||'';
   const openRole=(nodeId=roleNeeds[0]?.source_node_id??'')=>{if(ui.current()){setRoleNode(nodeId);setRoleId('');setRoleQuery('');setRoleDialog(true);}};
   const send=()=>ui.run(()=>interview.send(name,input),()=>setInput(''));
+  const accepted=interview.acceptedInput;
+  useEffect(()=>{if(accepted)setInput(current=>current===accepted.text?'':current);},[accepted?.sequence]);
   const questionSendBlocked=readOnly||!ui.available||interview.sendBlocked||interview.conversation?.status==='archived'||interview.api&&(interview.modelLoading||!interview.modelQualification?.runtime_eligible);
   const sendAnswers=()=>{
     const message=questions.message;

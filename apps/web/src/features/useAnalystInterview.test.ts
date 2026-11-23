@@ -702,3 +702,15 @@ it('does not wait for a repair when a repairable failed turn is already the last
  await vi.advanceTimersByTimeAsync(20000);await effects();
  expect(h.analyst.messages.mock.calls).toHaveLength(reads);expect(render().repairing).toBe(false);
 });
+
+it('reports the accepted text, including the first send that creates the conversation',async()=>{
+  let state=await mount();expect(state.acceptedInput).toBeUndefined();
+  expect(await state.send('Synthetic business','Synthetic requirement')).toBe(true);state=render();
+  expect(h.analyst.start).toHaveBeenCalledTimes(1);expect(state.acceptedInput).toEqual({text:'Synthetic requirement',sequence:1});
+});
+it('does not report acceptance when the server refuses the message so the input can be retried',async()=>{
+  let state=await mount();
+  h.analyst.send.mockRejectedValue(new HttpResponseError(500,'network','refused'));
+  expect(await state.send('Synthetic business','Synthetic requirement')).toBe(false);state=render();
+  expect(state.acceptedInput).toBeUndefined();
+});

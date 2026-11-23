@@ -148,6 +148,7 @@ export function useAnalystInterview() {
   const startKey = useRef(crypto.randomUUID());
   const pendingInput = useRef<{ intent: string; key: string } | undefined>(undefined);
   const confirmation = useRef<{ intent: string; key: string } | undefined>(undefined);
+  const [acceptedInput,setAcceptedInput]=useState<{text:string;sequence:number}>();
   const sendLock=useRef(false),sendOperation=useRef<AnalystOperation|undefined>(undefined);
   const pendingWrite=useRef<AnalystWrite|undefined>(undefined);
   const beginOperation=()=>{const operation={id:identifier,epoch:routeEpoch,availability,generation};sendOperation.current=operation;sendLock.current=true;return operation;};
@@ -345,7 +346,7 @@ export function useAnalystInterview() {
       try{accepted=await analyst.send(retained,business.revision,text,pendingInput.current.key);}
       catch(reason){if(current()&&explicitWriteRefusal(reason,credential))pendingWrite.current=undefined;throw reason;}
       if(!current())return false;pendingWrite.current=undefined;
-      recorded=true;setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setReleasedHistoricalTurn(undefined);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;
+      recorded=true;setAcceptedInput(previous=>({text,sequence:(previous?.sequence??0)+1}));setTurn(accepted);setProposal(undefined);setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setReleasedHistoricalTurn(undefined);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;
       const history=await analyst.messages(retained);if(!current())return false;setMessages(history);pendingInput.current=undefined;
       if(api&&model){
         let submitted=false;
@@ -505,7 +506,7 @@ export function useAnalystInterview() {
   const secondFailure=scoped&&!!turn&&turn.status==='failed'&&isRepairTurn(turn);
   const repairCancelled=scoped&&!!turn&&turn.status==='cancelled'&&isRepairTurn(turn);
   const canContinue=operational&&!pendingWrite.current&&scoped&&conversation?.status==='active'&&api&&turn?.status==='accepted'&&!busy&&!dispatchIssue&&!readIssue&&!invocationSent;
-  return {analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft:(value:Parameters<typeof setDraft>[0])=>{if(currentRead(identifier))setDraft(value);},messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
+  return {acceptedInput,analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft:(value:Parameters<typeof setDraft>[0])=>{if(currentRead(identifier))setDraft(value);},messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
     sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,reading:scoped&&reading,readFeedback:scoped&&readFeedback?.turnId===turn?.id?readFeedback:undefined,readAnalysis,waiting,repairing,secondFailure,repairCancelled,canContinue,continueAnalysis,canEndTurn,endCurrentTurn,canStartNewRound,startNewRound,historicalRoundReleased,rolesLoading,rolesError,
     inputBlocked:conversation?.status==='archived'||busy||loading||!scoped||!!identifier&&!conversation,
     sendBlocked:!operational||repairing||!!pendingWrite.current||unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
