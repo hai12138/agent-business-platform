@@ -43,6 +43,7 @@ const FIXED: Record<string, string> = {
   'explicit runtime definition required': '需要明确的运行定义',
   'capability node requires its exact confirmed binding': '能力步骤需要已确认的企业能力绑定',
   'external query requires its exact confirmed binding': '外部查询需要已确认的企业能力绑定',
+  'external action requires its exact confirmed binding': '外部写入需要已确认的企业能力绑定',
   'capability execution is TEST only': '能力执行目前仅限测试环境',
   'explicit handling completion required': '人工步骤需要明确的办理完成方式',
   'pool requires explicit claim': '候选池办理需要明确的认领动作',

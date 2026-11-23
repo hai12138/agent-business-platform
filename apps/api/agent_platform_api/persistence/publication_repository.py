@@ -202,6 +202,42 @@ class PostgresPublicationRepository:
             )
             self._event(candidate.id, "candidate.tested", test.actor_id, test.trace_id)
 
+    def record_enterprise_action_test(self, test: PublicationTest, invocation_state: str) -> None:
+        """Evidence in the enterprise Action table (id = invocation id), then the test."""
+        if test.id != test.execution_ref:
+            raise PublicationError("publication_evidence_mismatch")
+        candidate = self.candidate(test.candidate_id)
+        if candidate.digest != test.digest:
+            raise PublicationError("publication_evidence_mismatch")
+        payload = {
+            "id": str(test.id),
+            "candidate_id": str(test.candidate_id),
+            "digest": test.digest,
+            "actor_id": str(test.actor_id),
+            "invocation_state": invocation_state,
+            "trace_id": str(test.trace_id),
+            "created_at": test.created_at.isoformat(),
+        }
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_publication.enterprise_action_executions "
+                "(id,candidate_id,digest,actor_id,payload) VALUES (%s,%s,%s,%s,%s)",
+                (test.id, test.candidate_id, test.digest, test.actor_id, Jsonb(payload)),
+            )
+            connection.execute(
+                "INSERT INTO platform_publication.tests "
+                "(id,candidate_id,digest,state,execution_ref,payload) VALUES (%s,%s,%s,%s,%s,%s)",
+                (
+                    test.id,
+                    test.candidate_id,
+                    test.digest,
+                    test.state,
+                    test.execution_ref,
+                    Jsonb(test.model_dump(mode="json")),
+                ),
+            )
+            self._event(candidate.id, "candidate.tested", test.actor_id, test.trace_id)
+
     def _event(self, aggregate_id: UUID, operation: str, actor_id: UUID, trace_id: UUID) -> None:
         self.record_event(aggregate_id, operation, actor_id, trace_id)
 

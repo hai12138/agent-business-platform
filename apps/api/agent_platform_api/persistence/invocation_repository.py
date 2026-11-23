@@ -49,8 +49,40 @@ class PostgresInvocationRepository:
             rows = connection.execute(
                 """SELECT i.id FROM platform_capability_runtime.invocations i
                 WHERE i.payload->'command'->>'origin'='publication_test'
+                AND i.payload->'command'->'contract'->>'kind'='Query'
                 AND (i.state='queued' OR (i.state='verified' AND NOT EXISTS (
                     SELECT 1 FROM platform_publication.tests t WHERE t.id=i.id)))
+                ORDER BY i.payload->>'created_at',i.id LIMIT %s""",
+                (limit,),
+            ).fetchall()
+        return tuple(row[0] for row in rows)
+
+    def pending_conversation_actions(self, limit: int = 20) -> tuple[UUID, ...]:
+        """Confirmed conversation writes to dispatch, or unknown ones not yet auto-verified."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT i.id FROM platform_capability_runtime.invocations i
+                WHERE i.payload->'command'->>'origin'='conversation_action'
+                AND (i.state='queued' OR (i.state='result_unknown' AND NOT EXISTS (
+                    SELECT 1 FROM platform_capability_runtime.invocations p
+                    WHERE p.deployment_id=i.deployment_id
+                    AND p.idempotency_key LIKE 'verify.'||i.id::text||'.%%'
+                    AND p.state NOT IN ('queued','dispatching')))
+                )
+                ORDER BY i.payload->>'created_at',i.id LIMIT %s""",
+                (limit,),
+            ).fetchall()
+        return tuple(row[0] for row in rows)
+
+    def pending_action_tests(self, limit: int = 20) -> tuple[UUID, ...]:
+        """Candidate-test Action calls without a recorded test, in any non-final-evidence state."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT i.id FROM platform_capability_runtime.invocations i
+                WHERE i.payload->'command'->>'origin'='publication_test'
+                AND i.payload->'command'->'contract'->>'kind'='Action'
+                AND i.state IN ('queued','verified','result_unknown','failed','rejected')
+                AND NOT EXISTS (SELECT 1 FROM platform_publication.tests t WHERE t.id=i.id)
                 ORDER BY i.payload->>'created_at',i.id LIMIT %s""",
                 (limit,),
             ).fetchall()

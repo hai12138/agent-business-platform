@@ -247,3 +247,13 @@ existing columns, constraints, foreign keys or triggers; the custodian `owner_id
 and its composite foreign keys are unchanged. Down drops only the additive column.
 The ordered local manifest now contains 75 migrations, retaining the prior 74 pins.
 Apply 0079 explicitly in one transaction; API startup never runs it.
+
+## 0101 enterprise Action evidence (A-2)
+Adds `platform_agent.enterprise_action_executions` (confirmed conversation offer -> capability
+invocation link, immutable, source-guarded) and
+`platform_publication.enterprise_action_executions` (candidate-test evidence for enterprise
+Actions, registered in `execution_evidence` through the new `enterprise_action_id` column and an
+extended CHECK/source guard). Existing rows, tables and Action evidence are unchanged. Down
+refuses while any enterprise Action row exists, otherwise restores the previous CHECK and
+guard exactly. Apply explicitly in one transaction; API startup never runs it.
+

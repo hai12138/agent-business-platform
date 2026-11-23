@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import type {BusinessBlueprint} from './business-modeling-contract';
 import type {RecordModel} from './contracts';
-import {CALLER_UNITS,CALLER_USER,externalQueryBinding,FIELD_PREFIX,interviewRequirementId,outputProperties,queryDeclarations} from './external-query-authoring';
+import {actionDeclarations,CALLER_UNITS,CALLER_USER,externalActionBinding,externalQueryBinding,FIELD_PREFIX,interviewRequirementId,outputProperties,queryDeclarations,writeContractUsable} from './external-query-authoring';
 
 const id=(n:number)=>'a8870000-0000-4000-8000-'+String(n).padStart(12,'0');
 const schema=(properties:Record<string,unknown>)=>({type:'object',properties});
@@ -44,5 +44,33 @@ describe('external query authoring',()=>{
  it('derives the same requirement id as the server uuid5 rule',async()=>{
   expect(await interviewRequirementId('外部查询：X v1（d）')).toBe('48f82ade-8db5-5dd9-8f37-e4e9c1008410');
   expect(await interviewRequirementId('外部查询：X v1（d）')).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+ });
+});
+
+describe('external write authoring',()=>{
+ const write={...contract,kind:'Action',side_effect:'external_write',authorization_action:'action',idempotency:'provider_key',verification:{field_path:['status'],expected:'created',query:{capability_id:id(70),version:1}}};
+ const action={...capability,id:id(7)+'@3',fields:{version:'3',capability_id:id(7),contract:JSON.stringify(write)}} as unknown as RecordModel;
+ const actionBlueprint={...blueprint,capabilities:[{id:id(9),kind:'Query',input_fields:[id(1)],output_fields:[],capability_requirement_ids:[]},{id:id(11),kind:'Action',input_fields:[id(1)],output_fields:[],capability_requirement_ids:[]}]} as unknown as BusinessBlueprint;
+ const input={declarationId:id(11),serviceId:id(8),inputs:{key:FIELD_PREFIX+id(1),user:CALLER_USER,units:CALLER_UNITS},mode:'record' as const,rowsPath:'',outputs:{},maxRows:20};
+ it('derives a binding with field and caller sources and no result mapping',()=>{
+  const binding=externalActionBinding(actionBlueprint,input,action);
+  expect(binding.input_mapping?.fields.map(f=>[f.source.join('.'),f.target])).toEqual([['fields.'+id(1),'key'],['caller.user_id','user'],['caller.organization_unit_ids','units']]);
+  expect(binding).not.toHaveProperty('result_mapping');
+  expect(binding.capability).toEqual({capability_id:id(7),version:3});
+ });
+ it('offers only unbound Action declarations and keeps queries out of the list',()=>{
+  expect(actionDeclarations(actionBlueprint).map(c=>c.id)).toEqual([id(11)]);
+  const bound={...actionBlueprint,runtime_definition:{capability_actions:[{declaration_id:id(11)}]}} as unknown as BusinessBlueprint;
+  expect(actionDeclarations(bound)).toEqual([]);
+  const queryBound={...actionBlueprint,runtime_definition:{capability_queries:[{declaration_id:id(11)}]}} as unknown as BusinessBlueprint;
+  expect(actionDeclarations(queryBound)).toEqual([]);
+ });
+ it('rejects non-write or unverifiable capabilities, undeclared inputs and query declarations',()=>{
+  expect(writeContractUsable(write as never)).toBe(true);
+  expect(writeContractUsable({...write,idempotency:'none'} as never)).toBe(false);
+  expect(writeContractUsable({...write,verification:{field_path:['status'],expected:'x'}} as never)).toBe(false);
+  expect(()=>externalActionBinding(actionBlueprint,input,capability)).toThrow('带核实查询');
+  expect(()=>externalActionBinding(actionBlueprint,{...input,inputs:{key:FIELD_PREFIX+id(2)}},action)).toThrow('输入只可来自');
+  expect(()=>externalActionBinding(actionBlueprint,{...input,declarationId:id(9)},action)).toThrow('尚未配置外部写入');
  });
 });

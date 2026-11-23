@@ -95,3 +95,7 @@ model calls or automatic retries are introduced. Missing compatible policy compo
 ## Human-approved 2026-11-20 CR-AGENT-EXTERNAL-QUERY-001
 
 外部查询（`enterprise_query`）不经 `AgentInvocation` 分派：会话工具直接走两阶段能力运行时调用（`InvocationCommand.origin=agent_session`），账本调用 ID 记入工具结果；`instances/instance/task` 查询路径不变。
+
+## Human-approved 2026-11-23 CR-AGENT-EXTERNAL-QUERY-001（A-2 外部写入）
+
+回执 `result.kind` 新增 `enterprise_action`：`command_ref` 为能力调用 ID，状态映射为既有五种：`queued→pending`、`dispatching→dispatching`、`verified→succeeded`、`failed/rejected→failed`、`result_unknown/awaiting_event→outcome_unknown`。

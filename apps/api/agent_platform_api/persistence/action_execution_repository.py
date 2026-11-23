@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from agent_platform_api.agent.action_execution_domain import (
     ActionExecutionEvent,
     ConversationActionExecutionLink,
+    EnterpriseActionExecutionLink,
 )
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.business.version import snapshot_hash
@@ -45,6 +46,42 @@ class PostgresActionExecutionRepository:
         if link is None:
             raise AgentError("action_execution_not_found")
         return link
+
+    def find_enterprise(self, invocation_id: UUID) -> EnterpriseActionExecutionLink | None:
+        with platform_connection(self._dsn) as connection:
+            available = connection.execute(
+                "SELECT to_regclass('platform_agent.enterprise_action_executions') IS NOT NULL"
+            ).fetchone()
+            if available is None or not available[0]:
+                return None
+            row = connection.execute(
+                "SELECT payload,integrity_hash FROM platform_agent.enterprise_action_executions "
+                "WHERE invocation_id=%s",
+                (invocation_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        link = EnterpriseActionExecutionLink.model_validate(row[0])
+        if link.integrity_hash != row[1] or snapshot_hash(link.model_dump(mode="json")) != row[1]:
+            raise AgentError("action_execution_integrity_conflict")
+        return link
+
+    def add_enterprise(self, link: EnterpriseActionExecutionLink) -> None:
+        with platform_connection(self._dsn) as connection:
+            connection.execute(
+                "INSERT INTO platform_agent.enterprise_action_executions "
+                "(id,invocation_id,offer_id,owner_id,capability_invocation_id,"
+                "integrity_hash,payload) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    link.id,
+                    link.invocation_id,
+                    link.offer_id,
+                    link.owner_id,
+                    link.capability_invocation_id,
+                    link.integrity_hash,
+                    Jsonb(link.model_dump(mode="json")),
+                ),
+            )
 
     def test_claim(self, invocation_id: UUID) -> UUID | None:
         with platform_connection(self._dsn) as connection:

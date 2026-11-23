@@ -669,6 +669,9 @@ def create_app(
             publication_services.testing.capabilities = capability_runtime
         if agent_runtime_services is not None:
             agent_runtime_services.invocations.queries.attach_capabilities(capability_runtime)
+            agent_runtime_services.execution.attach_enterprise(
+                agent_runtime_services.invocations.queries
+            )
     if agent_runtime_services is not None:
         # Trusted operator injection is one complete graph, not HTTP input or implicit activation.
         # Network dispatcher/verifier credentials remain independently configured and absent here.

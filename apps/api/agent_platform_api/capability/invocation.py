@@ -28,6 +28,12 @@ class InvocationPublicationTest(ContractModel):
     request_id: UUID
 
 
+class InvocationConversationAction(ContractModel):
+    conversation_id: UUID
+    offer_id: UUID
+    confirmation_id: UUID
+
+
 class InvocationCommand(ContractModel):
     capability: CapabilityReference
     contract: CapabilityContract
@@ -38,11 +44,14 @@ class InvocationCommand(ContractModel):
     node_id: str | None = Field(
         default=None, min_length=1, max_length=160, exclude_if=lambda value: value is None
     )
-    origin: Literal["workflow", "agent_session", "publication_test"] = Field(
+    origin: Literal["workflow", "agent_session", "publication_test", "conversation_action"] = Field(
         default="workflow", exclude_if=lambda value: value == "workflow"
     )
     session: InvocationSession | None = Field(default=None, exclude_if=lambda value: value is None)
     publication_test: InvocationPublicationTest | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    conversation_action: InvocationConversationAction | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     service_identity_id: UUID
@@ -56,13 +65,27 @@ class InvocationCommand(ContractModel):
     def origin_matches_its_identity(self) -> "InvocationCommand":
         workflow = self.instance_id is not None and self.node_id is not None
         if self.origin == "workflow":
-            valid = workflow and self.session is None and self.publication_test is None
+            valid = (
+                workflow
+                and self.session is None
+                and self.publication_test is None
+                and self.conversation_action is None
+            )
         elif self.origin == "agent_session":
             valid = (
                 self.instance_id is None
                 and self.node_id is None
                 and self.session is not None
                 and self.publication_test is None
+                and self.conversation_action is None
+            )
+        elif self.origin == "conversation_action":
+            valid = (
+                self.instance_id is None
+                and self.node_id is None
+                and self.session is None
+                and self.publication_test is None
+                and self.conversation_action is not None
             )
         else:
             valid = (
@@ -70,6 +93,7 @@ class InvocationCommand(ContractModel):
                 and self.node_id is None
                 and self.session is None
                 and self.publication_test is not None
+                and self.conversation_action is None
             )
         if not valid:
             raise ValueError("invocation origin does not match its instance, node and session")

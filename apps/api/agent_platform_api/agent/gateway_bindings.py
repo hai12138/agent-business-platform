@@ -21,7 +21,8 @@ IN_FLIGHT_SQL = (
     "AND (i.payload->>'created_at')::timestamptz > now() - make_interval(secs => %s))"
     "+(SELECT count(*) FROM platform_agent.action_confirmations c "
     "LEFT JOIN platform_agent.action_executions e ON e.invocation_id=c.id "
-    "WHERE e.id IS NULL "
+    "LEFT JOIN platform_agent.enterprise_action_executions ee ON ee.invocation_id=c.id "
+    "WHERE e.id IS NULL AND ee.id IS NULL "
     "AND (c.payload->>'created_at')::timestamptz > now() - make_interval(secs => %s))"
 )
 _MODES = {"query": "query", "action": "action"}
@@ -56,7 +57,17 @@ def binding_set(connection: Any) -> list[dict[str, str]]:
 def dispatch_in_flight(connection: Any) -> bool:
     """True while an admitted, unfinished Query or Action dispatch could still be running."""
     connection.execute("SET TRANSACTION READ ONLY")
+    present = connection.execute(
+        "SELECT to_regclass('platform_agent.enterprise_action_executions') IS NOT NULL"
+    ).fetchone()
+    statement = (
+        IN_FLIGHT_SQL
+        if present and present[0]
+        else IN_FLIGHT_SQL.replace(
+            "LEFT JOIN platform_agent.enterprise_action_executions ee ON ee.invocation_id=c.id ", ""
+        ).replace(" AND ee.id IS NULL", "")
+    )
     row = connection.execute(
-        IN_FLIGHT_SQL, (IN_FLIGHT_WINDOW_SECONDS, IN_FLIGHT_WINDOW_SECONDS)
+        statement, (IN_FLIGHT_WINDOW_SECONDS, IN_FLIGHT_WINDOW_SECONDS)
     ).fetchone()
     return bool(row and row[0])

@@ -416,9 +416,15 @@ class PostgresAgentSessionRepository:
                     "AND to_regclass('platform_agent.action_confirmations') IS NOT NULL"
                 ).fetchone()
                 has_offers = bool(present and present[0])
+                enterprise = connection.execute(
+                    "SELECT to_regclass('platform_agent.enterprise_action_executions') IS NOT NULL"
+                ).fetchone()
+                has_enterprise = has_offers and bool(enterprise and enterprise[0])
                 state = (
                     "CASE WHEN o.id IS NULL THEN NULL WHEN k.id IS NULL THEN 'pending' "
-                    "WHEN e.id IS NULL THEN 'confirmed' ELSE 'executed' END"
+                    "WHEN e.id IS NULL "
+                    + ("AND ee.id IS NULL " if has_enterprise else "")
+                    + "THEN 'confirmed' ELSE 'executed' END"
                     if has_offers
                     else "NULL::text"
                 )
@@ -426,6 +432,12 @@ class PostgresAgentSessionRepository:
                     "LEFT JOIN platform_agent.action_offers o ON o.id=r.offer_id "
                     "LEFT JOIN platform_agent.action_confirmations k ON k.offer_id=o.id "
                     "LEFT JOIN platform_agent.action_executions e ON e.invocation_id=k.id "
+                    + (
+                        "LEFT JOIN platform_agent.enterprise_action_executions ee "
+                        "ON ee.invocation_id=k.id "
+                        if has_enterprise
+                        else ""
+                    )
                     if has_offers
                     else ""
                 )

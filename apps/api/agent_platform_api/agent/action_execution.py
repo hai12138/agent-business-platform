@@ -12,6 +12,7 @@ from agent_platform_api.authorization.domain import (
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.capability.invocation import InvocationCommand, InvocationConversationAction
 from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.admission import DispatchAdmission, PluginRuntimeAdmission
 from agent_platform_api.runtime.domain import BusinessInstance, BusinessStart, CommandReceipt
@@ -21,6 +22,7 @@ from agent_platform_api.runtime.tasks import TaskActionRequest
 from .action_confirmation_domain import (
     ActionOffer,
     ConfirmedActionInvocation,
+    EnterpriseActionPreparation,
     StartActionPreparation,
     TaskActionPreparation,
 )
@@ -31,7 +33,9 @@ from .action_execution_domain import (
     ActionTestAdmission,
     ConversationActionExecutionLink,
     ConversationActionReceipt,
+    EnterpriseActionExecutionLink,
 )
+from .capability_queries import BusinessCapabilityQueries
 from .errors import AgentError
 from .gateway_authentication import VerifiedForward
 
@@ -49,16 +53,51 @@ class ConversationActionExecution:
         self.test_admission = test_admission
         self.plugin_admission = plugin_admission
         self.projections = confirmations.projections
+        self.enterprise: BusinessCapabilityQueries | None = None
         self.runtime = self.projections.queries.human.runtime
         # Trusted graph wiring only; the same current-authority boundary serves recovery.
         confirmations.executed_authority = self
+
+    def attach_enterprise(self, queries: BusinessCapabilityQueries) -> None:
+        self.enterprise = queries
+
+    def _queries(self) -> BusinessCapabilityQueries:
+        if self.enterprise is None or self.enterprise.capabilities is None:
+            raise AgentError("enterprise_action_runtime_unavailable")
+        return self.enterprise
+
+    def _find(
+        self, invocation_id: UUID
+    ) -> ConversationActionExecutionLink | EnterpriseActionExecutionLink | None:
+        return self.repository.find(invocation_id) or self.repository.find_enterprise(invocation_id)
+
+    def guard_enterprise(self, command: InvocationCommand) -> None:
+        """Dispatch context guard: the confirmed cause and its owner's authority still hold."""
+        reference = command.conversation_action
+        if command.origin != "conversation_action" or reference is None:
+            raise AccessDeniedError()
+        invocation = self.confirmations.repository.get(reference.confirmation_id)
+        subject = Subject(invocation.owner_id, SubjectKind.HUMAN)
+        with event_context(actor_id=subject.id, actor_kind="human", trace_id=invocation.trace_id):
+            offer = self._current(
+                invocation, subject, invocation.trace_id, active=True, strict_revision=False
+            )
+            link = self.repository.find_enterprise(invocation.id)
+            if link is None:
+                raise AccessDeniedError()
+            held = self._queries().capabilities
+            assert held is not None
+            stored = held.ledger.get(link.capability_invocation_id)
+            if stored.command.fingerprint() != command.fingerprint():
+                raise AccessDeniedError()
+            self._receipt(invocation, offer, link)
 
     def authorize_retained(
         self, invocation: ConfirmedActionInvocation, *, subject: Subject, trace_id: UUID
     ) -> bool:
         """Authorize the original command association without preparing or executing again."""
         with self.repository.transaction():
-            link = self.repository.find(invocation.id)
+            link = self._find(invocation.id)
             if link is None:
                 return False
             offer = self._current(invocation, subject, trace_id, active=False)
@@ -74,7 +113,7 @@ class ConversationActionExecution:
                 actor_id=subject.id, actor_kind="human", trace_id=invocation.trace_id
             ):
                 offer = self._current(invocation, subject, invocation.trace_id, active=True)
-                link = self.repository.find(invocation_id)
+                link = self._find(invocation_id)
                 if link is None:
                     self.confirmations.get(
                         invocation.id, subject=subject, trace_id=invocation.trace_id
@@ -98,6 +137,14 @@ class ConversationActionExecution:
                 actor_id=subject.id, actor_kind="human", trace_id=invocation.trace_id
             ):
                 offer = self._current(invocation, subject, invocation.trace_id, active=True)
+                if isinstance(offer.request, EnterpriseActionPreparation):
+                    held = self.repository.find_enterprise(invocation.id)
+                    if held is None:
+                        self.confirmations.get(
+                            invocation.id, subject=subject, trace_id=invocation.trace_id
+                        )
+                        held = self._enqueue_enterprise(invocation, offer, subject)
+                    return self._receipt(invocation, offer, held)
                 link = self.repository.find(invocation.id)
                 if link is None:
                     # Only first admission needs a newly executable projection. An existing
@@ -197,7 +244,10 @@ class ConversationActionExecution:
         ):
             invocation = self.confirmations.repository.get(invocation_id)
             offer = self._current(invocation, subject, trace_id, active=False)
-            return self._receipt(invocation, offer, self.repository.get(invocation_id))
+            link = self._find(invocation_id)
+            if link is None:
+                raise AgentError("action_execution_not_found")
+            return self._receipt(invocation, offer, link)
 
     def require(self, admission: DispatchAdmission, receipt: CommandReceipt) -> None:
         """S3 worker Port: current stored Human cause, never a service impersonating its owner."""
@@ -227,6 +277,7 @@ class ConversationActionExecution:
         trace_id: UUID,
         *,
         active: bool,
+        strict_revision: bool = True,
     ) -> ActionOffer:
         if subject.kind is not SubjectKind.HUMAN or subject.id != invocation.owner_id:
             raise AccessDeniedError()
@@ -249,7 +300,7 @@ class ConversationActionExecution:
             or offer.capability != invocation.capability
             or (conversation.agent_version_id, conversation.agent_hash)
             != (invocation.agent_version_id, invocation.agent_hash)
-            or (active and conversation.revision != offer.conversation_revision)
+            or (active and strict_revision and conversation.revision != offer.conversation_revision)
         ):
             raise AgentError("action_execution_source_conflict")
         reference = invocation.capability
@@ -274,9 +325,13 @@ class ConversationActionExecution:
             offer.request.target.kind,
         ) or candidate.declaration.kind != "Action":
             raise AgentError("action_execution_source_conflict")
-        if isinstance(offer.request, StartActionPreparation):
+        owner: Subject | None = None
+        enterprise = isinstance(offer.request, EnterpriseActionPreparation)
+        if isinstance(offer.request, EnterpriseActionPreparation):
+            pass
+        elif isinstance(offer.request, StartActionPreparation):
             deployment = self.runtime.deployment(offer.request.target.deployment_id)
-            owner: Subject | None = subject
+            owner = subject
             self.projections.queries.human.authorization.require_start(
                 subject, deployment, trace_id
             )
@@ -332,7 +387,11 @@ class ConversationActionExecution:
             ),
             trace_id,
         )
-        if (deployment.business_id, deployment.version_id, deployment.snapshot_hash) != (
+        if not enterprise and (
+            deployment.business_id,
+            deployment.version_id,
+            deployment.snapshot_hash,
+        ) != (
             reference.business_id,
             reference.business_version_id,
             reference.business_hash,
@@ -410,12 +469,85 @@ class ConversationActionExecution:
             fields=offer.request.fields if fields is None else fields,
         )
 
+    def _enqueue_enterprise(
+        self, invocation: ConfirmedActionInvocation, offer: ActionOffer, subject: Subject
+    ) -> EnterpriseActionExecutionLink:
+        queries = self._queries()
+        assert queries.capabilities is not None
+        candidate = self.projections.publications.resolve_available(offer.capability.publication_id)
+        command = queries.action_command(
+            candidate,
+            dict(offer.request.fields),
+            subject,
+            invocation.trace_id,
+            key=f"conversation-action:{invocation.id}",
+            conversation_action=InvocationConversationAction(
+                conversation_id=invocation.conversation_id,
+                offer_id=offer.id,
+                confirmation_id=invocation.id,
+            ),
+        )
+        queued = queries.capabilities.enqueue(command)
+        link = EnterpriseActionExecutionLink(
+            id=uuid4(),
+            invocation_id=invocation.id,
+            offer_id=offer.id,
+            owner_id=invocation.owner_id,
+            capability_invocation_id=queued.id,
+            trace_id=invocation.trace_id,
+            created_at=datetime.now(UTC),
+            integrity_hash="0" * 64,
+        )
+        link = link.model_copy(
+            update={"integrity_hash": snapshot_hash(link.model_dump(mode="json"))}
+        )
+        self.repository.add_enterprise(link)
+        return link
+
+    def _enterprise_receipt(
+        self,
+        invocation: ConfirmedActionInvocation,
+        offer: ActionOffer,
+        link: EnterpriseActionExecutionLink,
+    ) -> ConversationActionReceipt:
+        held = self._queries().capabilities
+        assert held is not None
+        stored = held.ledger.get(link.capability_invocation_id)
+        command, reference = stored.command, stored.command.conversation_action
+        capability = invocation.capability
+        if (
+            (link.invocation_id, link.offer_id, link.owner_id, link.trace_id)
+            != (invocation.id, offer.id, invocation.owner_id, invocation.trace_id)
+            or command.origin != "conversation_action"
+            or reference is None
+            or (reference.conversation_id, reference.offer_id, reference.confirmation_id)
+            != (invocation.conversation_id, offer.id, invocation.id)
+            or command.initiated_by != invocation.owner_id
+            or command.idempotency_key != f"conversation-action:{invocation.id}"
+            or (command.business_id, command.business_version_id)
+            != (capability.business_id, capability.business_version_id)
+        ):
+            raise AgentError("action_execution_source_conflict")
+        return ConversationActionReceipt(
+            invocation_ref=invocation.id,
+            execution_id=invocation.execution_id,
+            trace_id=invocation.trace_id,
+            result_ref=link.id,
+            result=ActionCommandResult(
+                kind="enterprise_action",
+                command_ref=stored.id,
+                state=ENTERPRISE_STATES[stored.state],
+            ),
+        )
+
     def _receipt(
         self,
         invocation: ConfirmedActionInvocation,
         offer: ActionOffer,
-        link: ConversationActionExecutionLink,
+        link: ConversationActionExecutionLink | EnterpriseActionExecutionLink,
     ) -> ConversationActionReceipt:
+        if isinstance(link, EnterpriseActionExecutionLink):
+            return self._enterprise_receipt(invocation, offer, link)
         command = self.runtime.receipt(link.command_id)
         instance = self.runtime.instance(link.instance_id)
         if isinstance(offer.request, StartActionPreparation):
@@ -427,6 +559,8 @@ class ConversationActionExecution:
             ):
                 raise AgentError("action_execution_source_conflict")
         else:
+            if not isinstance(offer.request, TaskActionPreparation):
+                raise AgentError("action_execution_source_conflict")
             kind, target_id = "task", offer.request.target.task_id
             saved = self.projections.queries.actions.commands.command(command.id)
             if (
@@ -471,6 +605,17 @@ class ConversationActionExecution:
             result_ref=link.id,
             result=ActionCommandResult(command_ref=command.id, state=command.state),
         )
+
+
+ENTERPRISE_STATES: dict[str, Any] = {
+    "queued": "pending",
+    "dispatching": "dispatching",
+    "verified": "succeeded",
+    "failed": "failed",
+    "rejected": "failed",
+    "result_unknown": "outcome_unknown",
+    "awaiting_event": "outcome_unknown",
+}
 
 
 def _is_uuid(value: str) -> bool:

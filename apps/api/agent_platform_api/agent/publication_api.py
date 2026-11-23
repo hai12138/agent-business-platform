@@ -22,6 +22,7 @@ from .publication import (
     QueryInput,
     TestPublication,
 )
+from .publication_action_tests import PublicationActionTests
 from .publication_catalogue import BusinessPublicationCatalogue, PublicationCatalogueItem
 from .publication_query_tests import EnterpriseTestReceipt, PublicationQueryTests
 
@@ -44,6 +45,11 @@ def query_tests(services: PublicationServices) -> PublicationQueryTests:
     queries.attach_capabilities(testing.capabilities)
     dsn = getattr(services.publications.repository, "_dsn")  # noqa: B009
     return PublicationQueryTests(services.publications, queries, PostgresInvocationRepository(dsn))
+
+
+def action_tests(services: PublicationServices) -> PublicationActionTests:
+    tests = query_tests(services)
+    return PublicationActionTests(tests.publications, tests.queries, tests.invocations)
 
 
 class PublicationConfirmation(Definition):
@@ -115,6 +121,13 @@ def test_query(
         return query_tests(services).submit(
             candidate_id, dict(body.fields), body.request_id, subject=actor, trace_id=uuid4()
         )
+    if operation == "enterprise_action":
+        if body.request_id is None:
+            raise PublicationError("test_request_id_required")
+        response.status_code = 202
+        return action_tests(services).submit(
+            candidate_id, dict(body.fields), body.request_id, subject=actor, trace_id=uuid4()
+        )
     return services.testing.query(
         candidate_id,
         QueryInput(target_id=body.target_id, after_id=body.after_id, fields=body.fields),
@@ -129,7 +142,10 @@ def test_query(
 def test_request(
     candidate_id: UUID, request_id: UUID, services: Services, actor: Actor
 ) -> EnterpriseTestReceipt:
-    return query_tests(services).read(candidate_id, request_id, subject=actor, trace_id=uuid4())
+    with services.publications.repository.transaction():
+        operation = services.publications.repository.candidate(candidate_id).mapping.operation
+    reader = action_tests(services) if operation == "enterprise_action" else query_tests(services)
+    return reader.read(candidate_id, request_id, subject=actor, trace_id=uuid4())
 
 
 @router.post("/candidates/{candidate_id}/publish", response_model=TestPublication, status_code=201)

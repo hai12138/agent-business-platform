@@ -54,7 +54,15 @@ class CapabilityMapping(Definition):
     business_id: UUID
     business_version_id: UUID
     capability_id: UUID
-    operation: Literal["instances", "instance", "task", "start", "task_action", "enterprise_query"]
+    operation: Literal[
+        "instances",
+        "instance",
+        "task",
+        "start",
+        "task_action",
+        "enterprise_query",
+        "enterprise_action",
+    ]
     node_id: str | None = Field(default=None, min_length=1, max_length=160)
     task_action: TaskActionName | None = None
 
@@ -75,6 +83,19 @@ class PublicationCandidate(Definition):
     digest: str = Field(pattern="^[a-f0-9]{64}$")
     created_by: UUID
     created_at: datetime
+
+
+def validate_action_mapping(
+    mapping: CapabilityMapping,
+    declaration: CapabilityDeclaration | CapabilityDeclarationV4,
+    blueprint: Blueprint,
+) -> None:
+    runtime = blueprint.runtime_definition
+    if declaration.kind != "Action" or not any(
+        a.declaration_id == declaration.id
+        for a in (runtime.capability_actions or () if runtime else ())
+    ):
+        raise PublicationError("enterprise_action_binding_required")
 
 
 def validate_query_mapping(
@@ -198,6 +219,9 @@ class PublicationRepository(Protocol):
     def add_candidate(self, candidate: PublicationCandidate, trace_id: UUID) -> None: ...
     def passing_test(self, candidate_id: UUID, digest: str) -> PublicationTest | None: ...
     def find_test(self, identifier: UUID) -> PublicationTest | None: ...
+    def record_enterprise_action_test(
+        self, test: PublicationTest, invocation_state: str
+    ) -> None: ...
     def query_execution(self, identifier: UUID) -> QueryExecutionEvidence: ...
     def record_query_test(
         self, evidence: QueryExecutionEvidence, test: PublicationTest
@@ -272,7 +296,9 @@ class BusinessPublicationService:
                 raise PublicationError("mapping_kind_mismatch")
             if query:
                 validate_query_mapping(mapping, declaration, version.blueprint)
-            if not query and requirement.workflow_operation != (
+            if mapping.operation == "enterprise_action":
+                validate_action_mapping(mapping, declaration, version.blueprint)
+            elif not query and requirement.workflow_operation != (
                 mapping.task_action or mapping.operation
             ):
                 raise PublicationError("mapping_action_mismatch")
@@ -331,6 +357,11 @@ class BusinessPublicationService:
                 raise PublicationError("authoritative_dependencies_required")
             if candidate.declaration.kind == "Query":
                 validate_query_mapping(candidate.mapping, candidate.declaration, version.blueprint)
+            if (
+                candidate.declaration.kind == "Action"
+                and candidate.mapping.operation == "enterprise_action"
+            ):
+                validate_action_mapping(candidate.mapping, candidate.declaration, version.blueprint)
             evidence = self.repository.passing_test(candidate.id, candidate.digest)
             if evidence is None:
                 raise PublicationError("passing_execution_evidence_required")

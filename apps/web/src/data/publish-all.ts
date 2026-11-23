@@ -68,6 +68,7 @@ export function planCapabilities(version: BusinessVersion): CapabilityPlanRow[] 
       return { ...row, operation: 'instance' };
     }
     if (declaration.kind !== 'Action') return { ...row, blocked: '暂不支持发布此类型的能力。' };
+    if (blueprint.runtime_definition?.capability_actions?.some(item => item.declaration_id === declaration.id)) return { ...row, operation: 'enterprise_action' };
     if (declaration.output_fields.length) return { ...row, blocked: '该操作声明了输出字段，当前操作映射不支持。' };
     const operation = operationOf(declaration);
     if (operation === null) return { ...row, blocked: '缺少明确的工作流操作，无法确定执行映射。' };
@@ -273,13 +274,13 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
     }
   }
 
-  for (const row of [...todo.values()].filter(item => item.operation === 'enterprise_query')) {
+  for (const row of [...todo.values()].filter(item => item.operation === 'enterprise_query' || item.operation === 'enterprise_action')) {
     if (result[row.capabilityId].status !== 'pending') continue;
     const candidate = await prepared(row);
     if (!candidate) continue;
     try { await deps.enterpriseTest(candidate, row); await passed(row, candidate); } catch (reason) { fail(row, reason); }
   }
-  const mainRows = [...todo.values()].filter(row => row.operation !== 'enterprise_query' && (!row.taskAction || !SIDE_ACTIONS.has(row.taskAction)));
+  const mainRows = [...todo.values()].filter(row => row.operation !== 'enterprise_query' && row.operation !== 'enterprise_action' && (!row.taskAction || !SIDE_ACTIONS.has(row.taskAction)));
   const sideRows = [...todo.values()].filter(row => !!row.taskAction && SIDE_ACTIONS.has(row.taskAction));
 
   if (mainRows.length) {

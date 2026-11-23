@@ -209,3 +209,7 @@ Human confirmation, revocation, idempotency, metering and unknown/no-retry rules
 ## Human-approved 2026-11-21 平台策略按 ID 跟随（用户原话“平台策略按 ID 跟随”）
 
 业务字段 `egress_policy` 引用**平台级**出域策略时按策略 ID 跟随：引用中的版本仅作编写证据，不再要求等于当前修订；出域决定始终使用当前修订，收紧（移除目的地或分级、停用、拒绝策略）立即生效，策略缺失仍然失败关闭。业务级与部署级策略的引用保持精确修订。适用位置：会话结果逐字段过滤（`session_egress`）、运行依赖校验（`FrozenEgressCatalog`）与建模目录（`EgressModelingResourceCatalog`，就绪与可执行检查经此解析）。
+
+## Human-approved 2026-11-23 CR-AGENT-EXTERNAL-QUERY-001（A-2 外部写入）
+
+`offer_*` 会话工具新增企业写入形态：参数 `{fields}`（声明的、来自业务字段的输入），仅生成待确认的提议，目标 `enterprise_action`，仅支持 DSH 会话来源（旧的单轮路由路径与智能体运行时动作测试明确拒绝：`action_selection_invalid`、`enterprise_action_runtime_test_unsupported`）。确认后执行在事务内只登记能力调用（`conversation_action`）与执行关联（`platform_agent.enterprise_action_executions`），由 Worker 在事务外调用，调用前重新检查确认的当前权限与会话 active。企业写入不计入每轮 5 次的外部查询上限。界面在确认后每 2 秒轮询回执至多 60 秒，显示 执行中/已完成/执行失败/结果待核实。

@@ -33,11 +33,12 @@ from agent_platform_api.provider_execution.stream_preview import CURRENT_TURN
 
 from .action_confirmation_domain import (
     ActionPreparation,
+    EnterpriseActionPreparation,
     StartActionPreparation,
     TaskActionPreparation,
 )
 from .action_confirmations import ConversationActions
-from .action_projection import StartTarget, TaskTarget
+from .action_projection import EnterpriseActionTarget, StartTarget, TaskTarget
 from .agent_session import (
     ACTION_TOOL_MESSAGE,
     ATTACHMENT_TOOL_NAMES,
@@ -124,6 +125,14 @@ def action_preparation(
     key = f"session-offer-{call.id}"
     fields = arguments.get("fields", {})
     assert isinstance(fields, dict)
+    if tool.enterprise:
+        return EnterpriseActionPreparation(
+            publication_id=call.capability.publication_id,
+            target=EnterpriseActionTarget(),
+            fields=fields,
+            expected_conversation_revision=conversation_revision,
+            idempotency_key=key,
+        )
     if call.target_id is None:
         assert tool.deployment_id is not None
         return StartActionPreparation(

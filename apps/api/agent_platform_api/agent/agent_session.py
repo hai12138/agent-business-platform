@@ -212,6 +212,26 @@ def build_tools(context: LayeredContext) -> tuple[SessionTool, ...]:
     tools: list[SessionTool] = []
     for item in capabilities:
         if item.kind == "Action":
+            enterprise_fields = getattr(item, "enterprise_parameters", None)
+            if enterprise_fields is not None:
+                tools.append(
+                    SessionTool(
+                        name=f"offer_{len(tools) + 1}",
+                        description=f"{item.name}：{item.description}"[:900]
+                        + "（只生成待用户确认的提议，不会直接执行）",
+                        parameters={
+                            "type": "object",
+                            "properties": {"fields": enterprise_fields},
+                            "required": ["fields"],
+                            "additionalProperties": False,
+                        },
+                        capability=item,
+                        targeted=False,
+                        kind="Action",
+                        enterprise=True,
+                    )
+                )
+                continue
             action = _action_tool(item, runtime, len(tools) + 1)
             if action is not None:
                 tools.append(action)

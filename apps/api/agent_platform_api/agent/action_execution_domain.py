@@ -30,8 +30,21 @@ class ConversationActionExecutionLink(Definition):
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
 
 
+class EnterpriseActionExecutionLink(Definition):
+    """An immutable reference to the capability invocation that carries the external write."""
+
+    id: UUID
+    invocation_id: UUID
+    offer_id: UUID
+    owner_id: UUID
+    capability_invocation_id: UUID
+    trace_id: UUID
+    created_at: datetime
+    integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+
 class ActionCommandResult(Definition):
-    kind: Literal["action"] = "action"
+    kind: Literal["action", "enterprise_action"] = "action"
     command_ref: UUID
     state: Literal["pending", "dispatching", "succeeded", "failed", "outcome_unknown"]
 
@@ -63,4 +76,6 @@ class ActionExecutionRepository(Protocol):
     def get(self, invocation_id: UUID) -> ConversationActionExecutionLink: ...
     def find(self, invocation_id: UUID) -> ConversationActionExecutionLink | None: ...
     def add(self, link: ConversationActionExecutionLink) -> None: ...
+    def find_enterprise(self, invocation_id: UUID) -> EnterpriseActionExecutionLink | None: ...
+    def add_enterprise(self, link: EnterpriseActionExecutionLink) -> None: ...
     def events(self, invocation_id: UUID) -> tuple[ActionExecutionEvent, ...]: ...

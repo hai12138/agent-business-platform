@@ -249,6 +249,25 @@ def require_executable(
             raise DeploymentNotReady("external query requires its exact confirmed binding")
         if query.contract.environment != "TEST":
             raise DeploymentNotReady("capability execution is TEST only")
+    for write in config.capability_actions or ():
+        action_declaration = next(
+            (c for c in blueprint.capabilities if c.id == write.declaration_id), None
+        )
+        exact = (str(write.capability.capability_id), str(write.capability.version))
+        bound = {
+            r.id
+            for r in blueprint.requirements
+            if r.kind == ResourceKind.CAPABILITY and r.confirmed
+            for b in blueprint.bindings
+            if b.requirement_id == r.id
+            and (str(b.reference.resource_id), b.reference.version) == exact
+        }
+        if action_declaration is None or not bound & set(
+            action_declaration.capability_requirement_ids
+        ):
+            raise DeploymentNotReady("external action requires its exact confirmed binding")
+        if write.contract.environment != "TEST":
+            raise DeploymentNotReady("capability execution is TEST only")
     require_executable_tasks(blueprint, graph)
     return graph
 

@@ -24,11 +24,16 @@ from .action_confirmation_domain import (
     ActionOffer,
     ActionPreparation,
     ConfirmedActionInvocation,
+    EnterpriseActionPreparation,
     ExecutedActionAuthority,
     StartActionPreparation,
     TaskActionPreparation,
 )
-from .action_projection import BusinessActionProjection, TaskTarget
+from .action_projection import (
+    BusinessActionProjection,
+    EnterpriseActionInteraction,
+    TaskTarget,
+)
 from .attachment_bridge import AgentAttachments
 from .conversation_domain import Conversation
 from .domain import AssembledCapability
@@ -386,6 +391,8 @@ class ConversationActions:
             ):
                 raise AgentError("action_selection_invalid")
             reference = call.capability
+        elif isinstance(request, EnterpriseActionPreparation):
+            raise AgentError("action_selection_invalid")
         else:
             response = self.routing.get(
                 conversation_id, turn_id, subject=subject, trace_id=trace_id
@@ -426,7 +433,10 @@ class ConversationActions:
             reference.capability_version,
         ):
             raise AgentError("action_offer_source_conflict")
-        if isinstance(request, StartActionPreparation):
+        if isinstance(request, EnterpriseActionPreparation):
+            if not isinstance(interaction, EnterpriseActionInteraction):
+                raise AgentError("action_offer_source_conflict")
+        elif isinstance(request, StartActionPreparation):
             if not isinstance(interaction, StartInteraction):
                 raise AgentError("action_offer_source_conflict")
         else:
@@ -452,7 +462,11 @@ class ConversationActions:
             reference.business_id, reference.business_version_id
         )
         values = request.fields
-        required_ids: frozenset[str] | None = start_required_ids(version.blueprint)
+        required_ids: frozenset[str] | None = (
+            frozenset(str(f.id) for f in interaction.fields if f.required)
+            if isinstance(interaction, EnterpriseActionInteraction)
+            else start_required_ids(version.blueprint)
+        )
         if isinstance(request, TaskActionPreparation) and isinstance(interaction, TaskInteraction):
             instance = self.projections.queries.human.runtime.instance(interaction.task.instance_id)
             values = {**instance.fields, **request.fields}

@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
@@ -173,6 +173,64 @@ class CapabilityRuntime:
                 self._admit(proof.command)
                 resolved = self.ledger.verify(
                     current.id, proof.id, expected_revision=expected_revision
+                )
+            except (CapabilityError, AccessDeniedError) as denied:
+                error = denied
+        if error is not None:
+            raise error
+        assert resolved is not None
+        return resolved
+
+    def verify_once(self, invocation_id: UUID, *, trace_id: UUID) -> Invocation:
+        """Platform automatic single read-back of an unknown write; never retries or compensates.
+
+        Unlike `reconcile` no human operator grant is required, but the original command and
+        the verification command are both admitted again (service identity grants, egress and
+        published contract). The attempt id is deterministic, so one invocation is verified at
+        most once even across restarts.
+        """
+        self.ledger.repository.require_dispatch_boundary()
+        error: CapabilityError | AccessDeniedError | None = None
+        proof: Invocation | None = None
+        with self.ledger.repository.transaction():
+            current = self.ledger.get(invocation_id)
+            if current.state != "result_unknown":
+                return current
+            try:
+                self._admit(current.command)
+                predicate = current.command.contract.verification
+                if predicate is None or predicate.query is None:
+                    raise CapabilityConflict("verification_query_unavailable")
+                declared = self.registry.resolve(
+                    predicate.query.capability_id, predicate.query.version
+                )
+                if declared.contract is None:
+                    raise CapabilityConflict("verification_query_unavailable")
+                command = VerificationPlan().command(
+                    current,
+                    declared.contract,
+                    attempt_id=uuid5(invocation_id, "auto-verify"),
+                )
+                command = command.model_copy(update={"trace_id": trace_id})
+                previous = self.ledger.repository.find(
+                    command.deployment_id, command.idempotency_key
+                )
+                proof = previous if previous is not None else self.enqueue(command)
+            except (CapabilityError, AccessDeniedError) as denied:
+                error = denied
+        if error is not None:
+            raise error
+        assert proof is not None
+        if proof.state == "queued":
+            self.dispatch(proof.id)
+        resolved: Invocation | None = None
+        with self.ledger.repository.transaction():
+            current = self.ledger.get(invocation_id)
+            try:
+                self._admit(current.command)
+                self._admit(proof.command)
+                resolved = self.ledger.verify(
+                    current.id, proof.id, expected_revision=current.revision
                 )
             except (CapabilityError, AccessDeniedError) as denied:
                 error = denied

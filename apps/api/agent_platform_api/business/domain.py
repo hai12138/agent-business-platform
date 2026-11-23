@@ -572,6 +572,34 @@ class CapabilityQueryBinding(Definition):
         return self
 
 
+class CapabilityActionBinding(Definition):
+    """Agent-offered external write: an Action declaration bound to one exact Action capability."""
+
+    declaration_id: UUID
+    capability: CapabilityReference
+    contract: CapabilityContract
+    service_identity_id: UUID
+    input_mapping: MappingDefinition | None = None
+
+    @model_validator(mode="after")
+    def verified_synchronous_write(self) -> Self:
+        contract = self.contract
+        if (
+            contract.kind != "Action"
+            or contract.side_effect != "external_write"
+            or contract.intent != "sync"
+            or contract.environment != "TEST"
+            or contract.idempotency == "none"
+            or contract.verification is None
+            or contract.verification.query is None
+        ):
+            raise ValueError(
+                "external action requires a TEST synchronous idempotent Action with a "
+                "verification Query"
+            )
+        return self
+
+
 class RuntimeDefinition(Definition):
     human_tasks: tuple[HumanTaskDefinition, ...] = Field(default=(), max_length=300)
     status_mappings: tuple[RuntimeStatusMapping, ...] = Field(default=(), max_length=300)
@@ -579,6 +607,9 @@ class RuntimeDefinition(Definition):
         default=None, max_length=300, exclude_if=lambda value: value is None
     )
     capability_queries: tuple[CapabilityQueryBinding, ...] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
+    capability_actions: tuple[CapabilityActionBinding, ...] | None = Field(
         default=None, max_length=100, exclude_if=lambda value: value is None
     )
 
@@ -631,6 +662,7 @@ class Blueprint(Definition):
             and (
                 "capability_nodes" in self.runtime_definition.model_fields_set
                 or "capability_queries" in self.runtime_definition.model_fields_set
+                or "capability_actions" in self.runtime_definition.model_fields_set
             )
         ):
             raise ValueError("capability runtime declaration requires schema version 3")
@@ -703,6 +735,7 @@ class Blueprint(Definition):
                             "capability result must reference an explicit Business field"
                         )
             self._check_capability_queries()
+            self._check_capability_actions()
             configured = [task.node_id for task in self.runtime_definition.human_tasks]
             human_nodes = (
                 {n.id for n in self.workflow.nodes if n.kind == "human_task"}
@@ -767,6 +800,51 @@ class Blueprint(Definition):
                 raise ValueError("unknown enterprise capability requirement")
         return self
 
+    def _check_external_binding(
+        self,
+        declaration: "CapabilityDeclaration | CapabilityDeclarationV4",
+        binding: "CapabilityQueryBinding | CapabilityActionBinding",
+        needs: set[UUID],
+        bindings: dict[UUID, ResourceReference],
+        label: str,
+    ) -> None:
+        exact = ResourceReference(
+            resource_id=binding.capability.capability_id, version=str(binding.capability.version)
+        )
+        if not any(
+            requirement in needs and bindings.get(requirement, exact) == exact
+            for requirement in declaration.capability_requirement_ids
+        ):
+            raise ValueError(f"{label} requires its exact capability requirement")
+        inputs = {str(i) for i in declaration.input_fields}
+        for mapping in binding.input_mapping.fields if binding.input_mapping else ():
+            source = mapping.source
+            if source[0] == "fields" and len(source) == 2 and source[1] in inputs:
+                continue
+            if source[0] == "caller" and len(source) == 2 and source[1] in CALLER_SOURCES:
+                continue
+            raise ValueError(f"{label} input must be a declared input or caller identity")
+
+    def _check_capability_actions(self) -> None:
+        actions = (
+            self.runtime_definition.capability_actions or () if self.runtime_definition else ()
+        )
+        if not actions:
+            return
+        declarations = {c.id: c for c in self.capabilities}
+        bindings = {b.requirement_id: b.reference for b in self.bindings}
+        needs = {r.id for r in self.requirements if r.kind == ResourceKind.CAPABILITY}
+        if len({a.declaration_id for a in actions}) != len(actions):
+            raise ValueError("external action declared more than once")
+        queries = {q.declaration_id for q in self.runtime_definition.capability_queries or ()}  # type: ignore[union-attr]
+        for action in actions:
+            if action.declaration_id in queries:
+                raise ValueError("a declaration cannot bind both an external query and action")
+            declaration = declarations.get(action.declaration_id)
+            if declaration is None or declaration.kind != "Action":
+                raise ValueError("external action requires an Action capability declaration")
+            self._check_external_binding(declaration, action, needs, bindings, "external action")
+
     def _check_capability_queries(self) -> None:
         queries = (
             self.runtime_definition.capability_queries or () if self.runtime_definition else ()
@@ -783,22 +861,7 @@ class Blueprint(Definition):
             declaration = declarations.get(query.declaration_id)
             if declaration is None or declaration.kind != "Query":
                 raise ValueError("external query requires a Query capability declaration")
-            exact = ResourceReference(
-                resource_id=query.capability.capability_id, version=str(query.capability.version)
-            )
-            if not any(
-                requirement in needs and bindings.get(requirement, exact) == exact
-                for requirement in declaration.capability_requirement_ids
-            ):
-                raise ValueError("external query requires its exact capability requirement")
-            inputs = {str(i) for i in declaration.input_fields}
-            for mapping in query.input_mapping.fields if query.input_mapping else ():
-                source = mapping.source
-                if source[0] == "fields" and len(source) == 2 and source[1] in inputs:
-                    continue
-                if source[0] == "caller" and len(source) == 2 and source[1] in CALLER_SOURCES:
-                    continue
-                raise ValueError("external query input must be a declared input or caller identity")
+            self._check_external_binding(declaration, query, needs, bindings, "external query")
             outputs = {str(i) for i in declaration.output_fields}
             mappings = (
                 query.result_mapping.fields

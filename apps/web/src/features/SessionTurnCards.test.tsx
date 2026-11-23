@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ConversationRuntimeClient, type SessionTurnView } from '../data/conversation-runtime';
-import { SessionTurnCards } from './SessionTurnCards';
+import { HttpResponseError } from '../data/contracts';
+import { executionLabels, followReceipt, RECEIPT_POLL_LIMIT_MS, RECEIPT_POLL_MS, SessionTurnCards } from './SessionTurnCards';
 
 const conversation = 'a1100000-0000-4000-8000-000000000001';
 const turn = 'a1100000-0000-4000-8000-000000000002';
@@ -66,4 +67,36 @@ it('decodes the session read model, the stored offer and cancels with the turn r
   expect(request).toHaveBeenLastCalledWith('/conversations/' + conversation + '/turns/' + turn + '/cancel', 'POST', { expected_revision: 2 });
   request.mockResolvedValueOnce({ is_session: false, items: [] });
   expect((await runtime.sessionView(conversation, turn)).isSession).toBe(false);
+});
+
+describe('offer execution receipt polling', () => {
+  const receipt = (state: string) => ({ invocationId: 'i', state }) as never;
+  const run = async (answers: (() => unknown)[], active = () => true) => {
+    const states: string[] = [], waits: number[] = [];
+    const runtime = { receipt: vi.fn(async () => { const next = answers.shift(); if (!next) throw new HttpResponseError(404, 'not_found', 'x'); return next() as never; }) };
+    await followReceipt(runtime, 'i', state => states.push(state), active, async ms => { waits.push(ms); });
+    return { states, waits, runtime };
+  };
+  it('treats 404 and 409 as pending, polls every 2 s and stops at a final state', async () => {
+    const { states, waits, runtime } = await run([() => { throw new HttpResponseError(404, 'not_found', 'x'); }, () => { throw new HttpResponseError(409, 'conflict', 'x'); }, () => receipt('dispatching'), () => receipt('succeeded')]);
+    expect(states).toEqual(['pending', 'succeeded']);
+    expect(waits).toEqual([2000, 2000, 2000, 2000]);
+    expect(runtime.receipt).toHaveBeenCalledTimes(4);
+  });
+  it.each([['failed'], ['outcome_unknown']])('publishes %s as a final state', async state => {
+    expect((await run([() => receipt(state)])).states).toEqual(['pending', state]);
+  });
+  it('gives up after 60 seconds without a result', async () => {
+    const { states, runtime } = await run([]);
+    expect(states).toEqual(['pending', 'timeout']);
+    expect(runtime.receipt).toHaveBeenCalledTimes(RECEIPT_POLL_LIMIT_MS / RECEIPT_POLL_MS);
+  });
+  it('stops on an unreadable error and when the card is gone', async () => {
+    expect((await run([() => { throw new HttpResponseError(500, 'network', 'x'); }])).states).toEqual(['pending', 'unreadable']);
+    const gone = await run([() => receipt('succeeded')], () => false);
+    expect(gone.states).toEqual(['pending']);
+  });
+  it('labels every state in Chinese', () => {
+    expect(Object.values(executionLabels)).toEqual(['执行中', '已完成', '执行失败', '结果待核实', '执行中，暂未得到结果，请稍后刷新查看', '执行状态暂时无法读取，请稍后刷新查看']);
+  });
 });

@@ -127,3 +127,41 @@ Blueprint 新增可选字段（业务建模契约）、发布映射新增操作�
 
 - 候选测试 Worker 补充（2026-11-21）：记录步骤的三种提前退出（`test_authority_lost`、`business_changed`、`version_not_frozen`）现在写入终态 `failed` 的 `PublicationTest`（id 与 execution_ref 均为调用 ID，证据为空结果；`PublicationTest.failure_code` 为可选字段，仅存于载荷，无需数据库迁移），不会被反复选取；回执的 `error_code` 取自该字段。数据库守卫要求失败测试也有匹配的执行证据行，已满足。
 
+
+### A-2 实施设计（2026-11-23 定稿，用户指示“开始吧”）
+
+在 A5 已批准方向内的实施决定：
+
+1. **Blueprint**：`runtime_definition.capability_actions`（可选，schema ≥ 3，≤ 100 项）。每项
+   `CapabilityActionBinding`：`declaration_id`、精确 `capability` 与 `contract`、`service_identity_id`、
+   `input_mapping`（来源同外部查询：声明的输入字段或调用者身份）。约束：声明 `kind=Action`；合约
+   `kind=Action`、`side_effect=external_write`、`intent=sync`、`environment=TEST`、`idempotency≠none`、
+   `verification.query` 必须存在；绑定的能力必须是该声明的精确能力需求。第一版**不映射写入结果**
+   （声明的输出字段被忽略），用户只看到执行状态。
+2. **发布映射** `operation="enterprise_action"`。候选测试与外部查询相同：HTTP 只排队（202 回执、轮询），
+   Worker 在事务外执行。**测试会对 TEST 环境的外部系统真实写入一次**（与企业能力测试相同）。
+   `result_unknown` 时自动核对一次；核对为成功才记为通过，否则记失败（`enterprise_action_result_unknown`
+   / `enterprise_action_rejected`）。测试证据存于新表（迁移 0101），不复用查询证据或流程命令证据。
+3. **对话**：`offer_*` 工具参数为 `{fields}`（声明的、来自业务字段的输入）；只生成待确认操作，
+   沿用现有提议/确认/网关转发链路；提议目标新增 `enterprise_action`，仅支持 DSH 会话来源。
+   确认后的执行在事务内只登记能力调用（来源 `conversation_action`：会话、提议、确认 ID；
+   幂等键 `conversation-action:<确认ID>`）与执行关联（新表，迁移 0101），由 Worker 在事务外调用。
+4. **结果**：回执沿用 `platform-agent-invocation/1`，`result.kind="enterprise_action"`，状态映射为现有五种：
+   queued→pending、dispatching→dispatching、verified→succeeded、failed/rejected→failed、
+   result_unknown/awaiting_event→outcome_unknown（界面“结果待核实”）。
+5. **自动核对一次**：Worker 对 `result_unknown` 用合约核实查询核对一次（尝试 ID 由调用 ID 确定，
+   不会重复）。这是平台动作，不要求用户持有 `capability_invocation/reconcile`；仍要求两条命令当前都能
+   准入（服务身份对核实查询的 `enterprise_capability/query` 授权、出口、发布合约一致）。
+   仍不确定就保持待核实，不重试、不补偿；人工核对沿用现有能力操作。
+6. **权限**：使用者对该已发布业务能力有 `action` 权限；服务身份对企业能力有 `action` 权限（`require_execution`）。
+7. 旧的单轮路由路径和智能体运行时动作测试不支持 `enterprise_action`（明确拒绝，不静默通过）。
+8. **实测授权（用户 2026-11-23 决定“同意，补授权并实测”）**：在测试业务“虚构设备借用审批”上加 Action 声明并绑定
+   “本地幂等设备登记”（核实查询“本地写入结果核对”），产生的新业务版本需要：服务身份对写入能力的
+   `enterprise_capability/action` 授权、对核实查询的 `enterprise_capability/query` 授权、按新版本重建外部查询授权、
+   为新部署建同内容的部署级出口策略；发布前测试与对话实测各向本地测试表真实写入一次。经正常策略写入接口执行。
+
+### A-2 实施记录（2026-11-23，未提交，待评审）
+
+- 后端：`CapabilityActionBinding`/`capability_actions`；`conversation_action` 来源；`CapabilityRuntime.verify_once`；`enterprise_action` 发布映射与排队测试（`publication_action_tests.py`）；会话 `offer_*` 企业形态；确认后执行与 `EnterpriseActionWorker`（`enterprise_actions.py`）；迁移 0101（含 `execution_evidence.enterprise_action_id`）。
+- 设计偏差/需评审：(1) Worker 调度的 `context_guard` 检查确认的当前权限与会话 active，但不要求会话修订号仍等于提议时的修订号（用户确认后继续对话不应使已确认的写入被拒绝）；确认当下的 `execute` 仍按严格修订检查。(2) `Action` 声明的授权要求必须带 `workflow_operation`（冻结模型），外部写入声明编辑器使用中性值 `start`；发布映射对 `enterprise_action` 不比较该值。(3) 平台常驻 Worker 的接线在 `.local/…/serve_agent.py`（本次不得修改），需另行加入 `PublicationActionTestWorker` 与 `EnterpriseActionWorker`；`main.py` 仅附加能力运行时。
+

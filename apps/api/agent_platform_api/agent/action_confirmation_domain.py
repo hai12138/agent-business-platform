@@ -11,7 +11,7 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.runtime.domain import FieldValue
 
-from .action_projection import StartTarget, TaskTarget
+from .action_projection import EnterpriseActionTarget, StartTarget, TaskTarget
 from .domain import AssembledCapability
 from .invocation_domain import SessionToolCall
 
@@ -35,7 +35,17 @@ class TaskActionPreparation(Definition):
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
 
 
-type ActionPreparation = StartActionPreparation | TaskActionPreparation
+class EnterpriseActionPreparation(Definition):
+    publication_id: UUID
+    target: EnterpriseActionTarget
+    fields: dict[str, FieldValue] = Field(default_factory=dict, max_length=200)
+    expected_conversation_revision: int = Field(ge=1)
+    idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9.:-]+$")
+
+
+type ActionPreparation = (
+    StartActionPreparation | TaskActionPreparation | EnterpriseActionPreparation
+)
 
 
 class ActionOffer(Definition):

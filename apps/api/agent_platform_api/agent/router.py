@@ -14,7 +14,12 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 from agent_platform_api.request_scope import request_read_memo
 from agent_platform_api.runtime.domain import RuntimeConflict, RuntimeNotFound
 
-from .action_projection import BusinessActionProjection, StartTarget, TaskTarget
+from .action_projection import (
+    BusinessActionProjection,
+    EnterpriseActionInteraction,
+    StartTarget,
+    TaskTarget,
+)
 from .capability_queries import BusinessCapabilityQueries, QueryInput
 from .context import CapabilityContext, ContextBuilder, LayeredContext, RuntimeContext
 from .conversation import ConversationService
@@ -299,6 +304,13 @@ class AgentRouter:
                     self.queries.authorize_enterprise(candidate, subject, trace_id)
                     enterprise = self.queries.enterprise_parameters(candidate)
                     projections = ()
+                elif (
+                    mapping.operation == "enterprise_action"
+                    and candidate.declaration.kind == "Action"
+                ):
+                    self.queries.authorize_enterprise(candidate, subject, trace_id)
+                    enterprise = self.queries.enterprise_parameters(candidate)
+                    projections = ()
                 elif mapping.operation == "instances" and candidate.declaration.kind == "Query":
                     projection = self.queries.query(
                         reference.publication_id,
@@ -470,6 +482,8 @@ class AgentRouter:
                 )
             except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
                 continue
+            if isinstance(projected.interaction, EnterpriseActionInteraction):
+                continue
             contexts.append(
                 RuntimeContext(publication_id=publication_id, projection=projected.interaction)
             )
@@ -535,6 +549,8 @@ class AgentRouter:
                     trace_id=trace_id,
                 )
             except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                continue
+            if isinstance(projected.interaction, EnterpriseActionInteraction):
                 continue
             contexts.append(
                 RuntimeContext(publication_id=publication_id, projection=projected.interaction)

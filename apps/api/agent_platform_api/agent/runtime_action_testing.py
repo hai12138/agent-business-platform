@@ -13,6 +13,7 @@ from .action_confirmation_domain import (
     ActionOffer,
     ActionPreparation,
     ConfirmedActionInvocation,
+    EnterpriseActionPreparation,
 )
 from .action_confirmations import ConversationActions
 from .errors import AgentError
@@ -42,6 +43,8 @@ class AgentRuntimeActionTesting:
         subject: Subject,
         trace_id: UUID,
     ) -> ActionOffer:
+        if isinstance(request, EnterpriseActionPreparation):
+            raise AgentError("enterprise_action_runtime_test_unsupported")
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
             self.repository.transaction(),

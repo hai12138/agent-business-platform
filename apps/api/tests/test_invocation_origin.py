@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from agent_platform_api.capability.contracts import CapabilityReference
 from agent_platform_api.capability.invocation import (
     InvocationCommand,
+    InvocationConversationAction,
     InvocationPublicationTest,
     InvocationSession,
 )
@@ -33,6 +34,12 @@ def base(**changes: Any) -> dict[str, Any]:
     }
     value.update(changes)
     return value
+
+
+def action_ref() -> InvocationConversationAction:
+    return InvocationConversationAction(
+        conversation_id=uuid4(), offer_id=uuid4(), confirmation_id=uuid4()
+    )
 
 
 def ref() -> InvocationPublicationTest:
@@ -76,6 +83,18 @@ def test_agent_session_and_publication_test_origins_are_distinct_and_exclusive()
         {"origin": "publication_test", "instance_id": uuid4(), "node_id": "n1"},
         {"origin": "publication_test", "session": "x", "publication_test": "y"},
         {"origin": "publication_test"},
+        {"origin": "conversation_action"},
+        {
+            "origin": "conversation_action",
+            "conversation_action": "z",
+            "instance_id": uuid4(),
+            "node_id": "n1",
+        },
+        {"origin": "conversation_action", "conversation_action": "z", "session": "x"},
+        {"origin": "conversation_action", "conversation_action": "z", "publication_test": "y"},
+        {"origin": "publication_test", "publication_test": "y", "conversation_action": "z"},
+        {"origin": "agent_session", "session": "x", "conversation_action": "z"},
+        {"conversation_action": "z", "instance_id": uuid4(), "node_id": "n1"},
         {"origin": "agent_session", "session": "x", "publication_test": "y"},
         {"instance_id": uuid4(), "node_id": "n1", "publication_test": "y"},
     ],
@@ -86,5 +105,19 @@ def test_mismatched_origin_and_identity_is_rejected(changes: dict[str, Any]) -> 
         data["session"] = session()
     if data.get("publication_test") == "y":
         data["publication_test"] = ref()
+    if data.get("conversation_action") == "z":
+        data["conversation_action"] = action_ref()
     with pytest.raises(ValidationError, match="origin does not match"):
         InvocationCommand(**data)
+
+
+def test_conversation_action_origin_is_distinct_and_leaves_old_payloads_untouched() -> None:
+    reference = action_ref()
+    command = InvocationCommand(**base(origin="conversation_action", conversation_action=reference))
+    dumped = command.model_dump(mode="json")
+    assert dumped["origin"] == "conversation_action"
+    assert dumped["conversation_action"]["confirmation_id"] == str(reference.confirmation_id)
+    assert "instance_id" not in dumped and "session" not in dumped
+    assert InvocationCommand.model_validate(command.model_dump()) == command
+    workflow = InvocationCommand(**base(instance_id=uuid4(), node_id="n1")).model_dump(mode="json")
+    assert "conversation_action" not in workflow and "origin" not in workflow

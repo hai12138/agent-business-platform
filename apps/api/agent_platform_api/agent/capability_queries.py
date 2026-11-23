@@ -13,10 +13,17 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.business.domain import CapabilityQueryBinding, DataField, SourceAuthority
+from agent_platform_api.business.domain import (
+    Blueprint,
+    CapabilityActionBinding,
+    CapabilityQueryBinding,
+    DataField,
+    SourceAuthority,
+)
 from agent_platform_api.capability.errors import CapabilityError
 from agent_platform_api.capability.invocation import (
     InvocationCommand,
+    InvocationConversationAction,
     InvocationPublicationTest,
     InvocationSession,
 )
@@ -36,6 +43,7 @@ from .publication import (
     EnterpriseRow,
     PublicationCandidate,
     QueryResult,
+    validate_action_mapping,
     validate_query_mapping,
 )
 from .publication import QueryInput as QueryInput
@@ -119,6 +127,53 @@ class BusinessCapabilityQueries:
                 InvocationPublicationTest(candidate_id=candidate_id, request_id=request_id),
             )
 
+    def mapped_input(
+        self,
+        candidate: PublicationCandidate,
+        binding: CapabilityQueryBinding | CapabilityActionBinding,
+        blueprint: Blueprint,
+        fields: dict[str, Any],
+        subject: Subject,
+        code: str,
+    ) -> tuple[dict[str, JsonValue], tuple[Any, ...]]:
+        """Validated model/user fields plus platform caller identity, mapped to the contract."""
+        declared = {str(i) for i in candidate.declaration.input_fields}
+        if not set(fields) <= declared:
+            raise PublicationError(code)
+        inputs = tuple(f for f in blueprint.fields if str(f.id) in declared)
+        try:
+            validate_fields(
+                tuple(
+                    f.model_copy(update={"source": SourceAuthority(kind="PlatformOwned")})
+                    for f in inputs
+                ),
+                fields,
+                required_ids=frozenset(str(f.id) for f in inputs if f.required),
+            )
+        except RuntimeValidationError as error:
+            raise PublicationError(code) from error
+        units = sorted(
+            str(m.unit_id)
+            for m in self.authority.directory.principal(subject).memberships
+            if m.enabled and m.active
+        )
+        root: dict[str, JsonValue] = {
+            "fields": dict(fields),
+            "caller": {"user_id": str(subject.id), "organization_unit_ids": list(units)},
+        }
+        try:
+            value = (
+                MappingService().apply(binding.input_mapping, root) if binding.input_mapping else {}
+            )
+        except CapabilityError as error:
+            raise PublicationError(code) from error
+        classifications = tuple(
+            dict.fromkeys(
+                (binding.contract.classification, *(f.classification for f in inputs if f.id))
+            )
+        )
+        return value, classifications
+
     def _begin_enterprise(
         self,
         candidate: PublicationCandidate,
@@ -148,40 +203,13 @@ class BusinessCapabilityQueries:
             if q.declaration_id == candidate.declaration.id
         )
         self._authorize(candidate, subject, trace_id, owner=None)
-        declared = {str(i) for i in candidate.declaration.input_fields}
-        if not set(request.fields) <= declared:
-            raise PublicationError("enterprise_query_input_invalid")
-        inputs = tuple(f for f in version.blueprint.fields if str(f.id) in declared)
-        try:
-            validate_fields(
-                tuple(
-                    f.model_copy(update={"source": SourceAuthority(kind="PlatformOwned")})
-                    for f in inputs
-                ),
-                request.fields,
-                required_ids=frozenset(str(f.id) for f in inputs if f.required),
-            )
-        except RuntimeValidationError as error:
-            raise PublicationError("enterprise_query_input_invalid") from error
-        units = sorted(
-            str(m.unit_id)
-            for m in self.authority.directory.principal(subject).memberships
-            if m.enabled and m.active
-        )
-        root: dict[str, JsonValue] = {
-            "fields": dict(request.fields),
-            "caller": {"user_id": str(subject.id), "organization_unit_ids": list(units)},
-        }
-        try:
-            value = (
-                MappingService().apply(binding.input_mapping, root) if binding.input_mapping else {}
-            )
-        except CapabilityError as error:
-            raise PublicationError("enterprise_query_input_invalid") from error
-        classifications = tuple(
-            dict.fromkeys(
-                (binding.contract.classification, *(f.classification for f in inputs if f.id))
-            )
+        value, classifications = self.mapped_input(
+            candidate,
+            binding,
+            version.blueprint,
+            request.fields,
+            subject,
+            "enterprise_query_input_invalid",
         )
         key = (
             "agent-query:"
@@ -214,6 +242,104 @@ class BusinessCapabilityQueries:
             invocation.id, mapping.business_id, binding, tuple(version.blueprint.fields)
         )
 
+    def action_binding(
+        self, candidate: PublicationCandidate, blueprint: Blueprint
+    ) -> CapabilityActionBinding:
+        runtime = blueprint.runtime_definition
+        binding = next(
+            (
+                a
+                for a in (runtime.capability_actions or () if runtime else ())
+                if a.declaration_id == candidate.declaration.id
+            ),
+            None,
+        )
+        if binding is None:
+            raise PublicationError("enterprise_action_binding_required")
+        return binding
+
+    def action_command(
+        self,
+        candidate: PublicationCandidate,
+        fields: dict[str, Any],
+        subject: Subject,
+        trace_id: UUID,
+        *,
+        key: str,
+        test: InvocationPublicationTest | None = None,
+        conversation_action: InvocationConversationAction | None = None,
+    ) -> InvocationCommand:
+        """The ledger command for one enterprise Action write; the caller enqueues it."""
+        mapping = candidate.mapping
+        if candidate.declaration.kind != "Action" or mapping.operation != "enterprise_action":
+            raise PublicationError("enterprise_action_binding_required")
+        version = self.publications.modeling.version(
+            mapping.business_id, mapping.business_version_id
+        )
+        binding = self.action_binding(candidate, version.blueprint)
+        value, classifications = self.mapped_input(
+            candidate,
+            binding,
+            version.blueprint,
+            fields,
+            subject,
+            "enterprise_action_input_invalid",
+        )
+        return InvocationCommand(
+            capability=binding.capability,
+            contract=binding.contract,
+            business_id=mapping.business_id,
+            business_version_id=mapping.business_version_id,
+            deployment_id=self._deployment(mapping.business_id, mapping.business_version_id),
+            origin="publication_test" if test else "conversation_action",
+            publication_test=test,
+            conversation_action=conversation_action,
+            service_identity_id=binding.service_identity_id,
+            initiated_by=subject.id,
+            trace_id=trace_id,
+            idempotency_key=key,
+            input=value,
+            classifications=classifications,
+        )
+
+    def begin_action_test(
+        self,
+        candidate_id: UUID,
+        fields: dict[str, Any],
+        *,
+        subject: Subject,
+        trace_id: UUID,
+        request_id: UUID,
+    ) -> UUID:
+        """Phase 1 of a candidate test that really writes once to the external TEST system."""
+        service = self.publications
+        if self.capabilities is None:
+            raise PublicationError("enterprise_action_binding_required")
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            service.repository.transaction(),
+        ):
+            candidate = service.repository.candidate(candidate_id)
+            mapping = candidate.mapping
+            service.authority.require_platform(
+                subject, "business_publication", "test", mapping.business_version_id, trace_id
+            )
+            version = service.modeling.version(mapping.business_id, mapping.business_version_id)
+            service.require_frozen(version)
+            if version.integrity_hash != candidate.business_hash:
+                raise PublicationError("authoritative_dependencies_required")
+            validate_action_mapping(mapping, candidate.declaration, version.blueprint)
+            self._authorize(candidate, subject, trace_id, owner=None)
+            command = self.action_command(
+                candidate,
+                fields,
+                subject,
+                trace_id,
+                key=f"action-test:{request_id}",
+                test=InvocationPublicationTest(candidate_id=candidate_id, request_id=request_id),
+            )
+            return self.capabilities.enqueue(command).id
+
     def pending_for_candidate(
         self, invocation_id: UUID, candidate: PublicationCandidate
     ) -> PendingEnterpriseQuery:
@@ -243,10 +369,13 @@ class BusinessCapabilityQueries:
             mapping.business_id, mapping.business_version_id
         )
         runtime = version.blueprint.runtime_definition
-        binding = next(
-            q
-            for q in (runtime.capability_queries or () if runtime else ())
-            if q.declaration_id == candidate.declaration.id
+        binding: CapabilityQueryBinding | CapabilityActionBinding = next(
+            b
+            for b in (
+                *((runtime.capability_queries or ()) if runtime else ()),
+                *((runtime.capability_actions or ()) if runtime else ()),
+            )
+            if b.declaration_id == candidate.declaration.id
         )
         mapped = {
             m.source[1]

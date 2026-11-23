@@ -258,3 +258,8 @@ their existing summary behavior.
 ## Human-approved 2026-11-21 CR-AGENT-EXTERNAL-QUERY-001（候选测试来源数据）
 
 `InvocationCommand.origin="publication_test"` 必须携带 `publication_test {candidate_id, request_id}`，其他来源禁止携带；幂等键为 `query-test:<request_id>`。`workflow` 与 `agent_session` 命令的载荷不变。
+
+## Human-approved 2026-11-23 CR-AGENT-EXTERNAL-QUERY-001（A-2 外部写入）
+
+`InvocationCommand.origin` 新增 `conversation_action`，须携带 `conversation_action {conversation_id, offer_id, confirmation_id}`（其他来源禁止携带，且无实例/节点/会话/候选测试）；既有载荷与指纹不变。幂等键 `conversation-action:<确认ID>`。
+运行时新增平台自动单次核对 `verify_once`：仅对 `result_unknown`，使用合约核实查询、确定性尝试 ID，不要求用户持有 `capability_invocation/reconcile`，但原命令与核实命令都必须重新准入（服务身份授权、出口、已发布合约）；不重试、不补偿；人工核对沿用现有能力操作。

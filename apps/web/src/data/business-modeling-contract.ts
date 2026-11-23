@@ -39,6 +39,7 @@ export interface CapabilityContract {
 export interface CapabilityNodeDefinition {node_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null;result_mapping:MappingDefinition|null}
 export interface CapabilityQueryRows {source:(string|number)[];item_mapping:MappingDefinition;max_rows:number}
 export interface CapabilityQueryBinding {declaration_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null;result_mapping?:MappingDefinition;rows?:CapabilityQueryRows}
+export interface CapabilityActionBinding {declaration_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null}
 export interface HumanScope {role_ids:string[];organization_unit_ids:string[]}
 export type TaskActor='assignee'|'applicant'|'candidate'|'delegate'|'participant';
 export interface RuntimeDefinition {
@@ -46,6 +47,7 @@ export interface RuntimeDefinition {
  status_mappings:(Transition&{event:'instance.started'|'task.created'|'task.assigned'|'task.claimed'|'task.action_executed'|'task.completed'|'timer.fired'|'instance.completed'|'instance.failed'|'intervention.required';outcome:string|null})[];
  capability_nodes?:CapabilityNodeDefinition[]|null;
  capability_queries?:CapabilityQueryBinding[]|null;
+ capability_actions?:CapabilityActionBinding[]|null;
 }
 interface BlueprintFields {metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;permission_policies:ResourceReference[]}
 export type BusinessBlueprint = BlueprintFields & (

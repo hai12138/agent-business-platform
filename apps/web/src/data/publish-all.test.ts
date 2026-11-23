@@ -449,3 +449,26 @@ describe('external query capabilities', () => {
     expect(server.instances.size).toBe(0);
   });
 });
+
+describe('external write capabilities', () => {
+  const external = () => {
+    const base = version().blueprint.runtime_definition!;
+    return version({
+      capabilities: [capability(1, '外部写入', 'Action', 'start', [ROLE.screen], [u(30)])],
+      runtime_definition: { ...base, capability_actions: [{ declaration_id: u(201) }] },
+    });
+  };
+  it('maps a bound Action to enterprise_action ahead of the workflow operation', () => {
+    const rows = planCapabilities(external());
+    expect(rows[0]).toMatchObject({ operation: 'enterprise_action', blocked: null });
+    expect(rowRunnable(rows[0])).toBe(true);
+  });
+  it('tests it through the queued flow and publishes without a workflow instance', async () => {
+    const server = fakeServer();
+    const result = await runPublishAll(server.deps, planCapabilities(external()));
+    expect(result[u(201)].status).toBe('published');
+    expect(server.deps.enterpriseTest).toHaveBeenCalledTimes(1);
+    expect(server.deps.startTest).not.toHaveBeenCalled();
+    expect(server.instances.size).toBe(0);
+  });
+});

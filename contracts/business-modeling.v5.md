@@ -66,3 +66,8 @@ procurement acceptance path can use v4 without a plugin; it must not claim v5 ru
 ## Human-approved 2026-11-21 平台策略按 ID 跟随（用户原话“平台策略按 ID 跟随”）
 
 业务字段 `egress_policy` 引用**平台级**出域策略时按策略 ID 跟随：引用中的版本仅作编写证据，不再要求等于当前修订；出域决定始终使用当前修订，收紧（移除目的地或分级、停用、拒绝策略）立即生效，策略缺失仍然失败关闭。业务级与部署级策略的引用保持精确修订。适用位置：会话结果逐字段过滤（`session_egress`）、运行依赖校验（`FrozenEgressCatalog`）与建模目录（`EgressModelingResourceCatalog`，就绪与可执行检查经此解析）。
+
+## Human-approved 2026-11-23 CR-AGENT-EXTERNAL-QUERY-001（A-2 外部写入）
+
+`runtime_definition.capability_actions`（可选，schema 3/4/5，≤ 100 项，空值不序列化）。每项 `CapabilityActionBinding {declaration_id, capability, contract, service_identity_id, input_mapping}`。
+约束：声明 `kind=Action`；合约 `kind=Action`、`side_effect=external_write`、`intent=sync`、`environment=TEST`、`idempotency≠none` 且 `verification.query` 存在；一个声明不可同时绑定外部查询与外部写入；绑定能力须是该声明的精确能力需求（与外部查询规则相同）；输入来源只可是声明的输入字段或调用者身份。第一版不映射写入结果，声明的输出字段被忽略。就绪与可执行检查要求精确且已确认的绑定。

@@ -317,3 +317,42 @@ it('stops polling after a bounded number of attempts', async () => {
   await expect(client.enterpriseQuery(external, owner, {}, async () => undefined)).rejects.toThrow('尚未完成');
   expect(reads).toBe(60);
 });
+
+it('submits an external Action test, polls it and returns only a passed receipt', async () => {
+  const { candidate, calls } = fixture('Action');
+  const external = { ...candidate, mapping: { ...candidate.mapping, operation: 'enterprise_action' as const }, declaration: { ...candidate.declaration, input_fields: [id(30)] } };
+  const states = ['queued', 'dispatching', 'passed'];
+  let requestId = '';
+  const waits: number[] = [];
+  const client = new BusinessTestPublicationClient({
+    request: vi.fn(async (path: string, method?: string, body?: unknown) => {
+      calls.push({ path, method, body });
+      if (method === 'POST') requestId = (body as { request_id: string }).request_id;
+      const state = states.shift() ?? 'passed';
+      return { request_id: requestId, candidate_id: candidate.id, invocation_id: id(40), state, test_id: state === 'passed' ? id(41) : null };
+    }),
+  });
+  await expect(client.enterpriseQuery(external, owner, {}, async () => undefined)).rejects.toThrow();
+  const done = await client.enterpriseAction(external, owner, { [id(30)]: 'x' }, async ms => { waits.push(ms); });
+  expect(done).toEqual({ state: 'passed', test_id: id(41) });
+  expect(calls.filter(call => call.method === 'POST')[0].path).toBe('/business-capability-publications/candidates/' + candidate.id + '/tests');
+  expect(waits.length).toBe(2);
+});
+
+it.each([['failed', '外部写入失败'], ['rejected', '被拒绝'], ['result_unknown', '避免重复写入']])('maps an external Action test that ends %s to a readable error and never a pass', async (state, text) => {
+  const { candidate } = fixture('Action');
+  const external = { ...candidate, mapping: { ...candidate.mapping, operation: 'enterprise_action' as const } };
+  let requestId = '';
+  const client = new BusinessTestPublicationClient({
+    request: vi.fn(async (_path: string, method?: string, body?: unknown) => {
+      if (method === 'POST') requestId = (body as { request_id: string }).request_id;
+      return { request_id: requestId, candidate_id: candidate.id, invocation_id: id(40), state, test_id: null };
+    }),
+  });
+  await expect(client.enterpriseAction(external, owner, {}, async () => undefined)).rejects.toThrow(text);
+});
+
+it('requires a configured external write for the enterprise_action mapping', () => {
+  const { version } = fixture('Action');
+  expect(() => publicationMapping(version, id(4), 'enterprise_action')).toThrow('尚未配置外部写入');
+});

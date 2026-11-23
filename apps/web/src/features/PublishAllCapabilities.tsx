@@ -52,8 +52,9 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
     },
     async enterpriseTest(candidate, row) {
       const declaration = version.blueprint.capabilities.find(item => item.id === row.capabilityId);
-      const evidence = await client.enterpriseQuery(candidateOf(candidate.id), ownerId, pick(declaration?.input_fields ?? []));
-      if (evidence.state !== 'passed') throw new Error('外部查询测试未通过。');
+      const write = row.operation === 'enterprise_action', values = pick(declaration?.input_fields ?? []);
+      const evidence = write ? await client.enterpriseAction(candidateOf(candidate.id), ownerId, values) : await client.enterpriseQuery(candidateOf(candidate.id), ownerId, values);
+      if (evidence.state !== 'passed') throw new Error(write ? '外部写入测试未通过。' : '外部查询测试未通过。');
     },
     async startTest(candidate, deploymentId, key) {
       const item = candidateOf(candidate.id);

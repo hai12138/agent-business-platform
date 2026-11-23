@@ -18,11 +18,19 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.domain import RuntimeConflict
 from agent_platform_api.runtime.fields import phase_required_ids
 from agent_platform_api.runtime.queries import RuntimeQueries
-from agent_platform_api.runtime.query_models import StartInteraction, TaskInteraction
+from agent_platform_api.runtime.query_models import (
+    RuntimeField,
+    StartInteraction,
+    TaskInteraction,
+)
 
 from .authorization import BusinessCapabilityAuthorization
 from .errors import PublicationError
-from .publication import BusinessPublicationService, PublicationCandidate
+from .publication import (
+    BusinessPublicationService,
+    PublicationCandidate,
+    validate_action_mapping,
+)
 
 
 class StartTarget(Definition):
@@ -35,12 +43,23 @@ class TaskTarget(Definition):
     task_id: UUID
 
 
-type ActionTarget = StartTarget | TaskTarget
+class EnterpriseActionTarget(Definition):
+    kind: Literal["enterprise_action"] = "enterprise_action"
+
+
+class EnterpriseActionInteraction(Definition):
+    """The declared, model-fillable inputs of one external write; confirmation is required."""
+
+    fields: tuple[RuntimeField, ...]
+    confirmation: Literal[True] = True
+
+
+type ActionTarget = StartTarget | TaskTarget | EnterpriseActionTarget
 
 
 class ProjectedAction(Definition):
     candidate: PublicationCandidate
-    interaction: StartInteraction | TaskInteraction
+    interaction: StartInteraction | TaskInteraction | EnterpriseActionInteraction
 
 
 class BusinessActionProjection:
@@ -70,6 +89,8 @@ class BusinessActionProjection:
             if candidate.declaration.kind != "Action" or mapping.operation != target.kind:
                 raise PublicationError("action_target_mismatch")
             owner: Subject | None
+            if isinstance(target, EnterpriseActionTarget):
+                return self._enterprise(candidate, subject, trace_id)
             if isinstance(target, StartTarget):
                 target = StartTarget.model_validate(target.model_dump(mode="json"))
                 deployment = self.queries.human.runtime.deployment(target.deployment_id)
@@ -165,3 +186,50 @@ class BusinessActionProjection:
                     }
                 ),
             )
+
+    def _enterprise(
+        self, candidate: PublicationCandidate, subject: Subject, trace_id: UUID
+    ) -> ProjectedAction:
+        mapping = candidate.mapping
+        version = self.queries.human.versions.version(
+            mapping.business_id, mapping.business_version_id
+        )
+        blueprint = version.blueprint
+        validate_action_mapping(mapping, candidate.declaration, blueprint)
+        self.authority.require(
+            subject,
+            candidate.declaration,
+            ResourceFacts(
+                "business_capability",
+                PermissionDomain.BUSINESS,
+                candidate.declaration.id,
+                environment="TEST",
+                business_id=mapping.business_id,
+                business_version_id=mapping.business_version_id,
+                owner=None,
+            ),
+            trace_id,
+        )
+        binding = next(
+            a
+            for a in blueprint.runtime_definition.capability_actions or ()  # type: ignore[union-attr]
+            if a.declaration_id == candidate.declaration.id
+        )
+        mapped = {
+            m.source[1]
+            for m in (binding.input_mapping.fields if binding.input_mapping else ())
+            if m.source[0] == "fields"
+        }
+        declared = frozenset(i for i in candidate.declaration.input_fields if str(i) in mapped)
+        by_id = {field.id: field for field in blueprint.fields}
+        usable = frozenset(i for i in declared if i in by_id and by_id[i].field_type != "file")
+        required = frozenset(i for i in usable if by_id[i].required)
+        fields = self.queries.fields(
+            blueprint, {}, editable_ids=usable, required_ids=frozenset(str(i) for i in required)
+        )
+        return ProjectedAction(
+            candidate=candidate,
+            interaction=EnterpriseActionInteraction(
+                fields=tuple(field for field in fields if field.id in usable)
+            ),
+        )

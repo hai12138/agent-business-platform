@@ -5,7 +5,7 @@ import type { RuntimeActionName, RuntimeField, RuntimeValue, TaskCommandInput } 
 import { decodeRuntimeField } from './workflow-runtime';
 
 export interface PublicationTransport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
-export type PublicationOperation = 'instances' | 'instance' | 'task' | 'start' | 'task_action' | 'enterprise_query';
+export type PublicationOperation = 'instances' | 'instance' | 'task' | 'start' | 'task_action' | 'enterprise_query' | 'enterprise_action';
 export interface PublicationMapping {
   business_id: string; business_version_id: string; capability_id: string; operation: PublicationOperation;
   node_id: string | null; task_action: RuntimeActionName | null;
@@ -74,17 +74,18 @@ export function publicationDeclaration(version: BusinessVersion, capabilityId: s
   return declaration;
 }
 export function publicationMapping(version: BusinessVersion, capabilityId: string, operation: PublicationOperation, nodeId = '', taskAction: RuntimeActionName | '' = ''): PublicationMapping {
-  if (!['instances', 'instance', 'task', 'start', 'task_action', 'enterprise_query'].includes(operation)) throw invalid();
+  if (!['instances', 'instance', 'task', 'start', 'task_action', 'enterprise_query', 'enterprise_action'].includes(operation)) throw invalid();
   const declaration = publicationDeclaration(version, capabilityId), query = ['instances', 'instance', 'task', 'enterprise_query'].includes(operation);
   if (query !== (declaration.kind === 'Query')) throw invalid();
   const requirement = declaration.authorization_requirement, action = requirement ? requirement.workflow_operation : taskAction;
   if (taskAction && (operation !== 'task_action' || requirement && taskAction !== action)) throw invalid();
-  if (!query && requirement && (operation === 'start' ? action !== 'start' : !action || action === 'start')) throw invalid();
+  if (!query && requirement && operation !== 'enterprise_action' && (operation === 'start' ? action !== 'start' : !action || action === 'start')) throw invalid();
   const task = operation === 'task' || operation === 'task_action';
   if (task && !version.blueprint.runtime_definition?.human_tasks.some(node => node.node_id === nodeId && (operation !== 'task_action' || node.actions.some(item => item.action === action)))) throw new DataError('validation', '请选择冻结版本中声明了该动作的人员任务节点。');
   if (operation === 'enterprise_query' && !version.blueprint.runtime_definition?.capability_queries?.some(item => item.declaration_id === capabilityId)) throw new DataError('conflict', '该查询声明尚未配置外部数据来源。');
   if (query && operation !== 'enterprise_query' && (declaration.input_fields.length || operation === 'instances' && declaration.output_fields.length)) throw new DataError('conflict', '当前查询映射不支持该声明的字段；请通过业务修订确认兼容契约。');
-  if (!query && declaration.output_fields.length) throw new DataError('conflict', '当前操作映射不支持业务输出字段；请通过业务修订确认兼容契约。');
+  if (operation === 'enterprise_action' && !version.blueprint.runtime_definition?.capability_actions?.some(item => item.declaration_id === capabilityId)) throw new DataError('conflict', '该操作声明尚未配置外部写入。');
+  if (!query && operation !== 'enterprise_action' && declaration.output_fields.length) throw new DataError('conflict', '当前操作映射不支持业务输出字段；请通过业务修订确认兼容契约。');
   return { business_id: platformId(version.business_id), business_version_id: platformId(version.id), capability_id: platformId(capabilityId), operation, node_id: task ? nodeId : null, task_action: operation === 'task_action' ? action as RuntimeActionName : null };
 }
 function decodeCandidate(value: unknown, version: BusinessVersion, mapping?: PublicationMapping): BusinessTestCandidate {
@@ -92,7 +93,7 @@ function decodeCandidate(value: unknown, version: BusinessVersion, mapping?: Pub
   const expected = publicationMapping(version, platformId(received.capability_id), received.operation as PublicationOperation, typeof received.node_id === 'string' ? received.node_id : '', received.task_action as RuntimeActionName ?? '');
   const declaration = publicationDeclaration(version, expected.capability_id), actual = object(row.declaration);
   const normalize = (value: Record<string, unknown>) => value.authorization_requirement ? { ...value, authorization_requirement: { ...object(value.authorization_requirement), workflow_operation: object(value.authorization_requirement).workflow_operation ?? null } } : value;
-  if (!['instances', 'instance', 'task', 'start', 'task_action', 'enterprise_query'].includes(String(received.operation)) || !equal(received, expected) || mapping && !equal(mapping, expected) || !equal(normalize(actual), normalize(declaration as unknown as Record<string, unknown>)) || row.business_hash !== version.integrity_hash) throw invalid();
+  if (!['instances', 'instance', 'task', 'start', 'task_action', 'enterprise_query', 'enterprise_action'].includes(String(received.operation)) || !equal(received, expected) || mapping && !equal(mapping, expected) || !equal(normalize(actual), normalize(declaration as unknown as Record<string, unknown>)) || row.business_hash !== version.integrity_hash) throw invalid();
   return { id: platformId(row.id), mapping: expected, declaration, business_hash: hash(row.business_hash), digest: hash(row.digest), created_by: platformId(row.created_by), created_at: text(row.created_at) };
 }
 /** A re-entry form for an existing request, never a projection of current task facts or authority. */
@@ -165,8 +166,15 @@ export class BusinessTestPublicationClient {
     return decodeTest(await this.transport.request(base + '/candidates/' + candidate.id + '/tests', 'POST', targetId ? { target_id: platformId(targetId) } : {}), candidate, platformId(ownerId));
   }
   /** Submits the queued test request, then polls it (bounded, with backoff) until it settles. */
-  async enterpriseQuery(candidate: BusinessTestCandidate, ownerId: string, fields: Record<string, string | number | boolean | null>, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<{ state: 'passed'; test_id: string }> {
-    if (candidate.mapping.operation !== 'enterprise_query' || Object.keys(fields).some(id => !candidate.declaration.input_fields.includes(id))) throw invalid();
+  enterpriseQuery(candidate: BusinessTestCandidate, ownerId: string, fields: Record<string, string | number | boolean | null>, wait?: (ms: number) => Promise<void>) {
+    return this.queuedTest('enterprise_query', candidate, ownerId, fields, wait);
+  }
+  /** The test writes once to the external TEST system; same queue-and-poll flow as the query test. */
+  enterpriseAction(candidate: BusinessTestCandidate, ownerId: string, fields: Record<string, string | number | boolean | null>, wait?: (ms: number) => Promise<void>) {
+    return this.queuedTest('enterprise_action', candidate, ownerId, fields, wait);
+  }
+  private async queuedTest(operation: 'enterprise_query' | 'enterprise_action', candidate: BusinessTestCandidate, ownerId: string, fields: Record<string, string | number | boolean | null>, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<{ state: 'passed'; test_id: string }> {
+    if (candidate.mapping.operation !== operation || Object.keys(fields).some(id => !candidate.declaration.input_fields.includes(id))) throw invalid();
     platformId(ownerId);
     const requestId = crypto.randomUUID(), path = base + '/candidates/' + candidate.id;
     const receipt = (value: unknown) => {
@@ -180,8 +188,11 @@ export class BusinessTestPublicationClient {
       current = receipt(await this.transport.request(path + '/test-requests/' + requestId));
     }
     if (current.state === 'passed' && current.test_id) return { state: 'passed', test_id: current.test_id };
-    const messages: Record<string, string> = { failed: '外部查询调用失败，测试未通过。', rejected: '外部查询被拒绝（服务身份授权或出口策略），测试未通过。', result_unknown: '外部查询结果未知，未记录测试通过；请核实后重试。' };
-    throw new DataError('conflict', messages[current.state] ?? '外部查询测试尚未完成，请稍后重新测试。');
+    const write = operation === 'enterprise_action';
+    const messages: Record<string, string> = write
+      ? { failed: '外部写入失败，测试未通过。', rejected: '外部写入被拒绝（服务身份授权或出口策略），测试未通过。', result_unknown: '外部写入结果未能核实，未记录测试通过；请先在外部测试系统核实，避免重复写入。' }
+      : { failed: '外部查询调用失败，测试未通过。', rejected: '外部查询被拒绝（服务身份授权或出口策略），测试未通过。', result_unknown: '外部查询结果未知，未记录测试通过；请核实后重试。' };
+    throw new DataError('conflict', messages[current.state] ?? (write ? '外部写入测试尚未完成，请稍后查看结果，勿重复提交。' : '外部查询测试尚未完成，请稍后重新测试。'));
   }
   action(candidate: BusinessTestCandidate, ownerId: string, body: BusinessActionInput) {
     const input = normalizeInput(body);

@@ -2,8 +2,39 @@ import { Markdown } from '../ui/markdown';
 import { useEffect, useState } from 'react';
 import { userError } from '../data/user-display';
 import type { ConversationRuntimeClient, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
+import { HttpResponseError } from '../data/contracts';
 import { Alert, Button, Card } from '../ui/components';
 
+export const RECEIPT_POLL_MS = 2000, RECEIPT_POLL_LIMIT_MS = 60000;
+export type OfferExecution = 'pending' | 'succeeded' | 'failed' | 'outcome_unknown' | 'timeout' | 'unreadable';
+export const executionLabels: Record<OfferExecution, string> = {
+  pending: '执行中',
+  succeeded: '已完成',
+  failed: '执行失败',
+  outcome_unknown: '结果待核实',
+  timeout: '执行中，暂未得到结果，请稍后刷新查看',
+  unreadable: '执行状态暂时无法读取，请稍后刷新查看',
+};
+/** Polls the confirmed action's receipt; 404/409 mean it has not been executed yet. */
+export async function followReceipt(
+  runtime: Pick<ConversationRuntimeClient, 'receipt'>, invocationId: string, publish: (state: OfferExecution) => void, active: () => boolean,
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+): Promise<void> {
+  publish('pending');
+  for (let elapsed = 0; elapsed < RECEIPT_POLL_LIMIT_MS; elapsed += RECEIPT_POLL_MS) {
+    await wait(RECEIPT_POLL_MS);
+    if (!active()) return;
+    try {
+      const receipt = await runtime.receipt(invocationId);
+      if (!active()) return;
+      if (receipt.state === 'succeeded' || receipt.state === 'failed' || receipt.state === 'outcome_unknown') { publish(receipt.state); return; }
+    } catch (reason) {
+      if (!active()) return;
+      if (!(reason instanceof HttpResponseError) || ![404, 409].includes(reason.status)) { publish('unreadable'); return; }
+    }
+  }
+  publish('timeout');
+}
 const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
 const errorLabels: Record<string, string> = {
   session_tool_input_invalid: '智能体给出的办理信息不符合要求，未生成提议',
@@ -63,6 +94,14 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [done, setDone] = useState(state === 'confirmed');
+  const [invocationId, setInvocationId] = useState<string>();
+  const [execution, setExecution] = useState<OfferExecution>();
+  useEffect(() => {
+    if (!invocationId) return undefined;
+    let valid = true;
+    void followReceipt(runtime, invocationId, setExecution, () => valid);
+    return () => { valid = false; };
+  }, [runtime, invocationId]);
   useEffect(() => {
     let valid = true;
     void runtime.sessionOffer(offerId).then(value => { if (valid) setOffer(value); }, reason => { if (valid) setError(messageOf(reason)); });
@@ -73,7 +112,7 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
     if (!offer || working || done) return; setWorking(true); setError('');
     try {
       const invocation = await runtime.confirm(offer.id, { offerHash: offer.integrityHash, expectedConversationRevision: offer.conversationRevision, idempotencyKey: 'confirm-' + offer.id + '-' + offer.integrityHash });
-      setDone(true); onConfirmed(invocation.id);
+      setDone(true); setInvocationId(invocation.id); onConfirmed(invocation.id);
     } catch (reason) { setError(messageOf(reason)); } finally { setWorking(false); }
   }
   return <div>
@@ -81,6 +120,7 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
     {offer && <dl>{Object.entries(offer.fields).map(([id, value]) => <div key={id}><dt>{display[id]?.label ?? id}</dt><dd>{value === null ? '—' : display[id]?.fileName ?? String(value)}</dd></div>)}</dl>}
     {offer?.comment && <p>处理意见：{offer.comment}</p>}
     {error && <Alert tone="red">{error}</Alert>}
+    {execution && <Alert tone={execution === 'succeeded' ? 'green' : execution === 'failed' ? 'red' : 'amber'}>{executionLabels[execution]}</Alert>}
     <Button disabled={!offer || busy || working || done} onClick={() => void confirm()}>{done ? '已确认' : '确认办理'}</Button>
   </div>;
 }

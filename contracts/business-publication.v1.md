@@ -212,3 +212,8 @@ No automatic enable, new engine mapping, model/supplier call or PROD acceptance 
 `POST /v1/business-capability-publications/candidates/{id}/tests` 对 `enterprise_query` 候选只入队：请求体带客户端 `request_id`（UUID）与 `fields`，返回 **202** `{request_id, candidate_id, invocation_id, state:"queued"}`；相同 `request_id` 与相同输入返回同一回执，不同输入返回冲突。其他操作保持原有同步响应。
 `GET …/candidates/{id}/test-requests/{request_id}` 返回回执状态（`queued`、`dispatching`、`passed`、`failed`、`result_unknown`、`rejected`）、通过后的 `test_id` 与有界错误码，读取权限同候选。后台 Worker 在任何事务之外执行外部调用，随后在新的短事务中复核原操作者当前的 `business_publication/test` 权限与候选业务哈希，再写入 `QueryExecutionEvidence` 与 `PublicationTest`（二者以调用 ID 为标识，天然幂等）；权限丢失或业务已变化时不记录通过。发布仍使用通过的测试证据。
 限制：进程在调用与记录之间中断时，Worker 会对“已核实但未记录”的调用补记；未排队调用不会被自动重发。
+
+## Human-approved 2026-11-23 CR-AGENT-EXTERNAL-QUERY-001（A-2 外部写入）
+
+发布映射新增 `operation="enterprise_action"`（`Action` 声明，需 `capability_actions` 绑定，不要求 `workflow_operation` 与之匹配）。候选测试与 `enterprise_query` 相同：`POST …/candidates/{id}/tests` 带 `request_id` 与 `fields` 返回 202 回执，`GET …/test-requests/{request_id}` 轮询；账本幂等键 `action-test:<request_id>`。**测试会向 TEST 环境的外部系统真实写入一次。**
+Worker 在事务外执行；`result_unknown` 时由平台自动核对一次，核对为成功才记 `passed`，否则记 `failed`，`failure_code` 为 `enterprise_action_result_unknown` 或 `enterprise_action_rejected`；权限丢失、业务变化、版本未冻结同样记终态失败（`test_authority_lost`/`business_changed`/`version_not_frozen`）。测试证据存于 `platform_publication.enterprise_action_executions`（迁移 0101，id＝能力调用 ID，登记于 `execution_evidence`）。

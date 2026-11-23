@@ -385,6 +385,10 @@
     {
       "path": "migrations/platform/0100_knowledge_command_installation_admin.up.sql",
       "sha256": "76124a51abf20ad70f41a8af60f4ca2571767a45a3e5ff12ab922ba15fd2575f"
+    },
+    {
+      "path": "migrations/platform/0101_enterprise_action_evidence.up.sql",
+      "sha256": "62f20f22fe784a6ea7a283c04de2df2439fb1e3b387fb751393426fa5b979cf5"
     }
   ]
 }

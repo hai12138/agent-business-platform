@@ -26,7 +26,7 @@ export interface FrozenAgentVersion {
 export interface AgentBusinessCapability {
   publicationId: string; candidateId: string; capabilityId: string;
   name: string; kind: 'Query' | 'Action'; version: string;
-  operation: 'instances' | 'instance' | 'task' | 'start' | 'task_action' | 'enterprise_query';
+  operation: 'instances' | 'instance' | 'task' | 'start' | 'task_action' | 'enterprise_query' | 'enterprise_action';
   semantics: string; sideEffects: string; inputFields: string[]; outputFields: string[];
   selectable: boolean;
 }
@@ -194,7 +194,7 @@ export class AgentAssemblyClient {
       if (publications.has(publicationId) || pub.candidate_id !== candidateId || declaration.id !== capabilityId ||
         typeof pub.enabled !== 'boolean' || typeof row.selectable !== 'boolean' || row.selectable && !pub.enabled ||
         declaration.kind !== 'Query' && declaration.kind !== 'Action' ||
-        !['instances', 'instance', 'task', 'start', 'task_action', 'enterprise_query'].includes(String(mapping.operation))) throw invalid();
+        !['instances', 'instance', 'task', 'start', 'task_action', 'enterprise_query', 'enterprise_action'].includes(String(mapping.operation))) throw invalid();
       publications.add(publicationId);
       const businessHash = hash(candidate.business_hash), businessRevision = revision(row.business_revision), name = text(row.business_name, 160, true), purpose = text(row.business_purpose, 4000, true);
       hash(candidate.digest); revision(pub.revision);
