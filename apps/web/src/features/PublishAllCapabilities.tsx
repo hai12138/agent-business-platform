@@ -50,6 +50,11 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
       const evidence = await client.query(candidateOf(candidate.id), ownerId, instanceId);
       if (evidence.state !== 'passed') throw new Error('查询测试未通过。');
     },
+    async enterpriseTest(candidate, row) {
+      const declaration = version.blueprint.capabilities.find(item => item.id === row.capabilityId);
+      const evidence = await client.enterpriseQuery(candidateOf(candidate.id), ownerId, pick(declaration?.input_fields ?? []));
+      if (evidence.state !== 'passed') throw new Error('外部查询测试未通过。');
+    },
     async startTest(candidate, deploymentId, key) {
       const item = candidateOf(candidate.id);
       const intent = await client.action(item, ownerId, { kind: 'start', deployment_id: deploymentId, idempotency_key: key, confirmed: true, fields: pick(item.declaration.input_fields) }).submit();

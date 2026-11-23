@@ -19,6 +19,7 @@ from pydantic import JsonValue
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.capability.invocation import InvocationSession
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.agent_session_repository import PostgresAgentSessionRepository
 from agent_platform_api.persistence.connection import (
@@ -54,8 +55,9 @@ from .agent_session import (
 )
 from .agent_session_host import AgentSessionHost
 from .attachment_bridge import AgentAttachments
+from .capability_queries import QueryInput
 from .context import LayeredContext
-from .errors import AgentError
+from .errors import AgentError, PublicationError
 from .invocation_domain import (
     QueryInvocationRequest,
     SessionToolCall,
@@ -146,6 +148,7 @@ def action_preparation(
 
 
 IDLE_MARGIN_SECONDS = 30
+ENTERPRISE_QUERIES_PER_TURN = 5
 EVALUATION_ACTION_MESSAGE = "评估不生成待确认操作"
 
 
@@ -315,6 +318,7 @@ class DshAgentSessionWorker:
             "seq": 0,
             "texts": [],
             "actions": [],
+            "enterprise": 0,
             "time_line": time_text,
             "evaluation": evaluating,
             "knowledge": references,
@@ -670,6 +674,10 @@ class DshAgentSessionWorker:
                     return {"error": failure_code}
             state["actions"].append((call, tool))
             return {"result": {"message": ACTION_TOOL_MESSAGE}}
+        if tool.enterprise:
+            return self._enterprise_tool(
+                call, tool, dict(frame["args"]), conversation_id, turn_id, subject, trace, state
+            )
         request: QueryInvocationRequest = (
             TargetedQueryInvocationRequest(
                 publication_id=call.capability.publication_id,
@@ -705,6 +713,52 @@ class DshAgentSessionWorker:
                 "status": "error",
                 "error_code": _failure_code(failure),
             }
+        self.repository.add_tool_result(result)
+        if result["status"] != "ok":
+            return {"error": result["error_code"]}
+        return {"result": result["result"]}
+
+    def _enterprise_tool(
+        self,
+        call: SessionToolCall,
+        tool: SessionTool,
+        args: dict[str, Any],
+        conversation_id: UUID,
+        turn_id: UUID,
+        subject: Subject,
+        trace: UUID,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        """External read: phase 1 in its own transaction, the external call outside any."""
+        result: dict[str, Any] = {
+            "tool_call_id": str(call.id),
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        try:
+            if state["enterprise"] >= ENTERPRISE_QUERIES_PER_TURN:
+                raise AgentError("本轮外部查询次数已达上限")
+            state["enterprise"] += 1
+            queries = self.invocations.queries
+            pending = queries.begin_enterprise(
+                call.capability.publication_id,
+                QueryInput(fields=args),
+                subject=subject,
+                trace_id=trace,
+                session=InvocationSession(
+                    conversation_id=conversation_id, turn_id=turn_id, tool_call_id=call.id
+                ),
+            )
+            value = queries.complete_enterprise(pending)
+            filtered = filter_result(
+                value.model_dump(mode="json"), tool, state["policy"], self.egress
+            )
+            # The ledger id travels inside the result (EnterpriseQueryResult.invocation_id); the
+            # `invocation_id` column is reserved for platform_agent invocations by a DB guard.
+            result |= {"status": "ok", "result": filtered}
+        except (AgentError, PublicationError) as failure:
+            result |= {"status": "error", "error_code": str(failure)[:120]}
+        except Exception as failure:  # noqa: BLE001 -- finite code plus the exception class only
+            result |= {"status": "error", "error_code": _failure_code(failure)}
         self.repository.add_tool_result(result)
         if result["status"] != "ok":
             return {"error": result["error_code"]}

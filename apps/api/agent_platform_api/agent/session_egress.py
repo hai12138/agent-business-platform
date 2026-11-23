@@ -111,11 +111,11 @@ class QueryResultEgress:
             if reference is not None
             else None
         )
-        if reference is not None and referenced is not None and referenced.scope == "platform":
-            # A platform rule is mandatory already; the reference must name its current revision.
-            if reference.version.isdigit() and referenced.revision != int(reference.version):
-                return False
-        elif reference is not None:
+        # A platform rule is mandatory already and followed by id: its reference version is
+        # authoring evidence, the decision below always uses the current revision.
+        if reference is not None and not (
+            referenced is not None and referenced.scope == "platform"
+        ):
             business_policies = tuple(
                 item
                 for item in business_policies

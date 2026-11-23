@@ -226,3 +226,7 @@ interface. Provider issuer/subject and exact target Service are explicitly previ
 recovers by the existing current-binding GET with exact provider/issuer/subject/service checks;
 Human identities and automatic identity matching are not substituted. No new permission or storage
 is introduced. Both current provider and Service lifecycle checks remain server-side.
+
+## Human-approved 2026-11-21 平台策略按 ID 跟随（用户原话“平台策略按 ID 跟随”）
+
+业务字段 `egress_policy` 引用**平台级**出域策略时按策略 ID 跟随：引用中的版本仅作编写证据，不再要求等于当前修订；出域决定始终使用当前修订，收紧（移除目的地或分级、停用、拒绝策略）立即生效，策略缺失仍然失败关闭。业务级与部署级策略的引用保持精确修订。适用位置：会话结果逐字段过滤（`session_egress`）、运行依赖校验（`FrozenEgressCatalog`）与建模目录（`EgressModelingResourceCatalog`，就绪与可执行检查经此解析）。

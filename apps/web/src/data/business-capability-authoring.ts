@@ -4,17 +4,18 @@ import {DataError,type RecordModel} from './contracts';
 import type {BusinessBlueprint,CapabilityDeclarationV4,Interview,ResourceReference} from './business-modeling-contract';
 import type {RuntimeActionName} from './workflow-runtime-contract';
 
-export type CapabilityOperation='instances'|'instance'|'task'|'start'|'task_action';
+export type CapabilityOperation='instances'|'instance'|'task'|'start'|'task_action'|'enterprise_query';
 export interface CapabilityDraftInput {
  id:string;version:string;name:string;semantics:string;sideEffects:string;
  operation:CapabilityOperation|'';nodeId:string;taskAction:RuntimeActionName|'';
  inputFields:string[];outputFields:string[];roles:ResourceReference[];scope:DataScope|'';
 }
-export const capabilityOperationLabels:Record<CapabilityOperation,string>={instances:'查询本版本实例集合',instance:'查询一个业务实例',task:'查询一个人员任务',start:'发起业务实例',task_action:'执行声明的任务动作'};
+export const capabilityOperationLabels:Record<CapabilityOperation,string>={instances:'查询本版本实例集合',instance:'查询一个业务实例',task:'查询一个人员任务',start:'发起业务实例',task_action:'执行声明的任务动作',enterprise_query:'读取外部数据来源（需另行配置来源）'};
 export const capabilityScopeLabels:Record<DataScope,string>={explicit_resources:'仅此能力资源（仍检查实例与任务权限）',self_owned:'本人拥有',all:'全部（仍受当前执行权限限制）',organization:'所在组织',organization_unit:'所在部门',organization_subtree:'所在部门及下级'};
 export function usableCapabilityRoles(rows:RecordModel[]){return rows.filter(r=>r.source==='api'&&r.module==='business-roles'&&r.fields.evidence_origin==='authoritative'&&(r.status==='enabled'||r.status==='Published')&&typeof r.fields.version==='string'&&r.fields.version.length>0);}
 export function capabilityFields(blueprint:BusinessBlueprint,operation:CapabilityOperation|'',nodeId:string,direction:'input'|'output'){
  const node=blueprint.runtime_definition?.human_tasks.find(n=>n.node_id===nodeId);
+ if(operation==='enterprise_query')return blueprint.fields.filter(field=>field.field_type!=='file'&&(direction==='input'||field.source.kind==='PlatformOwned'));
  const query=['instances','instance','task'].includes(operation);
  if(!operation||operation==='instances'||query&&direction==='input'||!query&&direction==='output')return [];
  return blueprint.fields.filter(field=>blueprint.ui_fields.some(ui=>ui.field_id===field.id&&ui.visible&&(direction==='output'||ui.editable)&&(!['task','task_action'].includes(operation)||!ui.node_ids?.length||ui.node_ids.includes(nodeId)))&&(direction==='output'||field.source.kind==='PlatformOwned'&&(operation!=='task_action'||!!node?.editable_field_ids.includes(field.id))));
@@ -24,7 +25,7 @@ export function capabilityInterview(record:RecordModel,input:CapabilityDraftInpu
  if(record.status!=='Draft'||!['4','5'].includes(blueprint.schema_version))fail('需要支持明确授权要求的当前 v4/v5 草稿，不会自动升级定义');
  platformId(input.id);
  if(!input.operation||!Object.hasOwn(capabilityOperationLabels,input.operation))fail('请选择明确的执行绑定');
- const operation=input.operation as CapabilityOperation,query=['instances','instance','task'].includes(operation),node=blueprint.runtime_definition?.human_tasks.find(n=>n.node_id===input.nodeId);
+ const operation=input.operation as CapabilityOperation,query=['instances','instance','task','enterprise_query'].includes(operation),node=blueprint.runtime_definition?.human_tasks.find(n=>n.node_id===input.nodeId);
  if(['task','task_action'].includes(operation)&&!node)fail('请选择本草稿已有人员任务节点');
  if(operation==='task_action'&&(!input.taskAction||!node?.actions.some(a=>a.action===input.taskAction)))fail('请选择该节点已声明的任务动作');
  if(!input.scope||!Object.hasOwn(capabilityScopeLabels,input.scope))fail('请明确选择权限范围');

@@ -50,7 +50,7 @@ function boundRoleRefs(blueprint: BusinessBlueprint, usable: ResourceReference[]
 function buildDeclaration(input: {
   name: string;
   kind: 'Query' | 'Action';
-  operation: 'instances' | 'instance' | 'task' | 'start' | 'task_action';
+  operation: 'instances' | 'instance' | 'task' | 'start' | 'task_action' | 'enterprise_query';
   nodeId?: string;
   taskAction?: RuntimeActionName;
   roles: ResourceReference[];

@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from typing import Any, Literal, Protocol, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
@@ -291,7 +291,15 @@ class AgentRouter:
                 ):
                     raise AgentError("router_capability_source_mismatch")
                 projections: tuple[RuntimeContext, ...]
-                if mapping.operation == "instances" and candidate.declaration.kind == "Query":
+                enterprise: dict[str, JsonValue] | None = None
+                if (
+                    mapping.operation == "enterprise_query"
+                    and candidate.declaration.kind == "Query"
+                ):
+                    self.queries.authorize_enterprise(candidate, subject, trace_id)
+                    enterprise = self.queries.enterprise_parameters(candidate)
+                    projections = ()
+                elif mapping.operation == "instances" and candidate.declaration.kind == "Query":
                     projection = self.queries.query(
                         reference.publication_id,
                         QueryInput(),
@@ -352,6 +360,7 @@ class AgentRouter:
                     name=candidate.declaration.name,
                     kind=candidate.declaration.kind,
                     description=candidate.declaration.semantics,
+                    enterprise_parameters=enterprise,
                 )
             )
             runtime.extend(projections)

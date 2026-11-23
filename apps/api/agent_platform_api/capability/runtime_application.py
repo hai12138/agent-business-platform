@@ -89,7 +89,7 @@ class CapabilityRuntimeApplication:
                 CapabilityExecution(
                     id=value.id,
                     revision=value.revision,
-                    node_id=command.node_id,
+                    node_id=command.node_id or occurrence.node_id,
                     capability_id=command.capability.capability_id,
                     capability_version=command.capability.version,
                     state=value.state,

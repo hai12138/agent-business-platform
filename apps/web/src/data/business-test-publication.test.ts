@@ -265,3 +265,55 @@ it('keeps the generic sentences for 409 and 422 without a known detail code', ()
   expect(businessPublicationError(new HttpResponseError(409, 'conflict', 'x'))).toContain('前置条件不满足');
   expect(businessPublicationError(new HttpResponseError(422, 'validation', 'x'))).toContain('提交字段不符合既有契约');
 });
+
+it('submits an external Query test request, polls with backoff and returns only a passed receipt', async () => {
+  const { candidate, calls } = fixture();
+  const external = { ...candidate, mapping: { ...candidate.mapping, operation: 'enterprise_query' as const }, declaration: { ...candidate.declaration, input_fields: [id(30)] } };
+  const states = ['queued', 'dispatching', 'passed'];
+  let requestId = '';
+  const waits: number[] = [];
+  const client = new BusinessTestPublicationClient({
+    request: vi.fn(async (path: string, method?: string, body?: unknown) => {
+      calls.push({ path, method, body });
+      if (method === 'POST') requestId = (body as { request_id: string }).request_id;
+      const state = states.shift() ?? 'passed';
+      return { request_id: requestId, candidate_id: candidate.id, invocation_id: id(40), state, test_id: state === 'passed' ? id(41) : null };
+    }),
+  });
+  await expect(client.enterpriseQuery(external, owner, { [id(31)]: 'x' }, async ms => { waits.push(ms); })).rejects.toThrow();
+  const done = await client.enterpriseQuery(external, owner, { [id(30)]: 'x' }, async ms => { waits.push(ms); });
+  expect(done).toEqual({ state: 'passed', test_id: id(41) });
+  const posts = calls.filter(call => call.method === 'POST');
+  expect(posts[0].path).toBe('/business-capability-publications/candidates/' + candidate.id + '/tests');
+  expect(posts[0].body).toMatchObject({ fields: { [id(30)]: 'x' } });
+  expect(calls.some(call => call.path.includes('/test-requests/' + requestId))).toBe(true);
+  expect(waits.length).toBe(2);
+  expect(waits[1]).toBeGreaterThan(waits[0]);
+});
+
+it.each([['failed', '调用失败'], ['rejected', '被拒绝'], ['result_unknown', '结果未知']])('maps an external Query test that ends %s to a readable error and never a pass', async (state, text) => {
+  const { candidate } = fixture();
+  const external = { ...candidate, mapping: { ...candidate.mapping, operation: 'enterprise_query' as const } };
+  let requestId = '';
+  const client = new BusinessTestPublicationClient({
+    request: vi.fn(async (_path: string, method?: string, body?: unknown) => {
+      if (method === 'POST') requestId = (body as { request_id: string }).request_id;
+      return { request_id: requestId, candidate_id: candidate.id, invocation_id: id(40), state, test_id: null };
+    }),
+  });
+  await expect(client.enterpriseQuery(external, owner, {}, async () => undefined)).rejects.toThrow(text);
+});
+
+it('stops polling after a bounded number of attempts', async () => {
+  const { candidate } = fixture();
+  const external = { ...candidate, mapping: { ...candidate.mapping, operation: 'enterprise_query' as const } };
+  let requestId = '', reads = 0;
+  const client = new BusinessTestPublicationClient({
+    request: vi.fn(async (_path: string, method?: string, body?: unknown) => {
+      if (method === 'POST') requestId = (body as { request_id: string }).request_id; else reads++;
+      return { request_id: requestId, candidate_id: candidate.id, invocation_id: id(40), state: 'queued', test_id: null };
+    }),
+  });
+  await expect(client.enterpriseQuery(external, owner, {}, async () => undefined)).rejects.toThrow('尚未完成');
+  expect(reads).toBe(60);
+});

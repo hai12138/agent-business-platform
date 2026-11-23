@@ -75,4 +75,11 @@ class EgressModelingResourceCatalog:
         if kind == ResourceKind.EGRESS and re.fullmatch(r"[1-9][0-9]{0,199}", version) is None:
             return None
         resource = self.get(kind, resource_id)
-        return resource if resource and resource.version == version else None
+        if resource is None:
+            return None
+        platform = any(
+            p.id == resource_id and p.scope == "platform" for p in self.repository.policies()
+        )
+        if platform:  # followed by id; the reference version is authoring evidence only
+            return resource.model_copy(update={"version": version})
+        return resource if resource.version == version else None

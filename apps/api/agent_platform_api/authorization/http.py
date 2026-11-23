@@ -1069,6 +1069,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(
+        r"/v1/business-capability-publications/candidates/[^/]+/test-requests/[^/]+", path
+    ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
         r"/v1/business-capability-publications/(?:(?:candidates|action-tests)/[^/]+|[^/]+)",
         path,
     ):

@@ -2,11 +2,17 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.capability.runtime import CapabilityRuntime
 from agent_platform_api.runtime.queries import RuntimeQueries
 
 from .authorization import BusinessCapabilityAuthorization
 from .capability_queries import BusinessCapabilityQueries, QueryInput
-from .publication import BusinessPublicationService, PublicationTest, QueryExecutionEvidence
+from .publication import (
+    BusinessPublicationService,
+    EnterpriseQueryResult,
+    PublicationTest,
+    QueryExecutionEvidence,
+)
 
 
 class BusinessCapabilityTesting:
@@ -19,6 +25,7 @@ class BusinessCapabilityTesting:
         authorization: BusinessCapabilityAuthorization,
     ) -> None:
         self.publications, self.queries, self.authorization = publications, queries, authorization
+        self.capabilities: CapabilityRuntime | None = None
 
     def query(
         self,
@@ -29,12 +36,26 @@ class BusinessCapabilityTesting:
         trace_id: UUID,
     ) -> PublicationTest:
         service = self.publications
+        queries = BusinessCapabilityQueries(service, self.queries, self.authorization)
+        if self.capabilities is not None:
+            queries.attach_capabilities(self.capabilities)
         with service.repository.transaction():
             candidate = service.repository.candidate(candidate_id)
-            result = BusinessCapabilityQueries(
-                service, self.queries, self.authorization
-            ).test_candidate(
+        enterprise: EnterpriseQueryResult | None = None
+        if candidate.mapping.operation == "enterprise_query":
+            # Phase 1 commits its durable intent; the external call runs outside any transaction.
+            pending = queries.begin_enterprise_test(
                 candidate_id, request or QueryInput(), subject=subject, trace_id=trace_id
+            )
+            enterprise = queries.complete_enterprise(pending)
+        with service.repository.transaction():
+            candidate = service.repository.candidate(candidate_id)
+            result = (
+                enterprise
+                if enterprise is not None
+                else queries.test_candidate(
+                    candidate_id, request or QueryInput(), subject=subject, trace_id=trace_id
+                )
             )
             now = datetime.now(UTC)
             execution = QueryExecutionEvidence(

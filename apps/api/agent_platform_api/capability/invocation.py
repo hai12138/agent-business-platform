@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 
 from .contracts import CapabilityContract, CapabilityReference
 from .egress import Classification
@@ -17,20 +17,63 @@ from .provider import ProviderResult
 from .schema import validate_payload
 
 
+class InvocationSession(ContractModel):
+    conversation_id: UUID
+    turn_id: UUID
+    tool_call_id: UUID
+
+
+class InvocationPublicationTest(ContractModel):
+    candidate_id: UUID
+    request_id: UUID
+
+
 class InvocationCommand(ContractModel):
     capability: CapabilityReference
     contract: CapabilityContract
     business_id: UUID
     business_version_id: UUID
     deployment_id: UUID
-    instance_id: UUID
-    node_id: str = Field(min_length=1, max_length=160)
+    instance_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    node_id: str | None = Field(
+        default=None, min_length=1, max_length=160, exclude_if=lambda value: value is None
+    )
+    origin: Literal["workflow", "agent_session", "publication_test"] = Field(
+        default="workflow", exclude_if=lambda value: value == "workflow"
+    )
+    session: InvocationSession | None = Field(default=None, exclude_if=lambda value: value is None)
+    publication_test: InvocationPublicationTest | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     service_identity_id: UUID
     initiated_by: UUID
     trace_id: UUID
     idempotency_key: str = Field(min_length=1, max_length=200, pattern="^[A-Za-z0-9_.:-]+$")
     input: dict[str, JsonValue]
     classifications: tuple[Classification, ...] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def origin_matches_its_identity(self) -> "InvocationCommand":
+        workflow = self.instance_id is not None and self.node_id is not None
+        if self.origin == "workflow":
+            valid = workflow and self.session is None and self.publication_test is None
+        elif self.origin == "agent_session":
+            valid = (
+                self.instance_id is None
+                and self.node_id is None
+                and self.session is not None
+                and self.publication_test is None
+            )
+        else:
+            valid = (
+                self.instance_id is None
+                and self.node_id is None
+                and self.session is None
+                and self.publication_test is not None
+            )
+        if not valid:
+            raise ValueError("invocation origin does not match its instance, node and session")
+        return self
 
     def fingerprint(self) -> str:
         payload = self.model_dump(mode="json", exclude={"trace_id"})

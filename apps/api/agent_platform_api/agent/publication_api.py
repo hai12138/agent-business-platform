@@ -1,16 +1,18 @@
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.api import ModelingDependency
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.persistence.invocation_repository import PostgresInvocationRepository
 from agent_platform_api.runtime.domain import CommandReceipt
 
 from .action_intents import ActionInput, ActionIntent
+from .capability_queries import BusinessCapabilityQueries
 from .composition import PublicationServices
 from .errors import PublicationError
 from .publication import (
@@ -21,12 +23,27 @@ from .publication import (
     TestPublication,
 )
 from .publication_catalogue import BusinessPublicationCatalogue, PublicationCatalogueItem
+from .publication_query_tests import EnterpriseTestReceipt, PublicationQueryTests
 
 router = APIRouter(prefix="/v1/business-capability-publications", tags=["business-publication"])
 
 
 class TestQueryRequest(QueryInput):
     """No client-supplied evidence, authority, target facts or success flag."""
+
+    request_id: UUID | None = None
+
+
+def query_tests(services: PublicationServices) -> PublicationQueryTests:
+    testing = services.testing
+    if testing.capabilities is None:
+        raise HTTPException(503, "capability runtime is not configured")
+    queries = BusinessCapabilityQueries(
+        services.publications, testing.queries, testing.authorization
+    )
+    queries.attach_capabilities(testing.capabilities)
+    dsn = getattr(services.publications.repository, "_dsn")  # noqa: B009
+    return PublicationQueryTests(services.publications, queries, PostgresInvocationRepository(dsn))
 
 
 class PublicationConfirmation(Definition):
@@ -77,11 +94,42 @@ def candidate(candidate_id: UUID, services: Services, actor: Actor) -> Publicati
     return services.publications.read_candidate(candidate_id, subject=actor, trace_id=uuid4())
 
 
-@router.post("/candidates/{candidate_id}/tests", response_model=PublicationTest, status_code=201)
+@router.post(
+    "/candidates/{candidate_id}/tests",
+    response_model=PublicationTest | EnterpriseTestReceipt,
+    status_code=201,
+)
 def test_query(
-    candidate_id: UUID, body: TestQueryRequest, services: Services, actor: Actor
-) -> PublicationTest:
-    return services.testing.query(candidate_id, body, subject=actor, trace_id=uuid4())
+    candidate_id: UUID,
+    body: TestQueryRequest,
+    services: Services,
+    actor: Actor,
+    response: Response,
+) -> PublicationTest | EnterpriseTestReceipt:
+    with services.publications.repository.transaction():
+        operation = services.publications.repository.candidate(candidate_id).mapping.operation
+    if operation == "enterprise_query":
+        if body.request_id is None:
+            raise PublicationError("test_request_id_required")
+        response.status_code = 202
+        return query_tests(services).submit(
+            candidate_id, dict(body.fields), body.request_id, subject=actor, trace_id=uuid4()
+        )
+    return services.testing.query(
+        candidate_id,
+        QueryInput(target_id=body.target_id, after_id=body.after_id, fields=body.fields),
+        subject=actor,
+        trace_id=uuid4(),
+    )
+
+
+@router.get(
+    "/candidates/{candidate_id}/test-requests/{request_id}", response_model=EnterpriseTestReceipt
+)
+def test_request(
+    candidate_id: UUID, request_id: UUID, services: Services, actor: Actor
+) -> EnterpriseTestReceipt:
+    return query_tests(services).read(candidate_id, request_id, subject=actor, trace_id=uuid4())
 
 
 @router.post("/candidates/{candidate_id}/publish", response_model=TestPublication, status_code=201)

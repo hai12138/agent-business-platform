@@ -37,12 +37,15 @@ export interface CapabilityContract {
  compensatable:boolean;compensation:CapabilityReference|null;compensation_input?:MappingDefinition;
 }
 export interface CapabilityNodeDefinition {node_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null;result_mapping:MappingDefinition|null}
+export interface CapabilityQueryRows {source:(string|number)[];item_mapping:MappingDefinition;max_rows:number}
+export interface CapabilityQueryBinding {declaration_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null;result_mapping?:MappingDefinition;rows?:CapabilityQueryRows}
 export interface HumanScope {role_ids:string[];organization_unit_ids:string[]}
 export type TaskActor='assignee'|'applicant'|'candidate'|'delegate'|'participant';
 export interface RuntimeDefinition {
  human_tasks:{node_id:string;assignment:{mode:'designated'|'rule_based'|'pool'|'multi_person'|'any_one';user_ids:string[];applicant?:true;scope?:HumanScope;selections?:{rule_id:string;user_id:string}[]};actions:{action:import('./workflow-runtime-contract').RuntimeActionName;actor:TaskActor;outcome:string|null;target_node_id:string|null;confirmation:true;additional_actors?:TaskActor[];target_scope?:HumanScope;placement?:'before'|'after'|'parallel';rule_id?:string}[];forbid_self_approval:boolean;editable_field_ids:string[]}[];
  status_mappings:(Transition&{event:'instance.started'|'task.created'|'task.assigned'|'task.claimed'|'task.action_executed'|'task.completed'|'timer.fired'|'instance.completed'|'instance.failed'|'intervention.required';outcome:string|null})[];
  capability_nodes?:CapabilityNodeDefinition[]|null;
+ capability_queries?:CapabilityQueryBinding[]|null;
 }
 interface BlueprintFields {metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;permission_policies:ResourceReference[]}
 export type BusinessBlueprint = BlueprintFields & (

@@ -83,7 +83,18 @@ class FrozenEgressCatalog:
     ) -> RegistryResource | None:
         if kind == ResourceKind.EGRESS:
             value = self._current(resource_id)
-            return value if value is not None and value.version == version else None
+            if value is None:
+                return None
+            # A platform-scope policy is followed by id; the reference version is authoring
+            # evidence only and the decision always uses the current revision.
+            platform = any(
+                p.id == resource_id and p.scope == "platform" for p in self.egress.policies()
+            )
+            return (
+                value.model_copy(update={"version": version})
+                if platform
+                else (value if value.version == version else None)
+            )
         if isinstance(self.base, VersionedResourceCatalog):
             return self.base.get_version(kind, resource_id, version)
         value = self.base.get(kind, resource_id)

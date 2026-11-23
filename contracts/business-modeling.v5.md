@@ -54,3 +54,15 @@ Resolving a policy does not qualify plugins: mandatory `plugin_runtime/qualifica
 facts, `test_ready_required` and unsupported-v5 compiler rejection above remain in force until
 separately qualified. Neither this CR nor a policy binding admits v5 execution or PROD. The first
 procurement acceptance path can use v4 without a plugin; it must not claim v5 runtime coverage.
+
+## Human-approved 2026-11-20 CR-AGENT-EXTERNAL-QUERY-001（A-1 外部只读查询绑定）
+
+`runtime_definition.capability_queries`（可选，为空时不序列化，适用于与 `capability_nodes` 相同的 schema 版本 3–5）：每项 `CapabilityQueryBinding` 含
+`declaration_id`（业务能力声明，必须是 Query）、`capability`（精确企业能力版本）、`contract`（必须是 TEST、`kind=Query`、`side_effect=none`、`intent=sync`）、
+`service_identity_id`、`input_mapping`，以及二选一的 `result_mapping`（单条记录）或 `rows`（`source` 路径、`item_mapping`、`max_rows` 1–20）。
+输入映射来源只能是 `("fields", <声明的输入字段 id>)` 或 `("caller", "user_id" | "organization_unit_ids")`；结果映射目标必须是声明的输出字段，字段分级不得低于合约分级；
+声明的 `capability_requirement_ids` 必须含一个绑定到该精确能力版本的 CAPABILITY 需求。就绪检查与运行依赖校验把它当作精确运行依赖。
+
+## Human-approved 2026-11-21 平台策略按 ID 跟随（用户原话“平台策略按 ID 跟随”）
+
+业务字段 `egress_policy` 引用**平台级**出域策略时按策略 ID 跟随：引用中的版本仅作编写证据，不再要求等于当前修订；出域决定始终使用当前修订，收紧（移除目的地或分级、停用、拒绝策略）立即生效，策略缺失仍然失败关闭。业务级与部署级策略的引用保持精确修订。适用位置：会话结果逐字段过滤（`session_egress`）、运行依赖校验（`FrozenEgressCatalog`）与建模目录（`EgressModelingResourceCatalog`，就绪与可执行检查经此解析）。

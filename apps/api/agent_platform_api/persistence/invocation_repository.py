@@ -32,6 +32,30 @@ class PostgresInvocationRepository:
             ).fetchone()
         return Invocation.model_validate(row[0]) if row else None
 
+    def find_publication_test(self, candidate_id: UUID, request_id: UUID) -> Invocation | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                """SELECT payload FROM platform_capability_runtime.invocations
+                WHERE payload->'command'->>'origin'='publication_test'
+                AND payload->'command'->'publication_test'->>'candidate_id'=%s
+                AND payload->'command'->'publication_test'->>'request_id'=%s""",
+                (str(candidate_id), str(request_id)),
+            ).fetchone()
+        return Invocation.model_validate(row[0]) if row else None
+
+    def pending_publication_tests(self, limit: int = 20) -> tuple[UUID, ...]:
+        """Queued candidate-test calls, plus verified ones whose evidence was never recorded."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT i.id FROM platform_capability_runtime.invocations i
+                WHERE i.payload->'command'->>'origin'='publication_test'
+                AND (i.state='queued' OR (i.state='verified' AND NOT EXISTS (
+                    SELECT 1 FROM platform_publication.tests t WHERE t.id=i.id)))
+                ORDER BY i.payload->>'created_at',i.id LIMIT %s""",
+                (limit,),
+            ).fetchall()
+        return tuple(row[0] for row in rows)
+
     def get(self, invocation_id: UUID) -> Invocation:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(

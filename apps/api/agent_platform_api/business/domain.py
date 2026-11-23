@@ -538,11 +538,48 @@ class CapabilityNodeDefinition(Definition):
     result_mapping: MappingDefinition | None
 
 
+class CapabilityQueryRows(Definition):
+    source: tuple[str | int, ...] = Field(min_length=1, max_length=12)
+    item_mapping: MappingDefinition
+    max_rows: int = Field(ge=1, le=20, strict=True)
+
+
+class CapabilityQueryBinding(Definition):
+    """Agent-visible external read: a Query declaration bound to one exact Query capability."""
+
+    declaration_id: UUID
+    capability: CapabilityReference
+    contract: CapabilityContract
+    service_identity_id: UUID
+    input_mapping: MappingDefinition | None = None
+    result_mapping: MappingDefinition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    rows: CapabilityQueryRows | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def read_only_single_shape(self) -> Self:
+        contract = self.contract
+        if (
+            contract.kind != "Query"
+            or contract.side_effect != "none"
+            or contract.intent != "sync"
+            or contract.environment != "TEST"
+        ):
+            raise ValueError("external query requires a TEST synchronous read-only Query")
+        if (self.result_mapping is None) == (self.rows is None):
+            raise ValueError("exactly one of result_mapping or rows is required")
+        return self
+
+
 class RuntimeDefinition(Definition):
     human_tasks: tuple[HumanTaskDefinition, ...] = Field(default=(), max_length=300)
     status_mappings: tuple[RuntimeStatusMapping, ...] = Field(default=(), max_length=300)
     capability_nodes: tuple[CapabilityNodeDefinition, ...] | None = Field(
         default=None, max_length=300, exclude_if=lambda value: value is None
+    )
+    capability_queries: tuple[CapabilityQueryBinding, ...] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
     )
 
 
@@ -591,7 +628,10 @@ class Blueprint(Definition):
         if (
             self.runtime_definition
             and self.schema_version not in ("3", "4", "5")
-            and ("capability_nodes" in self.runtime_definition.model_fields_set)
+            and (
+                "capability_nodes" in self.runtime_definition.model_fields_set
+                or "capability_queries" in self.runtime_definition.model_fields_set
+            )
         ):
             raise ValueError("capability runtime declaration requires schema version 3")
         requirements = {r.id for r in self.requirements}
@@ -662,6 +702,7 @@ class Blueprint(Definition):
                         raise ValueError(
                             "capability result must reference an explicit Business field"
                         )
+            self._check_capability_queries()
             configured = [task.node_id for task in self.runtime_definition.human_tasks]
             human_nodes = (
                 {n.id for n in self.workflow.nodes if n.kind == "human_task"}
@@ -725,6 +766,60 @@ class Blueprint(Definition):
             if not set(capability.capability_requirement_ids) <= capability_needs:
                 raise ValueError("unknown enterprise capability requirement")
         return self
+
+    def _check_capability_queries(self) -> None:
+        queries = (
+            self.runtime_definition.capability_queries or () if self.runtime_definition else ()
+        )
+        if not queries:
+            return
+        declarations = {c.id: c for c in self.capabilities}
+        bindings = {b.requirement_id: b.reference for b in self.bindings}
+        needs = {r.id for r in self.requirements if r.kind == ResourceKind.CAPABILITY}
+        by_field = {str(f.id): f for f in self.fields}
+        if len({q.declaration_id for q in queries}) != len(queries):
+            raise ValueError("external query declared more than once")
+        for query in queries:
+            declaration = declarations.get(query.declaration_id)
+            if declaration is None or declaration.kind != "Query":
+                raise ValueError("external query requires a Query capability declaration")
+            exact = ResourceReference(
+                resource_id=query.capability.capability_id, version=str(query.capability.version)
+            )
+            if not any(
+                requirement in needs and bindings.get(requirement, exact) == exact
+                for requirement in declaration.capability_requirement_ids
+            ):
+                raise ValueError("external query requires its exact capability requirement")
+            inputs = {str(i) for i in declaration.input_fields}
+            for mapping in query.input_mapping.fields if query.input_mapping else ():
+                source = mapping.source
+                if source[0] == "fields" and len(source) == 2 and source[1] in inputs:
+                    continue
+                if source[0] == "caller" and len(source) == 2 and source[1] in CALLER_SOURCES:
+                    continue
+                raise ValueError("external query input must be a declared input or caller identity")
+            outputs = {str(i) for i in declaration.output_fields}
+            mappings = (
+                query.result_mapping.fields
+                if query.result_mapping
+                else query.rows.item_mapping.fields
+                if query.rows
+                else ()
+            )
+            for mapping in mappings:
+                field = by_field.get(mapping.target)
+                if mapping.target not in outputs or field is None:
+                    raise ValueError("external query result must target a declared output field")
+                if (
+                    _CLASSIFICATION_RANK[field.classification]
+                    < _CLASSIFICATION_RANK[query.contract.classification]
+                ):
+                    raise ValueError("external query result classification below the contract")
+
+
+_CLASSIFICATION_RANK = {"Public": 0, "Internal": 1, "Sensitive": 2, "Restricted": 3}
+CALLER_SOURCES = ("user_id", "organization_unit_ids")
 
 
 class Business(Definition):

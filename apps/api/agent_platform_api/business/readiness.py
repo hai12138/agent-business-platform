@@ -370,6 +370,41 @@ def evaluate(
                 )
             )
             test = test and valid
+        for query in blueprint.runtime_definition.capability_queries or ():
+            resource = resolver.confirm(
+                ResourceKind.CAPABILITY,
+                query.capability.capability_id,
+                str(query.capability.version),
+            ).resource
+            machine = resolver.existing(ResourceKind.SERVICE, query.service_identity_id).resource
+            declaration = next(
+                (c for c in blueprint.capabilities if c.id == query.declaration_id), None
+            )
+            exact = (str(query.capability.capability_id), str(query.capability.version))
+            bound = declaration is not None and any(
+                b.requirement_id in declaration.capability_requirement_ids
+                and (str(b.reference.resource_id), b.reference.version) == exact
+                for b in blueprint.bindings
+            )
+            valid = bool(
+                bound
+                and resource
+                and resource.published
+                and resource.validity_verified
+                and resource.access_verified
+                and resource.contract_digest == query.contract.digest()
+                and machine
+                and machine.usable
+                and machine.evidence_origin == "authoritative"
+            )
+            facts.append(
+                ReadinessFact(
+                    key=f"runtime/query/{query.declaration_id}/capability",
+                    state="Ready" if valid else "MissingDependency",
+                    detail="Exact tested published contract and current real Service Identity",
+                )
+            )
+            test = test and valid
     if blueprint.schema_version == "5":
         qualification = (
             () if plugin_qualification is None else plugin_qualification.facts(blueprint)

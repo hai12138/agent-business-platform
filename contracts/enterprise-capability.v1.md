@@ -248,3 +248,13 @@ invocation output still requires its independent read grant. No Business/workflo
 stored instance revision is rewritten. Both the runtime HTTP query composition and capability-enabled
 Business publication query composition use this projection; versions without capability nodes retain
 their existing summary behavior.
+
+## Human-approved 2026-11-20 CR-AGENT-EXTERNAL-QUERY-001
+
+`InvocationCommand` 的 `instance_id`/`node_id` 改为可选，新增 `origin`（`workflow` 默认且不序列化；`agent_session`；`publication_test`）与 `session {conversation_id, turn_id, tool_call_id}`。
+校验：`workflow` 要求实例与节点；`agent_session` 要求会话且无实例/节点；`publication_test` 两者都没有。`workflow` 命令的载荷与指纹不变，因此无需数据库迁移（`0016` 只约束 `command.deployment_id` 与 `idempotency_key`）。
+智能体来源的幂等键为 `agent-query:<会话/轮次/工具调用的 sha256>`，候选测试为 `query-test:<id>`；部署取该业务版本当前就绪的 TEST 流程部署。
+
+## Human-approved 2026-11-21 CR-AGENT-EXTERNAL-QUERY-001（候选测试来源数据）
+
+`InvocationCommand.origin="publication_test"` 必须携带 `publication_test {candidate_id, request_id}`，其他来源禁止携带；幂等键为 `query-test:<request_id>`。`workflow` 与 `agent_session` 命令的载荷不变。

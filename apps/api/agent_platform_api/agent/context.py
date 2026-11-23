@@ -7,7 +7,7 @@ The structure records provenance, not proof of authorization. Text never becomes
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, JsonValue
 
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
@@ -33,6 +33,9 @@ class CapabilityContext(_ContextData):
     name: str = Field(min_length=1, max_length=160)
     kind: Literal["Query", "Action"]
     description: str = Field(max_length=8000)
+    enterprise_parameters: dict[str, JsonValue] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class RuntimeContext(_ContextData):

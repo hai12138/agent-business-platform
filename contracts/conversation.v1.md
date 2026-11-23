@@ -200,3 +200,12 @@ Human confirmation, revocation, idempotency, metering and unknown/no-retry rules
 `search_knowledge(query)`，返回 `{"hits":[{knowledge,version,source,location,text,receipt}],"omitted":n}`；
 调用记入 `session_attachment_calls`，不属于能力工具调用，评估与路由判定忽略它。详细规则见
 `agent-published-knowledge.v1.md` 的同日修订。
+
+## Human-approved 2026-11-20 CR-AGENT-EXTERNAL-QUERY-001
+
+对话工具新增外部查询工具：`enterprise_query` 能力对应一个 `query_*` 工具，参数由声明的、映射自业务输入字段的输入生成（类型、`maxLength`、枚举、必填来自字段定义）；调用者身份输入由平台填入，不是参数。
+每轮最多 5 次外部查询，超出返回工具错误“本轮外部查询次数已达上限”；结果先按结果映射落到业务字段，再走逐字段出口过滤（`{id,label,value}`）；调用记录写入 `session_attachment_calls` 之外的现有查询工具日志并带能力账本调用 ID。这些工具计入路由评估。
+
+## Human-approved 2026-11-21 平台策略按 ID 跟随（用户原话“平台策略按 ID 跟随”）
+
+业务字段 `egress_policy` 引用**平台级**出域策略时按策略 ID 跟随：引用中的版本仅作编写证据，不再要求等于当前修订；出域决定始终使用当前修订，收紧（移除目的地或分级、停用、拒绝策略）立即生效，策略缺失仍然失败关闭。业务级与部署级策略的引用保持精确修订。适用位置：会话结果逐字段过滤（`session_egress`）、运行依赖校验（`FrozenEgressCatalog`）与建模目录（`EgressModelingResourceCatalog`，就绪与可执行检查经此解析）。

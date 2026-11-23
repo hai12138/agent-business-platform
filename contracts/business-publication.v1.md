@@ -200,3 +200,15 @@ completion use retained original before-state plus current authority, not a requ
 completed task remain actionable. Disable or revoked authority denies subsequent checks; retained
 facts are not rewritten. Unsupported top-level/node consumers and v5 qualification remain blocked.
 No automatic enable, new engine mapping, model/supplier call or PROD acceptance is implied.
+
+## Human-approved 2026-11-20 CR-AGENT-EXTERNAL-QUERY-001
+
+`CapabilityMapping.operation` 增加 `enterprise_query`（无 `node_id`）：`prepare`/`publish` 要求 Blueprint 中有对应 `capability_queries` 绑定；声明的 `input_fields` 成为工具参数，跳过 S3 可见字段规则。
+`QueryInput.fields`（仅此操作有效，为空时不序列化；`target_id`/`after_id` 必须为空）。结果类型 `EnterpriseQueryResult`：`{fields:[{id,label,value}]}` 或 `{rows:[{fields:[…]}], truncated}`，序列化上限 20 KB，超出截断。
+候选测试实际调用一次，通过才可发布。两阶段：第一阶段在调用者事务内校验、授权并 `enqueue`；第二阶段由调用者在事务外 `dispatch` 并映射结果；两阶段之间进程中断时调用保持 `queued`，不会自动再发送。
+
+## Human-approved 2026-11-21 CR-AGENT-EXTERNAL-QUERY-001（外部查询候选测试改为排队）
+
+`POST /v1/business-capability-publications/candidates/{id}/tests` 对 `enterprise_query` 候选只入队：请求体带客户端 `request_id`（UUID）与 `fields`，返回 **202** `{request_id, candidate_id, invocation_id, state:"queued"}`；相同 `request_id` 与相同输入返回同一回执，不同输入返回冲突。其他操作保持原有同步响应。
+`GET …/candidates/{id}/test-requests/{request_id}` 返回回执状态（`queued`、`dispatching`、`passed`、`failed`、`result_unknown`、`rejected`）、通过后的 `test_id` 与有界错误码，读取权限同候选。后台 Worker 在任何事务之外执行外部调用，随后在新的短事务中复核原操作者当前的 `business_publication/test` 权限与候选业务哈希，再写入 `QueryExecutionEvidence` 与 `PublicationTest`（二者以调用 ID 为标识，天然幂等）；权限丢失或业务已变化时不记录通过。发布仍使用通过的测试证据。
+限制：进程在调用与记录之间中断时，Worker 会对“已核实但未记录”的调用补记；未排队调用不会被自动重发。

@@ -21,6 +21,7 @@ from agent_platform_api.business.resources import ResourceResolver
 from agent_platform_api.business.service import ModelingService
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
+from agent_platform_api.runtime.domain import FieldValue
 from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage, TaskInteraction
 
 from .authorization import AgentAuthorization
@@ -53,7 +54,7 @@ class CapabilityMapping(Definition):
     business_id: UUID
     business_version_id: UUID
     capability_id: UUID
-    operation: Literal["instances", "instance", "task", "start", "task_action"]
+    operation: Literal["instances", "instance", "task", "start", "task_action", "enterprise_query"]
     node_id: str | None = Field(default=None, min_length=1, max_length=160)
     task_action: TaskActionName | None = None
 
@@ -82,6 +83,14 @@ def validate_query_mapping(
     blueprint: Blueprint,
 ) -> None:
     """Bound S3 projections only; never silently drop a declared input/output contract."""
+    if mapping.operation == "enterprise_query":
+        runtime = blueprint.runtime_definition
+        if not any(
+            q.declaration_id == declaration.id
+            for q in (runtime.capability_queries or () if runtime else ())
+        ):
+            raise PublicationError("enterprise_query_binding_required")
+        return
     visible = {
         field.field_id
         for field in blueprint.ui_fields
@@ -105,11 +114,48 @@ class PublicationTest(Definition):
     actor_id: UUID
     trace_id: UUID
     created_at: datetime
+    failure_code: str | None = Field(
+        default=None,
+        pattern="^[a-z][a-z0-9_]{0,79}$",
+        exclude_if=lambda value: value is None,
+    )
 
 
 class QueryInput(Definition):
     target_id: UUID | None = None
     after_id: UUID | None = None
+    fields: dict[str, FieldValue] = Field(
+        default_factory=dict, max_length=100, exclude_if=lambda value: not value
+    )
+
+
+class EnterpriseField(Definition):
+    id: UUID
+    label: str = Field(min_length=1, max_length=160)
+    value: FieldValue = None
+
+
+class EnterpriseRow(Definition):
+    fields: tuple[EnterpriseField, ...] = Field(max_length=100)
+
+
+class EnterpriseQueryResult(Definition):
+    """One mapped record (`fields`) or a bounded list (`rows`) from an external Query."""
+
+    fields: tuple[EnterpriseField, ...] | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
+    rows: tuple[EnterpriseRow, ...] | None = Field(
+        default=None, max_length=20, exclude_if=lambda value: value is None
+    )
+    truncated: bool = False
+    invocation_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def one_shape(self) -> Self:
+        if (self.fields is None) == (self.rows is None):
+            raise ValueError("exactly one of fields or rows is required")
+        return self
 
 
 type QueryResult = InstancePage | InstanceDetail | TaskInteraction
@@ -121,7 +167,7 @@ class QueryExecutionEvidence(Definition):
     digest: str = Field(pattern="^[a-f0-9]{64}$")
     actor_id: UUID
     trace_id: UUID
-    result: QueryResult
+    result: QueryResult | EnterpriseQueryResult
     input: QueryInput | None = Field(default=None, exclude_if=lambda value: value is None)
     created_at: datetime
 
@@ -151,6 +197,7 @@ class PublicationRepository(Protocol):
     def find_candidate(self, digest: str) -> PublicationCandidate | None: ...
     def add_candidate(self, candidate: PublicationCandidate, trace_id: UUID) -> None: ...
     def passing_test(self, candidate_id: UUID, digest: str) -> PublicationTest | None: ...
+    def find_test(self, identifier: UUID) -> PublicationTest | None: ...
     def query_execution(self, identifier: UUID) -> QueryExecutionEvidence: ...
     def record_query_test(
         self, evidence: QueryExecutionEvidence, test: PublicationTest
@@ -220,7 +267,7 @@ class BusinessPublicationService:
                 requirement = declaration.authorization_requirement
             else:
                 raise PublicationError("resolved_capability_requirement_required")
-            query = mapping.operation in ("instances", "instance", "task")
+            query = mapping.operation in ("instances", "instance", "task", "enterprise_query")
             if query != (declaration.kind == "Query"):
                 raise PublicationError("mapping_kind_mismatch")
             if query:

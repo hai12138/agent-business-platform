@@ -662,6 +662,13 @@ def create_app(
             AgentTestModelPolicies(()),
             knowledge=application.state.agent_knowledge,
         )
+    capability_runtime = getattr(application.state, "capability_runtime", None)
+    if capability_runtime is not None:
+        publication_services = getattr(application.state, "publication_services", None)
+        if publication_services is not None:
+            publication_services.testing.capabilities = capability_runtime
+        if agent_runtime_services is not None:
+            agent_runtime_services.invocations.queries.attach_capabilities(capability_runtime)
     if agent_runtime_services is not None:
         # Trusted operator injection is one complete graph, not HTTP input or implicit activation.
         # Network dispatcher/verifier credentials remain independently configured and absent here.

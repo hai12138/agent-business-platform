@@ -91,3 +91,7 @@ management read; managing a policy does not permit Query execution or access to 
 A new head version never upgrades a retained Invocation. Disable/revocation can deny old result
 reads without rewriting their snapshots. No client policy/role facts, wire/HMAC/hash changes,
 model calls or automatic retries are introduced. Missing compatible policy composition fails closed.
+
+## Human-approved 2026-11-20 CR-AGENT-EXTERNAL-QUERY-001
+
+外部查询（`enterprise_query`）不经 `AgentInvocation` 分派：会话工具直接走两阶段能力运行时调用（`InvocationCommand.origin=agent_session`），账本调用 ID 记入工具结果；`instances/instance/task` 查询路径不变。

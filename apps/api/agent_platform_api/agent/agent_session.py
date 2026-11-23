@@ -44,6 +44,7 @@ class SessionTool:
     kind: Literal["Query", "Action"] = "Query"
     deployment_id: UUID | None = None
     task_revisions: tuple[tuple[str, int], ...] = ()
+    enterprise: bool = False
 
 
 MAX_TARGETS = 30
@@ -214,6 +215,19 @@ def build_tools(context: LayeredContext) -> tuple[SessionTool, ...]:
             action = _action_tool(item, runtime, len(tools) + 1)
             if action is not None:
                 tools.append(action)
+            continue
+        enterprise_parameters = getattr(item, "enterprise_parameters", None)
+        if enterprise_parameters is not None:
+            tools.append(
+                SessionTool(
+                    name=f"query_{len(tools) + 1}",
+                    description=f"{item.name}：{item.description}"[:1024],
+                    parameters=enterprise_parameters,
+                    capability=item,
+                    targeted=False,
+                    enterprise=True,
+                )
+            )
             continue
         targets = target_options(runtime, item.reference.publication_id)
         targeted = bool(targets)

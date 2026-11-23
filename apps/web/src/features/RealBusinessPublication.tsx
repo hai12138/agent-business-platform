@@ -16,7 +16,7 @@ import { GenerateAgentFromBusiness } from './GenerateAgentFromBusiness';
 import { actionLabels, RuntimeFields, useRuntimeRead } from './RuntimeInteraction';
 import { displayBusinessCapabilityKind, displayBusinessCommandState, displayBusinessState, displayBusinessTestState } from './business-display';
 
-const operationLabels: Record<PublicationOperation, string> = { instances: '查询本版本实例集合', instance: '查询一个业务实例', task: '查询一个人员任务', start: '发起业务实例', task_action: '执行声明的任务动作' };
+const operationLabels: Record<PublicationOperation, string> = { instances: '查询本版本实例集合', instance: '查询一个业务实例', task: '查询一个人员任务', start: '发起业务实例', task_action: '执行声明的任务动作', enterprise_query: '读取外部数据来源（查询）' };
 /** Business-owned TEST lifecycle within the existing capability/version context. */
 export function RealBusinessPublication({ businessId }: { businessId: string }) {
   const generation = useSyncExternalStore(accessToken.subscribe, accessToken.snapshot, accessToken.snapshot);
@@ -169,8 +169,9 @@ export function CandidateTest({ candidate, ownerId, client, existing, onChanged,
   return <><Card title={query ? '执行查询测试' : '执行操作测试'}>
 
     {query ? <>
-      {candidate.mapping.operation !== 'instances' && <Field label={candidate.mapping.operation === 'task' ? '平台任务 ID' : '平台实例 ID'}><Input value={targetId} disabled={command.busy || queryUnknown} onChange={event => setTargetId(event.target.value)} /></Field>}
-      <Button busy={command.busy} disabled={queryUnknown || candidate.mapping.operation !== 'instances' && !targetId.trim()} onClick={() => { setEvidence(undefined); void command.run(() => client.query(candidate, ownerId, targetId.trim()), setEvidence, reason => { if (!(reason instanceof HttpResponseError) || ![400, 401, 403, 404, 409, 422].includes(reason.status)) setQueryUnknown(true); }); }}>执行查询测试</Button>
+      {candidate.mapping.operation !== 'instances' && candidate.mapping.operation !== 'enterprise_query' && <Field label={candidate.mapping.operation === 'task' ? '平台任务 ID' : '平台实例 ID'}><Input value={targetId} disabled={command.busy || queryUnknown} onChange={event => setTargetId(event.target.value)} /></Field>}
+      <Button busy={command.busy} disabled={queryUnknown || candidate.mapping.operation !== 'instances' && candidate.mapping.operation !== 'enterprise_query' && !targetId.trim() || candidate.mapping.operation === 'enterprise_query' && candidate.declaration.input_fields.length > 0} onClick={() => { setEvidence(undefined); void command.run(() => candidate.mapping.operation === 'enterprise_query' ? client.enterpriseQuery(candidate, ownerId, {}).then(result => ({ id: result.test_id, execution_ref: result.test_id, state: 'passed' }) as never) : client.query(candidate, ownerId, targetId.trim()), setEvidence, reason => { if (!(reason instanceof HttpResponseError) || ![400, 401, 403, 404, 409, 422].includes(reason.status)) setQueryUnknown(true); }); }}>执行查询测试</Button>
+      {candidate.mapping.operation === 'enterprise_query' && <p className="muted">外部查询测试会排队，由后台执行并自动轮询结果；声明了输入字段时请使用一键发布测试（自动生成测试输入）。</p>}
       {queryUnknown && <Alert tone="amber">测试结果待核实，暂不支持读取证据或自动重跑。可请求发布，由系统核验已有测试结果。</Alert>}
     </> : <BusinessActionTest version={version} candidate={candidate} ownerId={ownerId} client={client} onEvidence={setEvidence} />}
     {evidence && <Alert tone={evidence.state === 'passed' ? 'green' : 'red'} title={evidence.state === 'passed' ? '匹配执行证据已记录' : '测试未通过'}>测试 {evidence.id} · 执行记录 {evidence.execution_ref} · {displayBusinessTestState(evidence.state)}。</Alert>}

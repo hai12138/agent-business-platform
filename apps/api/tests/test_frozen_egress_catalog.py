@@ -76,10 +76,15 @@ def test_exact_trusted_read_by_scope_environment_and_enabled(
         assert found is not None and found.version == "9" and found.kind == K.EGRESS
 
 
-def test_revision_must_match_and_unknown_policy_is_missing() -> None:
+def test_platform_policy_follows_by_id_business_scope_stays_exact_and_unknown_is_missing() -> None:
     item = policy()
-    assert catalog(item).get_version(K.EGRESS, item.id, "8") is None
-    assert catalog(item).get_version(K.EGRESS, item.id, "10") is None
+    for version in ("8", "10"):
+        found = catalog(item).get_version(K.EGRESS, item.id, version)
+        assert found is not None and found.version == version
+    scoped = policy(scope="business", business_id=BUSINESS)
+    assert catalog(scoped).get_version(K.EGRESS, scoped.id, "8") is None
+    assert catalog(scoped).get_version(K.EGRESS, scoped.id, "10") is None
+    assert catalog(scoped).get_version(K.EGRESS, scoped.id, "9") is not None
     assert catalog(item).get_version(K.EGRESS, uuid4(), "9") is None
     assert catalog().get(K.EGRESS, item.id) is None
 
@@ -145,7 +150,11 @@ def test_frozen_version_with_field_egress_dependencies_is_prepared_with_the_trus
 
 @pytest.mark.parametrize(
     "changes",
-    [{"enabled": False}, {"scope": "business", "business_id": OTHER}, {"revision": 10}],
+    [
+        {"enabled": False},
+        {"scope": "business", "business_id": OTHER},
+        {"scope": "business", "business_id": BUSINESS, "revision": 10},
+    ],
 )
 def test_disabled_other_business_or_changed_revision_policy_still_fails(
     monkeypatch: pytest.MonkeyPatch, changes: dict[str, object]

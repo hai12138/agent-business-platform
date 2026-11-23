@@ -62,6 +62,7 @@ export function planCapabilities(version: BusinessVersion): CapabilityPlanRow[] 
     try { publicationDeclaration(version, declaration.id); }
     catch (reason) { return { ...row, blocked: reason instanceof Error ? reason.message : '此声明无法自动发布' }; }
     if (declaration.kind === 'Query') {
+      if (blueprint.runtime_definition?.capability_queries?.some(item => item.declaration_id === declaration.id)) return { ...row, operation: 'enterprise_query' };
       if (declaration.input_fields.length) return { ...row, blocked: '该查询声明了输入字段，当前查询映射不支持。' };
       if (!declaration.output_fields.every(id => visible.has(id))) return { ...row, blocked: '该查询的输出字段不在可见界面字段内，无法映射。' };
       return { ...row, operation: 'instance' };
@@ -175,6 +176,7 @@ export interface PublishAllDeps {
   prepare(row: CapabilityPlanRow): Promise<PublishCandidate>;
   publish(candidate: PublishCandidate): Promise<void>;
   queryTest(candidate: PublishCandidate, instanceId: string): Promise<void>;
+  enterpriseTest(candidate: PublishCandidate, row: CapabilityPlanRow): Promise<void>;
   /** Submit a capability action test, wait for the command, record evidence; resolves the command target. */
   startTest(candidate: PublishCandidate, deploymentId: string, key: string): Promise<{ instanceId: string }>;
   taskTest(candidate: PublishCandidate, view: TaskView, action: RuntimeActionName, key: string, targetUserId?: string): Promise<void>;
@@ -271,7 +273,13 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
     }
   }
 
-  const mainRows = [...todo.values()].filter(row => !row.taskAction || !SIDE_ACTIONS.has(row.taskAction));
+  for (const row of [...todo.values()].filter(item => item.operation === 'enterprise_query')) {
+    if (result[row.capabilityId].status !== 'pending') continue;
+    const candidate = await prepared(row);
+    if (!candidate) continue;
+    try { await deps.enterpriseTest(candidate, row); await passed(row, candidate); } catch (reason) { fail(row, reason); }
+  }
+  const mainRows = [...todo.values()].filter(row => row.operation !== 'enterprise_query' && (!row.taskAction || !SIDE_ACTIONS.has(row.taskAction)));
   const sideRows = [...todo.values()].filter(row => !!row.taskAction && SIDE_ACTIONS.has(row.taskAction));
 
   if (mainRows.length) {

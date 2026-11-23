@@ -118,7 +118,7 @@ class PostgresCapabilityWorkflowRepository:
                 invocation_id=invocation.id,
                 occurrence_id=occurrence_id,
                 execution_id=execution_id,
-                node_id=command.node_id,
+                node_id=command.node_id or "",
                 state="waiting",
                 revision=1,
                 created_at=now,

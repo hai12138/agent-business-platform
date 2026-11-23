@@ -165,6 +165,7 @@ function fakeServer(options: { failTask?: (nodeName: string, action: string) => 
     prepare: vi.fn(async row => { log.push('prepare:' + row.name); prepared.set('cand:' + row.capabilityId, row); return { id: 'cand:' + row.capabilityId }; }),
     publish: vi.fn(async candidate => { log.push('publish:' + prepared.get(candidate.id)!.name); }),
     queryTest: vi.fn(async (candidate, instanceId) => { log.push('query:' + prepared.get(candidate.id)!.name + ':' + instanceId); }),
+    enterpriseTest: vi.fn(async candidate => { log.push('enterprise:' + prepared.get(candidate.id)!.name); }),
     startTest: vi.fn(async candidate => { log.push('test-start:' + prepared.get(candidate.id)!.name); return start('capability'); }),
     taskTest: vi.fn(async (candidate, task, action) => {
       const name = prepared.get(candidate.id)!.name;
@@ -422,5 +423,29 @@ describe('preflight text for file fields', () => {
     expect(datum.skipped).not.toContain('暂不支持自动填写附件');
     expect(datum.value).toBeUndefined();
     expect(dataRecord([datum])).toEqual({});
+  });
+});
+
+describe('external query capabilities', () => {
+  const external = () => {
+    const base = version().blueprint.runtime_definition!;
+    return version({
+      capabilities: [capability(1, '外部查询', 'Query', null, [ROLE.screen], [u(30)], [u(31)])],
+      runtime_definition: { ...base, capability_queries: [{ declaration_id: u(201) }] },
+    });
+  };
+  it('maps a bound Query to enterprise_query even with input fields and hidden outputs', () => {
+    const rows = planCapabilities(external());
+    expect(rows[0]).toMatchObject({ operation: 'enterprise_query', blocked: null });
+    expect(rowRunnable(rows[0])).toBe(true);
+  });
+  it('tests and publishes it without a workflow instance', async () => {
+    const server = fakeServer();
+    const rows = planCapabilities(external());
+    const result = await runPublishAll(server.deps, rows);
+    expect(result[u(201)].status).toBe('published');
+    expect(server.deps.enterpriseTest).toHaveBeenCalledTimes(1);
+    expect(server.deps.queryTest).not.toHaveBeenCalled();
+    expect(server.instances.size).toBe(0);
   });
 });
