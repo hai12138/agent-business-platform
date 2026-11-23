@@ -488,3 +488,34 @@ def test_gateway_bindings_come_from_configured_agents_and_in_flight_follows_conf
     )
     with psycopg.connect(dsn) as connection:
         assert dispatch_in_flight(connection) is True
+
+
+def test_enterprise_action_offer_contract_migration_replays_and_restores_the_previous_check(
+    session_offer_database: str,
+) -> None:
+    from agent_platform_api.persistence.enterprise_action_migrations import (
+        EnterpriseActionMigrationRunner,
+    )
+
+    runner = EnterpriseActionMigrationRunner(session_offer_database)
+
+    def definition() -> str:
+        with psycopg.connect(session_offer_database) as connection:
+            row = connection.execute(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conname='action_offer_payload'"
+            ).fetchone()
+        assert row is not None
+        return str(row[0])
+
+    original = definition()
+    assert "enterprise_action" not in original
+    runner.up_offers()
+    extended = definition()
+    assert "enterprise_action" in extended
+    runner.down_offers()
+    assert definition() == original
+    runner.up_offers()
+    assert definition() == extended
+    runner.down_offers()
+    assert definition() == original

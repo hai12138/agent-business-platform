@@ -220,16 +220,26 @@ class BusinessActionProjection:
             for m in (binding.input_mapping.fields if binding.input_mapping else ())
             if m.source[0] == "fields"
         }
-        declared = frozenset(i for i in candidate.declaration.input_fields if str(i) in mapped)
+        mapped_ids = {i for i in candidate.declaration.input_fields if str(i) in mapped}
         by_id = {field.id: field for field in blueprint.fields}
-        usable = frozenset(i for i in declared if i in by_id and by_id[i].field_type != "file")
-        required = frozenset(i for i in usable if by_id[i].required)
-        fields = self.queries.fields(
-            blueprint, {}, editable_ids=usable, required_ids=frozenset(str(i) for i in required)
+        usable = tuple(
+            by_id[i]
+            for i in candidate.declaration.input_fields
+            if i in by_id and i in mapped_ids and by_id[i].field_type != "file"
+        )
+        fields = tuple(
+            RuntimeField(
+                id=field.id,
+                label=field.name,
+                section="外部写入",
+                field_type=field.field_type,
+                required=field.required,
+                readonly=False,
+                validation=field.validation,
+            )
+            for field in usable
         )
         return ProjectedAction(
             candidate=candidate,
-            interaction=EnterpriseActionInteraction(
-                fields=tuple(field for field in fields if field.id in usable)
-            ),
+            interaction=EnterpriseActionInteraction(fields=fields),
         )

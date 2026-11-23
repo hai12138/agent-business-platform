@@ -429,3 +429,31 @@ def test_the_worker_ignores_other_origins() -> None:
     f.value.command.origin = "agent_session"
     assert f.worker.run(f.value.id) is False
     f.runtime.dispatch.assert_not_called()
+
+
+def test_the_enterprise_projection_comes_from_declared_fields_not_from_ui_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.agent import action_projection
+    from agent_platform_api.agent.action_projection import BusinessActionProjection
+
+    monkeypatch.setattr(action_projection, "ProjectedAction", ProjectedAction.model_construct)
+
+    blueprint, parts = action_parts()
+    mapping = SimpleNamespace(
+        business_id=uuid4(), business_version_id=uuid4(), operation="enterprise_action"
+    )
+    candidate = SimpleNamespace(mapping=mapping, declaration=parts["declaration"])
+    projection = object.__new__(BusinessActionProjection)
+    projection.queries = SimpleNamespace(  # type: ignore[assignment]
+        human=SimpleNamespace(
+            versions=SimpleNamespace(version=lambda *_a: SimpleNamespace(blueprint=blueprint))
+        )
+    )
+    projection.authority = SimpleNamespace(require=Mock())  # type: ignore[assignment]
+    assert blueprint.runtime_definition.capability_actions[0].input_mapping is not None  # type: ignore[union-attr]
+    shown = projection._enterprise(candidate, Subject(uuid4(), SubjectKind.HUMAN), uuid4())  # type: ignore[arg-type]
+    (field,) = shown.interaction.fields
+    assert field.id == parts["entry"].id and field.label == parts["entry"].name
+    assert field.readonly is False and field.required == parts["entry"].required
+    assert not blueprint.ui_fields

@@ -10,6 +10,7 @@ from agent_platform_api.agent.action_confirmation_domain import (
     ActionConfirmationEvent,
     ActionOffer,
     ConfirmedActionInvocation,
+    EnterpriseActionPreparation,
     TaskActionPreparation,
 )
 from agent_platform_api.agent.errors import AgentError
@@ -17,6 +18,11 @@ from agent_platform_api.agent.invocation_domain import SessionToolCall
 from agent_platform_api.business.version import snapshot_hash
 
 from .connection import platform_connection
+
+_NEWEST_DEPLOYMENT = (
+    "(SELECT id FROM platform_runtime.deployments WHERE business_id=%s AND version_id=%s "
+    "AND environment='TEST' AND definition_id IS NOT NULL ORDER BY created_at DESC,id DESC LIMIT 1)"
+)
 
 
 class PostgresActionConfirmationRepository:
@@ -94,6 +100,7 @@ class PostgresActionConfirmationRepository:
     def add_offer(self, offer: ActionOffer) -> None:
         offer = self._offer(offer.model_dump(mode="json"), offer.integrity_hash)
         session = offer.tool_call_id is not None
+        enterprise = isinstance(offer.request, EnterpriseActionPreparation)
         with platform_connection(self._dsn) as connection:
             if self.existing_offer(offer.conversation_id, offer.request.idempotency_key):
                 raise AgentError("action_offer_idempotency_conflict")
@@ -140,7 +147,9 @@ class PostgresActionConfirmationRepository:
                 + "owner_id,agent_version_id,agent_hash,publication_id,deployment_id,key,"
                 "integrity_hash,payload) VALUES (%s,%s,%s,%s,%s,%s,"
                 + ("%s,%s," if session else "")
-                + "%s,%s,%s,%s,%s,%s,%s,%s)",
+                + "%s,%s,%s,%s,"
+                + (_NEWEST_DEPLOYMENT if enterprise else "%s")
+                + ",%s,%s,%s)",
                 (
                     offer.id,
                     offer.conversation_id,
@@ -153,7 +162,11 @@ class PostgresActionConfirmationRepository:
                     offer.agent_version_id,
                     offer.agent_hash,
                     offer.capability.publication_id,
-                    offer.request.target.deployment_id,
+                    *(
+                        (offer.capability.business_id, offer.capability.business_version_id)
+                        if isinstance(offer.request, EnterpriseActionPreparation)
+                        else (offer.request.target.deployment_id,)
+                    ),
                     offer.request.idempotency_key,
                     offer.integrity_hash,
                     Jsonb(offer.model_dump(mode="json")),

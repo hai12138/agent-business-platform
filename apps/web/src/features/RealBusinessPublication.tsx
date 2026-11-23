@@ -69,7 +69,9 @@ export function VersionPublication({ version, ownerId, client, retainedCandidate
   const nodes = version.blueprint.runtime_definition?.human_tasks.filter(node => operation !== 'task_action' || !requirement || node.actions.some(item => item.action === requirement.workflow_operation)) ?? [];
   const actions = nodes.find(node => node.node_id === nodeId)?.actions ?? [];
   const needsNode = operation === 'task' || operation === 'task_action';
-  const options: PublicationOperation[] = declaration?.kind === 'Query' ? ['instances', 'instance', 'task'] : !requirement ? ['start', 'task_action'] : requirement.workflow_operation === 'start' ? ['start'] : ['task_action'];
+  const runtimeDefinition = version.blueprint.runtime_definition;
+  const external: PublicationOperation[] = declaration && runtimeDefinition?.capability_queries?.some(item => item.declaration_id === declaration.id) ? ['enterprise_query'] : declaration && runtimeDefinition?.capability_actions?.some(item => item.declaration_id === declaration.id) ? ['enterprise_action'] : [];
+  const options: PublicationOperation[] = external.length ? external : declaration?.kind === 'Query' ? ['instances', 'instance', 'task'] : !requirement ? ['start', 'task_action'] : requirement.workflow_operation === 'start' ? ['start'] : ['task_action'];
   const currentPublication = publications.data?.find(item => item.candidate.id === candidate?.id);
   function choose(id: string) {
     const item = version.blueprint.capabilities.find(entry => entry.id === id);
@@ -100,6 +102,12 @@ export function CandidateTest({ candidate, ownerId, client, existing, onChanged,
   const [evidence, setEvidence] = useState<BusinessTestEvidence>(), [publication, setPublication] = useState<BusinessTestPublication>(), [targetId, setTargetId] = useState('');
   const [queryUnknown, setQueryUnknown] = useState(false), [confirmed, setConfirmed] = useState(false), [disableConfirmed, setDisableConfirmed] = useState(false);
   const command = useOperation(), query = candidate.declaration.kind === 'Query';
+  const [values, setValues] = useState<Record<string, string>>({});
+  const enterprise = candidate.mapping.operation === 'enterprise_query' || candidate.mapping.operation === 'enterprise_action';
+  const inputs = version ? candidate.declaration.input_fields.map(id => version.blueprint.fields.find(field => field.id === id)).filter(field => !!field) : [];
+  const enterpriseBlocked = enterprise && (candidate.declaration.input_fields.length > 0 && !version || inputs.some(field => field.required && !(values[field.id] ?? '').trim()));
+  const enterpriseValues = () => Object.fromEntries(inputs.filter(field => (values[field.id] ?? '') !== '').map(field => [field.id, field.field_type === 'integer' || field.field_type === 'decimal' ? Number(values[field.id]) : field.field_type === 'boolean' ? values[field.id] === 'true' : values[field.id]]));
+  const enterpriseFields = enterprise && inputs.length > 0 && <>{inputs.map(field => <Field key={field.id} label={field.name + (field.required ? '（必填）' : '')}><Input aria-label={field.name + '测试输入'} value={values[field.id] ?? ''} disabled={command.busy} onChange={event => setValues({ ...values, [field.id]: event.target.value })} /></Field>)}</>;
   const [journal] = useState(() => new PublicationPendingJournal());
   const [initial] = useState<{ pending?: PublicationPending; error?: string }>(() => {
     try { return { pending: journal.read(ownerId, candidate) }; } catch (error) { return { error: businessPublicationError(error) }; }
@@ -170,12 +178,14 @@ export function CandidateTest({ candidate, ownerId, client, existing, onChanged,
 
     {query ? <>
       {candidate.mapping.operation !== 'instances' && candidate.mapping.operation !== 'enterprise_query' && <Field label={candidate.mapping.operation === 'task' ? '平台任务 ID' : '平台实例 ID'}><Input value={targetId} disabled={command.busy || queryUnknown} onChange={event => setTargetId(event.target.value)} /></Field>}
-      <Button busy={command.busy} disabled={queryUnknown || candidate.mapping.operation !== 'instances' && candidate.mapping.operation !== 'enterprise_query' && !targetId.trim() || candidate.mapping.operation === 'enterprise_query' && candidate.declaration.input_fields.length > 0} onClick={() => { setEvidence(undefined); void command.run(() => candidate.mapping.operation === 'enterprise_query' ? client.enterpriseQuery(candidate, ownerId, {}).then(result => ({ id: result.test_id, execution_ref: result.test_id, state: 'passed' }) as never) : client.query(candidate, ownerId, targetId.trim()), setEvidence, reason => { if (!(reason instanceof HttpResponseError) || ![400, 401, 403, 404, 409, 422].includes(reason.status)) setQueryUnknown(true); }); }}>执行查询测试</Button>
-      {candidate.mapping.operation === 'enterprise_query' && <p className="muted">外部查询测试会排队，由后台执行并自动轮询结果；声明了输入字段时请使用一键发布测试（自动生成测试输入）。</p>}
+      {candidate.mapping.operation === 'enterprise_query' && enterpriseFields}
+      <Button busy={command.busy} disabled={queryUnknown || candidate.mapping.operation !== 'instances' && candidate.mapping.operation !== 'enterprise_query' && !targetId.trim() || candidate.mapping.operation === 'enterprise_query' && enterpriseBlocked} onClick={() => { setEvidence(undefined); void command.run(() => candidate.mapping.operation === 'enterprise_query' ? client.enterpriseQuery(candidate, ownerId, enterpriseValues()).then(result => ({ id: result.test_id, execution_ref: result.test_id, state: 'passed' }) as never) : client.query(candidate, ownerId, targetId.trim()), setEvidence, reason => { if (!(reason instanceof HttpResponseError) || ![400, 401, 403, 404, 409, 422].includes(reason.status)) setQueryUnknown(true); }); }}>执行查询测试</Button>
+      {candidate.mapping.operation === 'enterprise_query' && <p className="muted">外部查询测试会排队，由后台执行并自动轮询结果；声明了输入字段时请填写上方测试输入（也可使用一键发布测试自动生成）。</p>}
       {queryUnknown && <Alert tone="amber">测试结果待核实，暂不支持读取证据或自动重跑。可请求发布，由系统核验已有测试结果。</Alert>}
     </> : candidate.mapping.operation === 'enterprise_action' ? <>
-      <Button busy={command.busy} disabled={queryUnknown || candidate.declaration.input_fields.length > 0} onClick={() => { setEvidence(undefined); void command.run(() => client.enterpriseAction(candidate, ownerId, {}).then(result => ({ id: result.test_id, execution_ref: result.test_id, state: 'passed' }) as never), setEvidence, reason => { if (!(reason instanceof HttpResponseError) || ![400, 401, 403, 404, 409, 422].includes(reason.status)) setQueryUnknown(true); }); }}>执行外部写入测试</Button>
-      <p className="muted">测试会向外部测试系统写入一次；测试会排队，由后台执行并自动轮询结果。声明了输入字段时请使用一键发布测试（自动生成测试输入）。</p>
+      {enterpriseFields}
+      <Button busy={command.busy} disabled={queryUnknown || enterpriseBlocked} onClick={() => { setEvidence(undefined); void command.run(() => client.enterpriseAction(candidate, ownerId, enterpriseValues()).then(result => ({ id: result.test_id, execution_ref: result.test_id, state: 'passed' }) as never), setEvidence, reason => { if (!(reason instanceof HttpResponseError) || ![400, 401, 403, 404, 409, 422].includes(reason.status)) setQueryUnknown(true); }); }}>执行外部写入测试</Button>
+      <p className="muted">测试会向外部测试系统写入一次；测试会排队，由后台执行并自动轮询结果。声明了输入字段时请填写上方测试输入（也可使用一键发布测试自动生成）。</p>
       {queryUnknown && <Alert tone="amber">测试结果待核实：外部写入可能已经发生，请先在外部测试系统核实，不要重复测试。</Alert>}
     </> : <BusinessActionTest version={version} candidate={candidate} ownerId={ownerId} client={client} onEvidence={setEvidence} />}
     {evidence && <Alert tone={evidence.state === 'passed' ? 'green' : 'red'} title={evidence.state === 'passed' ? '匹配执行证据已记录' : '测试未通过'}>测试 {evidence.id} · 执行记录 {evidence.execution_ref} · {displayBusinessTestState(evidence.state)}。</Alert>}

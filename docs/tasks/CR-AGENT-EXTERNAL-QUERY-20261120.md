@@ -165,3 +165,25 @@ Blueprint 新增可选字段（业务建模契约）、发布映射新增操作�
 - 后端：`CapabilityActionBinding`/`capability_actions`；`conversation_action` 来源；`CapabilityRuntime.verify_once`；`enterprise_action` 发布映射与排队测试（`publication_action_tests.py`）；会话 `offer_*` 企业形态；确认后执行与 `EnterpriseActionWorker`（`enterprise_actions.py`）；迁移 0101（含 `execution_evidence.enterprise_action_id`）。
 - 设计偏差/需评审：(1) Worker 调度的 `context_guard` 检查确认的当前权限与会话 active，但不要求会话修订号仍等于提议时的修订号（用户确认后继续对话不应使已确认的写入被拒绝）；确认当下的 `execute` 仍按严格修订检查。(2) `Action` 声明的授权要求必须带 `workflow_operation`（冻结模型），外部写入声明编辑器使用中性值 `start`；发布映射对 `enterprise_action` 不比较该值。(3) 平台常驻 Worker 的接线在 `.local/…/serve_agent.py`（本次不得修改），需另行加入 `PublicationActionTestWorker` 与 `EnterpriseActionWorker`；`main.py` 仅附加能力运行时。
 
+9. **补业务能力权限（用户 2026-11-23 决定“同意补这一条”）**：新业务版本 `d658bbd3-…` 上的 Action 声明使用 V4 授权要求，
+   需要该版本的 `business_capability/action` 角色策略；按已有版本做法为业务角色 `13144cb4-…` 补一条（allow、范围 all），
+   经正常策略写入接口执行并保存前态。
+10. **出口策略放宽（用户 2026-11-23 决定“A 放宽到内部”）**：测试业务的业务级出口策略 `e162d2c3-…` 由第 2 版升到第 3 版，
+    只增加 `Internal` 分级（新输入字段“设备说明”为 Internal），目的地与效果不变；发给模型的规则不变。
+11. **更正与决定（2026-11-23）**：第 10 项中“发给模型的规则不变”的说法有误——`e162d2c3` 同时覆盖模型目的地 `43daed2e-…`
+    与本地连接器 `64a9ab82-…`，一条策略只有一组分级，放宽后该测试业务的 Internal 字段也可发给模型（外部查询结果不再屏蔽）。
+    已向用户说明，用户决定“允许所有字段发给模型”。该业务全部字段均为 Internal，现状（rev 3：Public、Internal）已满足，未再改动。
+    当前策略结构无法按目的地区分分级，记为限制。
+
+### A-2 实测结果（2026-11-23）
+
+- 授权与策略：服务身份写入授权 `19cf594d-…`、核实查询授权 `7ddc0bf8-…`、外部查询授权（新版本）`48a6cd26-…`（角色 `e57d1fd4-…` 策略版本 152→153）；
+  业务能力 action 授权 `c0e135b4-…`（角色 `13144cb4-…` 153→154）；部署出口策略 `7df3a7e3-…-00000000e603` rev 1；`e162d2c3-…` rev 2→3。前态均已保存。
+- 业务版本 `d658bbd3-85fa-4269-b870-3e055946e7ec`，部署 `95598206-e014-46be-be49-f4b75249a00f`；候选 `7db09039-…` 测试调用 `1cf2636e-…`
+  首次结果待核实，自动核对（证明 `4097c180-…`）后 verified，测试通过；发布 `4c4a0b1d-3666-46cc-9dde-03bf379fa9ea`；智能体版本 `013c5dab-f98c-441f-b4ea-8792c23d0c8d`。
+- 对话写入：提议 `7450fd0d-…` → 确认 `8f71b863-…` → 能力调用 `2bef6680-…`（origin conversation_action，verified，核对证明 `a5518931-…`）
+  → 关联 `a9666a6c-…`；本地测试表 `connector_effects` 中 `request_key=2bef6680-…`、title“投影仪 A-01”、状态 created。卡片显示“已完成”。
+- 实测中修复：核实证明被误当作候选测试/待调度写入（排除 `verify.*` 幂等键）；提议字段改由声明的数据字段生成；
+  提议表 CHECK 与来源守卫增加 enterprise_action（迁移 0102）。
+- 回归：同一智能体知识问答带出处；外部查询返回 1 条记录（因第 11 项不再屏蔽）。
+- 未验证：候选测试页面实时显示“通过”（首次因上述缺陷一直轮询，未重复写入，发布经 API 完成）；失败尝试的模型费用未统计。

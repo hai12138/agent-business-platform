@@ -257,3 +257,10 @@ extended CHECK/source guard). Existing rows, tables and Action evidence are unch
 refuses while any enterprise Action row exists, otherwise restores the previous CHECK and
 guard exactly. Apply explicitly in one transaction; API startup never runs it.
 
+## 0102 enterprise Action offers (A-2)
+Extends the `platform_agent.action_offers` payload CHECK with a third target kind
+`enterprise_action` (no task, agent_session source only) and adds its own source guard trigger,
+which repeats the session/publication/deployment/field checks of the Start guard. Existing Start
+and Task offers, confirmations and guards are untouched. Down refuses while an enterprise Action
+offer exists, otherwise restores the previous CHECK exactly. Apply explicitly in one transaction.
+

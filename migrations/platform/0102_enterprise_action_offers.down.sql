@@ -1,0 +1,12 @@
+-- Only reversible while no enterprise Action offer exists.
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM platform_agent.action_offers
+        WHERE payload->'request'->'target'->>'kind'='enterprise_action') THEN
+        RAISE EXCEPTION 'retain enterprise Action offers' USING ERRCODE='P1004';
+    END IF;
+END; $$;
+DROP TRIGGER enterprise_action_offer_source ON platform_agent.action_offers;
+DROP FUNCTION platform_agent.enterprise_action_offer_source_guard() RESTRICT;
+ALTER TABLE platform_agent.action_offers DROP CONSTRAINT action_offer_payload;
+ALTER TABLE platform_agent.action_offers ADD CONSTRAINT action_offer_payload
+    CHECK ((((((payload ->> 'id'::text))::uuid = id) AND (((payload ->> 'conversation_id'::text))::uuid = conversation_id) AND (((payload ->> 'conversation_revision'::text))::bigint = conversation_revision) AND (((payload ->> 'turn_id'::text))::uuid = turn_id) AND (NOT (((payload ->> 'response_id'::text))::uuid IS DISTINCT FROM response_id)) AND (NOT ((payload ->> 'response_hash'::text) IS DISTINCT FROM response_hash)) AND (((payload ->> 'owner_id'::text))::uuid = owner_id) AND (((payload ->> 'agent_version_id'::text))::uuid = agent_version_id) AND ((payload ->> 'agent_hash'::text) = agent_hash) AND ((((payload -> 'capability'::text) ->> 'publication_id'::text))::uuid = publication_id) AND ((((payload -> 'request'::text) ->> 'publication_id'::text))::uuid = publication_id) AND ((((payload -> 'request'::text) ->> 'expected_conversation_revision'::text))::bigint = conversation_revision) AND ((((((payload -> 'request'::text) -> 'target'::text) ->> 'kind'::text) = 'start'::text) AND (task_id IS NULL) AND (((((payload -> 'request'::text) -> 'target'::text) ->> 'deployment_id'::text))::uuid = deployment_id)) OR (((((payload -> 'request'::text) -> 'target'::text) ->> 'kind'::text) = 'task_action'::text) AND (task_id IS NOT NULL) AND (((((payload -> 'request'::text) -> 'target'::text) ->> 'task_id'::text))::uuid = task_id) AND ((((payload -> 'request'::text) ->> 'expected_task_revision'::text))::bigint > 0))) AND (jsonb_typeof(((payload -> 'request'::text) -> 'fields'::text)) = 'object'::text) AND (((payload -> 'request'::text) ->> 'idempotency_key'::text) = key) AND ((payload ->> 'integrity_hash'::text) = integrity_hash) AND ((payload ->> 'projection_hash'::text) ~ '^[a-f0-9]{64}$'::text) AND ((payload ->> 'request_hash'::text) ~ '^[a-f0-9]{64}$'::text)) IS TRUE));

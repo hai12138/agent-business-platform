@@ -253,3 +253,60 @@ def test_the_conversation_link_requires_the_matching_confirmation_and_key(
             with pytest.raises(psycopg.errors.Error):
                 connection.execute(statement)
             connection.rollback()
+
+
+def test_a_verification_proof_is_never_the_candidate_test_or_a_pending_test(
+    enterprise_database: str, start_action_scenario: StartActionScenario
+) -> None:
+    source = start_action_scenario.source
+    reference = InvocationPublicationTest(candidate_id=source.candidate.id, request_id=uuid4())
+    changes: dict[str, object] = {
+        "origin": "publication_test",
+        "publication_test": reference,
+        "initiated_by": source.subject.id,
+    }
+    write = unknown_invocation(enterprise_database, **changes)
+    proof = unknown_invocation(
+        enterprise_database, idempotency_key=f"verify.{write}.1.x", **changes
+    )
+    repository = PostgresInvocationRepository(enterprise_database)
+    found = repository.find_publication_test(reference.candidate_id, reference.request_id)
+    assert found is not None and found.id == write
+    assert proof not in repository.pending_action_tests()
+    assert proof not in repository.pending_publication_tests()
+    assert write in repository.pending_action_tests()
+
+
+def test_a_conversation_verification_proof_is_never_a_pending_conversation_action(
+    enterprise_database: str, start_action_scenario: StartActionScenario
+) -> None:
+    offer, confirmation = confirmed_start(start_action_scenario)
+    reference = InvocationConversationAction(
+        conversation_id=confirmation.conversation_id,
+        offer_id=offer.id,
+        confirmation_id=confirmation.id,
+    )
+    changes: dict[str, object] = {
+        "origin": "conversation_action",
+        "conversation_action": reference,
+        "initiated_by": confirmation.owner_id,
+        "business_id": offer.capability.business_id,
+        "business_version_id": offer.capability.business_version_id,
+    }
+    original = unknown_invocation(enterprise_database, **changes)
+    unknown_proof = unknown_invocation(
+        enterprise_database, idempotency_key=f"verify.{original}.1.a", **changes
+    )
+    ledger = InvocationLedger(PostgresInvocationRepository(enterprise_database))
+    command = action_command().model_copy(
+        update={
+            "instance_id": None,
+            "node_id": None,
+            "idempotency_key": f"verify.{original}.1.b",
+            **changes,
+        }
+    )
+    queued_proof = ledger.enqueue(command).id
+    pending = PostgresInvocationRepository(enterprise_database).pending_conversation_actions()
+    assert original in pending
+    assert unknown_proof not in pending and queued_proof not in pending

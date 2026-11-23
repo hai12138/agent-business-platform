@@ -587,3 +587,23 @@ it('does not present cached enabled publication as verified when its recovery jo
   expect(html).not.toContain('测试环境发布已读取确认'); expect(html).not.toContain('前往智能体装配');
   expect(button(tree, '停用测试环境发布').props.disabled).toBe(true);
 });
+
+it('asks for the declared inputs of an external write test and passes them to the queued test', async () => {
+  const current = candidate();
+  current.mapping = { ...current.mapping, operation: 'enterprise_action' };
+  current.declaration = { ...current.declaration, input_fields: [id(50)] };
+  const version = frozenVersion(current);
+  version.blueprint.fields = [{ id: id(50), name: '设备说明', field_type: 'text', required: true } as never];
+  const client = new BusinessTestPublicationClient({ request: vi.fn() });
+  const run = vi.spyOn(client, 'enterpriseAction').mockResolvedValue({ state: 'passed', test_id: id(60) });
+  const view = () => { h.cursor = 0; return CandidateTest({ candidate: current, ownerId: owner, client, onChanged: vi.fn(), version }); };
+  let tree = view(); mount();
+  const input = elements(tree).find(element => element.props['aria-label'] === '设备说明测试输入')!;
+  expect(button(tree, '执行外部写入测试').props.disabled).toBe(true);
+  expect(renderToStaticMarkup(tree)).toContain('测试会向外部测试系统写入一次');
+  (input.props.onChange as (event: unknown) => void)({ target: { value: '投影仪 A-01' } });
+  tree = view();
+  expect(button(tree, '执行外部写入测试').props.disabled).toBe(false);
+  click(tree, '执行外部写入测试'); await flush();
+  expect(run).toHaveBeenCalledWith(current, owner, { [id(50)]: '投影仪 A-01' });
+});

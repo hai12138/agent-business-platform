@@ -37,6 +37,7 @@ class PostgresInvocationRepository:
             row = connection.execute(
                 """SELECT payload FROM platform_capability_runtime.invocations
                 WHERE payload->'command'->>'origin'='publication_test'
+                AND payload->'command'->>'idempotency_key' NOT LIKE 'verify.%%'
                 AND payload->'command'->'publication_test'->>'candidate_id'=%s
                 AND payload->'command'->'publication_test'->>'request_id'=%s""",
                 (str(candidate_id), str(request_id)),
@@ -49,6 +50,7 @@ class PostgresInvocationRepository:
             rows = connection.execute(
                 """SELECT i.id FROM platform_capability_runtime.invocations i
                 WHERE i.payload->'command'->>'origin'='publication_test'
+                AND i.payload->'command'->>'idempotency_key' NOT LIKE 'verify.%%'
                 AND i.payload->'command'->'contract'->>'kind'='Query'
                 AND (i.state='queued' OR (i.state='verified' AND NOT EXISTS (
                     SELECT 1 FROM platform_publication.tests t WHERE t.id=i.id)))
@@ -63,6 +65,7 @@ class PostgresInvocationRepository:
             rows = connection.execute(
                 """SELECT i.id FROM platform_capability_runtime.invocations i
                 WHERE i.payload->'command'->>'origin'='conversation_action'
+                AND i.idempotency_key NOT LIKE 'verify.%%'
                 AND (i.state='queued' OR (i.state='result_unknown' AND NOT EXISTS (
                     SELECT 1 FROM platform_capability_runtime.invocations p
                     WHERE p.deployment_id=i.deployment_id
@@ -80,6 +83,7 @@ class PostgresInvocationRepository:
             rows = connection.execute(
                 """SELECT i.id FROM platform_capability_runtime.invocations i
                 WHERE i.payload->'command'->>'origin'='publication_test'
+                AND i.payload->'command'->>'idempotency_key' NOT LIKE 'verify.%%'
                 AND i.payload->'command'->'contract'->>'kind'='Action'
                 AND i.state IN ('queued','verified','result_unknown','failed','rejected')
                 AND NOT EXISTS (SELECT 1 FROM platform_publication.tests t WHERE t.id=i.id)

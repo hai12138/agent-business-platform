@@ -16,6 +16,13 @@ class EnterpriseActionMigrationRunner:
         """Disposable fixture only; retained enterprise Action evidence blocks this down."""
         self._execute("0101_enterprise_action_evidence.down.sql")
 
+    def up_offers(self) -> None:
+        self._execute("0102_enterprise_action_offers.up.sql")
+
+    def down_offers(self) -> None:
+        """Disposable fixture only; retained enterprise Action offers block this down."""
+        self._execute("0102_enterprise_action_offers.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(
