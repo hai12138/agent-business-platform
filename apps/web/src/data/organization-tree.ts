@@ -125,11 +125,15 @@ export function assignableUnits(data: DirectoryData, userId: string): UnitChoice
   return data.units.filter(unit => unitEnabled(data, unit) && !joined.has(unit.id))
     .map(unit => ({ unitId: unit.id, path: unitPath(data, unit.id) })).sort((a, b) => collator(a.path, b.path));
 }
+export const transferTargets = (data: DirectoryData, userId: string, currentUnitId: string): UnitChoice[] =>
+  assignableUnits(data, userId).filter(choice => choice.unitId !== currentUnitId);
 export const primaryAllowed = (data: DirectoryData, userId: string) => !data.memberships.some(row => row.userId === userId && row.primary);
 
 export interface MembershipBody { platform_user_id: string; organization_unit_id: string; membership_type: 'employee'; is_primary: boolean }
 export const membershipBody = (userId: string, unitId: string, primary: boolean): MembershipBody => ({ platform_user_id: userId, organization_unit_id: unitId, membership_type: 'employee', is_primary: primary });
 export function membershipError(reason: unknown): string {
+  if (reason instanceof HttpResponseError && reason.reasonCode === 'membership_not_active') return '该归属已结束，请刷新后重试。';
+  if (reason instanceof HttpResponseError && reason.reasonCode === 'primary_membership_changed') return '主归属已被他人变更，请刷新后重试。';
   const text = reason instanceof Error ? reason.message : String(reason);
   if (/primary membership already exists/i.test(text)) return '该人员已有主归属，请取消“设为主归属”。';
   if (/active membership already exists/i.test(text)) return '该人员已在此部门。';

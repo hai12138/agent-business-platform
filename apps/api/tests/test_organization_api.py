@@ -69,9 +69,7 @@ async def _request(
 
 
 def test_organization_http_contract_enforces_hierarchy_and_membership_rules() -> None:
-    app = create_app(
-        organization_service=OrganizationService(InMemoryOrganizationRepository())
-    )
+    app = create_app(organization_service=OrganizationService(InMemoryOrganizationRepository()))
     status, company = request(
         app,
         "POST",
@@ -177,3 +175,49 @@ def test_organization_http_contract_enforces_hierarchy_and_membership_rules() ->
     status, _ = request(app, "DELETE", f"/v1/organization-units/{root_id}")
     assert status == 409
     assert "/v1/organization-units/{unit_id}/descendants" in app.openapi()["paths"]
+
+
+def test_membership_change_routes_return_stable_conflict_codes() -> None:
+    app = create_app(organization_service=OrganizationService(InMemoryOrganizationRepository()))
+    _, company = request(app, "POST", "/v1/organizations", {"name": "Example", "code": "EX"})
+    company_id = cast(str, cast(dict[str, object], company)["id"])
+    unit_ids = []
+    for code in ("A", "B"):
+        _, unit = request(
+            app,
+            "POST",
+            f"/v1/organizations/{company_id}/units",
+            {"name": code, "code": code, "sort_order": 0, "parent_id": None},
+        )
+        unit_ids.append(cast(str, cast(dict[str, object], unit)["id"]))
+    user_id = str(uuid4())
+    _, membership = request(
+        app,
+        "POST",
+        "/v1/organization-memberships",
+        {
+            "platform_user_id": user_id,
+            "organization_unit_id": unit_ids[0],
+            "membership_type": "employee",
+            "is_primary": False,
+        },
+    )
+    membership_id = cast(str, cast(dict[str, object], membership)["id"])
+    status, body = request(
+        app,
+        "POST",
+        f"/v1/organization-memberships/{membership_id}/primary",
+        {"replaces_primary_membership_id": str(uuid4())},
+    )
+    assert (status, cast(dict[str, object], body)["code"]) == (409, "primary_membership_changed")
+    status, body = request(
+        app,
+        "POST",
+        f"/v1/organization-memberships/{membership_id}/transfer",
+        {"organization_unit_id": unit_ids[1]},
+    )
+    assert status == 201 and cast(dict[str, object], body)["organization_unit_id"] == unit_ids[1]
+    status, body = request(app, "POST", f"/v1/organization-memberships/{membership_id}/end", {})
+    assert (status, cast(dict[str, object], body)["code"]) == (409, "membership_not_active")
+    status, _ = request(app, "POST", f"/v1/organization-memberships/{uuid4()}/end", {})
+    assert status == 404

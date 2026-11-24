@@ -165,3 +165,29 @@ platform name and `email` with `emailVerified=false` when an email is given;
 no required actions are set. The realm user profile must not require
 `email`, `firstName` or `lastName` for users, otherwise first login prompts
 for values the platform never collected.
+
+## 组织归属写入
+
+Memberships are history-preserving: nothing is deleted; an ended membership stays readable as
+`status=inactive` with `effective_to`. All routes return an `OrganizationMembership`
+(`id, platform_user_id, organization_unit_id, membership_type, status, is_primary, effective_from,
+effective_to, created_at, updated_at`). Unknown membership → 404 `organization_not_found`.
+
+| Route | Body | Success | Operation mapping |
+| --- | --- | --- | --- |
+| `POST /v1/organization-memberships` | `{platform_user_id, organization_unit_id, membership_type, is_primary}` | 201 the new active membership | `create organization_membership` on the target `organization_unit` |
+| `POST /v1/organization-memberships/{id}/end` | `{}` | 200 the ended membership (`inactive`, `effective_to=now`) | `update organization_membership` on `{id}` |
+| `POST /v1/organization-memberships/{id}/transfer` | `{organization_unit_id}` | 201 the **new** active membership; the old one is ended in the same transaction and the new one keeps `membership_type` and `is_primary` | `update` on `{id}` + `create organization_membership` on the target unit |
+| `POST /v1/organization-memberships/{id}/primary` | `{replaces_primary_membership_id: uuid \| null}` | 200 the promoted membership; the current primary is demoted in the same transaction | `update` on `{id}` + (when not null) `update` on `replaces_primary_membership_id` |
+
+Errors (409, `{"code", "detail"}`):
+
+- `membership_not_active` — `end`, `transfer` or `primary` on an inactive membership.
+- `primary_membership_changed` — `replaces_primary_membership_id` differs from the person's current
+  active primary (null when there is none).
+- `organization_conflict` — same unit, target unit or organization not enabled, active membership
+  in the target already exists, the membership is already primary, or a second active primary.
+
+Ending a primary membership leaves the person without a primary (allowed). Each write emits the
+existing platform fact for the changed membership rows.
+

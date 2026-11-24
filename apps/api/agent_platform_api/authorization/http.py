@@ -1206,6 +1206,33 @@ def _route(method: str, path: str, body: bytes) -> _Route:
                 _uuid(_json_object(body)["organization_unit_id"]),
             )
         )
+    if method == "POST" and (
+        match := re.fullmatch(r"/v1/organization-memberships/([^/]+)/(end|transfer|primary)", path)
+    ):
+        membership = _uuid(match[1])
+        source = Operation("update", "organization_membership", membership)
+        if match[2] == "end":
+            return _Route(source)
+        payload = _json_object(body)
+        if match[2] == "transfer":
+            return _Route(
+                source,
+                extra=(
+                    _target(
+                        "create",
+                        "organization_membership",
+                        "organization_unit",
+                        _uuid(payload["organization_unit_id"]),
+                    ),
+                ),
+            )
+        replaced = payload["replaces_primary_membership_id"]
+        return _Route(
+            source,
+            extra=()
+            if replaced is None
+            else (Operation("update", "organization_membership", _uuid(replaced)),),
+        )
     if method == "POST" and path == "/v1/external-organization-bindings":
         payload = _json_object(body)
         selected_organization = payload.get("organization_id")

@@ -71,6 +71,18 @@ class OrganizationMembershipCreate(StrictModel):
     is_primary: bool = False
 
 
+class OrganizationMembershipEnd(StrictModel):
+    pass
+
+
+class OrganizationMembershipTransfer(StrictModel):
+    organization_unit_id: UUID
+
+
+class OrganizationMembershipPrimary(StrictModel):
+    replaces_primary_membership_id: UUID | None
+
+
 class OrganizationMembershipResponse(StrictModel):
     id: UUID
     platform_user_id: UUID
@@ -171,9 +183,7 @@ def move_organization_unit(
     request: OrganizationUnitMove,
     organizations: OrganizationServiceDependency,
 ) -> OrganizationUnitResponse:
-    return _unit_response(
-        organizations.move_organization_unit(unit_id, request.parent_id)
-    )
+    return _unit_response(organizations.move_organization_unit(unit_id, request.parent_id))
 
 
 @router.patch(
@@ -185,9 +195,7 @@ def set_organization_unit_lifecycle(
     request: OrganizationLifecycleChange,
     organizations: OrganizationServiceDependency,
 ) -> OrganizationUnitResponse:
-    return _unit_response(
-        organizations.set_organization_unit_status(unit_id, request.status)
-    )
+    return _unit_response(organizations.set_organization_unit_status(unit_id, request.status))
 
 
 @router.get(
@@ -251,6 +259,47 @@ def create_organization_membership(
             membership_type=request.membership_type,
             is_primary=request.is_primary,
         )
+    )
+
+
+@router.post(
+    "/organization-memberships/{membership_id}/end",
+    response_model=OrganizationMembershipResponse,
+)
+def end_organization_membership(
+    membership_id: UUID,
+    _request: OrganizationMembershipEnd,
+    organizations: OrganizationServiceDependency,
+) -> OrganizationMembershipResponse:
+    return _membership_response(organizations.end_membership(membership_id))
+
+
+@router.post(
+    "/organization-memberships/{membership_id}/transfer",
+    response_model=OrganizationMembershipResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def transfer_organization_membership(
+    membership_id: UUID,
+    request: OrganizationMembershipTransfer,
+    organizations: OrganizationServiceDependency,
+) -> OrganizationMembershipResponse:
+    return _membership_response(
+        organizations.transfer_membership(membership_id, request.organization_unit_id)
+    )
+
+
+@router.post(
+    "/organization-memberships/{membership_id}/primary",
+    response_model=OrganizationMembershipResponse,
+)
+def set_primary_organization_membership(
+    membership_id: UUID,
+    request: OrganizationMembershipPrimary,
+    organizations: OrganizationServiceDependency,
+) -> OrganizationMembershipResponse:
+    return _membership_response(
+        organizations.set_primary_membership(membership_id, request.replaces_primary_membership_id)
     )
 
 

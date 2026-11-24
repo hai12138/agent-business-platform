@@ -12,3 +12,17 @@ class OrganizationConflictError(OrganizationError):
 
 class OrganizationHierarchyError(OrganizationConflictError):
     """The requested parent relationship is invalid."""
+
+
+class OrganizationCodedConflictError(OrganizationConflictError):
+    """A conflict that exposes a stable public code."""
+
+    code = "organization_conflict"
+
+
+class MembershipNotActiveError(OrganizationCodedConflictError):
+    code = "membership_not_active"
+
+
+class PrimaryMembershipChangedError(OrganizationCodedConflictError):
+    code = "primary_membership_changed"

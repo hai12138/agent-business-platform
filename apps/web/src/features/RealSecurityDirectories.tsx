@@ -5,7 +5,7 @@ import {accountName,type AccountLabel} from '../data/account-labels';
 import {useAccountLabels} from '../ui/use-account-labels';
 import {adminDisplay,adminError} from '../data/admin-display';
 import {DataError,HttpResponseError} from '../data/contracts';
-import {directoryCanContinue,securityDirectory,validAccountPassword,validAccountPhone,validAccountUsername,validLoginUsername,type AccountStatusResult,type DirectoryPage,type DirectoryWindow,type HumanIdentityBinding,type HumanUser,type Organization,type OrganizationStatus,type OrganizationUnit,type PersonItem} from '../data/security-directory';
+import {directoryCanContinue,securityDirectory,validAccountPassword,validAccountPhone,validAccountUsername,validLoginUsername,type AccountStatusResult,type DirectoryPage,type DirectoryWindow,type HumanIdentityBinding,type HumanMembership,type HumanUser,type Organization,type OrganizationStatus,type OrganizationUnit,type PersonItem} from '../data/security-directory';
 import {Alert,Button,Card,Checkbox,Empty,ErrorState,Field,Input,Modal,PageHeader,Pagination,Select,Skeleton,Status,Table} from '../ui/components';
 import {Link} from '../ui/router';
 import {useAccessGrant} from '../ui/access';
@@ -13,7 +13,7 @@ import {ManualIdentityBinding} from './ManualIdentityBinding';
 import {accountCommandCatch} from './account-outcome';
 import {PeopleImport} from './PeopleImport';
 import {UnitImport} from './UnitImport';
-import {AssignUsersDialog,AssignUnitDialog} from './MembershipDialogs';
+import {AssignUsersDialog,AssignUnitDialog,MembershipActions} from './MembershipDialogs';
 import {loadDirectoryData} from '../data/organization-directory';
 import {nodeKey,nodeMembers,organizationTreeRows,unitPath,type DirectoryData,type NodeKind,type TreeNode} from '../data/organization-tree';
 import {RealRoleAssignment} from './RealRoleViews';
@@ -95,7 +95,7 @@ function Memberships({userId,name}:{userId:string;name:string}){
  const read=useCallback(()=>securityDirectory.memberships(userId),[userId]),state=useRuntimeRead(read);
  const readDirectory=useCallback(()=>loadDirectoryData(),[]),directoryState=useRuntimeRead(readDirectory);const directory=directoryState.data&&Array.isArray(directoryState.data.units)?directoryState.data:undefined;
  const canAssign=useAccessGrant({action:'create',resource_type:'organization_membership'});const [assigning,setAssigning]=useState(false);
- return <Card title="组织归属" actions={<Button variant="secondary" disabled={!canAssign||!directory} title={canAssign?undefined:'没有维护组织归属的权限'} onClick={()=>setAssigning(true)}>添加组织归属</Button>}><ReadResult state={state}>{memberships=><><Table rows={memberships} rowKey={row=>row.id} columns={[{key:'unit',title:'组织单元',render:row=>(directory&&unitPath(directory,row.organization_unit_id))||<Id>{row.organization_unit_id}</Id>},{key:'type',title:'归属类型',render:row=>row.membership_type},{key:'primary',title:'主归属',render:row=>row.is_primary?'是':'否'},{key:'status',title:'记录状态',render:row=><Status value={row.status}/>},{key:'period',title:'有效区间',render:row=>date(row.effective_from)+' — '+(row.effective_to?date(row.effective_to):'无结束时间')}]}/>{assigning&&directory&&<AssignUnitDialog data={directory} person={{id:userId,name}} onClose={()=>setAssigning(false)} onDone={()=>{state.reload();directoryState.reload();}}/>}</>}</ReadResult></Card>;
+ return <Card title="组织归属" actions={<Button variant="secondary" disabled={!canAssign||!directory} title={canAssign?undefined:'没有维护组织归属的权限'} onClick={()=>setAssigning(true)}>添加组织归属</Button>}><ReadResult state={state}>{memberships=><><Table rows={memberships} rowKey={row=>row.id} columns={[{key:'unit',title:'组织单元',render:row=>(directory&&unitPath(directory,row.organization_unit_id))||<Id>{row.organization_unit_id}</Id>},{key:'type',title:'归属类型',render:row=>row.membership_type},{key:'primary',title:'主归属',render:row=>row.is_primary?'是':'否'},{key:'status',title:'记录状态',render:row=><Status value={row.status}/>},{key:'period',title:'有效区间',render:row=>date(row.effective_from)+' — '+(row.effective_to?date(row.effective_to):'无结束时间')},...(directory?[{key:'actions',title:'操作',render:(row:HumanMembership)=>row.status==='active'?<MembershipActions data={directory} userId={userId} userName={name} unitId={row.organization_unit_id} primary={row.is_primary} onChanged={()=>{state.reload();directoryState.reload();}}/>:<span className="muted">已结束</span>}]:[])]}/>{assigning&&directory&&<AssignUnitDialog data={directory} person={{id:userId,name}} onClose={()=>setAssigning(false)} onDone={()=>{state.reload();directoryState.reload();}}/>}</>}</ReadResult></Card>;
 }
 type CreateMode='create'|'link';
 export function PersonCreateDialog({onClose,onSaved}:{onClose:()=>void;onSaved:(row:{id:string;status:string})=>void}){
@@ -285,8 +285,10 @@ export function OrganizationCommandDialog({command,onClose,onSaved}:{command:Org
  </div></Modal>;
 }
 function TreeToggle({node,onToggle}:{node:TreeNode;onToggle:(key:string)=>void}){
- return node.hasChildren?<button type="button" className="organization-tree-toggle" aria-expanded={node.expanded} aria-label={(node.expanded?'折叠 ':'展开 ')+node.name} onClick={()=>onToggle(node.key)}>{node.expanded?'▾':'▸'}</button>:<span className="organization-tree-toggle placeholder" aria-hidden="true"/>;
+ return node.hasChildren?<button type="button" className={'org-tree-toggle'+(node.expanded?' open':'')} aria-expanded={node.expanded} aria-label={(node.expanded?'折叠 ':'展开 ')+node.name} onClick={()=>onToggle(node.key)}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg></button>:<span className="org-tree-toggle" aria-hidden="true"/>;
 }
+function BuildingIcon(){return <svg className="org-tree-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V3.5L9 2v12M9 6l4 1v7M2 14h12M5 5.5h2M5 8h2M5 10.5h2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>;}
+function Breadcrumb({path}:{path:string}){const parts=path.split(' / ').filter(Boolean);return <nav aria-label="所在位置"><ol className="org-breadcrumb">{parts.map((part,index)=><li key={index} aria-current={index===parts.length-1?'location':undefined}>{part}</li>)}</ol></nav>;}
 export function OrganizationDirectory(){
  const read=useCallback(()=>loadDirectoryData(),[]),state=useRuntimeRead(read);const data=state.data;
  const [selectedKey,setSelectedKey]=useState(''),[collapsed,setCollapsed]=useState<ReadonlySet<string>>(new Set()),[treeQuery,setTreeQuery]=useState(''),[memberQuery,setMemberQuery]=useState(''),[includeDescendants,setIncludeDescendants]=useState(true),[page,setPage]=useState(1);
@@ -312,13 +314,17 @@ export function OrganizationDirectory(){
   <ReadResult state={state}>{loaded=>loaded.partial&&<Alert tone="amber">仅显示部分数据：目录超过读取上限或已到授权读取范围，成员数量可能偏少。</Alert>}</ReadResult>
   {data&&<div className="security-directory-org-grid organization-tree-layout">
    <Card title="组织结构"><Input aria-label="搜索组织名称或编码" placeholder="组织名称或编码" value={treeQuery} onChange={event=>setTreeQuery(event.target.value)}/>
-    <div className="organization-tree" role="tree" aria-label="组织结构树">{rows.map(node=><div key={node.key} role="treeitem" aria-expanded={node.hasChildren?node.expanded:undefined} aria-selected={node.key===key} className={'organization-tree-row '+(node.key===key?'selected':'')} style={{paddingLeft:8+node.depth*18}}>
+    <div className="organization-tree org-tree" role="tree" aria-label="组织结构树">{rows.map(node=><div key={node.key} role="treeitem" aria-expanded={node.hasChildren?node.expanded:undefined} aria-selected={node.key===key} className={'org-tree-row org-tree-'+node.kind+(node.key===key?' selected':'')+(node.status!=='enabled'?' muted-node':'')}>
+     {Array.from({length:Math.max(0,node.depth)},(_,level)=><span key={level} className="org-tree-guide" aria-hidden="true"/>)}
      <TreeToggle node={node} onToggle={toggle}/>
-     <button type="button" className={'organization-tree-node '+(node.key===key?'selected':'')} aria-pressed={node.key===key} onClick={()=>choose(node.key)}><span><strong>{node.name}</strong><small>{node.code}{node.status!=='enabled'?' · '+adminDisplay(node.status):''}</small></span><small className="organization-tree-count" title="含下级的成员数">{node.memberCount}</small></button></div>)}
+     {node.kind==='organization'&&<BuildingIcon/>}
+     <button type="button" className="org-tree-label" aria-pressed={node.key===key} onClick={()=>choose(node.key)}><span className="org-tree-name">{node.name}</span>{node.code&&<small className="org-tree-code">{node.code}</small>}</button>
+     {node.status!=='enabled'&&<span className="org-tree-tag">{adminDisplay(node.status)}</span>}
+     <span className="org-tree-count" title="含下级的成员数">{node.memberCount}</span></div>)}
      {!rows.length&&<Empty title="未找到组织节点"/>}</div></Card>
    <div className="stack">
     {rawOrganization&&<Card title={kind==='unit'?(rawUnit?.name??''):rawOrganization.name} actions={<Status value={kind==='unit'?(rawUnit?.status??''):rawOrganization.status}/>}>
-     <p className="muted">{unitPath(data,kind==='unit'?id:'')||rawOrganization.name}</p>
+     <Breadcrumb path={kind==='unit'?unitPath(data,id):rawOrganization.name}/>
      <dl className="security-directory-facts"><dt>稳定平台 ID</dt><dd><Id>{id}</Id></dd><dt>编码</dt><dd>{kind==='unit'?rawUnit?.code:rawOrganization.code}</dd>{kind==='unit'&&rawUnit&&<><dt>排序值</dt><dd>{rawUnit.sort_order}</dd></>}<dt>最近更新</dt><dd>{date(kind==='unit'?(rawUnit?.updated_at??null):rawOrganization.updated_at)}</dd></dl>
      <div className="actions wrap">
       <Button variant="secondary" disabled={!canUpdateMetadata} onClick={()=>{setNotice('');setMetadata(kind==='unit'?{kind:'unit',id,organizationId:rawOrganization.id}:{kind:'organization',id});}}>{kind==='unit'?'编辑单元资料':'编辑组织资料'}</Button>
@@ -328,8 +334,8 @@ export function OrganizationDirectory(){
     <Card title={'成员 · '+(list?.total??0)} actions={<Button disabled={kind!=='unit'||!canAddMember||rawUnit?.status!=='enabled'} title={kind!=='unit'?'请先选择部门':!canAddMember?'没有维护组织归属的权限':undefined} onClick={()=>setAssigning(true)}>添加成员</Button>}>
      <div className="filter-bar"><Input aria-label="搜索成员" placeholder="姓名 / 账号" value={memberQuery} onChange={event=>{setMemberQuery(event.target.value);setPage(1);}}/><Checkbox label="包含下级部门" checked={includeDescendants||kind==='organization'} disabled={kind==='organization'} onChange={event=>{setIncludeDescendants(event.target.checked);setPage(1);}}/></div>
      {list&&<><p className="muted">启用 {list.enabled} · 停用 {list.disabled}</p>
-      <Table rows={list.rows.slice((currentPage-1)*8,currentPage*8)} rowKey={row=>row.person.id} columns={[{key:'name',title:'姓名',render:row=><Link href={'/security/users/'+row.person.id}>{row.person.name}</Link>},{key:'account',title:'账号',render:row=>row.person.account||'—'},{key:'unit',title:'所属部门',render:row=>row.placements.map(place=>place.path+(place.primary?'（主归属）':'')).join('；')||'—'},{key:'status',title:'状态',render:row=><Status value={row.person.status}/>}]}/>
-      {!list.rows.length&&<Empty title="该范围暂无成员"/>}<Pagination count={list.rows.length} page={currentPage} onChange={setPage}/></>}
+      <Table rows={list.rows.slice((currentPage-1)*8,currentPage*8)} rowKey={row=>row.person.id} columns={[{key:'name',title:'姓名',render:row=><Link href={'/security/users/'+row.person.id}>{row.person.name}</Link>},{key:'account',title:'账号',render:row=>row.person.account||'—'},{key:'unit',title:'所属部门',render:row=>row.placements.map(place=>place.path+(place.primary?'（主归属）':'')).join('；')||'—'},{key:'status',title:'状态',render:row=><Status value={row.person.status}/>},{key:'actions',title:'操作',render:row=><div className="membership-action-list">{row.placements.map(place=><div key={place.unitId} className="membership-action-row">{row.placements.length>1&&<small className="muted">{place.path}</small>}<MembershipActions data={data} userId={row.person.id} userName={row.person.name} unitId={place.unitId} primary={place.primary} onChanged={reload}/></div>)}</div>}]}/>
+      <Pagination count={list.rows.length} page={currentPage} onChange={setPage}/></>}
     </Card></div></div>}
   {command&&<OrganizationCommandDialog command={command} onClose={()=>{setCommand(undefined);reload();}} onSaved={done}/>}
   {metadata&&<RealOrganizationMetadataEditor key={metadata.kind+':'+metadata.id} target={metadata} onClose={()=>{setMetadata(undefined);reload();}} onSaved={row=>{setMetadata(undefined);setNotice('资料保存已确认：'+row.name+' · '+row.id+' · 版本 '+row.revision+' · 编码 '+row.code+('sort_order' in row?' · 排序 '+row.sort_order:'')+' · 更新 '+date(row.updated_at));reload();}}/>}

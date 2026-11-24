@@ -30,10 +30,11 @@ export const releaseConflictCodes = ['release_channel_not_declared', 'release_ch
 export type ReleaseConflictCode = typeof releaseConflictCodes[number];
 export const accountReasonCodes = ['account_username_exists','account_binding_unconfirmed','account_not_found','identity_admin_unavailable','last_administrator','account_role_unavailable'] as const;
 export type AccountReasonCode = typeof accountReasonCodes[number];
+export type MembershipReasonCode = 'membership_not_active'|'primary_membership_changed';
 export const runtimeReasonCodes=['required_business_field','file_field_requires_instance','attachment_not_on_instance','attachment_referenced_by_field','instance_already_ended','instance_not_terminable','instance_not_test_environment','instance_command_pending','instance_revision_conflict','invalid_field_type','field_too_long','field_too_short','invalid_choice','action_target_mismatch','invalid_action_request','reason_required','invalid_comment_encoding','target_human_not_eligible','task_action_not_available','nested_delegation_prohibited','participant_placement_required','task_not_releasable'] as const;
 export type RuntimeReasonCode=typeof runtimeReasonCodes[number];
 export const inProgressCodes=['routing_evaluation_in_progress','routing_case_generation_in_progress','instruction_repair_in_progress','routing_evaluation_run_incomplete','routing_evaluation_chat_pending','routing_evaluation_case_has_no_conversation'] as const;
-export type HttpReasonCode=RuntimeReasonCode|typeof inProgressCodes[number]|'authoritative_dependencies_required'|'analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|'connection_test_busy'|ReleaseConflictCode|AccountReasonCode;
+export type HttpReasonCode=RuntimeReasonCode|typeof inProgressCodes[number]|'authoritative_dependencies_required'|'analyst_scope_denied'|'access_denied'|'identity_provider_unavailable'|'connection_test_busy'|ReleaseConflictCode|AccountReasonCode|MembershipReasonCode;
 export class HttpResponseError extends DataError {
   constructor(public readonly status:number,code:DataError['code'],message:string,public readonly reasonCode?:HttpReasonCode){super(code,message);this.name='HttpResponseError';}
 }

@@ -136,3 +136,60 @@ def test_postgres_organization_repository_acceptance_scenarios() -> None:
     finally:
         organization_migrations.down()
         identity_migrations.down()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(TEST_DATABASE_URL is None, reason="S1_TEST_DATABASE_URL is not set")
+def test_postgres_membership_end_transfer_and_primary_switch() -> None:
+    assert TEST_DATABASE_URL is not None
+    identity_migrations = MigrationRunner(TEST_DATABASE_URL)
+    organization_migrations = OrganizationMigrationRunner(TEST_DATABASE_URL)
+    organization_migrations.down()
+    identity_migrations.down()
+    identity_migrations.up()
+    organization_migrations.up()
+    identities = IdentityService(PostgresIdentityRepository(TEST_DATABASE_URL))
+    organizations = OrganizationService(PostgresOrganizationRepository(TEST_DATABASE_URL))
+    try:
+        user = identities.create_platform_user()
+        company = organizations.create_organization(name="Example Company", code="EXAMPLE")
+        units = [
+            organizations.create_organization_unit(
+                organization_id=company.id,
+                parent_id=None,
+                name=name,
+                code=name.upper(),
+                sort_order=0,
+            )
+            for name in ("a", "b", "c")
+        ]
+        first = organizations.add_membership(
+            platform_user_id=user.id,
+            organization_unit_id=units[0].id,
+            membership_type="employee",
+            is_primary=True,
+        )
+        second = organizations.add_membership(
+            platform_user_id=user.id,
+            organization_unit_id=units[1].id,
+            membership_type="employee",
+            is_primary=False,
+        )
+        with pytest.raises(OrganizationConflictError):
+            organizations.set_primary_membership(second.id, None)
+        assert organizations.set_primary_membership(second.id, first.id).is_primary
+        moved = organizations.transfer_membership(second.id, units[2].id)
+        assert moved.is_primary and moved.organization_unit_id == units[2].id
+        with pytest.raises(OrganizationConflictError):
+            organizations.transfer_membership(second.id, units[0].id)
+        ended = organizations.end_membership(moved.id)
+        assert ended.effective_to is not None
+        assert organizations.add_membership(
+            platform_user_id=user.id,
+            organization_unit_id=units[2].id,
+            membership_type="employee",
+            is_primary=True,
+        ).is_primary
+    finally:
+        organization_migrations.down()
+        identity_migrations.down()

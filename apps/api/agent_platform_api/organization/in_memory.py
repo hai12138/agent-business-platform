@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import datetime
 from uuid import UUID
 
 from .domain import (
@@ -8,6 +10,12 @@ from .domain import (
     Organization,
     OrganizationMembership,
     OrganizationUnit,
+)
+from .errors import (
+    MembershipNotActiveError,
+    OrganizationConflictError,
+    OrganizationNotFoundError,
+    PrimaryMembershipChangedError,
 )
 
 
@@ -47,11 +55,60 @@ class InMemoryOrganizationRepository:
         children = [unit for unit in self._units.values() if unit.parent_id == parent_id]
         return tuple(sorted(children, key=lambda unit: (unit.sort_order, unit.code)))
 
-    def add_membership(
-        self, membership: OrganizationMembership
-    ) -> OrganizationMembership:
+    def add_membership(self, membership: OrganizationMembership) -> OrganizationMembership:
         self._memberships[membership.id] = membership
         return membership
+
+    def get_membership(self, membership_id: UUID) -> OrganizationMembership | None:
+        return self._memberships.get(membership_id)
+
+    def _active(self, membership_id: UUID) -> OrganizationMembership:
+        membership = self._memberships.get(membership_id)
+        if membership is None:
+            raise OrganizationNotFoundError("organization membership not found")
+        if membership.status is not MembershipStatus.ACTIVE:
+            raise MembershipNotActiveError("membership is not active")
+        return membership
+
+    def end_membership(self, membership_id: UUID, now: datetime) -> OrganizationMembership:
+        ended = replace(
+            self._active(membership_id),
+            status=MembershipStatus.INACTIVE,
+            effective_to=now,
+            updated_at=now,
+        )
+        self._memberships[membership_id] = ended
+        return ended
+
+    def transfer_membership(
+        self, membership_id: UUID, replacement: OrganizationMembership, now: datetime
+    ) -> OrganizationMembership:
+        current = self._active(membership_id)
+        if any(
+            row.platform_user_id == current.platform_user_id
+            and row.status is MembershipStatus.ACTIVE
+            and row.organization_unit_id == replacement.organization_unit_id
+            for row in self._memberships.values()
+        ):
+            raise OrganizationConflictError("active membership already exists")
+        self.end_membership(membership_id, now)
+        self._memberships[replacement.id] = replacement
+        return replacement
+
+    def switch_primary_membership(
+        self, membership_id: UUID, replaces_id: UUID | None, now: datetime
+    ) -> OrganizationMembership:
+        target = self._active(membership_id)
+        if target.is_primary:
+            raise OrganizationConflictError("membership is already primary")
+        current = self.get_active_primary_membership(target.platform_user_id)
+        if (None if current is None else current.id) != replaces_id:
+            raise PrimaryMembershipChangedError("primary membership changed")
+        if current is not None:
+            self._memberships[current.id] = replace(current, is_primary=False, updated_at=now)
+        promoted = replace(target, is_primary=True, updated_at=now)
+        self._memberships[membership_id] = promoted
+        return promoted
 
     def list_memberships_for_user(
         self, platform_user_id: UUID

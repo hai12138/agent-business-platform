@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -28,8 +29,18 @@ class OrganizationRepository(Protocol):
 
     def list_child_units(self, parent_id: UUID) -> tuple[OrganizationUnit, ...]: ...
 
-    def add_membership(
-        self, membership: OrganizationMembership
+    def add_membership(self, membership: OrganizationMembership) -> OrganizationMembership: ...
+
+    def get_membership(self, membership_id: UUID) -> OrganizationMembership | None: ...
+
+    def end_membership(self, membership_id: UUID, now: datetime) -> OrganizationMembership: ...
+
+    def transfer_membership(
+        self, membership_id: UUID, replacement: OrganizationMembership, now: datetime
+    ) -> OrganizationMembership: ...
+
+    def switch_primary_membership(
+        self, membership_id: UUID, replaces_id: UUID | None, now: datetime
     ) -> OrganizationMembership: ...
 
     def list_memberships_for_user(

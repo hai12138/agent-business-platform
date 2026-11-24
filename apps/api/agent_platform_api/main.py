@@ -758,7 +758,7 @@ async def organization_conflict(_request: Request, _error: Exception) -> JSONRes
     return JSONResponse(
         status_code=409,
         content={
-            "code": "organization_conflict",
+            "code": getattr(_error, "code", "organization_conflict"),
             "detail": "organization change conflicts with existing state",
         },
     )

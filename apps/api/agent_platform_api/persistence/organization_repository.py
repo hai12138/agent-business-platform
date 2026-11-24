@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import NoReturn
+from typing import Any, NoReturn
 from uuid import UUID
 
 from psycopg import errors
@@ -15,12 +15,28 @@ from agent_platform_api.organization.domain import (
     OrganizationUnit,
 )
 from agent_platform_api.organization.errors import (
+    MembershipNotActiveError,
     OrganizationConflictError,
     OrganizationHierarchyError,
     OrganizationNotFoundError,
+    PrimaryMembershipChangedError,
 )
 
 from .connection import platform_connection
+
+_MEMBERSHIP_COLUMNS = """
+    id, platform_user_id, organization_unit_id, membership_type, status,
+    is_primary, effective_from, effective_to, created_at, updated_at
+"""
+_MEMBERSHIP_SELECT = (
+    "SELECT" + _MEMBERSHIP_COLUMNS + "FROM platform_organization.organization_memberships"
+)
+_MEMBERSHIP_INSERT = """
+    INSERT INTO platform_organization.organization_memberships
+        (id, platform_user_id, organization_unit_id, membership_type, status,
+         is_primary, effective_from, effective_to, created_at, updated_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+"""
 
 
 class PostgresOrganizationRepository:
@@ -219,9 +235,7 @@ class PostgresOrganizationRepository:
             ).fetchall()
         return tuple(_unit(row) for row in rows)
 
-    def add_membership(
-        self, membership: OrganizationMembership
-    ) -> OrganizationMembership:
+    def add_membership(self, membership: OrganizationMembership) -> OrganizationMembership:
         try:
             with platform_connection(self._dsn) as connection:
                 connection.execute(
@@ -264,6 +278,114 @@ class PostgresOrganizationRepository:
             raise OrganizationConflictError(
                 "active membership requires enabled organization unit"
             ) from error
+        return membership
+
+    def get_membership(self, membership_id: UUID) -> OrganizationMembership | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                _MEMBERSHIP_SELECT + " WHERE id = %s", (membership_id,)
+            ).fetchone()
+        return None if row is None else _membership(row)
+
+    def end_membership(self, membership_id: UUID, now: datetime) -> OrganizationMembership:
+        with platform_connection(self._dsn) as connection:
+            self._lock_active(connection, membership_id)
+            row = connection.execute(
+                """
+                UPDATE platform_organization.organization_memberships
+                SET status = 'inactive', effective_to = %s, updated_at = %s
+                WHERE id = %s
+                RETURNING """
+                + _MEMBERSHIP_COLUMNS,
+                (now, now, membership_id),
+            ).fetchone()
+        assert row is not None
+        return _membership(row)
+
+    def transfer_membership(
+        self, membership_id: UUID, replacement: OrganizationMembership, now: datetime
+    ) -> OrganizationMembership:
+        try:
+            with platform_connection(self._dsn) as connection:
+                self._lock_active(connection, membership_id)
+                connection.execute(
+                    """
+                    UPDATE platform_organization.organization_memberships
+                    SET status = 'inactive', effective_to = %s, updated_at = %s
+                    WHERE id = %s
+                    """,
+                    (now, now, membership_id),
+                )
+                connection.execute(
+                    _MEMBERSHIP_INSERT,
+                    (
+                        replacement.id,
+                        replacement.platform_user_id,
+                        replacement.organization_unit_id,
+                        replacement.membership_type,
+                        replacement.status.value,
+                        replacement.is_primary,
+                        replacement.effective_from,
+                        replacement.effective_to,
+                        replacement.created_at,
+                        replacement.updated_at,
+                    ),
+                )
+        except errors.UniqueViolation:
+            self._raise_conflict("active or primary membership already exists")
+        except errors.CheckViolation as error:
+            raise OrganizationConflictError(
+                "active membership requires enabled organization unit"
+            ) from error
+        return replacement
+
+    def switch_primary_membership(
+        self, membership_id: UUID, replaces_id: UUID | None, now: datetime
+    ) -> OrganizationMembership:
+        with platform_connection(self._dsn) as connection:
+            target = self._lock_active(connection, membership_id)
+            if target.is_primary:
+                raise OrganizationConflictError("membership is already primary")
+            rows = connection.execute(
+                """
+                SELECT id FROM platform_organization.organization_memberships
+                WHERE platform_user_id = %s AND status = 'active' AND is_primary
+                FOR UPDATE
+                """,
+                (target.platform_user_id,),
+            ).fetchall()
+            current = rows[0][0] if rows else None
+            if current != replaces_id:
+                raise PrimaryMembershipChangedError("primary membership changed")
+            if current is not None:
+                connection.execute(
+                    """
+                    UPDATE platform_organization.organization_memberships
+                    SET is_primary = FALSE, updated_at = %s WHERE id = %s
+                    """,
+                    (now, current),
+                )
+            row = connection.execute(
+                """
+                UPDATE platform_organization.organization_memberships
+                SET is_primary = TRUE, updated_at = %s
+                WHERE id = %s
+                RETURNING """
+                + _MEMBERSHIP_COLUMNS,
+                (now, membership_id),
+            ).fetchone()
+        assert row is not None
+        return _membership(row)
+
+    def _lock_active(self, connection: Any, membership_id: UUID) -> OrganizationMembership:
+        row = connection.execute(
+            _MEMBERSHIP_SELECT + " WHERE id = %s FOR UPDATE", (membership_id,)
+        ).fetchone()
+        if row is None:
+            raise OrganizationNotFoundError("organization membership not found")
+        membership = _membership(row)
+        if membership.status is not MembershipStatus.ACTIVE:
+            raise MembershipNotActiveError("membership is not active")
         return membership
 
     def list_memberships_for_user(

@@ -13,6 +13,7 @@ from .domain import (
     OrganizationUnit,
 )
 from .errors import (
+    MembershipNotActiveError,
     OrganizationConflictError,
     OrganizationHierarchyError,
     OrganizationNotFoundError,
@@ -93,9 +94,7 @@ class OrganizationService:
         path.reverse()
         return tuple(path)
 
-    def move_organization_unit(
-        self, unit_id: UUID, new_parent_id: UUID | None
-    ) -> OrganizationUnit:
+    def move_organization_unit(self, unit_id: UUID, new_parent_id: UUID | None) -> OrganizationUnit:
         unit = self._require_unit(unit_id)
         if new_parent_id == unit.id:
             raise OrganizationHierarchyError("organization unit cannot parent itself")
@@ -181,9 +180,59 @@ class OrganizationService:
             )
         )
 
-    def list_memberships(
-        self, platform_user_id: UUID
-    ) -> tuple[OrganizationMembership, ...]:
+    def end_membership(self, membership_id: UUID) -> OrganizationMembership:
+        return self._repository.end_membership(membership_id, datetime.now(UTC))
+
+    def transfer_membership(
+        self, membership_id: UUID, organization_unit_id: UUID
+    ) -> OrganizationMembership:
+        current = self._require_membership(membership_id)
+        if current.status is not MembershipStatus.ACTIVE:
+            raise MembershipNotActiveError("membership is not active")
+        if current.organization_unit_id == organization_unit_id:
+            raise OrganizationConflictError("membership already in target unit")
+        unit = self._require_unit(organization_unit_id)
+        organization = self._require_organization(unit.organization_id)
+        if (
+            unit.status is not OrganizationStatus.ENABLED
+            or organization.status is not OrganizationStatus.ENABLED
+        ):
+            raise OrganizationConflictError("organization unit is not enabled")
+        now = datetime.now(UTC)
+        return self._repository.transfer_membership(
+            membership_id,
+            OrganizationMembership(
+                id=uuid4(),
+                platform_user_id=current.platform_user_id,
+                organization_unit_id=organization_unit_id,
+                membership_type=current.membership_type,
+                status=MembershipStatus.ACTIVE,
+                is_primary=current.is_primary,
+                effective_from=now,
+                effective_to=None,
+                created_at=now,
+                updated_at=now,
+            ),
+            now,
+        )
+
+    def set_primary_membership(
+        self, membership_id: UUID, replaces_primary_membership_id: UUID | None
+    ) -> OrganizationMembership:
+        return self._repository.switch_primary_membership(
+            membership_id, replaces_primary_membership_id, datetime.now(UTC)
+        )
+
+    def get_membership(self, membership_id: UUID) -> OrganizationMembership:
+        return self._require_membership(membership_id)
+
+    def _require_membership(self, membership_id: UUID) -> OrganizationMembership:
+        membership = self._repository.get_membership(membership_id)
+        if membership is None:
+            raise OrganizationNotFoundError("organization membership not found")
+        return membership
+
+    def list_memberships(self, platform_user_id: UUID) -> tuple[OrganizationMembership, ...]:
         return self._repository.list_memberships_for_user(platform_user_id)
 
     def bind_external_reference(
