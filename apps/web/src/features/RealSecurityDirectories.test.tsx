@@ -154,10 +154,10 @@ it('keeps the independent profile panel mounted when basic identity reads invali
  h.read={loading:false,data:{id,status:'enabled',principal_kind:'human',created_at:time,updated_at:time}};const view=()=>{h.cursor=0;return HumanDetail({id});};let node=view();const panel=elements(node).find(row=>row.type===HumanProfilePanel);expect(panel?.props).toMatchObject({userId:id,parentReadable:true,enabled:true});
  h.read={loading:true};node=view();const pending=elements(node).find(row=>row.type===HumanProfilePanel);expect(pending).toBeDefined();expect(pending?.key).toBe(panel?.key);expect(pending?.props).toMatchObject({userId:id,parentReadable:false,enabled:false});
 });
+const liveData=(organizations:Organization[]=[])=>({organizations:organizations.map(row=>({id:row.id,name:row.name,code:row.code,status:row.status})),units:[],memberships:[],people:[],partial:false,raw:{organizations,units:[]}});
 it('stores the metadata modal outside the directory projection so invalidation preserves its verified receipt',()=>{
- h.read={loading:false,data:{items:[org],next_offset:null}};const view=()=>{h.cursor=0;return OrganizationDirectory();};let node=view();
- const read=elements(node).find(row=>typeof row.props.children==='function')!;const table=(read.props.children as (value:unknown)=>ReactNode)(h.read.data);const tableElement=elements(table).find(row=>Array.isArray(row.props.columns))!;const column=(tableElement.props.columns as {key:string;render:(row:Organization)=>ReactNode}[]).find(row=>row.key==='name')!;const nameButton=column.render(org) as ReactElement<{onClick:()=>void}>;nameButton.props.onClick();
- node=view();const units=elements(node).find(row=>row.props.onMetadata)!;(units.props.onMetadata as (target:unknown)=>void)({kind:'organization',id});node=view();expect(elements(node).some(row=>row.type===RealOrganizationMetadataEditor)).toBe(true);
+ h.read={loading:false,data:liveData([org])};const view=()=>{h.cursor=0;return OrganizationDirectory();};let node=view();
+ const edit=elements(node).find(row=>row.type===Button&&row.props.children==='编辑组织资料')!;(edit.props.onClick as ()=>void)();node=view();expect(elements(node).some(row=>row.type===RealOrganizationMetadataEditor)).toBe(true);
  h.read={loading:true};node=view();const modal=elements(node).find(row=>row.type===RealOrganizationMetadataEditor)!;expect(modal).toBeDefined();(modal.props.onSaved as (row:unknown)=>void)({...org,revision:8,name:'已存组织'});node=view();expect(elements(node).some(row=>row.type===RealOrganizationMetadataEditor)).toBe(false);expect(renderToStaticMarkup(node)).toContain('资料保存已确认：已存组织');expect(renderToStaticMarkup(node)).toContain('版本 8');expect(h.reload).toHaveBeenCalled();
 });
 it('localizes provider and binding labels while preserving source names, issuer, subject and raw badge tones',()=>{
@@ -180,7 +180,7 @@ it('lists people with profile columns, detail links, status filter and server-si
  const table=()=>projection().find(row=>row.type===Table)!;
  expect(table().props.rows).toEqual([first,second]);
  const columns=table().props.columns as {key:string;title:string;render:(row:unknown)=>ReactNode}[];
- expect(columns.map(row=>row.title)).toEqual(['姓名','登录账号','手机号','所属组织','状态','创建时间']);
+ expect(columns.map(row=>row.title)).toEqual(['姓名','登录账号','手机号','所属组织','组织归属','状态','创建时间']);
  const named=renderToStaticMarkup(columns[0].render(first));expect(named).toContain('Synthetic Person');expect(named).toContain('href="/security/users/'+id+'"');
  const fallback=renderToStaticMarkup(columns[0].render(second));expect(fallback).toContain(other);expect(fallback).toContain('href="/security/users/'+other+'"');
  const badge=columns.find(row=>row.key==='status')!.render(first) as ReactElement<{value:string}>;expect(badge.type).toBe(Status);expect(badge.props.value).toBe('enabled');
@@ -213,7 +213,7 @@ it('localizes Human detail with the account card and keeps open membership value
  const memberships=elements(node).find(row=>typeof row.type==='function'&&row.type.name==='Memberships')!;h.read={loading:false,data:[{id:other,organization_unit_id:third,membership_type:'enabled',is_primary:true,status:'active',effective_from:time,effective_to:null}]};h.cursor=0;const memberHtml=renderToStaticMarkup((memberships.type as (props:typeof memberships.props)=>ReactNode)(memberships.props));expect(memberHtml).toContain('>enabled</td>');expect(memberHtml).toContain('badge tone-green');expect(memberHtml).not.toContain('记录处于有效状态也不能单独证明当前权限有效');expect(memberHtml).toContain(third);
 });
 it('renders verified organization status as Chinese without rewriting names or receipt objects',()=>{
- h.read={loading:false,data:{items:[],next_offset:null}};const view=()=>{h.cursor=0;return OrganizationDirectory();};click(view(),'新增组织');const dialog=elements(view()).find(row=>row.type===OrganizationCommandDialog)!,receipt={...org,name:'disabled',status:'disabled'};(dialog.props.onSaved as (row:unknown)=>void)(receipt);const notice=elements(view()).find(row=>row.props.tone==='green')!;const html=renderToStaticMarkup(notice);expect(html).toContain('已确认 disabled · '+id+' · 停用 · 更新 ');expect(receipt.status).toBe('disabled');expect(h.reload).toHaveBeenCalledOnce();
+ h.read={loading:false,data:liveData()};const view=()=>{h.cursor=0;return OrganizationDirectory();};click(view(),'新增组织');const dialog=elements(view()).find(row=>row.type===OrganizationCommandDialog)!,receipt={...org,name:'disabled',status:'disabled'};(dialog.props.onSaved as (row:unknown)=>void)(receipt);const notice=elements(view()).find(row=>row.props.tone==='green')!;const html=renderToStaticMarkup(notice);expect(html).toContain('已确认 disabled · '+id+' · 停用 · 更新 ');expect(receipt.status).toBe('disabled');expect(h.reload).toHaveBeenCalledOnce();
 });
 it.each([['permission_denied','操作未完成，请核对当前状态（错误码：permission_denied）'],['当前权限已变化','当前权限已变化']])('formats only the final known-rejection message %s and retains the original error and draft',async(message,display)=>{
  const reason=new HttpResponseError(403,'permission',message),save=vi.spyOn(securityDirectory,'createOrganization').mockRejectedValue(reason),{view,onSaved}=createDialog();input(view(),0,'保留名称');input(view(),1,'RAW');confirm(view());click(view(),'确认提交');await flush();expect(renderToStaticMarkup(view())).toContain(display);expect(elements(view()).filter(row=>row.type===Input).map(row=>row.props.value)).toEqual(['保留名称','RAW']);expect(reason.message).toBe(message);expect(reason.status).toBe(403);expect(save).toHaveBeenCalledExactlyOnceWith('保留名称','RAW');expect(onSaved).not.toHaveBeenCalled();expect(renderToStaticMarkup(view())).not.toContain('结果待核实');
@@ -259,7 +259,7 @@ it('reuses the parent Human label in binding facts without rewriting provider, b
  expect(h.labels).not.toHaveBeenCalled();
 });
 it('does not ask for Human labels on provider or organization pages',()=>{
- h.read={loading:false,data:{items:[],next_offset:null}};ProviderDirectory();h.slots=[];h.cursor=0;OrganizationDirectory();expect(h.labels).not.toHaveBeenCalled();
+ h.read={loading:false,data:{items:[],next_offset:null}};ProviderDirectory();h.slots=[];h.cursor=0;h.read={loading:false,data:liveData()};OrganizationDirectory();expect(h.labels).not.toHaveBeenCalled();
 });
 const accountHuman={id,status:'enabled' as const,principal_kind:'human' as const,created_at:time,updated_at:time};
 const accountView=(over:Record<string,unknown>={})=>({platform_user_id:id,username:'synthetic-login',enabled:true,binding_id:other,managed:true,available:true,...over});
