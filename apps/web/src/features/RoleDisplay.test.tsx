@@ -12,6 +12,7 @@ import { Button, Card, Checkbox, Field, Input, Select, Table, Textarea } from '.
 import { GranularRolePolicyEditor } from './GranularRolePolicyEditor';
 import { PermissionTreeEditor } from './PermissionTreeEditor';
 import { RealRoleAssignment, RealRoleEditor, RealRoles } from './RealRoleViews';
+import { OrgTree } from './OrgTree';
 import { RoleDisableImpact } from './RoleDisableImpact';
 import { RoleEditor } from './RoleEditor';
 import { RoleAssignment, Roles } from './SecurityActions';
@@ -40,6 +41,9 @@ function find<T>(node:ReactNode,type:unknown,match:(props:T)=>boolean=()=>true):
 function view(scope:string,render:()=>ReactNode){h.capture=true;h.scope=scope;h.cursor=0;try{return render();}finally{h.capture=false;}}
 function child(scope:string,element:ReactElement){return view(scope,()=>(element.type as (props:unknown)=>ReactNode)(element.props));}
 const html=(node:ReactNode)=>renderToStaticMarkup(node);
+const withTree=(tree:ReactNode):ReactNode=>{const element=elements(tree).find(item=>item.type===OrgTree);return element?[tree,(element.type as (props:unknown)=>ReactNode)(element.props)]:tree;};
+const leaf=(tree:ReactNode,label:string)=>{const found=elements(withTree(tree)).find(item=>item.type==='input'&&item.props['aria-label']===label);if(!found)throw new Error('Expected person row was not rendered: '+label);return found.props as {checked:boolean;disabled:boolean;onChange:(event:unknown)=>void};};
+const checkLeaf=(tree:ReactNode,label:string,checked=true)=>leaf(tree,label).onChange({target:{checked}});
 const field=(tree:ReactNode,label:string)=>find<Parameters<typeof Field>[0]>(tree,Field,props=>props.label===label).props.children;
 const button=(tree:ReactNode,label:string)=>find<Parameters<typeof Button>[0]>(tree,Button,props=>props.children===label);
 const click=(tree:ReactNode,label:string)=>button(tree,label).props.onClick?.({} as never);
@@ -56,7 +60,7 @@ const submit=(tree:ReactNode)=>find<{onSubmit:(event:FormEvent<HTMLFormElement>)
 async function settle(){for(const effect of h.effects.splice(0))effect();for(let i=0;i<80;i++)await Promise.resolve();}
 beforeEach(()=>{
  vi.restoreAllMocks();h.capture=false;h.slots={};h.effects=[];h.allowed=true;h.records={};for(const mock of [h.reload,h.details,h.configuration,h.create,h.disable,h.assign])mock.mockReset().mockResolvedValue(undefined);
- accessToken.accept('synthetic-display-test',60);vi.spyOn(platform,'modeFor').mockReturnValue('mock');
+ accessToken.accept('synthetic-display-test',60);vi.spyOn(platform,'modeFor').mockReturnValue('mock');vi.spyOn(securityDirectory,'organizations').mockResolvedValue({items:[],next_offset:null});
  role=fact('platform-roles',uuid(1),'enabled',{code:'custom_role',member_ids:JSON.stringify([uuid(2)]),menu_permissions:'{"security.view":true}'});
  user=fact('users',uuid(2),'enabled',{principal_kind:'human',control_plane_permissions:'["role.manage"]'});
  h.names=new Map([[user.id,{platform_user_id:user.id,status:'available',username:user.name}]]);h.labels.mockReset().mockImplementation(()=>h.names);
@@ -202,7 +206,7 @@ it('assigns the original business role to the selected people and keeps the role
  vi.spyOn(platform,'modeFor').mockReturnValue('api');vi.spyOn(platform,'list').mockImplementation(async module=>module==='business-roles'?[role]:[]);
  vi.spyOn(securityDirectory,'people').mockResolvedValue({items:[person],total:1,limit:100,offset:0});vi.spyOn(access,'decide').mockResolvedValue({decision:'allow'} as Awaited<ReturnType<typeof access.decide>>);
  const assign=vi.spyOn(roleAdministration,'assign').mockResolvedValue([{roleId:role.id,userId:user.id,status:'assigned'}]),render=()=>view('localized-assignment',()=>RealRoleAssignment({onSaved:vi.fn()}));
- render();await settle();click(render(),'批量赋角色');await settle();check(render(),'批量成员');check(render(),'批量业务角色');await click(render(),'确认追加分配');await settle();
+ render();await settle();click(render(),'批量赋角色');await settle();checkLeaf(render(),'批量成员');check(render(),'批量业务角色');await click(render(),'确认追加分配');await settle();
  expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(render())).toContain('批量业务角色');expect(role).toEqual(before);
 });
 
@@ -218,13 +222,13 @@ it.each([{stored:'登录成员甲',labels:true},{stored:null,labels:true},{store
  expect(h.labels.mock.calls.every(([ids,enabled])=>!enabled&&ids.length===0)).toBe(true);
  click(render(),'批量赋角色');await settle();let tree=render();
  expect(h.labels).toHaveBeenLastCalledWith([user.id],true);
- const candidates=elements(tree).filter(element=>element.type===Checkbox&&element.props.label===expected);
- expect(candidates).toHaveLength(1);expect(candidates[0].props.disabled).toBe(false);expect(html(tree)).toContain(user.id);
- check(tree,expected);check(render(),'批量业务角色');await click(render(),'确认追加分配');await settle();tree=render();
+ const candidates=elements(withTree(tree)).filter(element=>element.type==='input'&&element.props['aria-label']===expected);
+ expect(candidates).toHaveLength(1);expect(candidates[0].props.disabled).toBe(false);expect(html(withTree(tree))).toContain(user.id);
+ checkLeaf(tree,expected);check(render(),'批量业务角色');await click(render(),'确认追加分配');await settle();tree=render();
  expect(assign).toHaveBeenCalledExactlyOnceWith(role,[user.id]);expect(html(tree)).toContain(expected);expect(html(tree)).toContain(user.id);
  expect(user).toEqual(before);expect(h.labels.mock.calls.flatMap(([ids])=>ids)).not.toContain(role.id);
 });
-it('lists only business roles, searches people server-side and selects all enabled results',async()=>{
+it('lists only business roles, searches the loaded directory client-side and selects all enabled results',async()=>{
  presetRole();role.module='business-roles';role.name='批量业务角色';
  const enabled={platform_user_id:user.id,name:'成员甲',username:'u-one',phone:null,email:null,status:'enabled' as const,created_at:'2026-10-18T00:00:00Z',organizations:[]};
  const disabled={...enabled,platform_user_id:uuid(3),name:'成员乙',status:'disabled' as const};
@@ -233,17 +237,16 @@ it('lists only business roles, searches people server-side and selects all enabl
  const render=()=>view('role-search',()=>RealRoleAssignment({}));render();await settle();click(render(),'批量赋角色');await settle();let tree=render();
  expect(list).not.toHaveBeenCalledWith('platform-roles');expect(html(tree)).not.toContain('平台角色');
  cardClick(tree,'选择人员','全选');tree=render();
- const boxes=elements(tree).filter(element=>element.type===Checkbox);
- expect(boxes.find(box=>box.props.label==='成员甲')!.props.checked).toBe(true);
- const off=boxes.find(box=>box.props.label==='成员乙')!;expect(off.props.disabled).toBe(true);expect(off.props.checked).toBe(false);
+ expect(leaf(tree,'成员甲').checked).toBe(true);
+ const off=leaf(tree,'成员乙');expect(off.disabled).toBe(true);expect(off.checked).toBe(false);
  cardClick(tree,'选择角色','全选');tree=render();
  expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox,props=>props.label==='批量业务角色').props.checked).toBe(true);
  cardClick(tree,'选择人员','全不选');cardClick(tree,'选择角色','全不选');tree=render();
- expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox,props=>props.label==='成员甲').props.checked).toBe(false);
+ expect(leaf(tree,'成员甲').checked).toBe(false);
  expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox,props=>props.label==='批量业务角色').props.checked).toBe(false);
- const search=elements(tree).find(element=>element.type===Input&&element.props['aria-label']==='搜索姓名、登录账号或手机号')!;
- (search.props.onChange as (event:unknown)=>void)({target:{value:'成员'}});render();await settle();await new Promise(resolve=>setTimeout(resolve,400));render();await settle();await settle();render();
- expect(people).toHaveBeenLastCalledWith(expect.objectContaining({query:'成员'}));
+ const search=elements(tree).find(element=>element.type===Input&&element.props['aria-label']==='搜索姓名、账号或部门')!;
+ const loads=people.mock.calls.length;(search.props.onChange as (event:unknown)=>void)({target:{value:'成员乙'}});tree=render();
+ expect(people).toHaveBeenCalledTimes(loads);expect(() => leaf(tree,'成员甲')).toThrow();expect(leaf(tree,'成员乙').disabled).toBe(true);
 });
 
 it('select-all chooses only enabled people and roles the actor may assign',async()=>{
@@ -259,7 +262,7 @@ it('select-all chooses only enabled people and roles the actor may assign',async
  vi.spyOn(access,'decide').mockImplementation(async request=>({decision:request.resource_id===role.id?'allow':'deny'} as Awaited<ReturnType<typeof access.decide>>));
  const render=()=>view('select-all-gate',()=>RealRoleAssignment({}));render();await settle();click(render(),'批量赋角色');await settle();let tree=render();
  cardClick(tree,'选择人员','全选');cardClick(tree,'选择角色','全选');tree=render();
- const box=(label:string)=>find<Parameters<typeof Checkbox>[0]>(tree,Checkbox,props=>props.label===label).props;
+ const box=(label:string)=>label.startsWith('成员')?leaf(tree,label):find<Parameters<typeof Checkbox>[0]>(tree,Checkbox,props=>props.label===label).props;
  expect(box('成员甲').checked).toBe(true);
  expect(box('成员乙').disabled).toBe(true);expect(box('成员乙').checked).toBe(false);
  expect(box('可分配角色').checked).toBe(true);

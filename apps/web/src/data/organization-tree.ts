@@ -3,7 +3,7 @@ import { HttpResponseError } from './contracts';
 export interface DirOrganization { id: string; name: string; code: string; status: string }
 export interface DirUnit { id: string; organization_id: string; parent_id: string | null; name: string; code: string; status: string; sort_order: number }
 export interface DirMembership { userId: string; unitId: string; primary: boolean }
-export interface DirPerson { id: string; name: string; account: string; status: string }
+export interface DirPerson { id: string; name: string; account: string; status: string; hasName?: boolean }
 /** Neutral input of every helper here; the live loader builds it from the directory APIs. */
 export interface DirectoryData { organizations: DirOrganization[]; units: DirUnit[]; memberships: DirMembership[]; people: DirPerson[]; partial?: boolean }
 
@@ -13,9 +13,9 @@ export const nodeKey = (kind: NodeKind, id: string) => kind + ':' + id;
 const collator = (a: string, b: string) => a.localeCompare(b, 'zh-CN');
 const sortUnits = (a: DirUnit, b: DirUnit) => a.sort_order - b.sort_order || collator(a.name, b.name) || collator(a.id, b.id);
 
-interface Shape { children: Map<string, DirUnit[]>; roots: Map<string, DirUnit[]> }
+export interface Shape { children: Map<string, DirUnit[]>; roots: Map<string, DirUnit[]> }
 /** Units under their organization by parent_id; orphans and cycles are attached at the root, never looped. */
-function shape(data: DirectoryData): Shape {
+export function shape(data: DirectoryData): Shape {
   const byId = new Map(data.units.map(unit => [unit.id, unit]));
   const children = new Map<string, DirUnit[]>(), roots = new Map<string, DirUnit[]>();
   const push = (map: Map<string, DirUnit[]>, key: string, unit: DirUnit) => map.set(key, [...(map.get(key) ?? []), unit]);
@@ -31,7 +31,7 @@ function shape(data: DirectoryData): Shape {
   return { children, roots };
 }
 
-function scopeIds(data: DirectoryData, node: { kind: NodeKind; id: string }, includeDescendants = true): Set<string> {
+export function scopeIds(data: DirectoryData, node: { kind: NodeKind; id: string }, includeDescendants = true): Set<string> {
   const { children, roots } = shape(data), ids = new Set<string>();
   const queue = node.kind === 'organization' ? (roots.get(node.id) ?? []).map(unit => unit.id) : [node.id];
   for (let index = 0; index < queue.length; index++) {

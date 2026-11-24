@@ -14,8 +14,9 @@ import {accountCommandCatch} from './account-outcome';
 import {PeopleImport} from './PeopleImport';
 import {UnitImport} from './UnitImport';
 import {AssignUsersDialog,AssignUnitDialog,MembershipActions} from './MembershipDialogs';
+import {OrgTree} from './OrgTree';
 import {loadDirectoryData} from '../data/organization-directory';
-import {nodeKey,nodeMembers,organizationTreeRows,unitPath,type DirectoryData,type NodeKind,type TreeNode} from '../data/organization-tree';
+import {nodeKey,nodeMembers,organizationTreeRows,unitPath,type DirectoryData,type NodeKind} from '../data/organization-tree';
 import {RealRoleAssignment} from './RealRoleViews';
 import {HumanProfilePanel,RealOrganizationMetadataEditor,type OrganizationMetadataTarget} from './RealSecurityMetadataEditors';
 import {useRuntimeRead} from './RuntimeInteraction';
@@ -284,10 +285,6 @@ export function OrganizationCommandDialog({command,onClose,onSaved}:{command:Org
   {error&&<Alert tone="red">{adminError(error)}</Alert>}<footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>{uncertain?'返回目录核实':'取消'}</Button><Button busy={busy} disabled={!confirmed||uncertain||targetPending} onClick={()=>void submit()}>确认提交</Button></footer>
  </div></Modal>;
 }
-function TreeToggle({node,onToggle}:{node:TreeNode;onToggle:(key:string)=>void}){
- return node.hasChildren?<button type="button" className={'org-tree-toggle'+(node.expanded?' open':'')} aria-expanded={node.expanded} aria-label={(node.expanded?'折叠 ':'展开 ')+node.name} onClick={()=>onToggle(node.key)}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg></button>:<span className="org-tree-toggle" aria-hidden="true"/>;
-}
-function BuildingIcon(){return <svg className="org-tree-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V3.5L9 2v12M9 6l4 1v7M2 14h12M5 5.5h2M5 8h2M5 10.5h2" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>;}
 function Breadcrumb({path}:{path:string}){const parts=path.split(' / ').filter(Boolean);return <nav aria-label="所在位置"><ol className="org-breadcrumb">{parts.map((part,index)=><li key={index} aria-current={index===parts.length-1?'location':undefined}>{part}</li>)}</ol></nav>;}
 export function OrganizationDirectory(){
  const read=useCallback(()=>loadDirectoryData(),[]),state=useRuntimeRead(read);const data=state.data;
@@ -314,14 +311,7 @@ export function OrganizationDirectory(){
   <ReadResult state={state}>{loaded=>loaded.partial&&<Alert tone="amber">仅显示部分数据：目录超过读取上限或已到授权读取范围，成员数量可能偏少。</Alert>}</ReadResult>
   {data&&<div className="security-directory-org-grid organization-tree-layout">
    <Card title="组织结构"><Input aria-label="搜索组织名称或编码" placeholder="组织名称或编码" value={treeQuery} onChange={event=>setTreeQuery(event.target.value)}/>
-    <div className="organization-tree org-tree" role="tree" aria-label="组织结构树">{rows.map(node=><div key={node.key} role="treeitem" aria-expanded={node.hasChildren?node.expanded:undefined} aria-selected={node.key===key} className={'org-tree-row org-tree-'+node.kind+(node.key===key?' selected':'')+(node.status!=='enabled'?' muted-node':'')}>
-     {Array.from({length:Math.max(0,node.depth)},(_,level)=><span key={level} className="org-tree-guide" aria-hidden="true"/>)}
-     <TreeToggle node={node} onToggle={toggle}/>
-     {node.kind==='organization'&&<BuildingIcon/>}
-     <button type="button" className="org-tree-label" aria-pressed={node.key===key} onClick={()=>choose(node.key)}><span className="org-tree-name">{node.name}</span>{node.code&&<small className="org-tree-code">{node.code}</small>}</button>
-     {node.status!=='enabled'&&<span className="org-tree-tag">{adminDisplay(node.status)}</span>}
-     <span className="org-tree-count" title="含下级的成员数">{node.memberCount}</span></div>)}
-     {!rows.length&&<Empty title="未找到组织节点"/>}</div></Card>
+    <OrgTree label="组织结构树" rows={rows.map(node=>({key:node.key,kind:node.kind,label:node.name,code:node.code,depth:node.depth,hasChildren:node.hasChildren,expanded:node.expanded,selected:node.key===key,muted:node.status!=='enabled',tag:node.status!=='enabled'?adminDisplay(node.status):undefined,count:node.memberCount}))} onToggle={toggle} onSelect={choose} empty={<Empty title="未找到组织节点"/>}/></Card>
    <div className="stack">
     {rawOrganization&&<Card title={kind==='unit'?(rawUnit?.name??''):rawOrganization.name} actions={<Status value={kind==='unit'?(rawUnit?.status??''):rawOrganization.status}/>}>
      <Breadcrumb path={kind==='unit'?unitPath(data,id):rawOrganization.name}/>
@@ -330,7 +320,7 @@ export function OrganizationDirectory(){
       <Button variant="secondary" disabled={!canUpdateMetadata} onClick={()=>{setNotice('');setMetadata(kind==='unit'?{kind:'unit',id,organizationId:rawOrganization.id}:{kind:'organization',id});}}>{kind==='unit'?'编辑单元资料':'编辑组织资料'}</Button>
       <Button variant="secondary" onClick={()=>setCommand({kind:'create_unit',organization:rawOrganization,parent:kind==='unit'?(rawUnit??null):null})}>{kind==='unit'?'新增下级单元':'新增根级单元'}</Button>
       <Button variant="secondary" onClick={()=>setCommand(kind==='unit'&&rawUnit?{kind:'unit_status',unit:rawUnit}:{kind:'organization_status',organization:rawOrganization})}>{kind==='unit'?'变更单元状态':'变更组织状态'}</Button>
-      {kind==='unit'&&rawUnit&&<Button variant="secondary" onClick={()=>setCommand({kind:'move_unit',unit:rawUnit,candidates:orgUnits,roots:roots??[]})}>移动单元</Button>}</div></Card>}
+      {kind==='unit'&&rawUnit&&<Button variant="secondary" onClick={()=>setCommand({kind:'move_unit',unit:rawUnit,candidates:orgUnits,roots:roots??[]})}>移动单元</Button>}<RealRoleAssignment key={key} initialNode={{kind,id}} onSaved={reload}/></div></Card>}
     <Card title={'成员 · '+(list?.total??0)} actions={<Button disabled={kind!=='unit'||!canAddMember||rawUnit?.status!=='enabled'} title={kind!=='unit'?'请先选择部门':!canAddMember?'没有维护组织归属的权限':undefined} onClick={()=>setAssigning(true)}>添加成员</Button>}>
      <div className="filter-bar"><Input aria-label="搜索成员" placeholder="姓名 / 账号" value={memberQuery} onChange={event=>{setMemberQuery(event.target.value);setPage(1);}}/><Checkbox label="包含下级部门" checked={includeDescendants||kind==='organization'} disabled={kind==='organization'} onChange={event=>{setIncludeDescendants(event.target.checked);setPage(1);}}/></div>
      {list&&<><p className="muted">启用 {list.enabled} · 停用 {list.disabled}</p>
