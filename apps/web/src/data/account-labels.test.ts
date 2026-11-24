@@ -70,6 +70,17 @@ describe('account label closed projection', () => {
     expect(f.request).toHaveBeenCalledTimes(1);
   });
 
+  it('decodes a deleted person with the retained name and renders it with the deleted marker', async () => {
+    const named = { platform_user_id: id, username: '已删除的姓名', status: 'deleted' };
+    const f = fixture({ items: [named, { platform_user_id: other, username: null, status: 'deleted' }] });
+    const labels = await f.client.read([id, other]);
+    expect(labels).toEqual([named, { platform_user_id: other, username: null, status: 'deleted' }]);
+    const map = new Map(labels.map(label => [label.platform_user_id, label]));
+    expect(accountName(id, map)).toBe('已删除的姓名（已删除）');
+    expect(accountName(other, map)).toBe('账号不可用 · ' + other.slice(0, 8) + '（已删除）');
+    await expect(fixture({ items: [{ ...named, username: ' bad ' }] }).client.read([id])).rejects.toMatchObject({ code: 'validation' });
+  });
+
   it('rejects reordered results and copies caller IDs before waiting', async () => {
     const f = fixture({ items: [available(other), available()] });
     await expect(f.client.read([id, other])).rejects.toMatchObject({ code: 'validation' });

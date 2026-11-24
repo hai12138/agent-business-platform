@@ -1131,6 +1131,14 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         _uuid(match[1])
         _uuid(match[3])
         return _Route(None)
+    if method == "DELETE" and (match := re.fullmatch(r"/v1/platform-users/([^/]+)", path)):
+        return _Route(
+            Operation("update", "platform_user", _uuid(match[1]), administrative_lifecycle=True)
+        )
+    if method == "POST" and (match := re.fullmatch(r"/v1/organization-units/([^/]+)/remove", path)):
+        return _Route(Operation("delete", "organization_unit", _uuid(match[1])))
+    if method == "POST" and (match := re.fullmatch(r"/v1/organizations/([^/]+)/remove", path)):
+        return _Route(Operation("update", "organization", _uuid(match[1])))
     collection = {
         ("POST", "/v1/identity-providers"): ("create", "identity_provider"),
         ("POST", "/v1/platform-users"): ("create", "platform_user"),

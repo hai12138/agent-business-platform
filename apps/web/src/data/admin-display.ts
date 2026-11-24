@@ -5,7 +5,7 @@ export {userTone as adminTone} from './user-display';
 
 /** Finite display labels; requests, authorization and persisted values keep their original keys. */
 const states:Readonly<Record<string,string>>={
- enabled:'启用',disabled:'停用',archived:'已归档',active:'有效',inactive:'无效',unbound:'已解绑',
+ enabled:'启用',disabled:'停用',archived:'已归档',deleted:'已删除',active:'有效',inactive:'无效',unbound:'已解绑',
  success:'成功',failed:'失败',Pending:'待处理',Conflict:'冲突',pending:'待处理',unmapped:'待映射',conflict:'冲突',Draft:'草稿',
 };
 const principals:Readonly<Record<string,string>>={human:'人员',service:'服务身份'};

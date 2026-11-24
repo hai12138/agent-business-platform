@@ -10,14 +10,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
 from pydantic import SecretStr
 
 from agent_platform_api.authorization.application import AccessApplication, Operation
-from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.errors import AccessDeniedError, LastAdministratorError
 from agent_platform_api.identity.domain import (
     IdentityBinding,
     IdentityProvider,
@@ -39,12 +39,21 @@ from .errors import (
     AccountRoleUnavailableError,
     AccountValidationError,
     IdentityAdminUnavailableError,
+    PersonRemovalError,
 )
 from .keycloak_admin import KeycloakUserAdmin
 
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._@-]{0,254}")
 _MANAGED_ATTRIBUTE = "platform_managed"
 _BUILTIN_ATTRIBUTE = "platform_builtin_admin"
+
+
+class PersonRemoval(Protocol):
+    def open_task_count(self, user_id: UUID) -> int: ...
+
+    def end_memberships(self, user_id: UUID, now: datetime) -> int: ...
+
+    def revoke_roles(self, user_id: UUID) -> tuple[int, int]: ...
 
 
 class AccountBindings(Protocol):
@@ -60,9 +69,7 @@ class AccountBindings(Protocol):
 class AccountRoles(Protocol):
     def list_roles(self) -> tuple[PlatformRole, ...]: ...
 
-    def assign_user(
-        self, role_id: UUID, platform_user_id: UUID
-    ) -> PlatformRoleAssignment: ...
+    def assign_user(self, role_id: UUID, platform_user_id: UUID) -> PlatformRoleAssignment: ...
 
 
 class CreatedAccount:
@@ -130,9 +137,7 @@ class PersonEntry:
 class PeoplePage:
     __slots__ = ("items", "total", "limit", "offset")
 
-    def __init__(
-        self, items: tuple[PersonEntry, ...], total: int, limit: int, offset: int
-    ) -> None:
+    def __init__(self, items: tuple[PersonEntry, ...], total: int, limit: int, offset: int) -> None:
         self.items = items
         self.total = total
         self.limit = limit
@@ -165,6 +170,7 @@ class AccountService:
         issuer: str,
         connect: Callable[[], AbstractContextManager[object]],
         roles: AccountRoles,
+        removal: PersonRemoval | None = None,
     ) -> None:
         self.access = access
         self.identity = identity
@@ -174,6 +180,7 @@ class AccountService:
         self.issuer = issuer
         self._connect = connect
         self.roles = roles
+        self.removal = removal
 
     def _admin(self) -> KeycloakUserAdmin:
         if self.keycloak is None:
@@ -237,8 +244,7 @@ class AccountService:
                 provider = self.bindings.get_provider_by_issuer(self.issuer)
                 if (
                     provider is not None
-                    and self.bindings.resolve_platform_user_id(provider.id, subject)
-                    is not None
+                    and self.bindings.resolve_platform_user_id(provider.id, subject) is not None
                 ):
                     raise AccountConflictError("account_username_exists")
                 user = self.identity.create_platform_user()
@@ -260,9 +266,7 @@ class AccountService:
             raise AccountBindingUnconfirmedError("account_binding_unconfirmed") from None
         return CreatedAccount(user.id, login, binding.id)
 
-    def people(
-        self, query: str, status: str | None, limit: int, offset: int
-    ) -> PeoplePage:
+    def people(self, query: str, status: str | None, limit: int, offset: int) -> PeoplePage:
         self.access.require_query(Operation("read", "platform_user"))
         needle = query.strip().lower()
         items: list[PersonEntry] = []
@@ -270,11 +274,11 @@ class AccountService:
             user_id = row.platform_user_id
             if not self.access.decide("read", "platform_user", user_id).allowed:
                 continue
+            if status is None and row.status is LifecycleStatus.DELETED:
+                continue
             if status is not None and row.status.value != status:
                 continue
-            profile_read = self.access.decide(
-                "read", "platform_user_profile", user_id
-            ).allowed
+            profile_read = self.access.decide("read", "platform_user_profile", user_id).allowed
             name = row.name if profile_read else None
             username = row.username if profile_read else None
             phone = row.phone if profile_read else None
@@ -307,11 +311,7 @@ class AccountService:
                 )
             ).allowed
         )
-        organizations = (
-            self.profiles.list_people_organizations(member_read)
-            if member_read
-            else {}
-        )
+        organizations = self.profiles.list_people_organizations(member_read) if member_read else {}
         for entry in page:
             entry.organizations = organizations.get(entry.platform_user_id, ())
         return PeoplePage(
@@ -383,6 +383,45 @@ class AccountService:
             except Exception:
                 synced = False
         return {"status": user.status.value, "keycloak_synced": synced}
+
+    def delete_person(self, user_id: UUID) -> dict[str, object]:
+        self.access.require(
+            Operation("update", "platform_user", user_id, administrative_lifecycle=True)
+        )
+        removal = self.removal
+        if removal is None:
+            raise IdentityAdminUnavailableError("identity_admin_unavailable")
+        if self.access.current_subject().id == user_id:
+            raise PersonRemovalError("cannot_delete_self")
+        user = self.identity.get_platform_user(user_id)
+        if user.status is LifecycleStatus.DELETED:
+            raise PersonRemovalError("person_already_deleted")
+        open_tasks = removal.open_task_count(user_id)
+        if open_tasks:
+            raise PersonRemovalError("person_has_open_tasks", open_tasks)
+        now = datetime.now(UTC)
+        try:
+            with self._connect():
+                self.identity.set_platform_user_status(user_id, LifecycleStatus.DELETED)
+                memberships = removal.end_memberships(user_id, now)
+                business, platform = removal.revoke_roles(user_id)
+        except LastAdministratorError:
+            raise PersonRemovalError("last_installation_admin") from None
+        synced = False
+        binding = self.bindings.enabled_binding_for_issuer(user_id, self.issuer)
+        if self.keycloak is not None and binding is not None:
+            try:
+                self.keycloak.set_enabled(binding.subject, False)
+                synced = True
+            except Exception:
+                synced = False
+        return {
+            "status": "deleted",
+            "keycloak_synced": synced,
+            "ended_memberships": memberships,
+            "revoked_business_roles": business,
+            "revoked_platform_roles": platform,
+        }
 
     def link_existing(self, user_id: UUID, username: str) -> IdentityBinding:
         self.access.require(

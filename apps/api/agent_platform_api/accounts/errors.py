@@ -13,6 +13,15 @@ class AccountConflictError(AccountError):
     """The requested account state is ambiguous or already exists."""
 
 
+class PersonRemovalError(AccountError):
+    """A person cannot be deleted; `code` is the stable public reason."""
+
+    def __init__(self, code: str, open_tasks: int = 0) -> None:
+        super().__init__(code)
+        self.code = code
+        self.open_tasks = open_tasks
+
+
 class AccountNotFoundError(AccountError):
     """The requested account or identity binding does not exist."""
 

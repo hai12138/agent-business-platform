@@ -12,6 +12,17 @@ class PostgresAccountLabelRepository:
     def __init__(self, dsn: str, access: AccessApplication) -> None:
         self._dsn, self._access = dsn, access
 
+    def profile_name(self, user_id: UUID) -> str | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                """SELECT profile.name
+                   FROM platform_identity.human_profiles profile
+                   JOIN platform_identity.platform_users human ON human.id = profile.platform_user_id
+                   WHERE profile.platform_user_id = %s AND human.status = 'deleted'""",
+                (user_id,),
+            ).fetchone()
+        return row[0] if row is not None and isinstance(row[0], str) else None
+
     def subject(self, user_id: UUID) -> str | None:
         if not isinstance(user_id, UUID):
             raise ValueError("invalid_account_label_target")

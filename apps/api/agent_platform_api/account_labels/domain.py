@@ -25,15 +25,22 @@ def username(value: object) -> str | None:
 class AccountLabel:
     platform_user_id: UUID
     username: str | None
+    deleted: bool = False
 
     @property
-    def status(self) -> Literal["available", "unavailable"]:
+    def status(self) -> Literal["available", "unavailable", "deleted"]:
+        if self.deleted:
+            return "deleted"
         return "unavailable" if self.username is None else "available"
 
 
 class AccountSource(Protocol):
     def subject(self, user_id: UUID) -> str | None:
         """Return only the uniquely resolved enabled Human binding at the trusted issuer."""
+        ...
+
+    def profile_name(self, user_id: UUID) -> str | None:
+        """Return the retained profile name of a deleted Human, if any."""
         ...
 
 

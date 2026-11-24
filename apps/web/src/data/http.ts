@@ -6,23 +6,24 @@ import { accessToken,platformId,type MemoryAccessToken } from './access';
 type FetchPort = typeof fetch;
 /** A refusal reason is optional evidence, not unbounded server text. */
 export const BUSY_TEXT = '平台服务暂时无法连接（可能正忙），请稍后重试';
-async function denialReason(response:Response,path:string):Promise<HttpReasonCode|undefined>{
+async function denialReason(response:Response,path:string):Promise<{reason?:HttpReasonCode;openTasks?:number}>{
   const accountRoute=path==='/people'||/^\/platform-users\/[^/]+\/account(?:\/|$)/.test(path);
-  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===404?accountRoute?['account_not_found']:[]:response.status===409?(path.startsWith('/release-center/')?releaseConflictCodes:accountRoute?['account_username_exists','account_binding_unconfirmed','last_administrator','account_role_unavailable']:/^\/organization-memberships\/[^/]+\/(?:end|transfer|primary)$/.test(path)?['membership_not_active','primary_membership_changed']:path.startsWith('/platform-users/')?['last_administrator']:path.startsWith('/model-registry/')?['connection_test_busy']:path.startsWith('/business-capability-publications')?['authoritative_dependencies_required']:/^\/business-instances\/[^/]+\/(?:terminate|attachments)/.test(path)?runtimeReasonCodes:/(?:\/routing-evaluations|\/routing-case-generations|\/repairs)(?:\/|$)/.test(path)?inProgressCodes:[]):response.status===422&&(path.startsWith('/human-tasks/')||path.startsWith('/business-capability-publications')||path==='/business-instances')?runtimeReasonCodes:response.status===503?[...(accountRoute?['identity_admin_unavailable']:[]),'identity_provider_unavailable']:[];
-  if(!allowed.length||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return undefined;
-  const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return undefined;
+  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===404?accountRoute?['account_not_found']:[]:response.status===409?(path.startsWith('/release-center/')?releaseConflictCodes:accountRoute?['account_username_exists','account_binding_unconfirmed','last_administrator','account_role_unavailable']:/^\/organization-memberships\/[^/]+\/(?:end|transfer|primary)$/.test(path)?['membership_not_active','primary_membership_changed']:/^\/organization(?:s|-units)\/[^/]+\/remove$/.test(path)?['unit_has_children','unit_has_active_members','organization_has_units']:/^\/platform-users\/[^/]+$/.test(path)?['cannot_delete_self','last_installation_admin','person_has_open_tasks','person_already_deleted']:path.startsWith('/platform-users/')?['last_administrator']:path.startsWith('/model-registry/')?['connection_test_busy']:path.startsWith('/business-capability-publications')?['authoritative_dependencies_required']:/^\/business-instances\/[^/]+\/(?:terminate|attachments)/.test(path)?runtimeReasonCodes:/(?:\/routing-evaluations|\/routing-case-generations|\/repairs)(?:\/|$)/.test(path)?inProgressCodes:[]):response.status===422&&(path.startsWith('/human-tasks/')||path.startsWith('/business-capability-publications')||path==='/business-instances')?runtimeReasonCodes:response.status===503?[...(accountRoute?['identity_admin_unavailable']:[]),'identity_provider_unavailable']:[];
+  const none={};
+  if(!allowed.length||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return none;
+  const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return none;
   const reader=response.body.getReader();let timer:ReturnType<typeof setTimeout>|undefined;
-  const read=async():Promise<HttpReasonCode|undefined>=>{
+  const read=async():Promise<{reason?:HttpReasonCode;openTasks?:number}>=>{
     try{let text='',bytes=0;const decoder=new TextDecoder('utf-8',{fatal:true});
-      for(;;){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>1024)return undefined;text+=decoder.decode(next.value,{stream:true});}
+      for(;;){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>1024)return none;text+=decoder.decode(next.value,{stream:true});}
       text+=decoder.decode();const value:unknown=JSON.parse(text);
-      if(!value||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'code'))return undefined;
+      if(!value||typeof value!=='object'||Array.isArray(value)||!Object.hasOwn(value,'code'))return none;
       const row=value as Record<string,unknown>,code=row.code;
-      if(typeof code==='string'&&allowed.includes(code))return code as HttpReasonCode;
-      const detail=row.detail;return typeof detail==='string'&&allowed.includes(detail)?detail as HttpReasonCode:undefined;
-    }catch{return undefined;}
+      if(typeof code==='string'&&allowed.includes(code)){const tasks=row.open_tasks;return {reason:code as HttpReasonCode,openTasks:code==='person_has_open_tasks'&&typeof tasks==='number'&&Number.isSafeInteger(tasks)&&tasks>0?tasks:undefined};}
+      const detail=row.detail;return typeof detail==='string'&&allowed.includes(detail)?{reason:detail as HttpReasonCode}:none;
+    }catch{return none;}
   };
-  try{return await Promise.race([read(),new Promise<undefined>(resolve=>{timer=setTimeout(()=>resolve(undefined),200);})]);}
+  try{return await Promise.race([read(),new Promise<{reason?:HttpReasonCode;openTasks?:number}>(resolve=>{timer=setTimeout(()=>resolve(none),200);})]);}
   finally{if(timer)clearTimeout(timer);void reader.cancel().catch(()=>undefined);}
 }
 /** A caller's own abort rejects only that caller; the shared request continues. */
@@ -88,7 +89,7 @@ export class HttpRepository implements Repository {
     try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body }), signal }); }
     catch (error) { throw new DataError('network', error instanceof Error && error.name === 'TimeoutError' ? '请求超时，平台服务可能正忙，请稍后重试' : '连接失败，请检查服务后重试'); }
     if (response.status === 502 || response.status === 504) throw new DataError('network', BUSY_TEXT);
-    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();const reason=await denialReason(response,path);if(response.status===503&&reason==='identity_provider_unavailable')throw new DataError('network','平台暂时无法连接企业身份服务，请稍后重试或联系管理员');throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',reason);}
+    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();const {reason,openTasks}=await denialReason(response,path);if(response.status===503&&reason==='identity_provider_unavailable')throw new DataError('network','平台暂时无法连接企业身份服务，请稍后重试或联系管理员');throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',reason,openTasks);}
     return response.status === 204 ? undefined : responseType === 'blob' ? namedBlob(await response.blob(), response.headers.get('Content-Disposition')) : await response.json();
   }
   async download(path:string):Promise<Blob>{return await this.request(path,'GET',undefined,'blob') as Blob;}

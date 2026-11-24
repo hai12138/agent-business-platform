@@ -15,8 +15,9 @@ router = APIRouter()
 def _ids(query: bytes) -> tuple[UUID, ...]:
     if len(query) > 2048:
         raise ValueError
-    pairs = parse_qsl(query.decode("ascii"), keep_blank_values=True,
-                      strict_parsing=True, max_num_fields=10)
+    pairs = parse_qsl(
+        query.decode("ascii"), keep_blank_values=True, strict_parsing=True, max_num_fields=10
+    )
     if not 1 <= len(pairs) <= 10 or any(key != "user_id" for key, _ in pairs):
         raise ValueError
     result = tuple(UUID(value) for _, value in pairs)
@@ -44,7 +45,16 @@ async def account_labels(request: Request) -> JSONResponse:
         if error.code in {"human_required", "access_denied"} and error.status_code == 403:
             return account_error(403, error.code)
         return account_error(503, "account_labels_unavailable")
-    return JSONResponse({"items": [
-        {"platform_user_id": str(label.platform_user_id),
-         "username": label.username, "status": label.status} for label in labels
-    ]}, headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+    return JSONResponse(
+        {
+            "items": [
+                {
+                    "platform_user_id": str(label.platform_user_id),
+                    "username": label.username,
+                    "status": label.status,
+                }
+                for label in labels
+            ]
+        },
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )

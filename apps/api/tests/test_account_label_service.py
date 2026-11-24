@@ -18,6 +18,10 @@ class Source:
         self.calls: list[UUID] = []
         self.values = {ACTOR: "actor-account", OTHER: "other-account"}
         self.fail = False
+        self.names: dict[UUID, str | None] = {}
+
+    def profile_name(self, user_id: UUID) -> str | None:
+        return self.names.get(user_id)
 
     def subject(self, user_id: UUID) -> str | None:
         self.calls.append(user_id)
@@ -60,7 +64,7 @@ def h(monkeypatch: pytest.MonkeyPatch) -> Harness:
 def test_self_needs_no_grant_and_other_uses_exact_current_authority(h: Harness) -> None:
     with h.facts.access.authenticated("human"):
         own = h.service.read((ACTOR,))[0]
-        assert asdict(own) == {"platform_user_id": ACTOR, "username": "用戶Admin"}
+        assert asdict(own) == {"platform_user_id": ACTOR, "username": "用戶Admin", "deleted": False}
         assert own.status == "available"
         h.facts.grant("platform_user")
         labels = h.service.read((OTHER, ACTOR))
@@ -165,3 +169,35 @@ def test_authorization_storage_failure_propagates_before_sources(
     with h.facts.access.authenticated("human"), pytest.raises(RuntimeError, match="storage"):
         h.service.read((OTHER,))
     assert h.source.calls == h.reader.calls == []
+
+
+def test_deleted_person_keeps_the_profile_name_and_never_reads_the_idp(h: Harness) -> None:
+    h.facts.store.user_rows[OTHER] = PlatformUser(OTHER, LifecycleStatus.DELETED, NOW, NOW)
+    h.source.names[OTHER] = "已删除的姓名"
+    with (
+        h.facts.authenticated_human()
+        if hasattr(h.facts, "authenticated_human")
+        else h.facts.access.authenticated("human")
+    ):
+        h.facts.grant("platform_user")
+        h.facts.fact("platform_user_profile", OTHER, owner=Subject(OTHER, SubjectKind.HUMAN))
+        h.facts.grant("platform_user_profile")
+        label = h.service.read((OTHER,))[0]
+    assert (label.status, label.username) == ("deleted", "已删除的姓名")
+    assert h.reader.calls == [] and h.source.calls == []
+
+
+def test_deleted_person_without_profile_read_has_no_name_and_disabled_is_unchanged(
+    h: Harness,
+) -> None:
+    h.facts.store.user_rows[OTHER] = PlatformUser(OTHER, LifecycleStatus.DELETED, NOW, NOW)
+    h.source.names[OTHER] = "不应出现"
+    with h.facts.access.authenticated("human"):
+        h.facts.grant("platform_user")
+        assert (h.service.read((OTHER,))[0].status, h.service.read((OTHER,))[0].username) == (
+            "deleted",
+            None,
+        )
+        h.facts.store.user_rows[OTHER] = PlatformUser(OTHER, LifecycleStatus.DISABLED, NOW, NOW)
+        label = h.service.read((OTHER,))[0]
+    assert (label.status, label.username) == ("unavailable", None)

@@ -127,6 +127,14 @@ export function assignableUnits(data: DirectoryData, userId: string): UnitChoice
 }
 export const transferTargets = (data: DirectoryData, userId: string, currentUnitId: string): UnitChoice[] =>
   assignableUnits(data, userId).filter(choice => choice.unitId !== currentUnitId);
+/** Archived organizations and units are hidden from trees and pickers; their history stays in the data. */
+export function withoutArchived<T extends DirectoryData>(data: T): T {
+  const organizations = data.organizations.filter(row => row.status !== 'archived');
+  const live = new Set(organizations.map(row => row.id));
+  const units = data.units.filter(unit => unit.status !== 'archived' && live.has(unit.organization_id));
+  const unitIds = new Set(units.map(unit => unit.id));
+  return { ...data, organizations, units, memberships: data.memberships.filter(row => unitIds.has(row.unitId)) };
+}
 export const primaryAllowed = (data: DirectoryData, userId: string) => !data.memberships.some(row => row.userId === userId && row.primary);
 
 export interface MembershipBody { platform_user_id: string; organization_unit_id: string; membership_type: 'employee'; is_primary: boolean }

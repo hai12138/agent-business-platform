@@ -22,5 +22,8 @@ async def read_account_body(receive: Receive) -> bytes:
 
 
 def account_error(status: int, code: str) -> JSONResponse:
-    return JSONResponse({"code": code}, status_code=status,
-                        headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+    return JSONResponse(
+        {"code": code},
+        status_code=status,
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )

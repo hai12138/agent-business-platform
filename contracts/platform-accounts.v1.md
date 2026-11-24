@@ -191,3 +191,32 @@ Errors (409, `{"code", "detail"}`):
 Ending a primary membership leaves the person without a primary (allowed). Each write emits the
 existing platform fact for the changed membership rows.
 
+## 人员删除
+
+`DELETE /v1/platform-users/{id}` logically deletes a human: `platform_users.status` becomes `deleted`
+(terminal, never an enabled principal; login and identity resolution fail like a disabled user).
+Authorization: `update platform_user` with `administrative_lifecycle=true` (same as disable).
+
+Response 200: `{status: "deleted", keycloak_synced, ended_memberships, revoked_business_roles,
+revoked_platform_roles}`. In one platform transaction the status changes, every active organization
+membership is ended (`inactive`, `effective_to=now`) and every active business-role and platform-role
+assignment is revoked (`disabled`, `revoked_at`). After commit the Keycloak account is disabled
+(never deleted); failure yields `keycloak_synced=false`. Identity bindings stay as history.
+
+409 `{code}`: `cannot_delete_self`; `last_installation_admin`; `person_has_open_tasks` (body also
+carries `open_tasks`; rule: human tasks in `unclaimed|assigned|in_progress|intervention_required` where
+the person is in `candidate_ids` or is an `active` task participant); `person_already_deleted`.
+`GET /v1/people` hides `deleted` unless `status=deleted`. `PATCH /v1/platform-users/{id}` accepts only
+`enabled|disabled`.
+
+## 组织与部门移除
+
+`POST /v1/organization-units/{id}/remove` (`delete organization_unit`) → 200 `{outcome}`.
+409 `unit_has_children` (any non-archived child unit), `unit_has_active_members`. Otherwise a unit
+that never had children, members or external bindings is hard-deleted (`deleted`); any other becomes
+`archived`.
+
+`POST /v1/organizations/{id}/remove` (`update organization`) → 200 `{outcome}`. 409
+`organization_has_units` (any non-archived unit). An organization with no units and no external
+bindings is hard-deleted, otherwise archived. `DELETE /v1/organization-units/{id}` is unchanged.
+

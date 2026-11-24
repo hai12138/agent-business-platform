@@ -57,8 +57,9 @@ def _body(response: http.client.HTTPResponse, deadline: NetworkDeadline) -> byte
                 return bytes(data)
             data.extend(block[:-2])
     expected = response.headers.get("Content-Length")
-    if expected is not None and (not expected.isascii() or not expected.isdigit()
-                                 or int(expected) > 65536):
+    if expected is not None and (
+        not expected.isascii() or not expected.isdigit() or int(expected) > 65536
+    ):
         raise ValueError
     while True:
         deadline.remaining()
@@ -79,7 +80,11 @@ class AccountLabelTransport:
         self._context = account_tls_context()
 
     def exchange(
-        self, method: str, path: str, body: bytes | None, headers: dict[str, str],
+        self,
+        method: str,
+        path: str,
+        body: bytes | None,
+        headers: dict[str, str],
         deadline: NetworkDeadline,
     ) -> dict[str, object]:
         connection = None
@@ -88,15 +93,18 @@ class AccountLabelTransport:
             deadline.remaining()
             normalized = {key.lower(): value for key, value in headers.items()}
             if (
-                method not in {"GET", "POST"} or not path.startswith("/")
+                method not in {"GET", "POST"}
+                or not path.startswith("/")
                 or path.startswith("//")
                 or re.fullmatch(r"/[A-Za-z0-9/._~%:@!$&'()*+,;=-]*", path) is None
                 or any(part in {".", ".."} for part in unquote(path).split("/"))
                 or re.search(r"%(?![0-9a-fA-F]{2})", path)
                 or len(normalized) != len(headers)
                 or set(normalized) - {"authorization", "content-type"}
-                or any(re.fullmatch(r"[\x20-\x7e]{1,16384}", value) is None
-                       for value in normalized.values())
+                or any(
+                    re.fullmatch(r"[\x20-\x7e]{1,16384}", value) is None
+                    for value in normalized.values()
+                )
                 or (method == "GET" and body is not None)
                 or (body is not None and (not isinstance(body, bytes) or len(body) > 65536))
             ):
@@ -104,9 +112,16 @@ class AccountLabelTransport:
             connection = AccountHTTPSConnection(
                 self._host, self._port, deadline, context=self._context
             )
-            connection.request(method, path, body=body, headers=normalized | {
-                "accept": "application/json", "accept-encoding": "identity",
-            })
+            connection.request(
+                method,
+                path,
+                body=body,
+                headers=normalized
+                | {
+                    "accept": "application/json",
+                    "accept-encoding": "identity",
+                },
+            )
             deadline.remaining()
             response = connection.getresponse()
             deadline.remaining()
@@ -120,15 +135,24 @@ class AccountLabelTransport:
                 or (response.chunked and "Content-Length" in response.headers)
             ):
                 raise ValueError
-            value: Any = json.loads(_body(response, deadline).decode("utf-8"),
-                                    object_pairs_hook=_unique, parse_constant=_number,
-                                    parse_float=_number)
+            value: Any = json.loads(
+                _body(response, deadline).decode("utf-8"),
+                object_pairs_hook=_unique,
+                parse_constant=_number,
+                parse_float=_number,
+            )
             deadline.remaining()
             if not isinstance(value, dict):
                 raise ValueError
             return cast(dict[str, object], value)
-        except (OSError, ValueError, TypeError, StopIteration, RecursionError,
-                http.client.HTTPException):
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            StopIteration,
+            RecursionError,
+            http.client.HTTPException,
+        ):
             raise ValueError("account_reader_response") from None
         finally:
             with suppress(OSError):

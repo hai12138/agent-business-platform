@@ -393,6 +393,10 @@
     {
       "path": "migrations/platform/0102_enterprise_action_offers.up.sql",
       "sha256": "77faea1b8ba75c96e0803ee9080d196ce7660144ca144c29bc39a88aaa802fbe"
+    },
+    {
+      "path": "migrations/platform/0103_person_org_removal.up.sql",
+      "sha256": "b9e4725cd95ffb86d00e5ea70c4eb3acf4d001e7274a2c98f3d2d336fb213ffe"
     }
   ]
 }

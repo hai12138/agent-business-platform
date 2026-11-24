@@ -126,6 +126,6 @@ class IdentityService:
         user = self._repository.get_platform_user(platform_user_id)
         if user is None:
             raise IdentityNotFoundError("platform user not found")
-        if user.status is LifecycleStatus.DISABLED:
+        if user.status is not LifecycleStatus.ENABLED:
             raise PrincipalDisabledError("platform user is disabled")
         return platform_user_id

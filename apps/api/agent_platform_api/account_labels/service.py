@@ -34,6 +34,7 @@ class AccountLabels:
         if human is None or human.status is not LifecycleStatus.ENABLED:
             raise AccountLabelError("access_denied")
         enabled: list[UUID] = []
+        deleted: set[UUID] = set()
         for user_id in user_ids:
             if user_id != actor.id:
                 decision = self.access.decide("read", "platform_user", user_id)
@@ -46,6 +47,8 @@ class AccountLabels:
                 raise AccountLabelError("access_denied")
             if target.status is LifecycleStatus.ENABLED:
                 enabled.append(user_id)
+            elif target.status is LifecycleStatus.DELETED:
+                deleted.add(user_id)
         # Bindings and external sources are never read before the entire batch is authorized.
         bindings: dict[UUID, str] = {}
         values: dict[str, str | None] = {}
@@ -63,8 +66,14 @@ class AccountLabels:
                     values = {}
                 if self.clock() >= deadline or not isinstance(values, dict):
                     values = {}
+        names: dict[UUID, str | None] = {}
+        for user_id in deleted:
+            if self.access.decide("read", "platform_user_profile", user_id).allowed:
+                names[user_id] = username(self.source.profile_name(user_id))
         return tuple(
-            AccountLabel(
+            AccountLabel(user_id, names.get(user_id), deleted=True)
+            if user_id in deleted
+            else AccountLabel(
                 user_id, username(values.get(bindings[user_id])) if user_id in bindings else None
             )
             for user_id in user_ids

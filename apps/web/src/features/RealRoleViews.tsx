@@ -7,7 +7,7 @@ import { useRecords } from '../data/hooks';
 import { platform } from '../data/service';
 import { loadDirectoryData,type LiveDirectory } from '../data/organization-directory';
 import { initialSelection,pickerRows,toggleSelection } from '../data/org-picker';
-import type { DirPerson,NodeKind } from '../data/organization-tree';
+import { withoutArchived,type DirPerson,type NodeKind } from '../data/organization-tree';
 import { OrgTree,type OrgTreeRowView } from './OrgTree';
 import { resource,roleAdministration } from '../data/role-administration';
 import { roleDisplay } from '../data/role-display';
@@ -41,7 +41,7 @@ export function RealRoleAssignment({onSaved,initialNode}:{onSaved?:()=>void;init
   const personLabel=(person:DirPerson)=>person.hasName===false?accountName(person.id,labels):person.name;
   async function refresh(preselect=false){setError('');try{
     const catalogs=platform.modeFor('business-roles')==='api'?await platform.list('business-roles'):[];setRoles(catalogs);
-    const loaded=await loadDirectoryData();setDirectory(loaded);
+    const loaded=withoutArchived(await loadDirectoryData());setDirectory(loaded);
     if(preselect)setUserIds([...initialSelection(loaded,initialNode)]);
     const permissions=await Promise.all(catalogs.map(async role=>{const decision=await access.decide({resource_type:'business_role_assignment',action:'assign',resource_id:role.id});return decision.decision==='allow'?role.id:'';}));setAvailable(permissions.filter(Boolean));
   }catch(reason){setAvailable([]);setDirectory(undefined);setError(String(reason));}}

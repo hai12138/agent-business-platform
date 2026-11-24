@@ -193,3 +193,39 @@ def test_postgres_membership_end_transfer_and_primary_switch() -> None:
     finally:
         organization_migrations.down()
         identity_migrations.down()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(TEST_DATABASE_URL is None, reason="S1_TEST_DATABASE_URL is not set")
+def test_postgres_person_removal_migration_allows_deleted_and_down_retains_them() -> None:
+    import psycopg
+
+    from agent_platform_api.identity.domain import LifecycleStatus
+    from agent_platform_api.persistence.enterprise_action_migrations import (
+        EnterpriseActionMigrationRunner,
+    )
+
+    assert TEST_DATABASE_URL is not None
+    identity_migrations = MigrationRunner(TEST_DATABASE_URL)
+    organization_migrations = OrganizationMigrationRunner(TEST_DATABASE_URL)
+    removal = EnterpriseActionMigrationRunner(TEST_DATABASE_URL)
+    organization_migrations.down()
+    identity_migrations.down()
+    identity_migrations.up()
+    organization_migrations.up()
+    identities = IdentityService(PostgresIdentityRepository(TEST_DATABASE_URL))
+    try:
+        user = identities.create_platform_user()
+        with pytest.raises(Exception):  # noqa: B017 - CHECK violation before 0103
+            identities.set_platform_user_status(user.id, LifecycleStatus.DELETED)
+        removal.up_person_removal()
+        deleted = identities.set_platform_user_status(user.id, LifecycleStatus.DELETED)
+        assert deleted.status is LifecycleStatus.DELETED
+        with pytest.raises(psycopg.errors.Error):
+            removal.down_person_removal()
+        identities.set_platform_user_status(user.id, LifecycleStatus.DISABLED)
+        removal.down_person_removal()
+        removal.up_person_removal()
+    finally:
+        organization_migrations.down()
+        identity_migrations.down()

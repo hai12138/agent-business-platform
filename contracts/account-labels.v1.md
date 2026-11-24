@@ -14,7 +14,10 @@ The request supplies no actor, issuer, external subject, username, environment o
 
 The 200 response is exactly `{"items":[{"platform_user_id":"<UUID>","username":null,"status":"unavailable"}]}`.
 Return one item per requested ID in request order; no count, cursor or extra fields.
-`status` is exactly `available` or `unavailable`; the latter always has `username:null`.
+`status` is exactly `available`, `unavailable` or `deleted`; `unavailable` always has `username:null`.
+For a logically deleted Human (`status=deleted`) the item is `{"username": <profile name or null>, "status": "deleted"}`:
+`username` then carries the retained human profile name (never an IdP value, never read from the IdP), and is `null`
+unless the caller also holds `read platform_user_profile` on that person. Disabled people stay `unavailable`.
 Available usernames contain 1–256 Unicode scalar values, no control characters or surrounding
 whitespace. Preserve spelling and case exactly; reject invalid values rather than trimming,
 case-folding, normalizing or substituting another account attribute. Duplicate usernames do

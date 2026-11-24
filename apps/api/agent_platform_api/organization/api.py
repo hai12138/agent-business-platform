@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -300,6 +300,32 @@ def set_primary_organization_membership(
 ) -> OrganizationMembershipResponse:
     return _membership_response(
         organizations.set_primary_membership(membership_id, request.replaces_primary_membership_id)
+    )
+
+
+class OrganizationRemoval(StrictModel):
+    outcome: Literal["deleted", "archived"]
+
+
+@router.post("/organization-units/{unit_id}/remove", response_model=OrganizationRemoval)
+def remove_organization_unit(
+    unit_id: UUID, organizations: OrganizationServiceDependency
+) -> OrganizationRemoval:
+    return OrganizationRemoval(
+        outcome=cast(
+            Literal["deleted", "archived"], organizations.remove_organization_unit(unit_id)
+        )
+    )
+
+
+@router.post("/organizations/{organization_id}/remove", response_model=OrganizationRemoval)
+def remove_organization(
+    organization_id: UUID, organizations: OrganizationServiceDependency
+) -> OrganizationRemoval:
+    return OrganizationRemoval(
+        outcome=cast(
+            Literal["deleted", "archived"], organizations.remove_organization(organization_id)
+        )
     )
 
 

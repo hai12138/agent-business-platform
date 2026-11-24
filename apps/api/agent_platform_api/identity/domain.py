@@ -9,6 +9,7 @@ from uuid import UUID
 class LifecycleStatus(StrEnum):
     ENABLED = "enabled"
     DISABLED = "disabled"
+    DELETED = "deleted"
 
 
 class BindingStatus(StrEnum):

@@ -213,6 +213,47 @@ class PostgresOrganizationRepository:
         except errors.ForeignKeyViolation as error:
             raise OrganizationConflictError("organization unit is referenced") from error
 
+    def list_units_for_organization(self, organization_id: UUID) -> tuple[OrganizationUnit, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, organization_id, parent_id, name, code, status, sort_order,
+                       created_at, updated_at
+                FROM platform_organization.organization_units
+                WHERE organization_id = %s
+                ORDER BY sort_order, code, id
+                """,
+                (organization_id,),
+            ).fetchall()
+        return tuple(_unit(row) for row in rows)
+
+    def list_external_bindings_for_organization(
+        self, organization_id: UUID
+    ) -> tuple[ExternalOrganizationBinding, ...]:
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, source, external_id, organization_id, organization_unit_id, created_at
+                FROM platform_organization.external_organization_bindings
+                WHERE organization_id = %s
+                ORDER BY source, external_id, id
+                """,
+                (organization_id,),
+            ).fetchall()
+        return tuple(_external_binding(row) for row in rows)
+
+    def delete_organization(self, organization_id: UUID) -> None:
+        try:
+            with platform_connection(self._dsn) as connection:
+                result = connection.execute(
+                    "DELETE FROM platform_organization.organizations WHERE id = %s",
+                    (organization_id,),
+                )
+                if result.rowcount != 1:
+                    raise OrganizationNotFoundError("organization not found")
+        except errors.ForeignKeyViolation as error:
+            raise OrganizationConflictError("organization is referenced") from error
+
     def list_child_units(self, parent_id: UUID) -> tuple[OrganizationUnit, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(

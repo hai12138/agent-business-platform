@@ -55,6 +55,25 @@ class InMemoryOrganizationRepository:
         children = [unit for unit in self._units.values() if unit.parent_id == parent_id]
         return tuple(sorted(children, key=lambda unit: (unit.sort_order, unit.code)))
 
+    def list_units_for_organization(self, organization_id: UUID) -> tuple[OrganizationUnit, ...]:
+        return tuple(
+            unit for unit in self._units.values() if unit.organization_id == organization_id
+        )
+
+    def list_external_bindings_for_organization(
+        self, organization_id: UUID
+    ) -> tuple[ExternalOrganizationBinding, ...]:
+        return tuple(
+            binding
+            for binding in self._external_bindings.values()
+            if binding.organization_id == organization_id
+        )
+
+    def delete_organization(self, organization_id: UUID) -> None:
+        if organization_id not in self._organizations:
+            raise OrganizationNotFoundError("organization not found")
+        del self._organizations[organization_id]
+
     def add_membership(self, membership: OrganizationMembership) -> OrganizationMembership:
         self._memberships[membership.id] = membership
         return membership

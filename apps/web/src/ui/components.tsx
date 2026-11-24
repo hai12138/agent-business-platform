@@ -48,7 +48,7 @@ const statusLabels: ReadonlyMap<string, string> = new Map([
   ['Missing Dependency', '缺少依赖'], ['MissingDependency', '缺少依赖'],
   ['Not Applicable', '不适用'], ['NotApplicable', '不适用'],
   ['Design Ready', '设计就绪'], ['Test Ready', '测试就绪'], ['Production Ready', '生产就绪'],
-  ['enabled', '启用'], ['disabled', '停用'], ['archived', '已归档'],
+  ['enabled', '启用'], ['disabled', '停用'], ['archived', '已归档'], ['deleted', '已删除'],
   ['active', '有效'], ['inactive', '无效'], ['unbound', '已解绑'],
   ['success', '成功'], ['failed', '失败'], ['Error', '错误'], ['Pending', '待处理'],
 ]);

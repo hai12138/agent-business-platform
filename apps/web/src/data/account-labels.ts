@@ -3,7 +3,7 @@ import { DataError } from './contracts';
 import { HttpRepository } from './http';
 
 export type AccountLabel = { platform_user_id: string } & (
-  { status: 'available'; username: string } | { status: 'unavailable'; username: null }
+  { status: 'available'; username: string } | { status: 'unavailable'; username: null } | { status: 'deleted'; username: string | null }
 );
 const canonicalId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invalid = () => new DataError('validation', '账号标签请求或响应无效');
@@ -32,6 +32,9 @@ function decode(value: unknown, ids: readonly string[]): AccountLabel[] {
     }
     if (row.status === 'available' && validUsername(row.username)) {
       return { platform_user_id: ids[index], username: row.username, status: 'available' };
+    }
+    if (row.status === 'deleted' && (row.username === null || validUsername(row.username))) {
+      return { platform_user_id: ids[index], username: row.username, status: 'deleted' };
     }
     throw invalid();
   });
@@ -77,6 +80,7 @@ export const accountLabels = new AccountLabelClient();
 /** Display only: callers retain the full stable ID for routes, options and commands. */
 export function accountName(id: string, labels: ReadonlyMap<string, AccountLabel>): string {
   const label = labels.get(id);
+  if (label?.platform_user_id === id && label.status === 'deleted') return (label.username ?? '账号不可用 · ' + id.slice(0, 8)) + '（已删除）';
   return label?.platform_user_id === id && label.status === 'available'
     ? label.username : '账号不可用 · ' + id.slice(0, 8);
 }

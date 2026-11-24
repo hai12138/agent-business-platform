@@ -84,7 +84,7 @@ class IdentityResolutionResponse(StrictModel):
 
 
 class PlatformUserLifecycleChange(StrictModel):
-    status: LifecycleStatus
+    status: Literal[LifecycleStatus.ENABLED, LifecycleStatus.DISABLED]
 
 
 def get_identity_service(request: Request) -> IdentityService:

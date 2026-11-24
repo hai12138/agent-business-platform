@@ -264,3 +264,5 @@ which repeats the session/publication/deployment/field checks of the Start guard
 and Task offers, confirmations and guards are untouched. Down refuses while an enterprise Action
 offer exists, otherwise restores the previous CHECK exactly. Apply explicitly in one transaction.
 
+## 0103 person and organization removal
+Adds `deleted` to the `platform_identity.platform_users.status` CHECK (logical person deletion; terminal and never an enabled principal). Organization units and organizations reuse the existing `archived` status. Down refuses while a deleted person exists.

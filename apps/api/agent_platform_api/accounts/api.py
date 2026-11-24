@@ -22,6 +22,7 @@ from .errors import (
     AccountRoleUnavailableError,
     AccountValidationError,
     IdentityAdminUnavailableError,
+    PersonRemovalError,
 )
 from .service import AccountService, CreatedAccount
 
@@ -60,7 +61,7 @@ class PersonItem(StrictModel):
     username: str | None
     phone: str | None
     email: str | None
-    status: Literal["enabled", "disabled"]
+    status: Literal["enabled", "disabled", "deleted"]
     created_at: datetime
     organizations: list[PersonOrganizationItem]
 
@@ -143,6 +144,11 @@ def _code(status_code: int, code: str) -> JSONResponse:
 def _command[Result](operation: Callable[[], Result]) -> Result | JSONResponse:
     try:
         return operation()
+    except PersonRemovalError as error:
+        body: dict[str, object] = {"code": error.code}
+        if error.open_tasks:
+            body["open_tasks"] = error.open_tasks
+        return JSONResponse(body, status_code=status.HTTP_409_CONFLICT)
     except AccountConflictError:
         return _code(status.HTTP_409_CONFLICT, "account_username_exists")
     except AccountBindingUnconfirmedError:
@@ -185,7 +191,9 @@ def create_person(request: PersonCreate, service: Service) -> PersonCreated | JS
 def list_people(
     service: Service,
     query: Annotated[str, Query(max_length=256)] = "",
-    status_filter: Annotated[Literal["enabled", "disabled"] | None, Query(alias="status")] = None,
+    status_filter: Annotated[
+        Literal["enabled", "disabled", "deleted"] | None, Query(alias="status")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
 ) -> PeoplePage | JSONResponse:
@@ -201,7 +209,7 @@ def list_people(
                 username=entry.username,
                 phone=entry.phone,
                 email=entry.email,
-                status=cast(Literal["enabled", "disabled"], entry.status),
+                status=cast(Literal["enabled", "disabled", "deleted"], entry.status),
                 created_at=entry.created_at,
                 organizations=[
                     PersonOrganizationItem(
@@ -262,6 +270,28 @@ def set_status(
     return StatusResult(
         status=cast(Literal["enabled", "disabled"], outcome["status"]),
         keycloak_synced=cast(bool, outcome["keycloak_synced"]),
+    )
+
+
+class DeleteResult(StrictModel):
+    status: Literal["deleted"]
+    keycloak_synced: bool
+    ended_memberships: int
+    revoked_business_roles: int
+    revoked_platform_roles: int
+
+
+@router.delete("/platform-users/{user_id}", response_model=DeleteResult)
+def delete_person(user_id: UUID, service: Service) -> DeleteResult | JSONResponse:
+    result = _command(lambda: service.delete_person(user_id))
+    if isinstance(result, JSONResponse):
+        return result
+    return DeleteResult(
+        status="deleted",
+        keycloak_synced=cast(bool, result["keycloak_synced"]),
+        ended_memberships=cast(int, result["ended_memberships"]),
+        revoked_business_roles=cast(int, result["revoked_business_roles"]),
+        revoked_platform_roles=cast(int, result["revoked_platform_roles"]),
     )
 
 

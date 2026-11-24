@@ -5,7 +5,7 @@ import {HttpRepository} from './http';
 export type OrganizationStatus='enabled'|'disabled'|'archived';
 export interface DirectoryPage<T>{items:T[];next_offset:number|null}
 export interface DirectoryWindow{limit:number;offset:number}
-export interface HumanUser {id:string;status:'enabled'|'disabled';principal_kind:'human';created_at:string;updated_at:string}
+export interface HumanUser {id:string;status:'enabled'|'disabled'|'deleted';principal_kind:'human';created_at:string;updated_at:string}
 export interface IdentityProvider {id:string;name:string;issuer:string;status:'enabled'|'disabled';created_at:string;updated_at:string}
 export interface HumanIdentityBinding {id:string;platform_user_id:string;identity_provider_id:string;subject:string;status:'enabled'|'unbound';created_at:string;unbound_at:string|null}
 export interface Organization {id:string;name:string;code:string;status:OrganizationStatus;created_at:string;updated_at:string}
@@ -13,12 +13,14 @@ export interface OrganizationUnit extends Organization {organization_id:string;p
 export interface HumanMembership {id:string;platform_user_id:string;organization_unit_id:string;membership_type:string;status:'active'|'inactive';is_primary:boolean;effective_from:string;effective_to:string|null;created_at:string;updated_at:string}
 export interface PlatformAccount {platform_user_id:string;username:string|null;enabled:boolean|null;binding_id:string|null;managed:boolean;available:boolean}
 export interface CreatedAccount {platform_user_id:string;username:string;binding_id:string}
+export interface PersonDeleteResult {status:'deleted';keycloak_synced:boolean;ended_memberships:number;revoked_business_roles:number;revoked_platform_roles:number}
+export interface RemovalOutcome {outcome:'deleted'|'archived'}
 export interface AccountStatusResult {status:'enabled'|'disabled';keycloak_synced:boolean}
 export interface PersonCreateInput {name:string;username:string;phone:string;email:string|null;password?:string;existing_username?:string}
 export interface PersonOrganization {organization_unit_id:string;unit_name:string;organization_name:string;is_primary:boolean}
-export interface PersonItem {platform_user_id:string;name:string|null;username:string|null;phone:string|null;email:string|null;status:'enabled'|'disabled';created_at:string;organizations:PersonOrganization[]}
+export interface PersonItem {platform_user_id:string;name:string|null;username:string|null;phone:string|null;email:string|null;status:'enabled'|'disabled'|'deleted';created_at:string;organizations:PersonOrganization[]}
 export interface PeoplePage {items:PersonItem[];total:number;limit:number;offset:number}
-export interface PeopleQuery {query?:string;status?:'enabled'|'disabled';limit:number;offset:number}
+export interface PeopleQuery {query?:string;status?:'enabled'|'disabled'|'deleted';limit:number;offset:number}
 export const directoryOffsetLimit=10000;
 export const initialDirectoryWindow:DirectoryWindow={limit:50,offset:0};
 const invalid=()=>new DataError('validation','目录响应不符合公开合同，请重新读取');
@@ -40,7 +42,7 @@ function unit(value:unknown,organizationId:string):OrganizationUnit{
  if(row.organization_id!==organizationId||typeof row.sort_order!=='number'||!Number.isSafeInteger(row.sort_order))throw invalid();
  return {...organizationFields(row),organization_id:platformId(row.organization_id),parent_id:row.parent_id===null?null:platformId(row.parent_id),sort_order:row.sort_order};
 }
-function human(value:unknown):HumanUser{const row=closed(value,['id','status','principal_kind','created_at','updated_at']);if(row.principal_kind!=='human')throw invalid();return {id:platformId(row.id),status:status(row.status,['enabled','disabled']),principal_kind:'human',created_at:time(row.created_at),updated_at:time(row.updated_at)};}
+function human(value:unknown):HumanUser{const row=closed(value,['id','status','principal_kind','created_at','updated_at']);if(row.principal_kind!=='human')throw invalid();return {id:platformId(row.id),status:status(row.status,['enabled','disabled','deleted']),principal_kind:'human',created_at:time(row.created_at),updated_at:time(row.updated_at)};}
 function provider(value:unknown):IdentityProvider{const row=closed(value,['id','name','issuer','status','created_at','updated_at']);return {id:platformId(row.id),name:text(row.name),issuer:text(row.issuer),status:status(row.status,['enabled','disabled']),created_at:time(row.created_at),updated_at:time(row.updated_at)};}
 function binding(value:unknown,userId:string):HumanIdentityBinding{
  const row=closed(value,['id','platform_user_id','identity_provider_id','subject','status','created_at','unbound_at']);if(row.platform_user_id!==userId)throw invalid();
@@ -73,7 +75,7 @@ function personOrganization(value:unknown):PersonOrganization{
 function personItem(value:unknown):PersonItem{
  const row=closed(value,['platform_user_id','name','username','phone','email','status','created_at','organizations']);
  if(!Array.isArray(row.organizations))throw invalid();
- return {platform_user_id:platformId(row.platform_user_id),name:nullableText(row.name),username:nullableText(row.username),phone:nullableText(row.phone),email:nullableText(row.email),status:status(row.status,['enabled','disabled']),created_at:time(row.created_at),organizations:row.organizations.map(personOrganization)};
+ return {platform_user_id:platformId(row.platform_user_id),name:nullableText(row.name),username:nullableText(row.username),phone:nullableText(row.phone),email:nullableText(row.email),status:status(row.status,['enabled','disabled','deleted']),created_at:time(row.created_at),organizations:row.organizations.map(personOrganization)};
 }
 function peoplePage(value:unknown,limit:number,offset:number):PeoplePage{
  const row=closed(value,['items','total','limit','offset']);
@@ -140,7 +142,7 @@ export class SecurityDirectoryClient {
  }
  async people(query:PeopleQuery):Promise<PeoplePage>{
   if(!Number.isSafeInteger(query.limit)||query.limit<1||query.limit>100||!Number.isSafeInteger(query.offset)||query.offset<0||query.offset>directoryOffsetLimit)throw new DataError('validation','目录窗口超出允许范围，请从首页重新读取');
-  if(query.status!==undefined&&query.status!=='enabled'&&query.status!=='disabled')throw new DataError('validation','人员状态筛选无效');
+  if(query.status!==undefined&&query.status!=='enabled'&&query.status!=='disabled'&&query.status!=='deleted')throw new DataError('validation','人员状态筛选无效');
   const needle=(query.query??'').trim();
   if(needle.length>256)throw new DataError('validation','搜索内容过长');
   let path='/people?limit='+query.limit+'&offset='+query.offset;
@@ -158,6 +160,15 @@ export class SecurityDirectoryClient {
   if(value.status!==(enabled?'enabled':'disabled'))throw invalid();
   return this.changed(value);
  }
+ async deletePerson(userId:string):Promise<PersonDeleteResult>{
+  const result=closed(await this.request('/platform-users/'+platformId(userId),'DELETE'),['status','keycloak_synced','ended_memberships','revoked_business_roles','revoked_platform_roles']);
+  const count=(value:unknown)=>{if(typeof value!=='number'||!Number.isSafeInteger(value)||value<0)throw invalid();return value;};
+  if(result.status!=='deleted'||typeof result.keycloak_synced!=='boolean')throw invalid();
+  return this.changed({status:'deleted' as const,keycloak_synced:result.keycloak_synced,ended_memberships:count(result.ended_memberships),revoked_business_roles:count(result.revoked_business_roles),revoked_platform_roles:count(result.revoked_platform_roles)});
+ }
+ async removeUnit(unitId:string):Promise<RemovalOutcome>{return this.removal('/organization-units/'+platformId(unitId)+'/remove');}
+ async removeOrganization(organizationId:string):Promise<RemovalOutcome>{return this.removal('/organizations/'+platformId(organizationId)+'/remove');}
+ private async removal(path:string):Promise<RemovalOutcome>{const result=closed(await this.request(path,'POST',{}),['outcome']);return this.changed({outcome:status(result.outcome,['deleted','archived'])});}
  async linkAccount(userId:string,username:string):Promise<HumanIdentityBinding>{
   const result=binding(await this.request('/platform-users/'+platformId(userId)+'/account/link','POST',{username:loginUsername(username)}),platformId(userId));
   if(result.status!=='enabled'||result.unbound_at!==null)throw invalid();

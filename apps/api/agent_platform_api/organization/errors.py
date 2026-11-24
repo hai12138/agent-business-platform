@@ -20,6 +20,18 @@ class OrganizationCodedConflictError(OrganizationConflictError):
     code = "organization_conflict"
 
 
+class UnitHasChildrenError(OrganizationCodedConflictError):
+    code = "unit_has_children"
+
+
+class UnitHasActiveMembersError(OrganizationCodedConflictError):
+    code = "unit_has_active_members"
+
+
+class OrganizationHasUnitsError(OrganizationCodedConflictError):
+    code = "organization_has_units"
+
+
 class MembershipNotActiveError(OrganizationCodedConflictError):
     code = "membership_not_active"
 

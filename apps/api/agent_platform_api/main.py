@@ -152,6 +152,7 @@ from .persistence.integration_repository import PostgresIntegrationRepository
 from .persistence.model_approval_repository import PostgresModelApprovalRepository
 from .persistence.model_governance_repository import PostgresModelGovernanceRepository
 from .persistence.organization_repository import PostgresOrganizationRepository
+from .persistence.person_removal_repository import PostgresPersonRemovalRepository
 from .persistence.plugin_repository import PostgresPluginRepository
 from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
@@ -462,6 +463,7 @@ def create_app(
                     issuer,
                     lambda: platform_connection(database_url, exclusive=True),
                     platform_role_service,
+                    PostgresPersonRemovalRepository(database_url),
                 )
             if identity_admin is not None:
                 _initialize_builtin_admin_once(

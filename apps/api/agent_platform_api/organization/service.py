@@ -15,8 +15,11 @@ from .domain import (
 from .errors import (
     MembershipNotActiveError,
     OrganizationConflictError,
+    OrganizationHasUnitsError,
     OrganizationHierarchyError,
     OrganizationNotFoundError,
+    UnitHasActiveMembersError,
+    UnitHasChildrenError,
 )
 from .repository import OrganizationRepository
 
@@ -273,6 +276,43 @@ class OrganizationService:
         if self._repository.list_external_bindings_for_unit(unit_id):
             raise OrganizationConflictError("organization unit has external bindings")
         self._repository.delete_unit(unit_id)
+
+    def remove_organization_unit(self, unit_id: UUID) -> str:
+        unit = self._require_unit(unit_id)
+        children = self._repository.list_child_units(unit_id)
+        if any(child.status is not OrganizationStatus.ARCHIVED for child in children):
+            raise UnitHasChildrenError("organization unit has child units")
+        memberships = self._repository.list_memberships_for_unit(unit_id)
+        if any(row.status is MembershipStatus.ACTIVE for row in memberships):
+            raise UnitHasActiveMembersError("organization unit has active members")
+        bindings = self._repository.list_external_bindings_for_unit(unit_id)
+        if not children and not memberships and not bindings:
+            self._repository.delete_unit(unit_id)
+            return "deleted"
+        if unit.status is not OrganizationStatus.ARCHIVED:
+            self._repository.update_unit(
+                replace(unit, status=OrganizationStatus.ARCHIVED, updated_at=datetime.now(UTC))
+            )
+        return "archived"
+
+    def remove_organization(self, organization_id: UUID) -> str:
+        organization = self._require_organization(organization_id)
+        units = self._repository.list_units_for_organization(organization_id)
+        if any(unit.status is not OrganizationStatus.ARCHIVED for unit in units):
+            raise OrganizationHasUnitsError("organization has units")
+        bindings = self._repository.list_external_bindings_for_organization(organization_id)
+        if not units and not bindings:
+            self._repository.delete_organization(organization_id)
+            return "deleted"
+        if organization.status is not OrganizationStatus.ARCHIVED:
+            self._repository.update_organization(
+                replace(
+                    organization,
+                    status=OrganizationStatus.ARCHIVED,
+                    updated_at=datetime.now(UTC),
+                )
+            )
+        return "archived"
 
     def _require_unit(self, unit_id: UUID) -> OrganizationUnit:
         unit = self._repository.get_unit(unit_id)
