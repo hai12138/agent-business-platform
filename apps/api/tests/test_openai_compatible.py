@@ -15,7 +15,6 @@ from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_credentials.domain import CredentialBinding
 from agent_platform_api.model_governance.domain import (
-    Limits,
     MetadataRecord,
     ModelConfiguration,
     PolicyConfiguration,
@@ -38,11 +37,6 @@ from agent_platform_api.provider_execution.destination import resolve_destinatio
 from agent_platform_api.provider_execution.domain import (
     ExecutionError,
     ProviderAdmission,
-)
-from agent_platform_api.provider_execution.policy_limits import (
-    PolicyUsage,
-    check_limits,
-    reserved_tokens,
 )
 from agent_platform_api.provider_execution.probe_confirmation import (
     ConfirmConnectionProbe,
@@ -247,7 +241,6 @@ def test_operation_endpoint_appends_model_type_path() -> None:
 @pytest.mark.parametrize(
     "model_type,extra,code",
     [
-        ("Chat", {"max_tokens": None}, "openai_compatible_chat_options_incomplete"),
         (
             "Chat",
             {"output_minor_units_per_million": None},
@@ -375,14 +368,13 @@ def test_chat_parse_usage_and_cost() -> None:
     assert (cost, prompt, completion) == (1, 10, 5)
 
 
-def test_chat_parse_missing_usage_meters_reserved_bound() -> None:
+def test_chat_parse_missing_usage_records_zero_not_a_reserved_bound() -> None:
     config = configuration()
     raw = chat_response()
     del raw["usage"]
     output, cost, prompt, completion = parse_response_with_usage(config, raw)
     assert output == {"kind": "questions", "questions": ["q"]}
-    assert cost == config.max_cost_minor_units
-    assert (prompt, completion) == (1048576, 512)
+    assert (cost, prompt, completion) == (0, 0, 0)
 
 
 @pytest.mark.parametrize(
@@ -395,11 +387,6 @@ def test_chat_parse_missing_usage_meters_reserved_bound() -> None:
         (
             {**chat_response(), "usage": {"prompt_tokens": 10, "completion_tokens": 5,
                                           "total_tokens": 16}},
-            ProviderBoundaryError,
-        ),
-        (
-            {**chat_response(), "usage": {"prompt_tokens": 10, "completion_tokens": 600,
-                                          "total_tokens": 610}},
             ProviderBoundaryError,
         ),
         (
@@ -418,12 +405,12 @@ def test_chat_parse_rejects_unproven_responses(
         parse_response_with_usage(configuration(), raw)
 
 
-def test_chat_parse_partial_usage_falls_back_to_estimated_bound() -> None:
+def test_chat_parse_partial_usage_records_zero() -> None:
     config = configuration()
     raw = chat_response(usage={"prompt_tokens": 10})
     output, cost, _prompt, _completion = parse_response_with_usage(config, raw)
     assert output == {"kind": "questions", "questions": ["q"]}
-    assert cost == config.max_cost_minor_units
+    assert cost == 0
 
 
 def test_chat_prepare_rejects_expired_price_before_any_request() -> None:
@@ -434,10 +421,13 @@ def test_chat_prepare_rejects_expired_price_before_any_request() -> None:
         prepare_request(config, {"input": "synthetic"})
 
 
-def test_chat_prepare_rejects_insufficient_worst_case_budget() -> None:
+def test_chat_prepare_has_no_budget_gate_and_omits_an_undefined_max_tokens() -> None:
     config = configuration(max_cost_minor_units=1)
-    with pytest.raises(ProviderBoundaryError, match="provider_budget_insufficient"):
-        prepare_request(config, {"input": "synthetic"})
+    assert json.loads(prepare_request(config, {"input": "synthetic"}))["max_tokens"] == 512
+    uncapped = configuration(
+        openai_compatible=options("Chat", max_tokens=None).model_dump(mode="json")
+    )
+    assert "max_tokens" not in json.loads(prepare_request(uncapped, {"input": "synthetic"}))
 
 
 # --- loopback transport end to end ----------------------------------------
@@ -731,13 +721,3 @@ def test_confirmed_admission_embedding_probe_context() -> None:
 
 
 # --- policy limits ---------------------------------------------------------
-
-
-def test_reserved_tokens_and_check_limits_for_openai_chat() -> None:
-    chat = admission(configuration())
-    assert reserved_tokens(chat) == 1048576 + 512
-    check_limits(Limits(), PolicyUsage(), chat)
-    with pytest.raises(Exception, match="policy_limit_context_tokens"):
-        check_limits(Limits(context_tokens=1000), PolicyUsage(), chat)
-    with pytest.raises(Exception, match="policy_token_bound_unavailable"):
-        reserved_tokens(admission(configuration("Embedding")))

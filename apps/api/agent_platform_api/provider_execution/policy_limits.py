@@ -1,19 +1,13 @@
-"""Policy ceilings over the existing provider ledger, with no second usage ledger."""
+"""Usage read model over the provider ledger. Nothing here enforces a limit."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal
 from uuid import UUID
 
 from psycopg.rows import dict_row
 
 from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING
-from agent_platform_api.model_governance.domain import Limits, Money
-from agent_platform_api.model_governance.execution import EffectiveModelPolicy
 from agent_platform_api.persistence.connection import platform_connection
-from agent_platform_api.provider_boundary import chat_options
-
-from .domain import ExecutionError, ProviderAdmission
 
 
 @dataclass(frozen=True)
@@ -25,49 +19,6 @@ class PolicyUsage:
     daily_minor_units: int = 0
     monthly_minor_units: int = 0
     currencies: tuple[str, ...] = ()
-
-
-def reserved_tokens(admission: ProviderAdmission) -> int:
-    options = chat_options(admission.configuration)
-    if (
-        admission.configuration.protocol not in ("deepseek-chat/1", "openai-compatible/1")
-        or options is None
-        or options.max_tokens is None
-    ):
-        raise ExecutionError("policy_token_bound_unavailable")
-    # Retain the codec's documented full-context bound. A guessed tokenizer must not
-    # turn a configured token ceiling into best-effort accounting.
-    return CONTEXT_TOKEN_CEILING + options.max_tokens
-
-
-def check_limits(limits: Limits, usage: PolicyUsage, admission: ProviderAdmission) -> None:
-    config, tokens = admission.configuration, reserved_tokens(admission)
-    options = chat_options(config)
-    assert options is not None and options.max_tokens is not None
-    checks = (
-        (limits.concurrency, usage.active + 1, "concurrency"),
-        (limits.requests_per_minute, usage.minute_requests + 1, "request_rate"),
-        (limits.tokens_per_minute, usage.minute_tokens + tokens, "token_rate"),
-        (limits.daily_tokens, usage.daily_tokens + tokens, "daily_tokens"),
-        (limits.context_tokens, tokens, "context_tokens"),
-        (limits.timeout_seconds, config.timeout_seconds, "timeout"),
-        (limits.max_output_tokens, options.max_tokens, "output_tokens"),
-    )
-    for ceiling, projected, reason in checks:
-        if ceiling is not None and projected > ceiling:
-            raise ExecutionError("policy_limit_" + reason)
-    for money_ceiling, spent, reason in (
-        (limits.daily_money, usage.daily_minor_units, "daily_money"),
-        (limits.monthly_money, usage.monthly_minor_units, "monthly_money"),
-    ):
-        if not isinstance(money_ceiling, Money):
-            continue
-        if money_ceiling.currency != config.currency or any(
-            currency != money_ceiling.currency for currency in usage.currencies
-        ):
-            raise ExecutionError("policy_budget_currency_mismatch")
-        if Decimal(spent + config.max_cost_minor_units) > Decimal(money_ceiling.amount) * 100:
-            raise ExecutionError("policy_limit_" + reason)
 
 
 class PolicyUsageRepository:
@@ -135,11 +86,3 @@ class PolicyUsageRepository:
             monthly_minor_units=int(row["monthly_minor_units"]),
             currencies=tuple(row["currencies"]),
         )
-
-    def check(self, policy: EffectiveModelPolicy, admission: ProviderAdmission) -> None:
-        for selection in policy.chain:
-            check_limits(
-                selection.configuration.limits,
-                self.usage(selection.reference.resource_id),
-                admission,
-            )

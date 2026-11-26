@@ -43,7 +43,7 @@ afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();})
 
 it('renders translated assembly facts and capability kinds while preserving user instructions and exact source values',async()=>{
  const {draft,groups}=fixture(),original=structuredClone({draft,groups}),html=renderToStaticMarkup(await loaded(draft,groups));
- for(const expected of ['装配已发布业务与知识。','业务 / 能力选择','冻结用于测试环境','知识与模型','交互指令','选择知识库','配置模型','已配置','补充知识需通过版本与访问验证','装配检查','业务必需知识由源业务管理','草稿修订','个业务版本'])expect(html).toContain(expected);
+ for(const expected of ['装配已发布业务与知识。','业务 / 能力选择','冻结用于测试环境','知识与模型','交互指令','选择知识库','选择模型','补充知识需通过版本与访问验证','装配检查','业务必需知识由源业务管理','草稿修订','个业务版本'])expect(html).toContain(expected);
  for(const capability of groups[0].capabilities)expect(html).toContain(capability.name+' · '+(capability.kind==='Query'?'查询':'操作'));
  for(const raw of [draft.configuration.name,draft.configuration.instruction,groups[0].versionId,])expect(html).toContain(raw);
  for(const gone of ['模型策略 ID','知识资源 ID','交互与固定引用'])expect(html).not.toContain(gone);

@@ -1,6 +1,5 @@
 """Exact policies and real reservation boundary; synthetic transport, no supplier I/O."""
 
-from dataclasses import replace
 from typing import cast
 
 import pytest
@@ -25,8 +24,6 @@ from agent_platform_api.provider_execution.governed_agent import GovernedAgentPo
 from agent_platform_api.provider_execution.policy_limits import (
     PolicyUsage,
     PolicyUsageRepository,
-    check_limits,
-    reserved_tokens,
 )
 
 
@@ -81,86 +78,46 @@ def test_current_model_change_requires_explicit_rebinding(case: Case) -> None:
         resolve_policy(case.runtime.metadata, case.scope.agent_policy, "fast")
 
 
-@pytest.mark.parametrize(
-    "limits,usage,code",
-    [
-        (Limits(concurrency=1), PolicyUsage(active=1), "concurrency"),
-        (Limits(requests_per_minute=2), PolicyUsage(minute_requests=2), "request_rate"),
-        (Limits(tokens_per_minute=1), PolicyUsage(), "token_rate"),
-        (Limits(daily_tokens=1), PolicyUsage(), "daily_tokens"),
-        (Limits(context_tokens=100), PolicyUsage(), "context_tokens"),
-        (Limits(timeout_seconds=1), PolicyUsage(), "timeout"),
-        (Limits(max_output_tokens=1), PolicyUsage(), "output_tokens"),
-        (Limits(daily_money=Money(amount="0", currency="USD")), PolicyUsage(), "daily_money"),
-        (Limits(monthly_money=Money(amount="0", currency="USD")), PolicyUsage(), "monthly_money"),
-    ],
-)
-def test_configured_limits_reject_before_dispatch(
-    case: Case, limits: Limits, usage: PolicyUsage, code: str
-) -> None:
-    with pytest.raises(ExecutionError, match="policy_limit_" + code):
-        check_limits(limits, usage, candidate(case))
-    assert not case.wire.contexts
-
-
-def test_exact_money_boundary_including_unsettled_reservations(case: Case) -> None:
-    admission = candidate(case)
-    amount = str((admission.configuration.max_cost_minor_units + 100) / 100)
-    limits = Limits(daily_money=Money(amount=amount, currency="USD"))
-    check_limits(limits, PolicyUsage(daily_minor_units=100), admission)
-    with pytest.raises(ExecutionError, match="daily_money"):
-        check_limits(limits, PolicyUsage(daily_minor_units=101), admission)
-    with pytest.raises(ExecutionError, match="currency_mismatch"):
-        check_limits(limits, PolicyUsage(currencies=("CNY",)), admission)
-    assert reserved_tokens(admission) > 1_000_000
-
-
 class UsageDouble:
+    """A usage reader that would have denied every call under the former limit checks."""
+
     def __init__(self) -> None:
         self.checked = 0
-        self.denied = False
 
-    def check(self, policy: object, admission: ProviderAdmission) -> None:
+    def check(self, policy: object, admission: ProviderAdmission) -> None:  # pragma: no cover
         self.checked += 1
-        if self.denied:
-            raise ExecutionError("policy_limit_concurrency")
+        raise ExecutionError("policy_limit_concurrency")
 
 
-def test_actual_provider_reservation_checks_limits_once_then_preserves_claim(case: Case) -> None:
+def test_policy_limits_are_no_longer_enforced(case: Case) -> None:
     usage = UsageDouble()
     case.provider.policy_usage = cast(PolicyUsageRepository, usage)
     assert case.classify().matching_publication_ids
-    assert usage.checked == 1 and len(case.wire.contexts) == 1
+    assert usage.checked == 0 and len(case.wire.contexts) == 1
     with pytest.raises(ExecutionError, match="already_claimed"):
         case.classify()
-    assert len(case.wire.contexts) == 1 and usage.checked == 1
+    assert len(case.wire.contexts) == 1
 
 
-def test_budget_rejection_creates_no_claim_and_resolves_no_credential(case: Case) -> None:
-    usage = UsageDouble()
-    usage.denied = True
-    case.provider.policy_usage = cast(PolicyUsageRepository, usage)
-    with pytest.raises(ExecutionError, match="policy_limit_concurrency"):
-        case.classify()
-    assert not case.wire.contexts
-    assert case.runtime.case.ledger.claim(case.claim.id) is None
-
-
-def test_selected_lower_output_and_timeout_are_in_actual_admission(case: Case) -> None:
-    usage = UsageDouble()
-    case.provider.policy_usage = cast(PolicyUsageRepository, usage)
+def test_configured_limits_neither_clamp_nor_reject(case: Case) -> None:
     config = case.agent_policy.configuration.model_copy(
         update={
-            "limits": Limits(timeout_seconds=3, max_output_tokens=64),
+            "limits": Limits(
+                concurrency=1,
+                timeout_seconds=3,
+                max_output_tokens=64,
+                context_tokens=100,
+                daily_money=Money(amount="0", currency="USD"),
+            ),
         }
     )
     records_for(case).records[case.agent_policy.id] = case.agent_policy.model_copy(
         update={"configuration": config}
     )
     admission = candidate(case)
-    assert admission.configuration.timeout_seconds == 3
+    assert admission.configuration.timeout_seconds != 3
     assert admission.configuration.deepseek is not None
-    assert admission.configuration.deepseek.max_tokens == 64
+    assert admission.configuration.deepseek.max_tokens is None
 
 
 def test_resolver_survives_knowledge_composition_and_rejects_other_policy(case: Case) -> None:
@@ -177,23 +134,6 @@ def test_resolver_survives_knowledge_composition_and_rejects_other_policy(case: 
     )
     with pytest.raises(AgentError, match="agent_model_policy_scope_mismatch"):
         resolver(ResourceReference(resource_id=case.parent.id, version="1"))
-
-
-def test_parent_and_child_are_both_checked(case: Case) -> None:
-    class Reader(PolicyUsageRepository):
-        def usage(self, policy_id: object, now: object = None) -> PolicyUsage:
-            return PolicyUsage(active=1 if policy_id == case.parent.id else 0)
-
-    effective = resolve_policy(case.runtime.metadata, case.scope.agent_policy, "fast")
-    assert effective.parent is not None
-    parent = replace(
-        effective.parent,
-        configuration=effective.parent.configuration.model_copy(
-            update={"limits": Limits(concurrency=1)}
-        ),
-    )
-    with pytest.raises(ExecutionError, match="concurrency"):
-        Reader("unused").check(replace(effective, parent=parent), candidate(case))
 
 
 def test_execution_projection_only_admits_finite_read_route() -> None:

@@ -401,6 +401,10 @@
     {
       "path": "migrations/platform/0104_node_notifications.up.sql",
       "sha256": "f243196f3d6dee196308505ad4b09fb13f393c90c27b821d5502ba00a45a1fb5"
+    },
+    {
+      "path": "migrations/platform/0105_remove_model_limits.up.sql",
+      "sha256": "b8b2a424a4371bb8076bb7b0339b9fa8d317905ed21182baafae41365f668237"
     }
   ]
 }

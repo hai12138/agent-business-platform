@@ -25,7 +25,7 @@ from typing import Literal, cast
 from pydantic import JsonValue, SecretStr, TypeAdapter
 
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING, _cost
+from agent_platform_api.deepseek_protocol import _cost
 from agent_platform_api.provider_boundary import ProviderBoundaryError
 from agent_platform_api.provider_http import ProviderUsageResult
 
@@ -151,10 +151,6 @@ class _DshExecutionTransport:
             raise ProviderBoundaryError("provider_configuration_invalid")
         if options.price_valid_until <= datetime.now(UTC):
             raise ProviderBoundaryError("provider_price_unavailable")
-        if not analyst_max and (
-            _cost(options, CONTEXT_TOKEN_CEILING, options.max_tokens) > config.max_cost_minor_units
-        ):
-            raise ProviderBoundaryError("provider_budget_insufficient")
         purpose = "connection_probe" if claim.source == "connection_test" else "analyst_generation"
         snapshot: dict[str, JsonValue] = {
             "owner_id": str(admission.owner_id),
@@ -168,7 +164,7 @@ class _DshExecutionTransport:
             "base_url": "https://api.deepseek.com",
             "protocol": "chat-completions",
             "timeout_ms": config.timeout_seconds * 1000,
-            "max_output_tokens": options.max_tokens,
+            **({"max_output_tokens": options.max_tokens} if options.max_tokens is not None else {}),
             "retry_limit": 0,
             "reasoning_effort": "max" if analyst_max else "off",
             "wire_stream": True,
@@ -262,8 +258,7 @@ class _DshExecutionTransport:
         reasoning = usage.get("reasoning_tokens")
         if (
             prompt + completion != total
-            or total > CONTEXT_TOKEN_CEILING
-            or completion > options.max_tokens
+            or completion < 0
             or usage.get("cache_write_tokens") not in (None, 0)
             or (
                 reasoning is not None
@@ -275,8 +270,6 @@ class _DshExecutionTransport:
         ):
             raise ProviderBoundaryError("provider_usage_unproven", outcome_unknown=True)
         cost = _cost(options, prompt, completion)
-        if not analyst_max and cost > config.max_cost_minor_units:
-            raise ProviderBoundaryError("provider_usage_unproven", outcome_unknown=True)
         if cancelled():
             raise ProviderBoundaryError("provider_cancelled", outcome_unknown=True)
         if time.monotonic() >= entered + config.timeout_seconds:

@@ -111,16 +111,14 @@ def test_official_wire_has_only_required_context_without_private_governance_meta
     assert len(deepseek.credentials) == deepseek.closed == len(deepseek.requests) == 1
 
 
-@pytest.mark.parametrize("fault", ["budget", "expired", "endpoint", "model", "options", "price"])
+@pytest.mark.parametrize("fault", ["expired", "endpoint", "model", "options", "price"])
 def test_invalid_configuration_or_insufficient_worst_case_budget_denies_before_secret(
     deepseek: OfflineWire,
     fault: str,
 ) -> None:
     config = configured()
     raw = config.model_dump()
-    if fault == "budget":
-        raw["max_cost_minor_units"] = 2
-    elif fault == "expired":
+    if fault == "expired":
         raw["deepseek"]["price_valid_until"] = datetime.now(UTC) - timedelta(seconds=1)
     elif fault == "endpoint":
         raw["endpoint"] = "https://different.invalid/chat/completions"
@@ -188,8 +186,6 @@ def test_incomplete_output_never_becomes_business_success(
         "reasoning",
         "negative",
         "boolean",
-        "output_limit",
-        "context_limit",
         "tool",
         "role",
         "reasoning_text",
@@ -226,10 +222,6 @@ def test_unproven_supplier_response_is_redacted_unknown_without_retry(
         usage["completion_tokens"] = -1
     elif fault == "boolean":
         usage["completion_tokens"] = True
-    elif fault == "output_limit":
-        usage.update(completion_tokens=1025, total_tokens=1045)
-    elif fault == "context_limit":
-        usage.update(prompt_tokens=1048576, total_tokens=1048586, prompt_cache_miss_tokens=1048571)
     elif fault == "tool":
         message["tool_calls"] = [{"function": {"name": "execute"}}]
     elif fault == "role":

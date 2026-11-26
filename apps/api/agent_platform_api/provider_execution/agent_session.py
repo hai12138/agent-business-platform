@@ -140,15 +140,11 @@ class ProviderStepExecutor:
 
 
 def session_model(runtime: ConfiguredModelRuntime, reference: ResourceReference) -> SessionModel:
-    """Model name and per-step output cap from the agent's own model policy (exact revision)."""
+    """Model name and the registry's explicit per-step output maximum, if it defines one."""
     effective = resolve_policy(runtime.metadata, reference, "fast")
     configuration = runtime.metadata.get("registry", effective.model.resource_id).configuration
-    tokens = AGENT_SESSION_MAX_TOKENS
     settings = getattr(configuration, "call_settings", None)
-    if settings is not None:
-        tokens = min(tokens, settings.max_output_tokens)
-    if effective.limits.max_output_tokens:
-        tokens = min(tokens, effective.limits.max_output_tokens)
+    tokens = settings.max_output_tokens if settings is not None else None
     return SessionModel(
         str(configuration.model_id),  # type: ignore[union-attr]
         tokens,

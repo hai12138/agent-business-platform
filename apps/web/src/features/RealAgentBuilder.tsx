@@ -7,6 +7,7 @@ import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Input, Modal, PageHeader, Skeleton } from '../ui/components';
 import { navigate } from '../ui/router';
 import { ContentClient } from '../data/content';
+import { ModelGovernanceClient } from '../data/model-governance';
 import { displayAgentChannel } from './agent-display';
 import { AgentBaseCapabilities } from './AgentBaseCapabilities';
 import { AgentConfigurationEditor } from './AgentConfigurationEditor';
@@ -28,6 +29,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
   const [draft, setDraft] = useState<AgentDraft>();
   const [groups, setGroups] = useState<AgentBusinessGroup[]>([]);
   const [baseCatalogue, setBaseCatalogue] = useState<BaseCapability[]>([]);
+  const [models, setModels] = useState<{ id: string; revision: number; name: string }[]>([]);
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
   const [openOnRead] = useState(() => new URLSearchParams(location.search).get('choose_business') === '1');
@@ -62,6 +64,11 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
     void client.baseCapabilities().then(items => { if (valid && accessToken.snapshot() === generation) setBaseCatalogue(items); }).catch(() => undefined);
     return () => { valid = false; };
   }, [client, generation]);
+  useEffect(() => {
+    let valid = true;
+    void new ModelGovernanceClient(platform.http).models().then(rows => { if (valid && accessToken.snapshot() === generation) setModels(rows.filter(row => !row.disabled && row.configuration.type === 'Chat').map(row => ({ id: row.id, revision: row.selected_revision, name: row.configuration.name }))); }).catch(() => undefined);
+    return () => { valid = false; };
+  }, [generation]);
   const knowledgeCount = draft?.configuration.extra_knowledge.length ?? 0;
   useEffect(() => {
     if (!knowledgeCount) return;
@@ -148,7 +155,12 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
             <Button variant="secondary" disabled={busy || uncertain} aria-label={'移除知识库 ' + (knowledgeNames[item.resource_id] ?? item.resource_id)} onClick={() => void saveConfiguration({ extra_knowledge: knowledge.filter(row => row !== item) }, '')}>移除</Button></span>)}</div>
             : <p className="muted">未选择知识库（业务流程自带的资料由业务管理）</p>}
           <Button variant="secondary" disabled={busy || uncertain} onClick={() => setDialog('knowledge')}>选择知识库</Button></div>
-        <div className="agent-config-row"><strong>模型</strong><p className={draft.configuration.model_policy ? '' : 'muted'}>{draft.configuration.model_policy ? '已配置' : '尚未配置'}</p><Button variant="secondary" onClick={() => navigate('/agents/' + id + '/model-policy')}>配置模型</Button></div>
+        <div className="agent-config-row"><strong>模型</strong>
+          <select aria-label="选择模型" value={draft.configuration.model ? draft.configuration.model.resource_id + '@' + draft.configuration.model.version : ''} disabled={busy || uncertain} onChange={event => { const [resource_id, version] = event.target.value.split('@'); if (resource_id) void saveConfiguration({ model: { resource_id, version } }, ''); }}>
+            <option value="">{draft.configuration.model_policy && !draft.configuration.model ? '模型（旧版策略）· 请选择模型' : '请选择模型'}</option>
+            {models.map(row => <option key={row.id} value={row.id + '@' + row.revision}>{row.name}</option>)}
+          </select>
+          {draft.configuration.model_policy && !draft.configuration.model && <p className="muted">模型（旧版策略）：{draft.configuration.model_policy.resource_id.slice(0, 8)} · 版本 {draft.configuration.model_policy.version}（只读，选择模型后改为直接选用）</p>}</div>
         <div className="agent-config-row"><strong>渠道</strong><div>{(['web', 'h5'] as const).map(channel => <Checkbox key={channel} label={displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || uncertain || (channels.includes(channel) && channels.length === 1)} onChange={event => toggleChannel(channel, event.target.checked)} />)}</div></div>
         {uncertain && <Alert tone="amber" title="保存结果待核查">不能重复提交。请读取最新草稿后再明确操作。<Button variant="secondary" className="spaced" onClick={() => { setLoading(true); setSequence(value => value + 1); }}>读取最新草稿</Button></Alert>}
       </Card>

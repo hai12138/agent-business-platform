@@ -20,7 +20,6 @@ from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING
 from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_governance.domain import ModelConfiguration
 from agent_platform_api.model_governance.execution import resolve_policy
@@ -238,31 +237,18 @@ def candidate_admission(
         policy, offer, command, identity=uuid4(), owner=credential.owner_id, trace=trace
     )
     options = chat_options(value.configuration)
-    assert (
-        options is not None
-        and options.max_tokens is not None
-        and options.output_minor_units_per_million is not None
-    )
+    assert options is not None and options.output_minor_units_per_million is not None
     settings = config.call_settings
-    max_tokens = min(limits.max_tokens, options.max_tokens)
+    # No platform output cap: only an explicit registry maximum is passed on, unchanged.
+    max_tokens = settings.max_output_tokens if settings is not None else None
     timeout = limits.timeout_seconds
     if settings is not None:
-        max_tokens = min(max_tokens, settings.max_output_tokens)
         timeout = min(timeout, settings.timeout_seconds)
     if policy_usage is not None:
         effective = resolve_policy(runtime.metadata, scope.agent_policy, "fast")
         if effective.model != value.configuration.evidence.model:
             raise ExecutionError("provider_policy_unqualified")
-        max_tokens = min(max_tokens, effective.limits.max_output_tokens or max_tokens)
-        timeout = min(timeout, effective.limits.timeout_seconds or timeout)
-    # Reservation is the conservative full-context accounting bound, not a user budget.
-    estimate = (
-        CONTEXT_TOKEN_CEILING * options.input_minor_units_per_million
-        + max_tokens * options.output_minor_units_per_million
-        + 999999
-    ) // 1000000
-    if not 1 <= estimate <= 1000000:
-        raise ExecutionError("provider_accounting_range_exceeded")
+    estimate = 1  # nominal marker only; nothing is reserved or enforced
     evidence = value.configuration.evidence.model_copy(
         update={
             "pool": "agent_runtime",

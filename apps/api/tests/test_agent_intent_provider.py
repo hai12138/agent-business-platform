@@ -271,14 +271,9 @@ def test_one_exact_agent_admission_minimised_prompt_and_no_second_call(case: Cas
     )
     assert configuration.allowed_context == "agent-context/1"
     options = configuration.deepseek
-    assert options is not None and options.max_tokens <= 1024
+    assert options is not None and options.max_tokens is None
     assert configuration.timeout_seconds <= 60
-    expected = (
-        1048576 * options.input_minor_units_per_million
-        + options.max_tokens * options.output_minor_units_per_million
-        + 999999
-    ) // 1000000
-    assert configuration.max_cost_minor_units == admission.total_minor_units == expected
+    assert configuration.max_cost_minor_units == admission.total_minor_units == 1
     claim = case.runtime.case.ledger.claim(case.claim.id)
     assert claim is not None and claim.source == "agent_intent"
     assert claim.source_id == case.claim.id and claim.business_id is None
@@ -330,7 +325,7 @@ def test_workload_and_scope_gate_denies_before_admission_or_send(case: Case, fau
     assert admissions(case) == [] and case.wire.contexts == []
 
 
-@pytest.mark.parametrize("fault", ["scope", "binding", "parent_pool", "limits", "disabled"])
+@pytest.mark.parametrize("fault", ["scope", "binding", "parent_pool", "disabled"])
 def test_agent_policy_must_be_exact_before_admission(case: Case, fault: str) -> None:
     records = case.runtime.metadata.records  # type: ignore[attr-defined]
     selected = case.agent_policy.configuration
@@ -352,10 +347,6 @@ def test_agent_policy_must_be_exact_before_admission(case: Case, fault: str) -> 
     elif fault == "parent_pool":
         records[case.parent.id] = case.parent.model_copy(
             update={"configuration": parent.model_copy(update={"pool": "platform_ai"})}
-        )
-    elif fault == "limits":
-        records[case.parent.id] = case.parent.model_copy(
-            update={"configuration": parent.model_copy(update={"limits": Limits(daily_tokens=1)})}
         )
     else:
         records[case.parent.id] = case.parent.model_copy(update={"disabled": True})
@@ -410,7 +401,6 @@ def test_prompt_refuses_unresolved_knowledge_and_external_content() -> None:
         {"timeout_seconds": 61},
         {"max_input_bytes": 131073},
         {"allowed_context": "analyst-context/1"},
-        {"deepseek_max_tokens": 1025},
         {"pool": "platform_ai"},
     ],
 )

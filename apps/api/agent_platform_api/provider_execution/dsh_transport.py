@@ -349,8 +349,15 @@ def _wire_body(
             or wire.get("stream_options") != {"include_usage": True}
             or wire.get("thinking") != {"type": "enabled" if analyst_max else "disabled"}
             or wire.get("reasoning_effort") != ("max" if analyst_max else None)
-            or type(wire.get("max_tokens")) is not int
-            or wire.get("max_tokens") != options.max_tokens
+            or (
+                wire.get("max_tokens") != options.max_tokens
+                if options.max_tokens is not None
+                else wire.get("max_tokens") is not None
+                and (
+                    type(wire["max_tokens"]) is not int
+                    or not 1 <= wire["max_tokens"] <= 393216
+                )
+            )
             or wire.get("response_format")
             != ({"type": "json_object"} if admission.business_id is not None else None)
             or not isinstance(wire.get("messages"), list)

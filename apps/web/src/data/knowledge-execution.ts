@@ -108,9 +108,9 @@ export class KnowledgeExecutionClient {
   if(shared&&offer.offer.kind!=='retrieve')throw invalid();
   const result=await this.post('budget',offer.offer.asset_id,offer.offer.generation_id,{generation_id:offer.offer.generation_id,kind:offer.offer.kind,offer_digest:offer.digest,limit:bounds,audience:shared?'authorized_knowledge_readers':'owner',expires_at:new Date(Date.now()+Math.min(86400,offer.offer.max_lifetime_seconds)*1000).toISOString()});if(result.operation!=='budget')throw invalid();return result.value;
  }
- async start(asset:string,generation:string,budgetId:string,operation:KnowledgeKind,query?:string,published?:string):Promise<KnowledgeReceipt>{
+ async start(asset:string,generation:string,budgetId:string|undefined,operation:KnowledgeKind,query?:string,published?:string):Promise<KnowledgeReceipt>{
   if(operation==='retrieve'&&(!query?.trim()||query.length>500||!published))throw new DataError('validation','请输入检索问题并选择已发布版本');
-  const result=await this.post('command',asset,generation,{generation_id:platformId(generation),budget_id:platformId(budgetId),kind:kind(operation),...(operation==='retrieve'?{query,publication_id:platformId(published),limit:5}:{})});if(result.operation!=='command')throw invalid();return result.value;
+  const result=await this.post('command',asset,generation,{generation_id:platformId(generation),...(budgetId?{budget_id:platformId(budgetId)}:{}),kind:kind(operation),...(operation==='retrieve'?{query,publication_id:platformId(published),limit:5}:{})});if(result.operation!=='command')throw invalid();return result.value;
  }
  async command(asset:string,identity:string){const r=receipt(await this.read(this.base(asset)+'/commands/'+platformId(identity)),asset);if(r.command.id!==identity)throw invalid();return r;}
  async restore(asset:string,generation:string,operation:KnowledgeKind){const actor=await this.actor(),id=this.storage?.getItem(ACTIVE+actor+':'+platformId(asset)+':'+platformId(generation)+':'+kind(operation));if(!id)return null;const value=await this.command(asset,platformId(id));if(value.command.actor_id!==actor||value.command.generation_id!==generation||value.command.kind!==operation)throw invalid();return value;}

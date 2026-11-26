@@ -20,6 +20,7 @@ from agent_platform_api.runtime.query_models import (
 
 from .domain import AgentVersion, AssembledCapability
 from .errors import AgentError
+from .model_selection import agent_policy_reference
 
 
 class _ContextData(Definition):
@@ -228,7 +229,7 @@ class ContextBuilder:
                     agent_revision=agent.revision,
                     agent_hash=agent.integrity_hash,
                     instruction=agent.configuration.instruction,
-                    model_policy=agent.configuration.model_policy,
+                    model_policy=agent_policy_reference(agent.configuration),
                     extra_knowledge=agent.configuration.extra_knowledge,
                     base_capabilities=agent.configuration.base_capabilities,
                 ),

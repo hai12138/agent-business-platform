@@ -125,3 +125,9 @@ an Agent, qualify v5 plugins or replay a command. No Agent DTO, new page or impl
 目录 `GET /v1/agent-base-capabilities`（需登录）返回 `[{id, name, description, requires}]`，`requires` 为 `null` 或 `"knowledge"`。
 保存经现有草稿更新路径产生新草稿修订，需重新冻结后测试。
 
+## 直接选用模型（R4）
+
+`AgentConfiguration.model`（精确的注册模型引用，缺省不出现、不影响既有哈希）表示智能体直接选用已注册的对话模型。
+保存草稿时服务端为该模型物化一个隐藏的、无任何限额的智能体策略修订并写入 `model_policy`（名称前缀 `direct-model:`，
+不出现在 `/v1/model-policies` 列表中，幂等创建），因此冻结版本、准入记录与数据库守卫仍记录一个策略修订。
+冻结要求存在 `model` 或旧版 `model_policy`。旧版本不改写，其策略只作为模型选择器。

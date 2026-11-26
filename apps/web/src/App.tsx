@@ -17,7 +17,7 @@ import { RealReleaseCenter } from './features/RealReleaseCenter';
 import { AgentReferences } from './features/AgentReferences';
 import { ReleaseWorkspace as Releases } from './features/ReleaseWorkspace';
 import { TestingWorkspace as Testing } from './features/TestingWorkspace';
-import { Models, ModelPolicy } from './features/System';
+import { Models } from './features/System';
 import { Governance as PolicyCenter } from './features/Governance';
 import { LoginView as Login } from './features/LoginView';
 import { Conversation, EndUserWork, H5Entry, EndUserInstance } from './features/EndUser';
@@ -83,7 +83,6 @@ function ProductRoutes() {
   if(path==='/'||path==='/dashboard') return <AppShell><Dashboard/></AppShell>;
   if(path==='/search') return <AppShell><Search query={new URLSearchParams(location.split('?')[1]).get('q')||''}/></AppShell>;
   if(path==='/settings/models'||path.startsWith('/settings/models/')) return <AppShell><Models id={matchRoute('/settings/models/:id',path)?.id} actorId={actorId}/></AppShell>;
-  if(path==='/settings/model-policy') return <AppShell><ModelPolicy/></AppShell>;
   if(realAccessEnabled&&path==='/settings/integration-identities') return <AppShell><IntegrationIdentities/></AppShell>;
   if(path==='/settings/policy') return <AppShell><PolicyCenter/></AppShell>;
   if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/></AppShell>;

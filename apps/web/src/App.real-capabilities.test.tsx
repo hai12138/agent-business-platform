@@ -8,7 +8,7 @@ import {RealRuntimeTest} from './features/RealRuntimeTest';
 import {RealAgentRuntimeTest} from './features/RealAgentRuntimeTest';
 import {RealRuntimeList} from './features/RealRuntime';
 import {Agents,AgentDetail} from './features/Agents';
-import {Models,ModelPolicy} from './features/System';
+import {Models} from './features/System';
 import {ResourceCatalog,ResourceDetail} from './features/Resources';
 import {Roles} from './features/SecurityActions';
 import {RealSecurityDirectories} from './features/RealSecurityDirectories';
@@ -35,7 +35,7 @@ it.each([
  h.location=path!;const node=content();expect(node.type).toBe(RealSecurityDirectories);
  expect(node.props).toEqual({view,...(id?{id}:{})});
 });
-it.each([['/testing',RealRuntimeTest],['/testing?agent=id',RealAgentRuntimeTest],['/runtime',RealRuntimeList],['/agents',Agents],['/agents/id/builder',AgentDetail],['/agents/id',AgentDetail],['/agents/id/capabilities',AgentDetail],['/agents/id/knowledge',AgentDetail],['/agents/id/versions',AgentDetail],['/resources/plugins',ResourceCatalog],['/resources/plugins/id',ResourceDetail],['/settings/models',Models],['/settings/model-policy',ModelPolicy],['/settings/integration-identities',IntegrationIdentities],['/resources/data-sources',ResourceCatalog],['/resources/capabilities',ResourceCatalog],['/security/platform-roles',Roles]] as const)('keeps the exact supported dispatch for %s',(path,component)=>{
+it.each([['/testing',RealRuntimeTest],['/testing?agent=id',RealAgentRuntimeTest],['/runtime',RealRuntimeList],['/agents',Agents],['/agents/id/builder',AgentDetail],['/agents/id',AgentDetail],['/agents/id/capabilities',AgentDetail],['/agents/id/knowledge',AgentDetail],['/agents/id/versions',AgentDetail],['/resources/plugins',ResourceCatalog],['/resources/plugins/id',ResourceDetail],['/settings/models',Models],['/settings/integration-identities',IntegrationIdentities],['/resources/data-sources',ResourceCatalog],['/resources/capabilities',ResourceCatalog],['/security/platform-roles',Roles]] as const)('keeps the exact supported dispatch for %s',(path,component)=>{
  h.location=path;expect(content().type).toBe(component);
 });
 

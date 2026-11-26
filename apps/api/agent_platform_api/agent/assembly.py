@@ -5,6 +5,8 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
+from agent_platform_api.model_governance.direct_model import DirectModelPolicies
+from agent_platform_api.model_governance.domain import MetadataError
 
 from .domain import (
     Agent,
@@ -16,6 +18,7 @@ from .domain import (
 )
 from .errors import AgentError
 from .knowledge import AgentKnowledge
+from .model_selection import resolve_agent_model
 from .publication import BusinessPublicationService
 
 
@@ -28,7 +31,9 @@ class AgentAssemblyService:
         publications: BusinessPublicationService,
         *,
         knowledge: AgentKnowledge | None = None,
+        direct_models: DirectModelPolicies | None = None,
     ) -> None:
+        self.direct_models = direct_models
         self.repository, self.publications = repository, publications
         self.authority = publications.authority
         self.knowledge = knowledge
@@ -86,7 +91,25 @@ class AgentAssemblyService:
             self.authority.require_platform(
                 subject, "agent_definition", "update", agent_id, trace_id
             )
-            return self.repository.update(agent_id, expected, config, subject.id, trace_id)
+            return self.repository.update(
+                agent_id,
+                expected,
+                self._with_direct_policy(agent_id, config, subject),
+                subject.id,
+                trace_id,
+            )
+
+    def _with_direct_policy(
+        self, agent_id: UUID, config: AgentConfiguration, subject: Subject
+    ) -> AgentConfiguration:
+        """A directly selected model is recorded through its hidden, limit-free policy revision."""
+        if config.model is None or self.direct_models is None:
+            return config
+        try:
+            policy = self.direct_models.ensure(config.model, agent_id, subject.id)
+        except MetadataError:
+            raise AgentError("agent_model_unavailable") from None
+        return config.model_copy(update={"model_policy": policy})
 
     def history(
         self, agent_id: UUID, *, subject: Subject, trace_id: UUID
@@ -125,7 +148,7 @@ class AgentAssemblyService:
             config = current.configuration
             if not config.publication_ids:
                 raise AgentError("published_capability_required")
-            if config.model_policy is None:
+            if resolve_agent_model(config) is None or config.model_policy is None:
                 raise AgentError("model_policy_reference_required")
             if not config.channel_intent:
                 raise AgentError("channel_intent_required")

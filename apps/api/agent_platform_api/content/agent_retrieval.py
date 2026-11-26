@@ -7,14 +7,12 @@ from uuid import UUID, uuid5
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.persistence.connection import (
-    platform_connection,
     require_standalone_dispatch,
 )
 
 from .domain import digest
 from .execution_domain import ExecutionError
 from .execution_publication import KnowledgePublication, NormalKnowledgePublications
-from .execution_repository import SCHEMA
 from .execution_retrieval import KnowledgeRetrieval
 from .execution_service import NormalKnowledgeService, StartKnowledgeCommand
 
@@ -38,21 +36,6 @@ class AgentKnowledgeRetrieval:
     def publication(self, reference: ResourceReference) -> KnowledgePublication | None:
         # The published-source reader validates exact numeric revision and current authority first.
         return self.publications.by_version(reference.resource_id, int(reference.version))
-
-    def _shared_budget(self, publication: KnowledgePublication) -> UUID:
-        with platform_connection(self.repository.dsn) as connection:
-            rows = connection.execute(
-                f"SELECT id FROM {SCHEMA}.budget WHERE generation_id=%s "
-                "AND payload->>'kind'='retrieve' "
-                "AND payload->>'audience'='authorized_knowledge_readers' "
-                "AND (payload->>'expires_at')::timestamptz>%s ORDER BY id LIMIT 2",
-                (publication.generation_id, self.repository.now()),
-            ).fetchall()
-        if not rows:
-            raise ExecutionError("knowledge_shared_budget_required")
-        if len(rows) != 1:
-            raise ExecutionError("knowledge_shared_budget_ambiguous")
-        return UUID(str(rows[0][0]))
 
     def query(
         self, publication: KnowledgePublication, text: str, actor: Subject, trace: UUID
@@ -91,7 +74,6 @@ class AgentKnowledgeRetrieval:
                 publication.asset_id,
                 StartKnowledgeCommand(
                     generation_id=publication.generation_id,
-                    budget_id=self._shared_budget(publication),
                     kind="retrieve",
                     publication_id=publication.id,
                     query=text,

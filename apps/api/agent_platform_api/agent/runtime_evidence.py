@@ -13,6 +13,7 @@ from .entry import AgentEntryService
 from .errors import AgentError
 from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
+from .model_selection import agent_policy_reference
 from .publication import BusinessPublicationService
 from .runtime_evidence_domain import (
     AgentRuntimeEvidenceRepository,
@@ -63,7 +64,7 @@ class AgentRuntimeTesting:
                     version.configuration.extra_knowledge, subject=subject, trace_id=trace_id
                 )
             model = self.model_policies.resolve(
-                version.configuration.model_policy,
+                agent_policy_reference(version.configuration),
                 pool="agent_runtime",
                 task="intent_classification",
                 environment=configuration.environment,

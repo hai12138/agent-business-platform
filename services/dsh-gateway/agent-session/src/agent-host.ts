@@ -135,8 +135,8 @@ await ctx.plugin(AgentLoop, { agents: [] })
 
 const rawConfig = {
   protocol: 'chat-completions', baseURL: 'https://api.deepseek.com', apiKeyEnv: 'PLACEHOLDER_KEY', thinking: 'disabled',
-  maxTokens: start.max_tokens ?? 1024, streamIdleTimeoutMs: start.idle_timeout_ms ?? 30000, retryPolicy: { mode: 'normal', maxRetries: 0 },
-  models: [{ id: start.model, inputModalities: ['text'], contextWindow: 128000, maxTokens: start.max_tokens ?? 1024 }],
+  ...(start.max_tokens === undefined ? {} : { maxTokens: start.max_tokens }), streamIdleTimeoutMs: start.idle_timeout_ms ?? 30000, retryPolicy: { mode: 'normal', maxRetries: 0 },
+  models: [{ id: start.model, inputModalities: ['text'], contextWindow: 128000, ...(start.max_tokens === undefined ? {} : { maxTokens: start.max_tokens }) }],
 }
 const adapter = new DeepSeekAdapter({
   options: () => resolveAdapterOptions(rawConfig as never),

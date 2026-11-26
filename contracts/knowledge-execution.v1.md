@@ -255,3 +255,9 @@ claim of general semantic QA quality or support for all cross-language paraphras
 - 每次命令（处理、检索、预算报价与确认）检查：该策略存在，读取权限仍在，且当前决定仍允许引擎与模型两个目的地对安装分类放行；策略缺失、停用、被拒绝、目的地或分类被移除，仍返回 `knowledge_egress_changed`。
 - 追溯：每个启动的命令在内容事件中记录实际检查的出口策略修订（`knowledge_execution.egress_checked`，含 `egress_engine_revision`、`egress_provider_revision`）；不新增列、不改命令载荷。
 - 未改变：旧版 RC2 内容准入路径（`reference_resolution`）仍按精确修订固定。
+
+## 不再有花费限额（R4，迁移 0105）
+
+处理与检索不再需要用户创建预算：`POST …/commands` 的 `budget_id` 可省略，服务端为该命令自动创建一条归属模型所有者的记录性预算
+（上限取表约束的最大值，仅作用量/归属记录）。`dispatch_guard` 不再检查预算耗尽或到期；`DispatchPlan.permits`/`execution_authority`
+不再比较预算上限。预算行与实际用量继续保留。

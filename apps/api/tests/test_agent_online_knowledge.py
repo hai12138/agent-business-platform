@@ -86,7 +86,6 @@ class Queries:
             sleep=self.sleep,
             wait_seconds=1,
         )
-        self.reader._shared_budget = Mock(return_value=fixture.budget.id)
 
     def sleep(self, duration):
         self.elapsed += duration
@@ -113,7 +112,6 @@ class Queries:
 def test_routing_revalidation_reads_exact_original_without_budget_or_second_launch(monkeypatch):
     q = Queries()
     assert q.query() == q.result
-    q.reader._shared_budget.side_effect = AssertionError("must not require another budget")
     monkeypatch.setattr(
         agent_retrieval,
         "require_standalone_dispatch",
@@ -185,21 +183,18 @@ def test_foreign_result_never_becomes_answer(field):
         q.query()
 
 
-@pytest.mark.parametrize("count,code", [(0, "required"), (2, "ambiguous"), (1, None)])
-def test_online_budget_requires_one_explicit_shared_current_generation(monkeypatch, count, code):
+def test_online_retrieval_needs_no_pre_created_budget(monkeypatch):
     q = Queries()
-    identity = uuid4()
-    connection = Mock()
-    connection.execute.return_value.fetchall.return_value = [(identity,)] * count
-    monkeypatch.setattr(agent_retrieval, "platform_connection", lambda dsn: nullcontext(connection))
-    if code:
-        with pytest.raises(ExecutionError, match=code):
-            AgentKnowledgeRetrieval._shared_budget(q.reader, q.publication)
-    else:
-        assert AgentKnowledgeRetrieval._shared_budget(q.reader, q.publication) == identity
-    sql, args = connection.execute.call_args.args
-    assert "authorized_knowledge_readers" in sql and "expires_at" in sql and "LIMIT 2" in sql
-    assert args[0] == q.publication.generation_id
+    seen = []
+    original = q.start
+
+    def start(asset, body, actor, trace):
+        seen.append(body.budget_id)
+        return original(asset, body, actor, trace)
+
+    q.service.start = start
+    assert q.query() == q.result
+    assert seen == [None]
 
 
 class Online:

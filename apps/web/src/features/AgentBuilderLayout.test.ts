@@ -25,7 +25,8 @@ describe('agent assembly page layout', () => {
   it('has no free-text knowledge or model ids and no old combined dialog', () => {
     for (const source of [builder, editor]) for (const gone of ['模型策略 ID', '知识资源 ID', '交互与固定引用', 'setModelId', 'setKnowledge(']) expect(source).not.toContain(gone);
     expect(builder).toContain('title="知识与模型"');
-    expect(builder).toContain("navigate('/agents/' + id + '/model-policy')");
+    expect(builder).toContain('aria-label="选择模型"');
+    expect(builder).not.toContain('/model-policy');
     expect(builder).toContain('未选择知识库（业务流程自带的资料由业务管理）');
   });
 

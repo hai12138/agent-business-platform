@@ -21,6 +21,7 @@ from .errors import AgentError
 from .invocation_domain import AgentInvocationRepository
 from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
+from .model_selection import agent_policy_reference
 from .publication import BusinessPublicationService
 from .runtime_evidence_domain import (
     AgentRuntimeEvidenceRepository,
@@ -202,7 +203,7 @@ class AgentRuntimeAvailability:
         if version.configuration.extra_knowledge and self.knowledge is None:
             raise AgentError("agent_knowledge_policy_unresolved")
         model = self.model_policies.resolve(
-            version.configuration.model_policy,
+            agent_policy_reference(version.configuration),
             pool="agent_runtime",
             task="intent_classification",
             environment=config.environment,

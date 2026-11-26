@@ -122,7 +122,11 @@ class PlatformReleaseSource:
             Check(
                 code="model_binding",
                 passed=model_valid,
-                source_id=policy.resource_id if policy else None,
+                source_id=(
+                    shown.resource_id
+                    if (shown := source.version.configuration.model or policy)
+                    else None
+                ),
                 source_hash=source.availability.model_evidence_hash,
             )
         )

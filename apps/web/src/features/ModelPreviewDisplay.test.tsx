@@ -10,7 +10,7 @@ import { ModelGatewayStatus } from './ModelGatewayStatus';
 import { ModelRegistryView } from './ModelRegistryView';
 import { ModelVerification } from './ModelVerification';
 import { ModelCredentialPicker } from './ModelCredentialPicker';
-import { Models, ModelPolicy } from './System';
+import { Models } from './System';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,states:[] as unknown[],rows:{} as Partial<Record<Module,RecordModel[]>>}));
 vi.mock('react',async original=>{
@@ -32,7 +32,6 @@ const field=(node:ReactNode,label:string)=>find<Parameters<typeof Field>[0]>(nod
 const button=(node:ReactNode,label:string)=>find<Parameters<typeof Button>[0]>(node,Button,props=>props.children===label);
 function click(node:ReactNode,label:string){return button(node,label).props.onClick?.({} as never);}
 function preview(){return capture(()=>{const outer=Models({actorId:'u1'});return (outer.type as (props:typeof outer.props)=>ReactElement)(outer.props);});}
-function policy(){return capture(()=>{const outer=ModelPolicy();return (outer.type as (props:typeof outer.props)=>ReactElement)(outer.props);});}
 function options(node:ReactNode){return Children.toArray(find<Parameters<typeof Select>[0]>(node,Select).props.children).filter(isValidElement<{value:string;children:ReactNode}>);}
 beforeEach(()=>{h.capture=false;h.cursor=0;h.states=[];h.rows={};vi.spyOn(platform,'modeFor').mockReturnValue('mock');});
 afterEach(()=>vi.restoreAllMocks());
@@ -72,12 +71,6 @@ it('shows translated verification evidence while retaining the original capabili
  for(const text of ['服务提供方 / 兼容协议','测试环境','本地','对话生成 · 通过','文本向量 · 通过','检索重排 · 通过','凭据引用'])expect(saved).toContain(text);
  const input={name:row.name,fields:row.fields},result:system.ModelConnectionPreview={input,health:'healthy',capabilities:['Chat','Embedding'],evidence:[{stage:'能力探测',status:'passed',detail:'仅合成证据'}],evidenceKind:'synthetic-preview',checkedAt:row.updatedAt};
  h.states=[result,'',0,false];const draft=renderToStaticMarkup(capture(()=>ModelDraftVerification({input,actorId:'u1',onReturn:vi.fn()})));for(const text of ['用途能力：对话生成 / 文本向量','证据来源：合成预览','>通过</span>','未创建模型记录'])expect(draft).toContain(text);expect(result.capabilities).toEqual(['Chat','Embedding']);expect(row).toEqual(original);
-});
-
-it('translates platform policy option descriptions without changing task keys, capability eligibility or selected IDs',()=>{
- const row=model();row.fields.verified_capabilities=JSON.stringify(['Reasoning','StructuredOutput','Vision']);h.rows.models=[row];h.rows.policies=[record('policies','policy',{scope:'platform',...Object.fromEntries(system.modelTasks.map(([key])=>[key,row.id]))})];
- const original=structuredClone(h.rows),tree=policy(),html=renderToStaticMarkup(tree);for(const text of ['选择已验证 推理 模型','选择已验证 结构化输出 模型','本地 / 测试环境','平台 → 环境 → 业务 / 智能体 → 部署 / 渠道','选择已验证的模型'])expect(html).toContain(text);
- for(const [,label] of system.modelTasks)expect(options(field(tree,label)).map(option=>option.props.value)).toEqual(['',row.id]);expect(h.rows).toEqual(original);
 });
 
 it('localizes gateway preview state and credential help without altering retained synchronization or credential references',()=>{

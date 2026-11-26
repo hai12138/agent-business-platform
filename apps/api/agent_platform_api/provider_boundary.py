@@ -188,7 +188,9 @@ class DeepSeekChatOptions(Definition):
     """Explicit operator ceilings; no tariff, budget or credential defaults."""
 
     model: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-    max_tokens: int = Field(gt=0, le=393216, strict=True)
+    max_tokens: int | None = Field(
+        default=None, gt=0, le=393216, strict=True, exclude_if=lambda value: value is None
+    )
     input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
     output_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
     price_reference: ResourceReference
@@ -207,7 +209,9 @@ class OpenAICompatibleOptions(Definition):
 
     model_type: Literal["Chat", "Embedding", "Reranker"]
     model: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-    max_tokens: int | None = Field(default=None, gt=0, le=393216, strict=True)
+    max_tokens: int | None = Field(
+        default=None, gt=0, le=393216, strict=True, exclude_if=lambda value: value is None
+    )
     input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
     output_minor_units_per_million: int | None = Field(
         default=None, gt=0, le=1000000000, strict=True
@@ -219,7 +223,7 @@ class OpenAICompatibleOptions(Definition):
     @model_validator(mode="after")
     def exact_fields(self) -> Self:
         if self.model_type == "Chat":
-            if self.max_tokens is None or self.output_minor_units_per_million is None:
+            if self.output_minor_units_per_million is None:
                 raise ValueError("openai_compatible_chat_options_incomplete")
         elif (
             self.max_tokens is not None
@@ -313,8 +317,6 @@ class ProviderOperatorConfiguration(Definition):
                 or self.max_input_bytes != AGENT_INTENT_MAX_INPUT_BYTES
                 or self.max_output_bytes != AGENT_INTENT_MAX_OUTPUT_BYTES
                 or chat is None
-                or chat.max_tokens is None
-                or chat.max_tokens > AGENT_INTENT_MAX_TOKENS
             ):
                 raise ValueError("agent_intent_execution_profile_invalid")
         elif self.execution_profile == AGENT_SESSION_EXECUTION_PROFILE:
@@ -328,8 +330,6 @@ class ProviderOperatorConfiguration(Definition):
                 or self.max_output_bytes
                 not in (AGENT_SESSION_MAX_OUTPUT_BYTES, AGENT_SESSION_LEGACY_MAX_OUTPUT_BYTES)
                 or chat is None
-                or chat.max_tokens is None
-                or chat.max_tokens > AGENT_SESSION_MAX_TOKENS
             ):
                 raise ValueError("agent_session_execution_profile_invalid")
         elif self.execution_profile == ROUTING_CASE_EXECUTION_PROFILE:
@@ -342,8 +342,6 @@ class ProviderOperatorConfiguration(Definition):
                 or self.max_input_bytes != ROUTING_CASE_MAX_INPUT_BYTES
                 or self.max_output_bytes != ROUTING_CASE_MAX_OUTPUT_BYTES
                 or chat is None
-                or chat.max_tokens is None
-                or chat.max_tokens > ROUTING_CASE_MAX_TOKENS
             ):
                 raise ValueError("routing_case_execution_profile_invalid")
         elif self.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE:
@@ -356,8 +354,6 @@ class ProviderOperatorConfiguration(Definition):
                 or self.max_input_bytes != INSTRUCTION_REPAIR_MAX_INPUT_BYTES
                 or self.max_output_bytes != INSTRUCTION_REPAIR_MAX_OUTPUT_BYTES
                 or chat is None
-                or chat.max_tokens is None
-                or chat.max_tokens > INSTRUCTION_REPAIR_MAX_TOKENS
             ):
                 raise ValueError("instruction_repair_execution_profile_invalid")
         elif self.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE:
@@ -370,8 +366,6 @@ class ProviderOperatorConfiguration(Definition):
                 or self.max_input_bytes != FAILURE_DIAGNOSIS_MAX_INPUT_BYTES
                 or self.max_output_bytes != FAILURE_DIAGNOSIS_MAX_OUTPUT_BYTES
                 or chat is None
-                or chat.max_tokens is None
-                or chat.max_tokens > FAILURE_DIAGNOSIS_MAX_TOKENS
             ):
                 raise ValueError("failure_diagnosis_execution_profile_invalid")
         elif (
@@ -383,7 +377,6 @@ class ProviderOperatorConfiguration(Definition):
             or self.max_input_bytes != 131072
             or self.max_output_bytes != 262144
             or chat is None
-            or chat.max_tokens not in (ANALYST_MAX_TOKENS, ANALYST_HISTORICAL_MAX_TOKENS)
         ):
             raise ValueError("analyst_execution_profile_invalid")
         if self.protocol == "deepseek-chat/1":

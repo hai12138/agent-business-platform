@@ -39,6 +39,8 @@ from .domain import (
     tightening,
 )
 
+DIRECT_MODEL_PREFIX = "direct-model:"  # hidden limit-free policies; never listed
+
 
 class ModelGovernanceService:
     """Current Human authority and draft metadata only; no provider or secret Port."""
@@ -157,6 +159,8 @@ class ModelGovernanceService:
                 if environment and config.environment != environment:
                     continue
                 if isinstance(config, PolicyConfiguration):
+                    if config.name.startswith(DIRECT_MODEL_PREFIX):
+                        continue
                     if pool and config.pool != pool or agent_id and config.agent_id != agent_id:
                         continue
                 rows.append(row)

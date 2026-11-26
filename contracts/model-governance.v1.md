@@ -175,3 +175,8 @@ authorization and non-authority limits are specified in
 [model-defaults.v1](model-defaults.v1.md). Defaults store model identity only;
 they never pin revisions, select execution models or alter policies, bindings,
 knowledge pins, credentials or operator configuration.
+
+## 隐藏的直选模型策略（R4）
+
+名称以 `direct-model:` 开头的策略是服务端为“智能体直接选用模型”物化的无限额策略（平台父策略沿用既有的唯一平台
+agent_runtime 策略，不存在则创建隐藏的一个）。它们不出现在 `GET /v1/model-policies` 中。`/v1/model-defaults/{purpose}` 保持不变。

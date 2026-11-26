@@ -62,3 +62,12 @@ synthetic evidence are labeled. Current selection remains explicit; errors never
 
 Local activation, actual quota/identity races, LiteLLM integration and paid acceptance must be
 reported from their own evidence. Security waivers do not imply unlimited fees or external delivery.
+
+## 不再限额（R4，迁移 0105）
+
+模型调用不再有平台限额：策略 `Limits`（并发、频率、词元、上下文、金额、超时上限）不再被执行；
+对话工作负载不再发送平台自定义的 `max_tokens`，仅当注册模型的 `call_settings.max_output_tokens` 显式定义时原样传给供应商并记录，
+供应商返回更多也不使完成记录失败。准入不再推导或预留费用（`max_cost_minor_units` 仅为名义标记 1）。
+完成记录仍保存实际词元与费用（非负校验）。`0105` 以外科手术方式重写 `platform_provider_execution.source_guard()`：
+价格记录的 `max_tokens` 可缺省，完成不再因超过词元上限或预留费用被拒，单次准入的金额预算不再阻止领用（单次尝试限制保留）。
+`PolicyUsageRepository.usage` 仍只读用量。

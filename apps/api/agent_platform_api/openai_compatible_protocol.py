@@ -12,7 +12,6 @@ from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.business.domain import Definition
-from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING
 from agent_platform_api.provider_boundary import (
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
@@ -62,9 +61,9 @@ class _Response(Definition):
 
 def _chat_options(
     configuration: ProviderOperatorConfiguration,
-) -> tuple[OpenAICompatibleOptions, int]:
+) -> tuple[OpenAICompatibleOptions, int | None]:
     options = configuration.openai_compatible
-    if options is None or options.model_type != "Chat" or options.max_tokens is None:
+    if options is None or options.model_type != "Chat":
         raise ProviderBoundaryError("provider_configuration_invalid")
     return options, options.max_tokens
 
@@ -72,9 +71,8 @@ def _chat_options(
 def _cost(options: OpenAICompatibleOptions, prompt: int, completion: int) -> int:
     # Integer ceiling, never float rounding down. This is a conservative bound,
     # not a supplier invoice or proof of a persisted aggregate-budget reservation.
-    numerator = (
-        prompt * options.input_minor_units_per_million
-        + completion * (options.output_minor_units_per_million or 0)
+    numerator = prompt * options.input_minor_units_per_million + completion * (
+        options.output_minor_units_per_million or 0
     )
     return (numerator + 999999) // 1000000
 
@@ -83,8 +81,6 @@ def prepare_request(configuration: ProviderOperatorConfiguration, context: JsonV
     options, max_tokens = _chat_options(configuration)
     if options.price_valid_until <= datetime.now(UTC):
         raise ProviderBoundaryError("provider_price_unavailable")
-    if _cost(options, CONTEXT_TOKEN_CEILING, max_tokens) > configuration.max_cost_minor_units:
-        raise ProviderBoundaryError("provider_budget_insufficient")
     schema = (
         IntentClassification.model_json_schema()
         if configuration.evidence.task == "intent_classification"
@@ -111,8 +107,9 @@ def prepare_request(configuration: ProviderOperatorConfiguration, context: JsonV
             },
         ],
         "stream": False,
-        "max_tokens": max_tokens,
     }
+    if max_tokens is not None:
+        request["max_tokens"] = max_tokens
     if options.json_mode:
         request["response_format"] = {"type": "json_object"}
     return json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -151,19 +148,13 @@ def parse_response_with_usage(
                 parse_constant=_invalid_constant,
             )
         )
-        # A missing usage block cannot prove spend; meter the reserved bound.
-        return (
-            output,
-            configuration.max_cost_minor_units,
-            CONTEXT_TOKEN_CEILING,
-            max_tokens,
-        )
+        # A missing usage block proves no spend; record zero rather than a reserved bound.
+        return (output, 0, 0, 0)
     prompt, completion = usage.prompt_tokens, usage.completion_tokens
     if (
-        prompt + completion > CONTEXT_TOKEN_CEILING
-        or completion > max_tokens
+        prompt < 0
+        or completion < 0
         or (usage.total_tokens is not None and usage.total_tokens != prompt + completion)
-        or _cost(options, prompt, completion) > configuration.max_cost_minor_units
     ):
         raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
     output = TypeAdapter(JsonValue).validate_python(

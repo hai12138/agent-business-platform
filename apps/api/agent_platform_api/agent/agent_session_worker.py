@@ -94,7 +94,7 @@ SYSTEM_PREFIX = (
 @dataclass(frozen=True)
 class SessionModel:
     name: str
-    max_tokens: int
+    max_tokens: int | None
     evidence_hash: str
 
 
@@ -464,7 +464,7 @@ class DshAgentSessionWorker:
         start = {
             "session_id": str(run_id),
             "model": model.name,
-            "max_tokens": model.max_tokens,
+            **({"max_tokens": model.max_tokens} if model.max_tokens is not None else {}),
             "idle_timeout_ms": (AGENT_SESSION_TIMEOUT_SECONDS + IDLE_MARGIN_SECONDS) * 1000,
             "system": SYSTEM_PREFIX
             + (EVIDENCE_LINE if state["evidence"] else "")

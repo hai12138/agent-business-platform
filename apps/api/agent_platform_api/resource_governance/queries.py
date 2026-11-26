@@ -13,11 +13,11 @@ SELECT 'business',v.business_id,v.revision::text,v.snapshot#>>'{blueprint,metada
  JOIN platform_business.release_evidence e ON e.version_id=v.id
 UNION ALL
 SELECT 'agent',a.id,'draft:'||a.revision,a.payload#>>'{configuration,name}','Draft',true,
- a.created_by,NULL,jsonb_build_object('configuration',jsonb_build_object('extra_knowledge',a.payload#>'{configuration,extra_knowledge}','model_policy',a.payload#>'{configuration,model_policy}'))
+ a.created_by,NULL,jsonb_build_object('configuration',jsonb_build_object('extra_knowledge',a.payload#>'{configuration,extra_knowledge}','model_policy',a.payload#>'{configuration,model_policy}','model',a.payload#>'{configuration,model}'))
  FROM platform_agent.agents a
 UNION ALL
 SELECT 'agent',v.agent_id,v.revision::text,v.payload#>>'{configuration,name}','Frozen',false,
- a.created_by,v.id,jsonb_build_object('configuration',jsonb_build_object('extra_knowledge',v.payload#>'{configuration,extra_knowledge}','model_policy',v.payload#>'{configuration,model_policy}'))
+ a.created_by,v.id,jsonb_build_object('configuration',jsonb_build_object('extra_knowledge',v.payload#>'{configuration,extra_knowledge}','model_policy',v.payload#>'{configuration,model_policy}','model',v.payload#>'{configuration,model}'))
  FROM platform_agent.versions v JOIN platform_agent.agents a ON a.id=v.agent_id
 UNION ALL
 SELECT 'capability',c.id,c.version::text,c.payload->>'name',c.state,
@@ -54,6 +54,7 @@ SELECT 'model_policy',a.id,r.revision::text,r.configuration->>'name',
  FROM platform_model_governance.policy a
  JOIN platform_model_governance.policy_revision r ON r.aggregate_id=a.id
  WHERE a.environment=%(environment)s
+ AND coalesce(r.configuration->>'name','') NOT LIKE 'direct-model:%%'
 UNION ALL
 SELECT 'business_policy',h.id,v.version::text,v.definition->>'name',
  CASE WHEN h.enabled THEN 'Enabled' ELSE 'Disabled' END,v.version=h.current_version,

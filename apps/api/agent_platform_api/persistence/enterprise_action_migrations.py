@@ -37,6 +37,13 @@ class EnterpriseActionMigrationRunner:
         """Disposable fixture only; retained notifications block this down."""
         self._execute("0104_node_notifications.down.sql")
 
+    def up_remove_model_limits(self) -> None:
+        self._execute("0105_remove_model_limits.up.sql")
+
+    def down_remove_model_limits(self) -> None:
+        """Disposable fixture only; retained uncapped admissions block this down."""
+        self._execute("0105_remove_model_limits.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

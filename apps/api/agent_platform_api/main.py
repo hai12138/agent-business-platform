@@ -115,6 +115,7 @@ from .model_credentials.composition import build_model_credentials
 from .model_credentials.service import ModelCredentialService
 from .model_governance.api import metadata_error
 from .model_governance.api import router as model_governance_router
+from .model_governance.direct_model import DirectModelPolicies
 from .model_governance.domain import MetadataError
 from .model_governance.modeling_catalog import ModelModelingResourceCatalog
 from .model_governance.service import ModelGovernanceService
@@ -223,9 +224,9 @@ def _initialize_builtin_admin_once(
         realm = realm[len("/realms/") :]
         if not realm or "/" in realm:
             return
-        DefaultAdminInitializer(
-            InstallationAdminRepository(dsn), admin
-        ).initialize(issuer=issuer, realm=realm, environment=access.environment)
+        DefaultAdminInitializer(InstallationAdminRepository(dsn), admin).initialize(
+            issuer=issuer, realm=realm, environment=access.environment
+        )
     except Exception:
         _log.warning("default_admin_setup_not_confirmed_inspect_before_retry")
 
@@ -620,6 +621,7 @@ def create_app(
                 PostgresAgentRepository(database_url),
                 application.state.publication_services.publications,
                 knowledge=application.state.agent_knowledge,
+                direct_models=DirectModelPolicies(PostgresModelGovernanceRepository(database_url)),
             )
             application.state.agent_runtime_administration = AgentRuntimeAdministration(
                 PostgresAgentEntryRepository(database_url),

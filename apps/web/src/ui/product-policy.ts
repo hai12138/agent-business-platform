@@ -5,7 +5,7 @@ export const productRoutePatterns = [
   '/businesses', '/businesses/new', '/businesses/:id', '/businesses/:id/designer',
   '/businesses/:id/capabilities', '/businesses/:id/knowledge', '/businesses/:id/versions',
   '/agents', '/agents/:id', '/agents/:id/builder', '/agents/:id/capabilities',
-  '/agents/:id/knowledge', '/agents/:id/model-policy', '/agents/:id/versions',
+  '/agents/:id/knowledge', '/agents/:id/versions',
   '/agents/:id/testing', '/agents/:id/releases', '/agents/:id/references', '/agents/:agentId/my-work',
   '/resources/knowledge', '/resources/knowledge/:id', '/resources/requirements', '/resources/requirements/:id',
   '/resources/retrieval', '/resources/data-sources', '/resources/data-sources/:id',
@@ -15,7 +15,7 @@ export const productRoutePatterns = [
   '/runtime', '/runtime/approvals', '/runtime/traces', '/runtime/:id',
   '/security/users', '/security/users/:id', '/security/organizations', '/security/platform-roles',
   '/security/business-roles', '/security/identity-providers', '/security/identity-bindings', '/security/audit',
-  '/settings/models', '/settings/models/:id', '/settings/model-policy', '/settings/policy',
+  '/settings/models', '/settings/models/:id', '/settings/policy',
   '/settings/integration-identities',
   '/conversation/:agentId', '/my-work/instances/:id', '/h5/instances/:id',
 ] as const;

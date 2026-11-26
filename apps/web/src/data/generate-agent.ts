@@ -1,7 +1,6 @@
 import type { AgentBusinessGroup, AgentConfiguration, AgentDraft, FrozenAgentVersion } from './agent-assembly';
 import { approvalStatusLabels, type ModelApproval } from './model-approvals';
 import type { ModelDefaultItem } from './model-defaults';
-import type { MetadataRecord, PolicyConfiguration } from './model-governance';
 
 /* ------------------------------------------------------------------ preflight helpers (pure) */
 
@@ -48,16 +47,8 @@ export function checkAgentModel(
   return { ...base, ok: true, reason: '' };
 }
 
-export interface ParentCheck { candidates: { id: string; revision: number; name: string }[]; auto: boolean; reason: string }
-export function platformParentPolicies(policies: readonly MetadataRecord<PolicyConfiguration>[]): ParentCheck {
-  const candidates = policies
-    .filter(row => row.configuration.scope === 'platform' && row.configuration.pool === 'agent_runtime' && row.configuration.environment === 'TEST' && !row.disabled)
-    .map(row => ({ id: row.id, revision: row.revision, name: row.configuration.name }));
-  return { candidates, auto: candidates.length === 1, reason: candidates.length ? '' : '需要管理员先建立平台智能体模型策略。' };
-}
-
 export interface PreflightInput {
-  name: string; model: ModelCheck; parent: ParentCheck; parentChoice: string; selection: BusinessPublicationSelection | undefined;
+  name: string; model: ModelCheck; selection: BusinessPublicationSelection | undefined;
   existing: readonly ExistingAgent[]; confirmDuplicate: boolean;
 }
 /** Every reason the generate button must stay disabled. */
@@ -66,23 +57,9 @@ export function preflightBlockers(input: PreflightInput): string[] {
   if (!input.name.trim()) blockers.push('请填写智能体名称。');
   if (!input.selection) blockers.push('这个业务还没有已启用的能力发布。');
   if (!input.model.ok) blockers.push(input.model.reason);
-  if (!input.parent.candidates.length) blockers.push(input.parent.reason);
-  else if (!input.parent.auto && !input.parentChoice) blockers.push('请选择上级平台策略。');
   if (input.existing.length && !input.confirmDuplicate) blockers.push('已有智能体包含该业务，如需另建请勾选确认。');
   return blockers;
 }
-
-export function agentPolicyConfiguration(input: {
-  agentId: string; parent: { id: string; revision: number }; model: { id: string; revision: number };
-}): PolicyConfiguration {
-  return {
-    name: '智能体模型策略', scope: 'agent', pool: 'agent_runtime', environment: 'TEST', agent_id: input.agentId,
-    parent_policy: { resource_id: input.parent.id, version: String(input.parent.revision) },
-    bindings: { fast: { resource_id: input.model.id, version: String(input.model.revision) } },
-    limits: {}, data_location: 'cloud', cloud_fallback: false,
-  };
-}
-export const policyReason = (businessName: string) => '由业务「' + businessName + '」一键生成';
 
 export function newAgentConfiguration(name: string, purpose: string): AgentConfiguration {
   return {
@@ -94,25 +71,23 @@ export function newAgentConfiguration(name: string, purpose: string): AgentConfi
 
 /* ------------------------------------------------------------------ execution */
 
-export type GenerateStep = 'create' | 'select' | 'policy' | 'bind' | 'freeze';
-export const GENERATE_STEPS: readonly GenerateStep[] = ['create', 'select', 'policy', 'bind', 'freeze'];
+export type GenerateStep = 'create' | 'select' | 'model' | 'freeze';
+export const GENERATE_STEPS: readonly GenerateStep[] = ['create', 'select', 'model', 'freeze'];
 export const GENERATE_STEP_LABELS: Record<GenerateStep, string> = {
-  create: '创建智能体', select: '加入业务能力', policy: '建立模型策略', bind: '绑定模型策略', freeze: '生成测试版本',
+  create: '创建智能体', select: '加入业务能力', model: '选用模型', freeze: '生成测试版本',
 };
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed';
 export interface StepState { status: StepStatus; reason?: string }
 
 export interface GenerateInput {
   businessName: string; name: string; purpose: string; publicationIds: string[];
-  parent: { id: string; revision: number }; model: { id: string; revision: number };
+  model: { id: string; revision: number };
 }
-export interface GenerateProgress { agentId?: string; policy?: { id: string; revision: number }; revision?: number; version?: FrozenAgentVersion }
+export interface GenerateProgress { agentId?: string; revision?: number; version?: FrozenAgentVersion }
 export interface GenerateDeps {
   createAgent(configuration: AgentConfiguration): Promise<AgentDraft>;
   getAgent(id: string): Promise<AgentDraft>;
   saveAgent(id: string, expected: number, configuration: AgentConfiguration): Promise<AgentDraft>;
-  listAgentPolicies(agentId: string): Promise<MetadataRecord<PolicyConfiguration>[]>;
-  savePolicy(configuration: PolicyConfiguration, reason: string): Promise<MetadataRecord<PolicyConfiguration>>;
   freeze(id: string, expected: number): Promise<FrozenAgentVersion>;
   format(reason: unknown): string;
   onStep(step: GenerateStep, state: StepState): void;
@@ -134,18 +109,11 @@ export async function runGenerateAgent(deps: GenerateDeps, input: GenerateInput,
       const saved = await deps.saveAgent(draft.id, draft.revision, { ...draft.configuration, publication_ids: [...input.publicationIds] });
       state.revision = saved.revision;
     },
-    async policy() {
-      const existing = (await deps.listAgentPolicies(state.agentId!))[0];
-      if (existing) { state.policy = { id: existing.id, revision: existing.revision }; return; }
-      const saved = await deps.savePolicy(agentPolicyConfiguration({ agentId: state.agentId!, parent: input.parent, model: input.model }), policyReason(input.businessName));
-      state.policy = { id: saved.id, revision: saved.revision };
-    },
-    async bind() {
+    async model() {
       const draft = await deps.getAgent(state.agentId!);
-      const policy = state.policy!;
-      const bound = draft.configuration.model_policy;
-      if (bound && bound.resource_id === policy.id && bound.version === String(policy.revision)) { state.revision = draft.revision; return; }
-      const saved = await deps.saveAgent(draft.id, draft.revision, { ...draft.configuration, model_policy: { resource_id: policy.id, version: String(policy.revision) } });
+      const chosen = draft.configuration.model;
+      if (chosen && chosen.resource_id === input.model.id && chosen.version === String(input.model.revision)) { state.revision = draft.revision; return; }
+      const saved = await deps.saveAgent(draft.id, draft.revision, { ...draft.configuration, model: { resource_id: input.model.id, version: String(input.model.revision) } });
       state.revision = saved.revision;
     },
     async freeze() {

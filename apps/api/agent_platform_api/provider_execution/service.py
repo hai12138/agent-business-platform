@@ -201,20 +201,6 @@ class ProviderExecutionService:
             selected.pool != "platform_ai"
             or selected.scope != "platform"
             or selected.bindings.get("business_modeling") != admission.configuration.evidence.model
-            or not analyst_profile
-            and any(value is not None for value in selected.limits.model_dump().values())
-        ):
-            # Legacy admissions retain their policy ceilings; Analyst has its own profile.
-            raise ExecutionError("provider_policy_unqualified")
-        if (
-            not analyst_profile
-            and config.call_settings is not None
-            and (
-                admission.configuration.timeout_seconds > config.call_settings.timeout_seconds
-                or (chat := chat_options(admission.configuration)) is not None
-                and chat.max_tokens is not None
-                and chat.max_tokens > config.call_settings.max_output_tokens
-            )
         ):
             raise ExecutionError("provider_policy_unqualified")
         snapshot = self.access.repository.policy_snapshot()
@@ -252,16 +238,12 @@ class ProviderExecutionService:
                     and limits.pool == "platform_ai"
                     and limits.environment == "TEST"
                 ):
-                    if (
-                        current.disabled
-                        or limits.data_location != config.location
-                        or any(value is not None for value in limits.limits.model_dump().values())
-                    ):
+                    if current.disabled or limits.data_location != config.location:
                         raise ExecutionError("provider_policy_unqualified")
         return snapshot
 
     def _agent_policy(self, admission: ProviderAdmission, selected: PolicyConfiguration) -> None:
-        """Exact Agent policy and platform parent; limits this path cannot enforce deny."""
+        """Exact Agent policy and platform parent identity; policy limits are not enforced."""
         if self.policy_usage is not None:
             effective = resolve_policy(
                 self.metadata, admission.configuration.evidence.policy, "fast"
@@ -273,21 +255,6 @@ class ProviderExecutionService:
                 or effective.policy.configuration.environment != "TEST"
             ):
                 raise ExecutionError("provider_policy_unqualified")
-            # Aggregate ceilings are checked once immediately before the atomic claim insert.
-            # Rechecking capacity after insertion would count this same claim twice.
-            from agent_platform_api.model_governance.domain import Limits
-
-            from .policy_limits import PolicyUsage, check_limits
-
-            check_limits(
-                Limits(
-                    timeout_seconds=effective.limits.timeout_seconds,
-                    max_output_tokens=effective.limits.max_output_tokens,
-                    context_tokens=effective.limits.context_tokens,
-                ),
-                PolicyUsage(),
-                admission,
-            )
             return
         parent_reference = selected.parent_policy
         if (
@@ -309,24 +276,6 @@ class ProviderExecutionService:
             or inherited.data_location != selected.data_location
         ):
             raise ExecutionError("provider_policy_unqualified")
-        options = chat_options(admission.configuration)
-        for limits in (selected.limits, inherited.limits):
-            # Single attempt, no retry: any retry ceiling is already satisfied.
-            unenforced = limits.model_dump(
-                exclude={"retry_limit", "timeout_seconds", "max_output_tokens"}
-            )
-            if (
-                any(value is not None for value in unenforced.values())
-                or limits.timeout_seconds is not None
-                and admission.configuration.timeout_seconds > limits.timeout_seconds
-                or limits.max_output_tokens is not None
-                and (
-                    options is None
-                    or options.max_tokens is None
-                    or options.max_tokens > limits.max_output_tokens
-                )
-            ):
-                raise ExecutionError("provider_policy_unqualified")
 
     def _business_preflight(
         self, admission: ProviderAdmission, subject: Subject, trace: UUID
@@ -489,10 +438,6 @@ class ProviderExecutionService:
                 # An existing claim is never a second request, even after a policy change.
                 if self.repository.claim(claim.id) is not None:
                     raise ExecutionError("provider_already_claimed")
-                effective = resolve_policy(
-                    self.metadata, admission.configuration.evidence.policy, "fast"
-                )
-                self.policy_usage.check(effective, admission)
             if not self.repository.reserve(claim):
                 raise ExecutionError("provider_already_claimed")
 

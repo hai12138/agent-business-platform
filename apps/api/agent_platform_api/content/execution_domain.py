@@ -192,16 +192,8 @@ class BudgetUsage(Value):
     cost_minor: int = Field(strict=True, ge=0)
 
     def permits(self, plan: DispatchPlan, budget: ExecutionBudget) -> bool:
-        limit = budget.limit
-        return (
-            plan.kind == "embedding"
-            and plan.max_tokens <= limit.request_max_tokens
-            and plan.max_cost_minor == budget.model.cost(plan.max_tokens)
-            and self.requests + 1 <= limit.max_requests
-            and self.input_bytes + plan.input_bytes <= limit.max_input_bytes
-            and self.tokens + plan.max_tokens <= limit.max_tokens
-            and self.cost_minor + plan.max_cost_minor <= limit.max_cost_minor
-        )
+        """Spend is recorded, never limited; only the workload kind is checked."""
+        return plan.kind == "embedding"
 
 
 def allows_transition(before: Status, after: Status) -> bool:

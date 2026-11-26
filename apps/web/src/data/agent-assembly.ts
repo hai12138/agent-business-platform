@@ -13,6 +13,8 @@ export interface AgentConfiguration {
   router: { mode: 'authorized_intent'; ambiguous: 'clarify'; no_match: 'clarify' };
   /** Absent = legacy behaviour; a list = exactly these base tools (subject to their preconditions). */
   base_capabilities?: BaseCapabilityId[];
+  /** A registered Chat model chosen directly; legacy drafts keep only `model_policy`. */
+  model?: AgentResourceReference;
 }
 export interface AgentDraft {
   id: string; revision: number; configuration: AgentConfiguration;
@@ -92,7 +94,7 @@ export function decodeAgentConfiguration(value: unknown): AgentConfiguration {
   return { name: text(row.name, 160, true), description: text(row.description, 4000),
     instruction: text(row.instruction, 16000), model_policy: row.model_policy === null ? null : reference(row.model_policy),
     publication_ids: publications, extra_knowledge: knowledge, channel_intent: channels,
-    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, ...(base ? { base_capabilities: base } : {}) };
+    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, ...(base ? { base_capabilities: base } : {}), ...(row.model === undefined || row.model === null ? {} : { model: reference(row.model) }) };
 }
 function decodeDraft(value: unknown): AgentDraft {
   const row = object(value);
@@ -112,6 +114,12 @@ export function decodeVersion(value: unknown): FrozenAgentVersion {
 
 /** Exact S5 assembly contracts. Freezing a version never deploys an entry or invents a TEST pass. */
 export interface KnowledgeOption { assetId: string; name: string; description: string; publishedVersion: string }
+
+/** A directly chosen model is recorded server-side through its hidden policy, so only that field may differ. */
+function sameSaved(saved: AgentConfiguration, sent: AgentConfiguration): boolean {
+  const view = (value: AgentConfiguration) => JSON.stringify(sent.model ? { ...value, model_policy: null } : value);
+  return view(saved) === view(sent);
+}
 
 export class AgentAssemblyClient {
   constructor(private readonly transport: Transport) {}
@@ -147,10 +155,10 @@ export class AgentAssemblyClient {
       // Never blindly repeat a write. Only the exact next revision and exact content prove it.
       const current = await this.get(id);
       if (current.revision === expected) throw reason;
-      if (current.revision !== expected + 1 || JSON.stringify(current.configuration) !== JSON.stringify(input.configuration)) throw new DataError('conflict', '保存结果无法确定，当前草稿已变化；请重新读取，输入不会自动覆盖');
+      if (current.revision !== expected + 1 || !sameSaved(current.configuration, input.configuration)) throw new DataError('conflict', '保存结果无法确定，当前草稿已变化；请重新读取，输入不会自动覆盖');
       return current;
     }
-    if (result.id !== id || result.revision !== expected + 1 || JSON.stringify(result.configuration) !== JSON.stringify(input.configuration)) throw invalid();
+    if (result.id !== id || result.revision !== expected + 1 || !sameSaved(result.configuration, input.configuration)) throw invalid();
     return result;
   }
   async freeze(id: string, expected: number): Promise<FrozenAgentVersion> {

@@ -121,7 +121,12 @@ def step_validator(
             or wire.get("thinking") != {"type": "disabled"}
         ):
             raise ProviderBoundaryError("provider_step_stream_invalid")
-        if type(wire.get("max_tokens")) is not int or not 1 <= wire["max_tokens"] <= (
+        if options.max_tokens is None:
+            # The locked gateway artifact applies its own default when no cap is sent.
+            sent = wire.get("max_tokens")
+            if sent is not None and (type(sent) is not int or not 1 <= sent <= 393216):
+                raise ProviderBoundaryError("provider_step_max_tokens_invalid")
+        elif type(wire.get("max_tokens")) is not int or not 1 <= wire["max_tokens"] <= (
             options.max_tokens
         ):
             raise ProviderBoundaryError("provider_step_max_tokens_invalid")
@@ -214,7 +219,7 @@ class DshSessionStepTransport:
             raise ProviderBoundaryError("provider_rejected")
         raw = base64.b64decode(str(exchange["body_base64"]))
         input_tokens, output_tokens, _text, _calls = parse_sse(raw)
-        if output_tokens > options.max_tokens or input_tokens > 1048576:
+        if output_tokens < 0 or input_tokens < 0:
             raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
         cost = (
             input_tokens * options.input_minor_units_per_million

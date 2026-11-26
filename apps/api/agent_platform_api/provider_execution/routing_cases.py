@@ -19,7 +19,6 @@ from agent_platform_api.agent.routing_case_domain import (
 )
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.deepseek_protocol import CONTEXT_TOKEN_CEILING
 from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_governance.domain import ModelConfiguration
 from agent_platform_api.persistence.connection import require_standalone_dispatch
@@ -27,7 +26,6 @@ from agent_platform_api.provider_boundary import (
     ROUTING_CASE_EXECUTION_PROFILE,
     ROUTING_CASE_MAX_INPUT_BYTES,
     ROUTING_CASE_MAX_OUTPUT_BYTES,
-    ROUTING_CASE_MAX_TOKENS,
     ROUTING_CASE_TIMEOUT_SECONDS,
     chat_options,
 )
@@ -201,24 +199,15 @@ class RealRoutingCaseProvider:
             policy, offer, command, identity=uuid4(), owner=credential.owner_id, trace=trace
         )
         options = chat_options(value.configuration)
-        assert (
-            options is not None
-            and options.max_tokens is not None
-            and options.output_minor_units_per_million is not None
-        )
+        assert options is not None and options.output_minor_units_per_million is not None
         settings = config.call_settings
-        max_tokens = min(ROUTING_CASE_MAX_TOKENS, options.max_tokens)
+        # No platform output cap: only an explicit registry maximum is passed on, unchanged.
+        max_tokens = None
         timeout = ROUTING_CASE_TIMEOUT_SECONDS
         if settings is not None:
-            max_tokens = min(max_tokens, settings.max_output_tokens)
+            max_tokens = settings.max_output_tokens
             timeout = min(timeout, settings.timeout_seconds)
-        estimate = (
-            CONTEXT_TOKEN_CEILING * options.input_minor_units_per_million
-            + max_tokens * options.output_minor_units_per_million
-            + 999999
-        ) // 1000000
-        if not 1 <= estimate <= 1000000:
-            raise ExecutionError("provider_accounting_range_exceeded")
+        estimate = 1  # nominal marker only; nothing is reserved or enforced
         options_key = (
             "deepseek" if value.configuration.deepseek is not None else "openai_compatible"
         )

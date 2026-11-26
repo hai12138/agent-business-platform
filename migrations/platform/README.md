@@ -270,3 +270,6 @@ Adds `deleted` to the `platform_identity.platform_users.status` CHECK (logical p
 ## 0104 node completion notifications
 Adds `platform_runtime.node_notifications` (one inbox row per recipient, unique per task/terminal revision/recipient, per-recipient `read_at`) and `node_notification_runs` (processed marker per task revision). Down refuses while notifications exist.
 
+## 0105 remove model limits
+Surgically upgrades `platform_provider_execution.source_guard()` so a chat price record may omit `max_tokens`, a completion is no longer rejected for exceeding a token cap or the reserved cost (actual tokens and cost stay recorded and must be non-negative), and the per-admission money budget no longer blocks a claim (the single-attempt limit stays). Replaces `platform_knowledge_execution.dispatch_guard()` so embedding dispatch is no longer limited by budget exhaustion or expiry. Down restores both functions and refuses while uncapped model admissions exist.
+

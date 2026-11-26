@@ -12,6 +12,7 @@ from .capability_queries import BusinessCapabilityQueries
 from .errors import AgentError
 from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
+from .model_selection import agent_policy_reference
 from .router import AgentRouter
 from .routing import ConversationRouting
 from .routing_domain import AssistantResponse, RoutingRepository
@@ -39,7 +40,7 @@ def _runtime_routing(
         conversation.agent_id, turn.agent_version_id
     )
     model = policies.resolve(
-        version.configuration.model_policy,
+        agent_policy_reference(version.configuration),
         pool="agent_runtime",
         task="intent_classification",
         environment="TEST",

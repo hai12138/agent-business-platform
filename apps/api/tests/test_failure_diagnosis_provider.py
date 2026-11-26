@@ -206,7 +206,7 @@ def test_one_admission_claim_and_completion_and_validated_output(case) -> None:
     assert admission.probe_policy_hash is None
     options = configuration.deepseek
     assert (
-        options is not None and options.max_tokens <= 8192 and configuration.timeout_seconds <= 300
+        options is not None and options.max_tokens is None and configuration.timeout_seconds <= 300
     )
     claim = runtime.case.ledger.claim(generation.id)
     assert claim is not None and claim.source == "routing_failure_diagnosis"

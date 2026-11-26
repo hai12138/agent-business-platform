@@ -250,8 +250,11 @@ def relationships(
             config = refs["configuration"]
             for ref in config.get("extra_knowledge", []):
                 add(row, "knowledge", ref["resource_id"], ref["version"], "extra_knowledge")
+            chosen = config.get("model")
             ref = config.get("model_policy")
-            if ref:
+            if chosen:
+                add(row, "model", chosen["resource_id"], chosen["version"], "model")
+            elif ref:
                 add(row, "model_policy", ref["resource_id"], ref["version"], "model_policy")
         if row["kind"] == "model_policy":
             ref = refs.get("parent_policy")

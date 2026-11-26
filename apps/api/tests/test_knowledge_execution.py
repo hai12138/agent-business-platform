@@ -143,19 +143,14 @@ def test_operation_cannot_conflate_process_and_retrieval(change: dict[str, objec
         ExecutionCommand.model_validate({**command(budget()).model_dump(), **change})
 
 
-def test_reservation_checks_each_parent_limit_and_does_not_round_down() -> None:
+def test_usage_is_recorded_and_never_limits_a_dispatch() -> None:
     value = budget()
     dispatch = plan(command(value))
-    assert BudgetUsage(requests=0, input_bytes=0, tokens=0, cost_minor=0).permits(dispatch, value)
-    for changes in ({"requests": 3}, {"input_bytes": 1000}, {"tokens": 30}, {"cost_minor": 3}):
+    for changes in ({}, {"requests": 3}, {"input_bytes": 1000}, {"tokens": 30}, {"cost_minor": 3}):
         used = BudgetUsage.model_validate(
             {"requests": 0, "input_bytes": 0, "tokens": 0, "cost_minor": 0, **changes}
         )
-        assert not used.permits(dispatch, value)
-    wrong_cost = dispatch.model_copy(update={"max_cost_minor": 2})
-    assert not BudgetUsage(requests=0, input_bytes=0, tokens=0, cost_minor=0).permits(
-        wrong_cost, value
-    )
+        assert used.permits(dispatch, value)
 
 
 def test_unknown_never_claims_usage_or_response() -> None:

@@ -203,7 +203,6 @@ class NormalExecutionAuthority:
                 command.kind,
             )
             or not self._may_use_budget(budget, command)
-            or not budget.limit.within(self.installed.ceiling)
         ):
             raise ExecutionError("knowledge_budget_context")
         self.generation(command)

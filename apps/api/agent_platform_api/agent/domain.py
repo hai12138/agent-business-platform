@@ -24,6 +24,7 @@ class AgentConfiguration(Definition):
     description: str = Field(default="", max_length=4000)
     instruction: str = Field(default="", max_length=16000)
     model_policy: ResourceReference | None = None
+    model: ResourceReference | None = Field(default=None, exclude_if=lambda value: value is None)
     publication_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
     extra_knowledge: tuple[ResourceReference, ...] = Field(default=(), max_length=100)
     channel_intent: tuple[Literal["web", "h5"], ...] = ("web", "h5")
@@ -34,7 +35,11 @@ class AgentConfiguration(Definition):
 
     @model_validator(mode="after")
     def unique_references(self) -> Self:
-        references = (*self.extra_knowledge, *((self.model_policy,) if self.model_policy else ()))
+        references = (
+            *self.extra_knowledge,
+            *((self.model_policy,) if self.model_policy else ()),
+            *((self.model,) if self.model else ()),
+        )
         if any(reference.version.lower() in ("latest", "current", "*") for reference in references):
             raise ValueError("exact_agent_reference_required")
         if (

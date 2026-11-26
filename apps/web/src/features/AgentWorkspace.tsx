@@ -1,6 +1,5 @@
 import { displayBusinessState } from './business-display';
 import { useState } from 'react';
-import { RealModelPolicy } from './RealModelPolicy';
 import { useRecords } from '../data/hooks';
 import type { RecordModel } from '../data/contracts';
 import { DataError } from '../data/contracts';
@@ -9,7 +8,6 @@ import { agentWorkspace, stringList } from '../data/agent-workspace';
 import { Alert, Button, Card, Checkbox, Empty, ErrorState, Field, Input, Modal, PageHeader, Select, Skeleton, Status, Table, Tabs, Textarea } from '../ui/components';
 import { Link, navigate } from '../ui/router';
 import { AgentTabs, useWorkspaceCommand } from './BusinessAgentShared';
-import { AgentModelWorkspace } from './AgentModelWorkspace';
 import { RealAgentBuilder } from './RealAgentBuilder';
 import { RealAgents } from './RealAgents';
 import { RealAgentDetail } from './RealAgentDetail';
@@ -30,7 +28,6 @@ function PreviewAgents() {
   </div>;
 }
 export function AgentDetail({id,builder=false,view=builder?'builder':'overview'}:{id:string;builder?:boolean;view?:string}) {
-  if(view==='model-policy'&&platform.modeFor('agents')==='api')return <RealModelPolicy agentId={id}/>;
   if(view==='builder'&&platform.modeFor('agents')==='api')return <RealAgentBuilder id={id}/>;
   if(platform.modeFor('agents')==='api')return <RealAgentDetail id={id} view={view}/>;
   return <PreviewAgentDetail id={id} view={view}/>;
@@ -42,7 +39,6 @@ function PreviewAgentDetail({id,view}:{id:string;view:string}) {
   if(agents.loading)return <Skeleton/>;
   if(agents.error)return <ErrorState message={agents.error} onRetry={agents.reload}/>;
   if(!row)return <Empty title="智能体不存在"/>;
-  if(view==='model-policy')return <AgentModelWorkspace key={row.id+':'+row.revision} record={row} onSaved={agents.reload}/>;
   const readonly=row.status==='Published',ownedCaps=caps.rows.filter(cap=>row.links.includes(cap.id)&&cap.fields.scope==='business'),businessIds=stringList(row.fields.business_ids),selectedBusiness=businesses.rows.filter(item=>businessIds.includes(item.id)),required=stringList(row.fields.required_knowledge),requiredKnowledge=knowledge.rows.filter(item=>required.includes(item.id)),extraKnowledge=knowledge.rows.filter(item=>row.links.includes(item.id)&&!required.includes(item.id));
   const production=readonly?row:agents.rows.find(item=>item.id===row.fields.derived_from&&item.status==='Published'),candidate=readonly?agents.rows.find(item=>item.fields.derived_from===row.id&&item.status==='Draft'):row;
   const openBusiness=()=>{setSelection([...businessIds]);setQuery('');setDialog('business');},openKnowledge=()=>{setExtra(extraKnowledge.map(item=>item.id));setDialog('knowledge');},openConflict=()=>{setStrategy(String(row.fields.strategy??'优先实例上下文与有效候选过滤；仍有歧义时进行最小必要澄清'));setDialog('conflict');};

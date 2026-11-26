@@ -1,8 +1,9 @@
 """Authenticated normal knowledge commands; reads never dispatch engine or provider work."""
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import AwareDatetime, Field
 
@@ -76,7 +77,7 @@ class KnowledgeBudgetView(Value):
 
 class StartKnowledgeCommand(Value):
     generation_id: UUID
-    budget_id: UUID
+    budget_id: UUID | None = None
     kind: Kind
     publication_id: UUID | None = None
     query: str | None = Field(default=None, min_length=1, max_length=500, repr=False)
@@ -352,6 +353,12 @@ class NormalKnowledgeService:
             self.repository.transaction(),
         ):
             generation = self._generation(asset, body.generation_id, actor, trace, body.kind)
+            if body.budget_id is None:
+                body = body.model_copy(
+                    update={"budget_id": self._implicit_budget(asset, generation, body, trace).id}
+                )
+            assert body.budget_id is not None
+            budget_id = body.budget_id
             command = self._draft_command(generation, body, actor, trace)
             old = self.repository.receipt(actor.id, asset, body.idempotency_key)
             if old:
@@ -359,14 +366,14 @@ class NormalKnowledgeService:
                 if old.model_dump(exclude=excluded) != command.model_dump(exclude=excluded):
                     raise ExecutionError("knowledge_idempotency_conflict")
                 return self._read(asset, old, actor, trace)
-            revisions = self.authority.require(command, self.repository.budget(body.budget_id))
+            revisions = self.authority.require(command, self.repository.budget(budget_id))
             if (
                 body.kind == "process"
                 and self.content.repository.published_coverage(asset, generation.source_revision)
                 is not None
             ):
                 raise ExecutionError("knowledge_version_already_published")
-            budget = self.repository.budget(body.budget_id)
+            budget = self.repository.budget(budget_id)
             command = (
                 self.repository.enqueue(command, delegated=True)
                 if budget.owner_id != actor.id and budget.audience == "owner"
@@ -378,6 +385,40 @@ class NormalKnowledgeService:
             receipt = self._read(asset, command, actor, trace)
         self.launch(command.id)
         return receipt
+
+    def _implicit_budget(
+        self,
+        asset: UUID,
+        generation: ConfiguredGeneration,
+        body: StartKnowledgeCommand,
+        trace: UUID,
+    ) -> ExecutionBudget:
+        """A usage record under the model owner's credential; it limits nothing."""
+        owner = self.authority.installed.model.owner_id
+        key = uuid5(NAMESPACE_URL, "knowledge-implicit-budget:" + str(body.idempotency_key))
+        now = self.repository.now()
+        budget = ExecutionBudget(
+            id=uuid4(),
+            owner_id=owner,
+            generation_id=generation.id,
+            configuration_digest=generation.configuration_digest,
+            kind=body.kind,
+            audience="authorized_knowledge_readers" if body.kind == "retrieve" else "owner",
+            model=self.authority.installed.model,
+            limit=SpendLimit(
+                max_requests=1000,
+                max_input_bytes=20 * 1024 * 1024,
+                max_tokens=10**12,
+                max_cost_minor=10**12,
+                request_max_tokens=10**6,
+            ),
+            classification=self.authority.installed.classification,
+            created_at=now,
+            expires_at=now + timedelta(days=90),
+            trace_id=trace,
+            idempotency_key=key,
+        )
+        return self.repository.save_budget(budget, asset)
 
     def resume(
         self, asset: UUID, identity: UUID, actor: Subject, trace: UUID
