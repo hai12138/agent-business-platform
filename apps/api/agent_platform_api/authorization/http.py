@@ -1116,6 +1116,11 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[2])
         return _Route(None)
+    if method in ("GET", "PUT") and (
+        match := re.fullmatch(r"/v1/access/subject-policies/([^/]+)", path)
+    ):
+        _uuid(match[1])
+        return _Route(None)
     # These six exact routes enforce current authority and child ownership in
     # MachineAdministration. Unknown methods/paths remain denied below.
     if method in ("GET", "POST") and (

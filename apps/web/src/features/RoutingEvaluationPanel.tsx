@@ -23,14 +23,13 @@ import { PreparationLeftovers } from './PreparationLeftovers';
 import { dataRecord, generateTestData, type TestDatum } from '../data/publish-all';
 import type { RuntimeValue } from '../data/workflow-runtime-contract';
 import type { BusinessVersion } from '../data/business-modeling-contract';
-import { requiredNodeRoles } from '../data/publish-all';
 import { planPreparation, planSummaryText, planTaskContexts, runPreparation, type ExistingTask, type PreparationResult } from '../data/routing-preparation';
 import { terminateAll, type BatchResult } from '../data/runtime-terminate';
 import { runtimeClient } from '../data/runtime-client';
 import { compareRuns } from '../data/instruction-repair';
 import { CLASS_ORDER, CLASS_TEXT, DISCLOSURE, FailureDiagnosisClient, REPAIR_STEPS, StopError, applyFailureRepair, diagnosisErrorText, diagnosisRequestError, environmentOnly, groupFailures, hasFailure, loadEntries, preparationEntries, saveEntries, type DiagnosisReadback, type PreparationEntry, type RepairProgress, type RepairReport } from '../data/failure-repair';
 import { buildRepairDeps } from '../data/failure-repair-deps';
-import { assignMissingRoles, buildTestRuntimeDriver, listExistingTasks, readRoleStates, type RoleState } from '../data/test-runtime-driver';
+import { buildTestRuntimeDriver, listExistingTasks } from '../data/test-runtime-driver';
 import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
 
 const POLL_MS = 2000;
@@ -66,7 +65,6 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [previous, setPrevious] = useState<EvaluationListItem[]>([]);
   const [ownerId, setOwnerId] = useState('');
   const [existing, setExisting] = useState<ExistingTask[]>();
-  const [roles, setRoles] = useState<RoleState[]>([]);
   const [preparation, setPreparation] = useState<PreparationResult>();
   const [phase, setPhase] = useState('');
   const [progress, setProgress] = useState<ProgressInfo>();
@@ -117,16 +115,12 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       const owner = session.subject_id;
       const nodes = needsPlan.needs.map(need => need.nodeId);
       const probe = buildTestRuntimeDriver({ version: businessVersion, ownerId: owner, comment: '自动测试待办准备', keyPrefix: 'routing-prep' });
-      const [tasks, held] = await Promise.all([
-        listExistingTasks(probe, businessVersion, owner, nodes).catch(() => []),
-        readRoleStates(businessVersion.business_id, owner, [...new Set((businessVersion.blueprint.runtime_definition?.human_tasks ?? []).flatMap(task => requiredNodeRoles(businessVersion.blueprint, task)))]),
-      ]);
-      if (live && mounted.current) { setOwnerId(owner); setExisting(tasks); setRoles(held); }
+      const tasks = await listExistingTasks(probe, businessVersion, owner, nodes).catch(() => []);
+      if (live && mounted.current) { setOwnerId(owner); setExisting(tasks); }
     })().catch(reason => { if (live && mounted.current) setError(reason instanceof Error ? reason.message : '待办准备信息读取失败'); });
     return () => { live = false; };
   }, [businessVersion, needKey]);
   const preparationPlan = useMemo(() => existing ? planPreparation(needsPlan.needs, existing) : undefined, [existing, needsPlan]);
-  const missingRoles = roles.filter(role => !role.held);
 
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
     const items = await client.list(value, 10, BACKGROUND).catch(() => undefined);
@@ -379,8 +373,6 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     {needsPlan.needs.length > 0 && <div className="stack">
       <h4>办理类用例的待办准备</h4>
       {!preparationPlan ? <p className="muted">正在读取现有待办…</p> : <p>{planSummaryText(preparationPlan)}</p>}
-      {roles.length > 0 && <ul>{roles.map(role => <li key={role.id}>{role.name}：{role.held ? '你已持有' : '你尚未持有'}{role.result ? ' · ' + role.result : ''}</li>)}</ul>}
-      {missingRoles.length > 0 && <Button variant="secondary" onClick={() => void assignMissingRoles(roles, ownerId, reason => reason instanceof Error ? reason.message : '分配失败').then(next => { if (mounted.current) setRoles(next); })}>为我分配所需业务角色</Button>}
       {data.length > 0 && <><p className="muted">以下均为测试数据，将写入测试环境；可修改。</p>
         <Table caption="准备待办的测试数据" rows={data} rowKey={item => item.fieldId} columns={[
           { key: 'label', title: '字段', render: item => item.label },

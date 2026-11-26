@@ -2,7 +2,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from agent_platform_api.identity.domain import PlatformUser
@@ -53,6 +53,15 @@ class AccessRepository(Protocol):
     def policy_snapshot(self) -> PolicySnapshot: ...
     def append_audit(self, decision: AuthorizationDecision) -> None: ...
     def append_audits(self, decisions: Sequence[AuthorizationDecision]) -> None: ...
+    def replace_subject_policies(
+        self,
+        business_id: UUID,
+        rows: tuple[dict[str, Any], ...],
+        *,
+        expected_version: int,
+        actor_id: UUID,
+    ) -> int: ...
+    def subject_policies(self, business_id: UUID) -> tuple[dict[str, Any], ...]: ...
     def replace_role_policies(
         self,
         domain: PermissionDomain,

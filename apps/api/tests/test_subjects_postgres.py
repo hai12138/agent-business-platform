@@ -133,3 +133,57 @@ def test_candidate_sql_leader_chain_and_test_operator() -> None:
         runner.down_unit_leader()
         organization.down()
         identity.down()
+
+
+def test_subject_policy_write_path_versions_history_and_reads() -> None:
+    from agent_platform_api.authorization.errors import AccessConflictError
+    from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+
+    assert TEST_DATABASE_URL is not None
+    runner = EnterpriseActionMigrationRunner(TEST_DATABASE_URL)
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
+        for schema in ("platform_access", "platform_business_policy"):
+            connection.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+        connection.execute(
+            "CREATE SCHEMA platform_access; CREATE SCHEMA platform_business_policy;"
+            "CREATE FUNCTION platform_access.protect_evidence() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'append-only'; END $$;"
+            "CREATE TABLE platform_access.state (singleton boolean PRIMARY KEY DEFAULT true, policy_version bigint NOT NULL);"
+            "INSERT INTO platform_access.state VALUES (true, 5);"
+            "CREATE TABLE platform_access.outbox (id uuid PRIMARY KEY, event_type text, policy_version bigint, actor_id uuid, aggregate_id uuid);"
+        )
+    try:
+        runner.up_subject_policies()
+        repository = PostgresAccessRepository(TEST_DATABASE_URL)
+        business, actor = uuid4(), uuid4()
+        person = {"kind": "person", "user_ids": [str(uuid4())]}
+        unit = {"kind": "org_unit", "unit_ids": [str(uuid4())], "include_descendants": True}
+        row = {
+            "subject": person,
+            "action": "read",
+            "resource_type": "business_instance",
+            "effect": "allow",
+            "data_scope": "instance_participant",
+            "field_scope": "own_nodes",
+            "environment": "TEST",
+        }
+        assert repository.replace_subject_policies(business, (row,), expected_version=5, actor_id=actor) == 6
+        stored = repository.subject_policies(business)
+        assert len(stored) == 1 and stored[0]["field_scope"] == "own_nodes" and stored[0]["valid_from_version"] == 6
+        with pytest.raises(AccessConflictError):
+            repository.replace_subject_policies(business, (row,), expected_version=5, actor_id=actor)
+        second = {**row, "subject": unit, "effect": "deny", "data_scope": "all", "field_scope": None}
+        assert repository.replace_subject_policies(business, (second,), expected_version=6, actor_id=actor) == 7
+        current = repository.subject_policies(business)
+        assert [r["effect"] for r in current] == ["deny"]
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            history = connection.execute(
+                "SELECT valid_from_version, valid_until_version FROM platform_access.business_subject_policies WHERE business_id = %s ORDER BY valid_from_version",
+                (business,),
+            ).fetchall()
+            events = connection.execute("SELECT count(*) FROM platform_access.outbox").fetchone()
+        assert history == [(6, 7), (7, None)] and events == (2,)
+        assert repository.subject_policies(uuid4()) == ()
+    finally:
+        with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
+            for schema in ("platform_access", "platform_business_policy"):
+                connection.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")

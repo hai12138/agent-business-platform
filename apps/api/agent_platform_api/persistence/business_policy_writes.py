@@ -70,6 +70,23 @@ class PostgresBusinessPolicyWrites:
                     (identity, command.business_id, head.current_version,
                      Jsonb(command.definition.model_dump(mode="json", exclude_none=True)),
                      command.actor_id))
+                if command.definition.any_of_subjects:
+                    present = c.execute(
+                        "SELECT to_regclass('platform_business_policy.subject_dependencies') "
+                        "IS NOT NULL AS ok"
+                    ).fetchone()
+                    if present and present["ok"]:
+                        for subject in command.definition.any_of_subjects:
+                            c.execute(
+                                "INSERT INTO platform_business_policy.subject_dependencies "
+                                "(policy_id, version, subject) VALUES (%s,%s,%s) "
+                                "ON CONFLICT DO NOTHING",
+                                (
+                                    identity,
+                                    head.current_version,
+                                    Jsonb(subject.model_dump(mode="json")),
+                                ),
+                            )
                 if policy_id is not None:
                     c.execute("UPDATE platform_business_policy.heads "
                         "SET current_version=%s,etag=%s "

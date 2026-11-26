@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -8,6 +9,7 @@ from uuid import UUID, uuid4
 
 from psycopg import errors
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from agent_platform_api.authorization.catalog import ADMIN_ACTIONS
 from agent_platform_api.authorization.domain import (
@@ -333,6 +335,74 @@ class PostgresAccessRepository:
         except (errors.UniqueViolation, errors.CheckViolation, errors.ForeignKeyViolation) as error:
             raise AccessConflictError("policy conflicts with current state") from error
 
+    def replace_subject_policies(
+        self,
+        business_id: UUID,
+        rows: tuple[dict[str, Any], ...],
+        *,
+        expected_version: int,
+        actor_id: UUID,
+    ) -> int:
+        """Close the business's open subject rules and insert the new set at one new version."""
+        try:
+            with platform_connection(self._dsn, exclusive=True, row_factory=dict_row) as connection:
+                state = connection.execute(
+                    "SELECT * FROM platform_access.state FOR UPDATE"
+                ).fetchone()
+                if state is None or state["policy_version"] != expected_version:
+                    raise AccessConflictError("policy version changed")
+                version = expected_version + 1
+                connection.execute(
+                    "UPDATE platform_access.business_subject_policies SET valid_until_version = %s "
+                    "WHERE business_id = %s AND valid_until_version IS NULL",
+                    (version, business_id),
+                )
+                for row in rows:
+                    connection.execute(
+                        "INSERT INTO platform_access.business_subject_policies "
+                        "(id, business_id, business_version_id, subject, action, resource_type, "
+                        "effect, data_scope, field_scope, resource_ids, environment, "
+                        "valid_from_version) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        (
+                            uuid4(),
+                            business_id,
+                            row.get("business_version_id"),
+                            Jsonb(row["subject"]),
+                            row["action"],
+                            row["resource_type"],
+                            row["effect"],
+                            row["data_scope"],
+                            row.get("field_scope"),
+                            Jsonb([str(v) for v in row.get("resource_ids", ())]),
+                            row["environment"],
+                            version,
+                        ),
+                    )
+                connection.execute(
+                    "UPDATE platform_access.state SET policy_version = %s WHERE singleton",
+                    (version,),
+                )
+                connection.execute(
+                    """INSERT INTO platform_access.outbox
+                       (id, event_type, policy_version, actor_id, aggregate_id)
+                       VALUES (%s, 'subject_policy_replaced', %s, %s, %s)""",
+                    (uuid4(), version, actor_id, business_id),
+                )
+                return version
+        except (errors.UniqueViolation, errors.CheckViolation) as error:
+            raise AccessConflictError("policy conflicts with current state") from error
+
+    def subject_policies(self, business_id: UUID) -> tuple[dict[str, Any], ...]:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                "SELECT id, business_version_id, subject, action, resource_type, effect, "
+                "data_scope, field_scope, resource_ids, environment, valid_from_version "
+                "FROM platform_access.business_subject_policies "
+                "WHERE business_id = %s AND valid_until_version IS NULL ORDER BY id",
+                (business_id,),
+            ).fetchall()
+        return tuple(rows)
+
     def policy_history(
         self, domain: PermissionDomain, role_id: UUID
     ) -> tuple[PermissionPolicy, ...]:
@@ -383,7 +453,7 @@ def _subject_policy(row: dict[str, Any]) -> PermissionPolicy:
         environment=row["environment"],
         business_id=row["business_id"],
         business_version_id=row["business_version_id"],
-        subject=row["subject"],
+        subject=json.dumps(row["subject"], sort_keys=True),
         field_scope=row["field_scope"],
     )
 

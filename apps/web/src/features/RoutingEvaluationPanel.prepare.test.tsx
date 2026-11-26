@@ -86,11 +86,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it('shows the preparation plan and the role preflight for task-action cases', async () => {
+it('shows the preparation plan without any role preflight for task-action cases', async () => {
   const page = html(await mount());
   expect(page).toContain('将复用 0 个现有待办，新建 1 个测试流程并推进到对应步骤；评估结束后自动终止新建的流程。');
-  expect(page).toContain('初试面试官：你尚未持有');
-  expect(page).toContain('为我分配所需业务角色');
+  expect(page).not.toContain('你尚未持有');
+  expect(page).not.toContain('为我分配所需业务角色');
   expect(page).toContain('初试通过');
 });
 

@@ -1,10 +1,11 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform_api.business.domain import SubjectOrgUnit, SubjectPerson, SubjectUnitLeader
 from agent_platform_api.identity.api import PlatformUserResponse
 
 from .application import AccessApplication
@@ -157,6 +158,76 @@ def replace_role_policies(
         policy_version=snapshot.version,
         policies=[PolicyResponse.model_validate(policy) for policy in snapshot.policies],
     )
+
+
+class SubjectPolicyWrite(StrictModel):
+    subject: Annotated[
+        SubjectPerson | SubjectOrgUnit | SubjectUnitLeader, Field(discriminator="kind")
+    ]
+    action: str = Field(min_length=1, max_length=128)
+    resource_type: str = Field(min_length=1, max_length=128)
+    effect: DecisionEffect
+    data_scope: Literal[
+        "all",
+        "organization",
+        "organization_unit",
+        "organization_subtree",
+        "self_owned",
+        "explicit_resources",
+        "instance_participant",
+    ] = "all"
+    field_scope: Literal["all_nodes", "own_nodes"] | None = None
+    resource_ids: tuple[UUID, ...] = ()
+    environment: str = Field(default="TEST", min_length=1, max_length=64)
+    business_version_id: UUID | None = None
+
+
+class SubjectPolicyReplacement(StrictModel):
+    expected_version: int = Field(ge=0, strict=True)
+    policies: tuple[SubjectPolicyWrite, ...] = Field(max_length=200)
+
+
+class SubjectPolicyResponse(SubjectPolicyWrite):
+    id: UUID
+    valid_from_version: int
+
+
+class SubjectPolicySnapshot(StrictModel):
+    policy_version: int
+    policies: list[SubjectPolicyResponse]
+
+
+def _subject_snapshot(version: int, rows: Any) -> SubjectPolicySnapshot:
+    return SubjectPolicySnapshot(
+        policy_version=version,
+        policies=[
+            SubjectPolicyResponse.model_validate(
+                {**row, "resource_ids": tuple(UUID(str(v)) for v in row["resource_ids"])}
+            )
+            for row in rows
+        ],
+    )
+
+
+@router.get("/access/subject-policies/{business_id}", response_model=SubjectPolicySnapshot)
+def get_subject_policies(business_id: UUID, access: AccessDependency) -> SubjectPolicySnapshot:
+    rows = access.subject_policies(business_id)
+    return _subject_snapshot(access.policy_snapshot_version(), rows)
+
+
+@router.put("/access/subject-policies/{business_id}", response_model=SubjectPolicySnapshot)
+def replace_subject_policies(
+    business_id: UUID, request: SubjectPolicyReplacement, access: AccessDependency
+) -> SubjectPolicySnapshot:
+    version, rows = access.replace_subject_policies(
+        business_id,
+        tuple(
+            {**policy.model_dump(mode="json"), "effect": policy.effect.value}
+            for policy in request.policies
+        ),
+        request.expected_version,
+    )
+    return _subject_snapshot(version, rows)
 
 
 @router.get("/platform-users", response_model=list[PlatformUserResponse])

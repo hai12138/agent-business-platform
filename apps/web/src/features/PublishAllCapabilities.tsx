@@ -78,14 +78,11 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
   };
 }
 
-interface RoleState { id: string; name: string; held: boolean; result?: string }
-
 export function PublishAllCapabilities({ businessId, versionId }: { businessId: string; versionId: string }) {
   const [version, setVersion] = useState<BusinessVersion>();
   const [ownerId, setOwnerId] = useState('');
   const [rows, setRows] = useState<CapabilityPlanRow[]>([]);
   const [deployed, setDeployed] = useState<boolean>();
-  const [roles, setRoles] = useState<RoleState[]>([]);
   const [data, setData] = useState<TestDatum[]>([]);
   const [states, setStates] = useState<Record<string, RowState>>({});
   const [confirmed, setConfirmed] = useState(false);
@@ -104,18 +101,11 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
         const found = versions.find(item => item.id === versionId);
         if (!found) throw new Error('没有找到这个已冻结版本。');
         const client = new BusinessTestPublicationClient(platform.http);
-        const [items, deployments, roleRows] = await Promise.all([
-          client.list(found), runtimeClient.deployments(businessId), platform.http.businesses.resources(businessId, 'business_role').catch(() => []),
-        ]);
+        const [items, deployments] = await Promise.all([client.list(found), runtimeClient.deployments(businessId)]);
         const plan = markPublished(planCapabilities(found), items.map(item => ({ capabilityId: item.candidate.mapping.capability_id, mapping: item.candidate.mapping })));
-        const summary = summarizePlan(found, plan);
-        const held = await Promise.all(summary.roles.map(async id => {
-          const assignments = await platform.http.roleAssignments('business-roles', id).catch(() => []);
-          return { id, name: roleRows.find(row => row.id === id)?.name ?? id.slice(0, 8), held: assignments.some(row => row.status === 'active' && row.platform_user_id === session.subject_id) };
-        }));
         const ids = plan.filter(rowRunnable).flatMap(row => found.blueprint.capabilities.find(item => item.id === row.capabilityId)?.input_fields ?? []);
         if (!live || !mounted.current) return;
-        setVersion(found); setOwnerId(session.subject_id); setRows(plan); setRoles(held);
+        setVersion(found); setOwnerId(session.subject_id); setRows(plan);
         setDeployed(deployments.some(item => item.version_id === found.id && item.ready));
         setData(generateTestData(found, ids)); setLoadError('');
         setStates(Object.fromEntries(plan.filter(row => row.published).map(row => [row.capabilityId, { status: 'published' as const }])));
@@ -129,11 +119,10 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
   if (!version || !summary) return <Card title="一键发布全部能力"><Skeleton /></Card>;
 
   const needsChoice = rows.some(rowNeedsChoice);
-  const missingRoles = roles.filter(role => !role.held);
   const publishedCount = rows.filter(row => states[row.capabilityId]?.status === 'published' || row.published).length;
   const failedIds = rows.filter(row => ['failed', 'dependent'].includes(states[row.capabilityId]?.status ?? '')).map(row => row.capabilityId);
   const nodeName = (id: string | null) => version.blueprint.workflow?.nodes.find(node => node.id === id)?.name ?? '';
-  const canRun = !running && confirmed && !needsChoice && !missingRoles.length && summary.runnable > 0;
+  const canRun = !running && confirmed && !needsChoice && summary.runnable > 0;
 
   const mappingText = (row: CapabilityPlanRow) => {
     if (row.blocked) return '—';
@@ -143,17 +132,6 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
     return '—';
   };
   const choose = (row: CapabilityPlanRow, nodeId: string) => setRows(current => current.map(item => item.capabilityId === row.capabilityId ? { ...item, nodeId: nodeId || null, decidedBy: null } : item));
-  const assign = async () => {
-    for (const role of missingRoles) {
-      try {
-        await platform.http.assignRole('business-roles', role.id, ownerId);
-        setRoles(current => current.map(item => item.id === role.id ? { ...item, held: true, result: '已分配' } : item));
-      } catch (reason) {
-        setRoles(current => current.map(item => item.id === role.id ? { ...item, result: publishError(reason) } : item));
-      }
-    }
-    setReload(value => value + 1);
-  };
   const run = async (only?: ReadonlySet<string>) => {
     if (running) return;
     setRunning(true); setNotice('');
@@ -193,8 +171,7 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
 
     <h4>部署与角色</h4>
     <p>{deployed ? '已有此版本的测试部署。' : '将自动创建此版本的测试部署。'}</p>
-    {roles.length > 0 && <ul>{roles.map(role => <li key={role.id}>{role.name}：{role.held ? '你已持有' : '你尚未持有'}{role.result ? ' · ' + role.result : ''}</li>)}</ul>}
-    {missingRoles.length > 0 && <><Alert tone="amber">缺少 {missingRoles.length} 个所需业务角色，测试流程需要由你本人办理各步骤。</Alert><Button variant="secondary" disabled={running} onClick={() => void assign()}>为我分配所需业务角色</Button></>}
+    <p className="muted">测试流程由你（管理员或业务所有者）直接办理各步骤，无需分配业务角色；每次办理都会记入审计。</p>
 
     {data.length > 0 && <><h4>测试数据</h4><p className="muted">以下均为测试数据，将写入测试环境；可修改。</p>
       <Table caption="测试数据" rows={data} rowKey={item => item.fieldId} columns={[

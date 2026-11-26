@@ -96,7 +96,7 @@ class PostgresRuntimePeople:
                 return "all_nodes"
             rows = connection.execute(
                 """SELECT subject, field_scope FROM platform_access.business_subject_policies
-                   WHERE business_id = %s AND resource_type = 'business_instance'
+                   WHERE business_id = %s AND resource_type = 'business_resource'
                      AND action = 'read' AND effect = 'allow' AND field_scope IS NOT NULL
                      AND valid_until_version IS NULL""",
                 (business_id,),

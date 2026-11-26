@@ -1,7 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
 from uuid import UUID
 
 
@@ -140,7 +139,7 @@ class PermissionPolicy:
     business_id: UUID | None = None
     business_version_id: UUID | None = None
     enabled: bool = True
-    subject: dict[str, Any] | None = field(default=None, kw_only=True)
+    subject: str | None = field(default=None, kw_only=True)
     field_scope: str | None = field(default=None, kw_only=True)
     participant_only: bool = field(default=False, kw_only=True)
 

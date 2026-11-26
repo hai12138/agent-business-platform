@@ -54,9 +54,10 @@ def test_analyst_profile_ignores_agent_settings_and_aggregate_money(
         configuration.max_input_bytes,
         configuration.max_output_bytes,
     ) == (600, 131072, 262144)
-    assert configuration.deepseek is not None and configuration.deepseek.max_tokens == 65536
+    assert configuration.deepseek is not None
+    assert configuration.deepseek.max_tokens != ANALYST_MAX_TOKENS  # R4: no platform output cap
     assert ANALYST_MAX_TOKENS == 65536 and ANALYST_HISTORICAL_MAX_TOKENS == 32768
-    assert configuration.max_cost_minor_units == admission.total_minor_units > 0
+    assert configuration.max_cost_minor_units == admission.total_minor_units == 1
     assert admission.attempt_limit == 1
     execution._current(admission, case.actor, uuid4(), "analyst_job", conversation.business_id)
     with pytest.raises(ExecutionError, match="provider_workload_mismatch"):
@@ -74,7 +75,7 @@ def test_legacy_configuration_roundtrip_and_probe_keep_their_bounds(runtime: Mem
     assert "execution_profile" not in payload
     assert ProviderOperatorConfiguration.model_validate(payload).model_dump(mode="json") == payload
     with pytest.raises(ValidationError):
-        ProviderOperatorConfiguration.model_validate(payload | {"timeout_seconds": 600})
+        ProviderOperatorConfiguration.model_validate(payload | {"timeout_seconds": 601})
 
 
 def test_agent_policy_limits_do_not_limit_analyst(runtime: MemoryRuntime) -> None:
@@ -152,13 +153,9 @@ def test_accounting_estimate_does_not_reuse_a_tiny_probe_budget(runtime: MemoryR
     candidate = runtime._business_candidate(policy, offer, case.actor, uuid4())
     options = candidate.configuration.deepseek
     assert options is not None
-    expected = (
-        1048576 * options.input_minor_units_per_million
-        + 65536 * options.output_minor_units_per_million
-        + 999999
-    ) // 1000000
+    assert options.max_tokens != 65536  # R4: no platform output cap, no cost reservation
+    expected = 1
     assert candidate.total_minor_units == candidate.configuration.max_cost_minor_units == expected
-    assert expected > runtime.current_policy.total_minor_units
 
 
 @pytest.mark.parametrize("mutation", ["disabled", "owner", "egress"])

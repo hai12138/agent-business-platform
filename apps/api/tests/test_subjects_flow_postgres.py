@@ -1,0 +1,187 @@
+# ruff: noqa: E501
+from __future__ import annotations
+
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from runtime_aggregation_fixtures import AggregationScenario, aggregation_scenario
+from test_access_postgres import DSN
+from test_access_postgres import database as database
+from test_business_postgres import modeling_database as modeling_database
+from test_runtime_aggregation import observe_synthetic_engine
+from test_runtime_postgres import runtime_database as runtime_database
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.identity.service import IdentityService
+from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+from agent_platform_api.persistence.enterprise_action_migrations import (
+    EnterpriseActionMigrationRunner,
+)
+from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
+from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+from agent_platform_api.runtime.queries import RuntimeQueries
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(DSN is None, reason="isolated DB required"),
+]
+
+
+def person(user: UUID) -> dict[str, object]:
+    return {"kind": "person", "user_ids": [str(user)]}
+
+
+def rule(subject: dict[str, object], effect: str, resource: str, **extra: object) -> dict[str, object]:
+    return {
+        "subject": subject,
+        "action": "read",
+        "resource_type": resource,
+        "effect": effect,
+        "data_scope": "all",
+        "environment": "TEST",
+        **extra,
+    }
+
+
+def install(scenario: AggregationScenario, dsn: str, rows: list[dict[str, object]]) -> None:
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("CREATE SCHEMA IF NOT EXISTS platform_business_policy")
+        present = connection.execute("SELECT to_regclass('platform_access.business_subject_policies')").fetchone()
+    if present is None or present[0] is None:
+        EnterpriseActionMigrationRunner(dsn).up_subject_policies()
+    access = PostgresAccessRepository(dsn)
+    access.replace_subject_policies(
+        scenario.version.business_id,
+        tuple({**row, "business_version_id": scenario.version.id} for row in rows),
+        expected_version=access.policy_state()[0],
+        actor_id=scenario.applicant,
+    )
+    scenario.authorization.repository.policy_snapshot()
+
+
+def test_participant_scope_field_scope_and_deny_precedence_end_to_end(runtime_database: str) -> None:
+    try:
+        _run(runtime_database)
+    finally:
+        with psycopg.connect(runtime_database, autocommit=True) as connection:
+            connection.execute("DROP TABLE IF EXISTS platform_access.business_subject_policies, platform_business_policy.subject_dependencies")
+            connection.execute("DROP FUNCTION IF EXISTS platform_access.protect_subject_policy_history()")
+
+
+def _run(runtime_database: str) -> None:
+    scenario = aggregation_scenario(runtime_database, "designated")
+    task = observe_synthetic_engine(scenario)
+    handler, outsider, blocked = scenario.humans[0], scenario.humans[1], scenario.humans[2]
+    stranger = IdentityService(PostgresIdentityRepository(runtime_database)).create_platform_user().id
+    query = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
+    install(
+        scenario,
+        runtime_database,
+        [
+            # actual handlers (instance participants) may read the instance; strangers may not
+            rule(person(handler), "allow", "business_resource", data_scope="instance_participant", field_scope="all_nodes"),
+            rule(person(stranger), "allow", "business_resource", data_scope="instance_participant"),
+            # the handler sees every node; the second reader is limited to own nodes
+            rule(person(outsider), "allow", "business_resource", field_scope="own_nodes"),
+            # deny precedence over an otherwise matching allow
+            rule(person(blocked), "allow", "business_resource"),
+            rule({"kind": "person", "user_ids": [str(blocked), str(uuid4())]}, "deny", "business_resource"),
+        ],
+    )
+    as_user = lambda user: Subject(user, SubjectKind.HUMAN)  # noqa: E731
+    full = query.instance_detail(task.instance_id, as_user(handler))
+    assert len(full.fields) > 0
+    with pytest.raises(AccessDeniedError):
+        query.instance_detail(task.instance_id, as_user(stranger))
+    limited = query.instance_detail(task.instance_id, as_user(outsider))
+    assert limited.fields == ()
+    with pytest.raises(AccessDeniedError):
+        query.instance_detail(task.instance_id, as_user(blocked))
+
+
+def _observe(scenario: AggregationScenario, source: str, key: str):  # type: ignore[no-untyped-def]
+    from agent_platform_api.runtime.domain import BusinessStart
+    from agent_platform_api.runtime.tasks import TaskObservation
+
+    runtime = scenario.actions.human.runtime
+    version = scenario.version
+    deploy = scenario.runtime.deploy(
+        version.business_id, version.id, actor_id=scenario.applicant, key="deploy-" + key, trace_id=uuid4()
+    )
+    runtime.advance(
+        runtime.advance(deploy, "dispatching"),
+        "succeeded",
+        deployment_id="deployment-" + key,
+        definition_id="definition-" + key,
+    )
+    start = scenario.runtime.start(
+        BusinessStart(deployment_id=deploy.target_id, source=source, idempotency_key="start-" + key, fields={}),
+        actor_id=scenario.applicant,
+        trace_id=uuid4(),
+    )
+    runtime.advance(runtime.advance(start, "dispatching"), "succeeded", process_instance_id="process-" + key)
+    return scenario.actions.human.observe(
+        start.target_id,
+        TaskObservation(
+            engine_task_id="task-" + key,
+            process_instance_id="process-" + key,
+            definition_id="definition-" + key,
+            node_id="review",
+        ),
+        trace_id=uuid4(),
+    )
+
+
+def test_test_instance_operator_acts_on_admin_test_instances_only_and_is_audited(
+    runtime_database: str,
+) -> None:
+    import psycopg
+
+    from agent_platform_api.persistence.role_repository import PostgresPlatformRoleRepository
+    from agent_platform_api.role.service import PlatformRoleService
+
+    scenario = aggregation_scenario(runtime_database, "designated")
+    admin = IdentityService(PostgresIdentityRepository(runtime_database)).create_platform_user().id
+    roles = PlatformRoleService(PostgresPlatformRoleRepository(runtime_database))
+    role = roles.create_role(code="installation_super_admin", name="Installation admin")
+    roles.assign_user(role.id, admin)
+    test_task = _observe(scenario, "admin_test", "t")
+    regular = _observe(scenario, "api", "r")
+    operator = Subject(admin, SubjectKind.HUMAN)
+    receipt = scenario.actions.submit(
+        test_task.id,
+        _request(scenario, test_task.id, "complete"),
+        subject=operator,
+        trace_id=uuid4(),
+    )
+    assert receipt.actor_id == admin
+    with pytest.raises(AccessDeniedError):
+        scenario.actions.submit(
+            regular.id, _request(scenario, regular.id, "complete"), subject=operator, trace_id=uuid4()
+        )
+    with psycopg.connect(runtime_database) as connection:
+        rows = connection.execute(
+            "SELECT count(*) FROM platform_access.decision_audit WHERE subject_id = %s AND decision_code = 'test_instance_operator' AND resource_id = %s",
+            (admin, test_task.id),
+        ).fetchone()
+        none = connection.execute(
+            "SELECT count(*) FROM platform_access.decision_audit WHERE decision_code = 'test_instance_operator' AND resource_id = %s",
+            (regular.id,),
+        ).fetchone()
+    assert rows == (1,) and none == (0,)
+
+
+def _request(scenario: AggregationScenario, task_id: UUID, action: str):  # type: ignore[no-untyped-def]
+    from agent_platform_api.runtime.tasks import TaskActionRequest
+
+    task = scenario.actions.human.tasks.task(task_id)
+    return TaskActionRequest(
+        action=action,  # type: ignore[arg-type]
+        expected_revision=task.revision,
+        idempotency_key=str(uuid4()),
+        confirmed=True,
+        comment="",
+        fields={},
+    )

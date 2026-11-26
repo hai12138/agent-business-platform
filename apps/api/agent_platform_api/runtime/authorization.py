@@ -192,6 +192,8 @@ class RuntimeAuthorization:
             snapshot = self._snapshot()
             if not snapshot.initialized:
                 raise AccessDeniedError()
+            lookup = getattr(self.runtime, "instance_participants", None)
+            participants = tuple(lookup(instance.id)) if lookup is not None else ()
             context = AuthorizationContext(
                 self._principal(subject),
                 "read",
@@ -203,6 +205,7 @@ class RuntimeAuthorization:
                     business_id=instance.business_id,
                     business_version_id=instance.version_id,
                     owner=Subject(instance.applicant_id, SubjectKind.HUMAN),
+                    participant_ids=participants,
                 ),
             )
             decision = self.authorization.authorize(

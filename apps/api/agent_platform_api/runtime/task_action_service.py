@@ -171,11 +171,22 @@ class TaskActionService:
             )
             if instance.workflow_state != "running":
                 raise RuntimeConflict("instance_not_running")
+            acting = subject.id
+            is_operator = getattr(self.human.people, "test_operator", None)
+            if is_operator is not None and is_operator(
+                instance.business_id, instance.source, subject.id
+            ):
+                # The test operator acts as the node's current handler; the command stays theirs.
+                owner = next((p.user_id for p in current.participants if p.state in OPEN), None)
+                if owner is not None:
+                    acting = owner
+                elif definition.assignment.applicant:
+                    acting = instance.applicant_id
             transition = plan_action(
                 current,
                 definition,
                 request,
-                subject.id,
+                acting,
                 instance.applicant_id,
                 eligible_targets=targets,
             )

@@ -1,3 +1,4 @@
+import json
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -21,8 +22,9 @@ def policy_matches(context: AuthorizationContext, policy: PermissionPolicy) -> b
     return policy_boundaries_match(context, policy) and scope_matches(context, policy) is True
 
 
-def subject_policy_matches(context: AuthorizationContext, subject: dict[str, Any]) -> bool:
+def subject_policy_matches(context: AuthorizationContext, raw: dict[str, Any] | str) -> bool:
     """person and org_unit subjects; unit_leader needs instance context and never matches here."""
+    subject: dict[str, Any] = json.loads(raw) if isinstance(raw, str) else raw
     principal, now = context.principal, context.evaluated_at
     if subject.get("kind") == "person":
         return str(principal.subject.id) in {str(value) for value in subject.get("user_ids", ())}

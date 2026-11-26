@@ -98,20 +98,14 @@ it('shows the pre-check plan with test-data labels and the permanence warning', 
   expect(page).toContain('我确认按以上计划在测试环境执行测试并发布这些能力');
 });
 
-it('blocks the run while roles are missing and assigns them through the existing API on click', async () => {
+it('needs no role assignment: the operator rule lets the run start', async () => {
   let tree = await mount();
-  expect(html(tree)).toContain('你尚未持有');
+  expect(html(tree)).not.toContain('为我分配所需业务角色');
   checkbox(tree).onChange({ target: { checked: true } });
   tree = render();
-  expect(buttons(tree, '开始一键发布')[0].disabled).toBe(true);
-  buttons(tree, '为我分配所需业务角色')[0].onClick!();
-  await flush();
-  expect(assign.mock.calls.map(call => [call[0], call[1], call[2]])).toEqual([['business-roles', ROLE_A, ME], ['business-roles', ROLE_B, ME]]);
-  h.effects.forEach(effect => effect()); await flush();
-  tree = render();
-  expect(html(tree)).toContain('你已持有');
   expect(buttons(tree, '为我分配所需业务角色')).toHaveLength(0);
   expect(buttons(tree, '开始一键发布')[0].disabled).toBe(false);
+  expect(assign).not.toHaveBeenCalled();
 });
 
 it('requires the confirmation checkbox before the run can start', async () => {

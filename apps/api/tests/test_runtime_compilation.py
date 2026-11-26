@@ -1,6 +1,7 @@
 from xml.etree import ElementTree
 
 import pytest
+from pydantic import ValidationError
 from test_runtime_blueprint_contract import runtime_blueprint_payload
 
 from agent_platform_api.business.domain import Blueprint
@@ -53,6 +54,11 @@ def test_incomplete_historical_action_is_readable_but_not_deployable(action: str
             **({"outcome": "supplement"} if action == "return" else {}),
         }
     )
+    if action != "return":
+        # e9d5133: a parameterized action without a target scope is rejected when validated.
+        with pytest.raises(ValidationError, match="target scope required"):
+            Blueprint.model_validate(data)
+        return
     version = Blueprint.model_validate(data)
     with pytest.raises(DeploymentNotReady):
         compile_workflow(version, "explicit_version")

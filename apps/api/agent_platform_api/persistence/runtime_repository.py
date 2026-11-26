@@ -172,6 +172,21 @@ class PostgresRuntimeRepository:
             raise RuntimeNotFound("instance_not_found")
         return BusinessInstance.model_validate(row)
 
+    def instance_participants(self, instance_id: UUID) -> tuple[UUID, ...]:
+        """Applicant plus actual handlers (assignees, delegates, added); not candidates."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT applicant_id FROM platform_runtime.instances WHERE id = %s
+                   UNION SELECT p.user_id FROM platform_runtime.task_participants p
+                   JOIN platform_runtime.human_tasks task ON task.id = p.task_id
+                   WHERE task.instance_id = %s AND p.user_id IS NOT NULL
+                   UNION SELECT p.delegate_id FROM platform_runtime.task_participants p
+                   JOIN platform_runtime.human_tasks task ON task.id = p.task_id
+                   WHERE task.instance_id = %s AND p.delegate_id IS NOT NULL""",
+                (instance_id, instance_id, instance_id),
+            ).fetchall()
+        return tuple(sorted(row[0] for row in rows))
+
     def instance_attachment_attached(self, instance_id: UUID, attachment_id: UUID) -> bool:
         """Read-only: the attachment belongs to this instance and has no removal row."""
         with platform_connection(self._dsn) as connection:

@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from threading import Lock
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from agent_platform_api.authentication import (
@@ -465,6 +465,26 @@ class AccessApplication:
                 p for p in snapshot.policies if p.role_id == role_id and p.domain is domain
             ),
         )
+
+    def replace_subject_policies(
+        self, business_id: UUID, rows: tuple[dict[str, Any], ...], expected_version: int
+    ) -> tuple[int, tuple[dict[str, Any], ...]]:
+        self.require(Operation("update", "permission_policy"))
+        version = self.repository.replace_subject_policies(
+            business_id,
+            rows,
+            expected_version=expected_version,
+            actor_id=self.current_subject().id,
+        )
+        self.reload()
+        return version, self.repository.subject_policies(business_id)
+
+    def policy_snapshot_version(self) -> int:
+        return self.repository.policy_snapshot().version
+
+    def subject_policies(self, business_id: UUID) -> tuple[dict[str, Any], ...]:
+        self.require(Operation("read", "permission_policy"))
+        return self.repository.subject_policies(business_id)
 
     def list_users(self) -> tuple[PlatformUser, ...]:
         self.require_query(Operation("read", "platform_user"))
