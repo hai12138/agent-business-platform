@@ -361,15 +361,64 @@ class CapabilityDeclaration(Definition):
     capability_requirement_ids: tuple[UUID, ...] = ()
 
 
+class SubjectPerson(Definition):
+    kind: Literal["person"]
+    user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=50)
+
+
+class SubjectOrgUnit(Definition):
+    kind: Literal["org_unit"]
+    unit_ids: tuple[UUID, ...] = Field(min_length=1, max_length=50)
+    include_descendants: bool
+
+
+class SubjectUnitLeader(Definition):
+    """Leader of the applicant's (or previous handler's) primary unit, `levels` ancestors up."""
+
+    kind: Literal["unit_leader"]
+    of: Literal["applicant", "previous_handler"]
+    levels: int = Field(default=0, ge=0, le=3, strict=True)
+
+
+Subject = Annotated[
+    SubjectPerson | SubjectOrgUnit | SubjectUnitLeader, Field(discriminator="kind")
+]
+
+
+def _unique_subjects(
+    subjects: tuple[SubjectPerson | SubjectOrgUnit | SubjectUnitLeader, ...],
+) -> None:
+    for subject in subjects:
+        values = (
+            subject.user_ids
+            if isinstance(subject, SubjectPerson)
+            else subject.unit_ids
+            if isinstance(subject, SubjectOrgUnit)
+            else ()
+        )
+        if len(values) != len(set(values)):
+            raise ValueError("duplicate subject reference")
+
+
 class HumanScope(Definition):
-    role_ids: tuple[UUID, ...] = Field(min_length=1, max_length=100)
+    role_ids: tuple[UUID, ...] = Field(
+        default=(), max_length=100, exclude_if=lambda value: not value
+    )
     organization_unit_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+    subjects: tuple[Subject, ...] = Field(
+        default=(), max_length=50, exclude_if=lambda value: not value
+    )
 
     @model_validator(mode="after")
     def unique_references(self) -> Self:
         for values in (self.role_ids, self.organization_unit_ids):
             if len(values) != len(set(values)):
                 raise ValueError("duplicate Human scope reference")
+        if not self.role_ids and not self.subjects:
+            raise ValueError("Human scope requires a role or a subject")
+        if self.subjects and self.organization_unit_ids:
+            raise ValueError("subjects carry their own units")
+        _unique_subjects(self.subjects)
         return self
 
 
@@ -430,7 +479,12 @@ class CapabilityAuthorizationRequirement(Definition):
 
     resource_type: Literal["business_capability"]
     action: Literal["query", "action"]
-    any_of_roles: tuple[ResourceReference, ...] = Field(min_length=1, max_length=100)
+    any_of_roles: tuple[ResourceReference, ...] = Field(
+        default=(), max_length=100, exclude_if=lambda value: not value
+    )
+    any_of_subjects: tuple[SubjectPerson | SubjectOrgUnit, ...] = Field(
+        default=(), max_length=50, exclude_if=lambda value: not value
+    )
     scope: DataScope
     resource_ids: tuple[UUID, ...] = Field(default=(), max_length=200)
     workflow_operation: Literal["start"] | TaskActionName | None = Field(
@@ -441,6 +495,9 @@ class CapabilityAuthorizationRequirement(Definition):
     def explicit_constraints(self) -> Self:
         if len({role.resource_id for role in self.any_of_roles}) != len(self.any_of_roles):
             raise ValueError("duplicate required role")
+        if not self.any_of_roles and not self.any_of_subjects:
+            raise ValueError("a capability requires a role or a subject")
+        _unique_subjects(self.any_of_subjects)
         if len(set(self.resource_ids)) != len(self.resource_ids):
             raise ValueError("duplicate resource constraint")
         if (self.scope is DataScope.EXPLICIT_RESOURCES) != bool(self.resource_ids):

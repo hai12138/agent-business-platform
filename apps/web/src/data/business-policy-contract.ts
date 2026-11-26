@@ -1,11 +1,12 @@
 import {DataError} from './contracts';
 import {platformId, type DataScope} from './access';
 import type {ResourceReference} from './business-modeling-contract';
+import type {SubjectModel} from './subjects';
 
 export const policyOperations=['start','complete','submit','approve','reject','return','claim','release','transfer','delegate','add_participant','withdraw','cancel'] as const;
 export const policyScopes=['all','organization','organization_unit','organization_subtree','self_owned','explicit_resources'] as const;
 export type PolicyOperation='create'|'revise'|'enable'|'disable';
-export interface PolicyDefinition {name:string;resource_type:'business_capability';action:'query'|'action';any_of_roles:ResourceReference[];scope:DataScope;resource_ids:string[];workflow_operation?:typeof policyOperations[number]}
+export interface PolicyDefinition {name:string;resource_type:'business_capability';action:'query'|'action';any_of_roles:ResourceReference[];any_of_subjects?:SubjectModel[];scope:DataScope;resource_ids:string[];workflow_operation?:typeof policyOperations[number]}
 export interface PolicyHead {id:string;business_id:string;current_version:number;enabled:boolean;etag:number}
 export interface PolicyVersion {policy_id:string;business_id:string;version:number;definition:PolicyDefinition;created_by:string;created_at:string}
 export interface PolicyDetail {head:PolicyHead;selected:PolicyVersion}
@@ -26,13 +27,16 @@ function text(value:unknown,max:number):string {if(typeof value!=='string'||!val
 function utc(value:unknown):string {const s=text(value,40);if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,19)!==s.slice(0,19))return invalidPolicy();return s;}
 export function policyReferenceVersion(value:unknown):string {const s=text(value,16);if(!/^[1-9][0-9]*$/.test(s)||!Number.isSafeInteger(Number(s)))return invalidPolicy();return s;}
 export function decodePolicyDefinition(value:unknown):PolicyDefinition{
- const r=closed(value,['name','resource_type','action','any_of_roles','scope','resource_ids'],['workflow_operation']);
- if(r.resource_type!=='business_capability'||r.action!=='query'&&r.action!=='action'||!policyScopes.includes(r.scope as DataScope)||!Array.isArray(r.any_of_roles)||!r.any_of_roles.length||r.any_of_roles.length>100||!Array.isArray(r.resource_ids)||r.resource_ids.length>200)return invalidPolicy();
+ const r=closed(value,['name','resource_type','action','scope','resource_ids'],['workflow_operation','any_of_roles','any_of_subjects']);
+ const rawRoles=r.any_of_roles===undefined?[]:r.any_of_roles,rawSubjects=r.any_of_subjects===undefined?[]:r.any_of_subjects;
+ if(!Array.isArray(rawSubjects)||rawSubjects.length>50)return invalidPolicy();
+ r.any_of_roles=rawRoles;
+ if(r.resource_type!=='business_capability'||r.action!=='query'&&r.action!=='action'||!policyScopes.includes(r.scope as DataScope)||!Array.isArray(r.any_of_roles)||!(r.any_of_roles.length||rawSubjects.length)||r.any_of_roles.length>100||!Array.isArray(r.resource_ids)||r.resource_ids.length>200)return invalidPolicy();
  const roles=r.any_of_roles.map(value=>{const ref=closed(value,['resource_id','version']);return {resource_id:platformId(ref.resource_id),version:text(ref.version,200)};});
  const ids=r.resource_ids.map(platformId);
  if(new Set(roles.map(r=>r.resource_id.toLowerCase())).size!==roles.length||new Set(ids.map(id=>id.toLowerCase())).size!==ids.length||(r.scope==='explicit_resources')!==(ids.length>0))return invalidPolicy();
  if(r.action==='query'?Object.hasOwn(r,'workflow_operation'):!policyOperations.includes(r.workflow_operation as typeof policyOperations[number]))return invalidPolicy();
- return {name:text(r.name,160),resource_type:'business_capability',action:r.action as PolicyDefinition['action'],any_of_roles:roles,scope:r.scope as DataScope,resource_ids:ids,...(r.action==='action'?{workflow_operation:r.workflow_operation as typeof policyOperations[number]}:{})};
+ return {name:text(r.name,160),resource_type:'business_capability',action:r.action as PolicyDefinition['action'],any_of_roles:roles,...(rawSubjects.length?{any_of_subjects:rawSubjects as SubjectModel[]}:{}),scope:r.scope as DataScope,resource_ids:ids,...(r.action==='action'?{workflow_operation:r.workflow_operation as typeof policyOperations[number]}:{})};
 }
 export function decodePolicyHead(value:unknown,business:string,id?:string):PolicyHead{
  const r=closed(value,['id','business_id','current_version','enabled','etag']);

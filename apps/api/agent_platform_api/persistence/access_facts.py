@@ -191,6 +191,11 @@ class PostgresPrincipalDirectory:
                             effective_to=record["effective_to"],
                         )
                     )
+            led = connection.execute(
+                "SELECT id FROM platform_organization.organization_units "
+                "WHERE leader_user_id = %s AND status = 'enabled' ORDER BY id",
+                (subject.id,),
+            ).fetchall() if _has_leader_column(connection) else []
             return PrincipalFacts(
                 subject,
                 enabled=True,
@@ -198,6 +203,7 @@ class PostgresPrincipalDirectory:
                 business_roles=tuple(role["id"] for role in business_roles),
                 memberships=tuple(memberships),
                 facts_complete=complete,
+                leader_of=tuple(unit["id"] for unit in led),
             )
 
     def resource(
@@ -371,3 +377,12 @@ def _unit_path(connection: psycopg.Connection[dict[str, Any]], unit_id: UUID) ->
         ),
         complete=complete,
     )
+
+
+def _has_leader_column(connection: Any) -> bool:
+    row = connection.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE "
+        "attrelid = 'platform_organization.organization_units'::regclass "
+        "AND attname = 'leader_user_id' AND NOT attisdropped) AS present"
+    ).fetchone()
+    return bool(row and row["present"])

@@ -90,7 +90,7 @@ it('renders an unknown state safely and never enables it',async()=>{
 
 it('keeps actual access option values and submits the closed entry policy with raw channels and IDs',async()=>{
  const before=structuredClone(configuration),configure=vi.spyOn(client,'configure').mockResolvedValue(configuration);let tree=entry();startEffects();
- const choices=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(choices.props.children).map(option=>[option.props.value,option.props.children])).toEqual([['users','指定人员'],['business_roles','已有业务角色']]);
+ const choices=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(choices.props.children).map(option=>[option.props.value,option.props.children])).toEqual([['users','指定人员'],['subjects','按人员 / 部门'],['business_roles','已有业务角色']]);
  choices.props.onChange?.({target:{value:'business_roles'}} as ChangeEvent<HTMLSelectElement>);tree=entry();pick(tree,'访问业务角色',[uuid(8)]);tree=entry();pick(tree,'测试环境人员受众',[id]);
  const channels=elements(tree).filter(element=>element.type===Checkbox);expect(channels.map(element=>[element.props.label,element.props.checked])).toEqual([['测试环境渠道 网页端',true],['测试环境渠道 移动网页端',true]]);
  (channels[0].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:false}});click(entry(),'保存测试环境入口');await flush();

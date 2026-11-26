@@ -279,3 +279,6 @@ Adds nullable `organization_units.leader_user_id` (FK to platform users, SET NUL
 ## 0107 super administrator
 Adds the immutable `platform_access.super_admin` singleton and triggers that stop that person from being disabled, deleted or losing `installation_super_admin`. Administrators remain the active holders of `installation_super_admin`; everyone else is an ordinary user. Down drops the triggers and the table.
 
+## 0108 business subject policies
+Adds `platform_access.business_subject_policies` (policy rows keyed by a person / department / unit-leader subject with `data_scope` including `instance_participant` and a `field_scope`) with history immutability, and the append-only `platform_business_policy.subject_dependencies`. Role policies are untouched. Down refuses while rows exist.
+

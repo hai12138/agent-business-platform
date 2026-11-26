@@ -10,6 +10,7 @@ from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.request_scope import memoized
 from agent_platform_api.role.domain import BusinessRole, BusinessRoleAssignment, RoleStatus
 from agent_platform_api.role.repository import RoleRepository
+from agent_platform_api.runtime.assignment import subject_matches
 
 from .authorization import AgentAuthorization
 from .domain import AgentRepository, AgentVersion
@@ -20,6 +21,7 @@ from .entry_domain import (
     AgentEntryRepository,
     AgentRuntimeConfiguration,
     HumanEntrySelector,
+    SubjectEntrySelector,
 )
 from .errors import AgentError
 from .knowledge import AgentKnowledge
@@ -88,6 +90,10 @@ class AgentRuntimeAdministration:
         users = set(policy.test_audience_user_ids)
         if isinstance(policy.access, HumanEntrySelector):
             users.update(policy.access.user_ids)
+        elif isinstance(policy.access, SubjectEntrySelector):
+            for subject in policy.access.subjects:
+                if subject.kind == "person":
+                    users.update(subject.user_ids)
         else:
             for identifier in policy.access.role_ids:
                 role = self.roles.get_role(identifier)
@@ -226,11 +232,15 @@ class AgentEntryService:
         ):
             raise AccessDeniedError()
         selector = config.policy.access
-        permitted = (
-            subject.id in selector.user_ids
-            if isinstance(selector, HumanEntrySelector)
-            else bool(set(selector.role_ids).intersection(principal.business_roles))
-        )
+        if isinstance(selector, HumanEntrySelector):
+            permitted = subject.id in selector.user_ids
+        elif isinstance(selector, SubjectEntrySelector):
+            at = datetime.now(UTC)
+            permitted = any(
+                subject_matches(principal, item, at, None) for item in selector.subjects
+            )
+        else:
+            permitted = bool(set(selector.role_ids).intersection(principal.business_roles))
         if not permitted:
             raise AccessDeniedError()
         if version.configuration.extra_knowledge:

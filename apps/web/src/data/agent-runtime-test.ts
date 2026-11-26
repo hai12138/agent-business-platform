@@ -7,8 +7,9 @@ export interface AgentTestConfiguration {
   id: string; revision: number; digest: string; version: FrozenAgentVersion; channels: ('web' | 'h5')[];
   policy: AgentEntryPolicy;
 }
+import type { SubjectModel } from './subjects';
 export interface AgentEntryPolicy {
-  access: { kind: 'users'; user_ids: string[] } | { kind: 'business_roles'; role_ids: string[] };
+  access: { kind: 'users'; user_ids: string[] } | { kind: 'business_roles'; role_ids: string[] } | { kind: 'subjects'; subjects: SubjectModel[] };
   test_audience_user_ids: string[]; channels: ('web' | 'h5')[];
 }
 export interface AgentTestAvailability {
@@ -66,7 +67,8 @@ export function decodeAgentEntryPolicy(value: unknown, version: FrozenAgentVersi
   if (!Array.isArray(row.channels) || !row.channels.length || row.channels.length > 2 ||
     row.channels.some(channel => !version.configuration.channel_intent.includes(channel)) || new Set(row.channels).size !== row.channels.length) throw invalid();
   const access = selector.kind === 'users' ? { kind: 'users' as const, user_ids: ids(selector.user_ids) } :
-    selector.kind === 'business_roles' ? { kind: 'business_roles' as const, role_ids: ids(selector.role_ids) } : undefined;
+    selector.kind === 'business_roles' ? { kind: 'business_roles' as const, role_ids: ids(selector.role_ids) } :
+    selector.kind === 'subjects' && Array.isArray(selector.subjects) && selector.subjects.length && selector.subjects.length <= 50 ? { kind: 'subjects' as const, subjects: selector.subjects as SubjectModel[] } : undefined;
   if (!access) throw invalid();
   return { access, test_audience_user_ids: ids(row.test_audience_user_ids), channels: row.channels as ('web' | 'h5')[] };
 }

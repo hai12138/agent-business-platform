@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 
@@ -69,6 +70,7 @@ class PrincipalFacts:
     business_roles: tuple[UUID, ...] = ()
     memberships: tuple[MembershipFacts, ...] = ()
     facts_complete: bool = True
+    leader_of: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +114,7 @@ class ResourceFacts:
     administrative_lifecycle: bool = False
     facts_complete: bool = True
     model_advisory: ModelAdvisoryFacts | None = None
+    participant_ids: tuple[UUID, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +140,9 @@ class PermissionPolicy:
     business_id: UUID | None = None
     business_version_id: UUID | None = None
     enabled: bool = True
+    subject: dict[str, Any] | None = field(default=None, kw_only=True)
+    field_scope: str | None = field(default=None, kw_only=True)
+    participant_only: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)

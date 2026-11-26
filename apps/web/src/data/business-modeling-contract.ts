@@ -24,7 +24,7 @@ export interface Configuration {
 interface CapabilityDeclarationFields {id:string;version:string;name:string;kind:'Query'|'Action';input_fields:string[];output_fields:string[];semantics:string;side_effects:string;intent:'sync'|'async';capability_requirement_ids:string[]}
 export interface CapabilityDeclaration extends CapabilityDeclarationFields {authorization:ResourceReference;authorization_requirement?:never}
 /** Immutable definition requirements do not confer an S1 execution grant. */
-export interface CapabilityAuthorizationRequirement {resource_type:'business_capability';action:'query'|'action';any_of_roles:ResourceReference[];scope:import('./access').DataScope;resource_ids:string[];workflow_operation?:'start'|import('./workflow-runtime-contract').RuntimeActionName}
+export interface CapabilityAuthorizationRequirement {resource_type:'business_capability';action:'query'|'action';any_of_roles:ResourceReference[];any_of_subjects?:import('./subjects').SubjectModel[];scope:import('./access').DataScope;resource_ids:string[];workflow_operation?:'start'|import('./workflow-runtime-contract').RuntimeActionName}
 export interface CapabilityDeclarationV4 extends CapabilityDeclarationFields {authorization?:never;authorization_requirement:CapabilityAuthorizationRequirement}
 export interface CapabilityReference {capability_id:string;version:number}
 export interface ProviderReference {source_id:string;binding_id:string;revision:number}
@@ -40,7 +40,7 @@ export interface CapabilityNodeDefinition {node_id:string;capability:CapabilityR
 export interface CapabilityQueryRows {source:(string|number)[];item_mapping:MappingDefinition;max_rows:number}
 export interface CapabilityQueryBinding {declaration_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null;result_mapping?:MappingDefinition;rows?:CapabilityQueryRows}
 export interface CapabilityActionBinding {declaration_id:string;capability:CapabilityReference;contract:CapabilityContract;service_identity_id:string;input_mapping:MappingDefinition|null}
-export interface HumanScope {role_ids:string[];organization_unit_ids:string[]}
+export interface HumanScope {role_ids?:string[];organization_unit_ids:string[];subjects?:import('./subjects').SubjectModel[]}
 export type TaskActor='assignee'|'applicant'|'candidate'|'delegate'|'participant';
 export interface RuntimeDefinition {
  human_tasks:{node_id:string;assignment:{mode:'designated'|'rule_based'|'pool'|'multi_person'|'any_one';user_ids:string[];applicant?:true;scope?:HumanScope;selections?:{rule_id:string;user_id:string}[]};actions:{action:import('./workflow-runtime-contract').RuntimeActionName;actor:TaskActor;outcome:string|null;target_node_id:string|null;confirmation:true;additional_actors?:TaskActor[];target_scope?:HumanScope;placement?:'before'|'after'|'parallel';rule_id?:string}[];forbid_self_approval:boolean;editable_field_ids:string[]}[];

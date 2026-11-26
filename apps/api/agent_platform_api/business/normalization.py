@@ -193,6 +193,8 @@ def _role_need(task: HumanTaskDefinition, role_name: Callable[[UUID], str | None
     assignment = task.assignment
     if assignment.applicant:
         return "申请人（发起本业务的人）"
+    if assignment.scope is not None and not assignment.scope.role_ids:
+        return "由指定人员或部门处理"
     if assignment.scope is not None:
         names = [role_name(role_id) for role_id in assignment.scope.role_ids]
         need = "由业务角色「" + "、".join(n for n in names if n) + "」处理"

@@ -9,6 +9,7 @@ from agent_platform_api.agent.entry_domain import (
     AgentRuntimeConfiguration,
     AgentRuntimeEvent,
     HumanEntrySelector,
+    SubjectEntrySelector,
 )
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.business.version import snapshot_hash
@@ -129,6 +130,8 @@ class PostgresAgentEntryRepository:
                     ("access_user", position, user_id, None)
                     for position, user_id in enumerate(config.policy.access.user_ids)
                 )
+            elif isinstance(config.policy.access, SubjectEntrySelector):
+                access = ()
             else:
                 access = tuple(
                     ("access_role", position, None, role_id)

@@ -2,10 +2,11 @@ import {platformId} from './access';
 import {decodeBlueprint,realBlueprint} from './business-api';
 import {canonicalCapabilityValue,usableCapabilityRoles} from './business-capability-authoring';
 import type {BusinessBlueprint,Interview,RuntimeDefinition} from './business-modeling-contract';
+import type {SubjectModel} from './subjects';
 import {DataError,type RecordModel} from './contracts';
 
-export interface RuntimeRoleInput {nodeId:string;scopes:{key:string;roleIds:string[]}[]}
-export interface RuntimeRoleScope {key:string;label:string;roleIds:string[];organizationUnitIds:string[]}
+export interface RuntimeRoleInput {nodeId:string;scopes:{key:string;roleIds:string[];subjects?:SubjectModel[]}[]}
+export interface RuntimeRoleScope {key:string;label:string;roleIds:string[];organizationUnitIds:string[];subjects:SubjectModel[]}
 export const usableRuntimeRoles=(rows:RecordModel[])=>usableCapabilityRoles(rows).filter(role=>role.status==='enabled');
 export const sameRuntimeValue=(a:unknown,b:unknown)=>canonicalCapabilityValue(a)===canonicalCapabilityValue(b);
 const fail=(message:string):never=>{throw new DataError('validation',message);};
@@ -14,9 +15,9 @@ export function runtimeRoleScopes(blueprint:BusinessBlueprint,nodeId:string):Run
  if(tasks.length!==1||!blueprint.workflow?.nodes.some(node=>node.id===nodeId&&node.kind==='human_task'))return [];
  const task=tasks[0];if(new Set(task.actions.map(action=>action.action)).size!==task.actions.length)fail('节点动作重复，不能编辑运行角色');
  const scopes:RuntimeRoleScope[]=[];
- if(task.assignment.scope)scopes.push({key:'assignment',label:'候选人员范围',roleIds:task.assignment.scope.role_ids,organizationUnitIds:task.assignment.scope.organization_unit_ids});
- for(const action of task.actions)if(action.target_scope)scopes.push({key:'action:'+action.action,label:action.action+' 目标人员范围',roleIds:action.target_scope.role_ids,organizationUnitIds:action.target_scope.organization_unit_ids});
- for(const scope of scopes){if(!Array.isArray(scope.roleIds)||!scope.roleIds.length||scope.roleIds.length>100||new Set(scope.roleIds).size!==scope.roleIds.length||!Array.isArray(scope.organizationUnitIds)||scope.organizationUnitIds.length>100||new Set(scope.organizationUnitIds).size!==scope.organizationUnitIds.length)fail('当前人员范围不符合正式定义');scope.roleIds.forEach(platformId);scope.organizationUnitIds.forEach(platformId);}
+ if(task.assignment.scope)scopes.push({key:'assignment',label:'候选人员范围',roleIds:task.assignment.scope.role_ids??[],organizationUnitIds:task.assignment.scope.organization_unit_ids,subjects:task.assignment.scope.subjects??[]});
+ for(const action of task.actions)if(action.target_scope)scopes.push({key:'action:'+action.action,label:action.action+' 目标人员范围',roleIds:action.target_scope.role_ids??[],organizationUnitIds:action.target_scope.organization_unit_ids,subjects:action.target_scope.subjects??[]});
+ for(const scope of scopes){if(!Array.isArray(scope.roleIds)||!(scope.roleIds.length||scope.subjects.length)||scope.roleIds.length>100||new Set(scope.roleIds).size!==scope.roleIds.length||!Array.isArray(scope.organizationUnitIds)||scope.organizationUnitIds.length>100||new Set(scope.organizationUnitIds).size!==scope.organizationUnitIds.length)fail('当前人员范围不符合正式定义');scope.roleIds.forEach(platformId);scope.organizationUnitIds.forEach(platformId);}
  return scopes;
 }
 export function emptyRuntimeRoleInput(record:RecordModel,nodeId:string):RuntimeRoleInput {return {nodeId,scopes:runtimeRoleScopes(realBlueprint(record),nodeId).map(scope=>({key:scope.key,roleIds:[]}))};}
@@ -27,10 +28,10 @@ export function changedRuntimeRoles(record:RecordModel,input:RuntimeRoleInput,ro
  if(record.status!=='Draft'||blueprint.schema_version==='1'||!scopes.length)fail('仅可编辑当前草稿已有人员任务的现有范围');
  if(input.scopes.length!==scopes.length||new Set(input.scopes.map(scope=>scope.key)).size!==scopes.length||input.scopes.some(scope=>!scopes.some(current=>current.key===scope.key)))fail('范围必须与此节点当前声明逐一对应');
  const eligible=usableRuntimeRoles(roles);
- for(const scope of input.scopes){if(!scope.roleIds.length||scope.roleIds.length>100||new Set(scope.roleIds).size!==scope.roleIds.length||scope.roleIds.some(id=>!eligible.some(role=>role.id===id)))fail('请为每个现有范围明确选择当前可用的真实业务角色');scope.roleIds.forEach(platformId);}
+ for(const scope of input.scopes){if(scope.subjects?.length){if(scope.roleIds.length)fail('同一范围不能同时选择角色与人员或部门');continue;}if(!scope.roleIds.length||scope.roleIds.length>100||new Set(scope.roleIds).size!==scope.roleIds.length||scope.roleIds.some(id=>!eligible.some(role=>role.id===id)))fail('请为每个现有范围明确选择当前可用的真实业务角色');scope.roleIds.forEach(platformId);}
  const value=structuredClone(blueprint.runtime_definition!);
  const task=value.human_tasks.find(task=>task.node_id===input.nodeId)!;
- for(const scope of input.scopes){const target=scope.key==='assignment'?task.assignment.scope:task.actions.find(action=>'action:'+action.action===scope.key)?.target_scope;if(!target)fail('当前范围已改变');target!.role_ids=[...scope.roleIds];}
+ for(const scope of input.scopes){const target=scope.key==='assignment'?task.assignment.scope:task.actions.find(action=>'action:'+action.action===scope.key)?.target_scope;if(!target)fail('当前范围已改变');if(scope.subjects?.length){delete target!.role_ids;target!.subjects=scope.subjects.map(item=>structuredClone(item));target!.organization_unit_ids=[];}else{target!.role_ids=[...scope.roleIds];delete target!.subjects;}}
  if(sameRuntimeValue(value,blueprint.runtime_definition))fail('运行角色未变化，无需生成提案');
  decodeBlueprint({...blueprint,runtime_definition:value});return value;
 }
@@ -55,8 +56,8 @@ export function verifyRuntimeRoleInterview(base:RecordModel,nodeId:string,interv
  const nextScopes=runtimeRoleScopes(nextBlueprint,nodeId);
  if(!currentScopes.length||!sameRuntimeValue(currentScopes.map(scope=>scope.key),nextScopes.map(scope=>scope.key)))fail('提案新增或删除了人员范围');
  const restored=structuredClone(runtime.value),task=restored.human_tasks.find(task=>task.node_id===nodeId)!;
- for(const scope of currentScopes){const target=scope.key==='assignment'?task.assignment.scope:task.actions.find(action=>'action:'+action.action===scope.key)?.target_scope;if(!target)fail('提案范围不匹配');target!.role_ids=[...scope.roleIds];}
+ for(const scope of currentScopes){const target=scope.key==='assignment'?task.assignment.scope:task.actions.find(action=>'action:'+action.action===scope.key)?.target_scope;if(!target)fail('提案范围不匹配');if(scope.roleIds.length)target!.role_ids=[...scope.roleIds];else delete target!.role_ids;if(scope.subjects.length)target!.subjects=scope.subjects.map(item=>structuredClone(item));else delete target!.subjects;}
  if(!sameRuntimeValue(restored,before.runtime_definition)||sameRuntimeValue(runtime.value,before.runtime_definition)||!sameRuntimeValue(proposed,{...before,runtime_definition:runtime.value,workflow:workflow.value}))fail('提案含未审阅的其他定义变更');
  decodeBlueprint(proposed);
 }
-export function proposalRoleInput(blueprint:BusinessBlueprint,nodeId:string):RuntimeRoleInput{return {nodeId,scopes:runtimeRoleScopes(blueprint,nodeId).map(scope=>({key:scope.key,roleIds:[...scope.roleIds]}))};}
+export function proposalRoleInput(blueprint:BusinessBlueprint,nodeId:string):RuntimeRoleInput{return {nodeId,scopes:runtimeRoleScopes(blueprint,nodeId).map(scope=>({key:scope.key,roleIds:[...scope.roleIds],...(scope.subjects.length?{subjects:scope.subjects.map(item=>structuredClone(item))}:{})}))};}

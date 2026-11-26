@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 from xml.etree import ElementTree
 
@@ -55,6 +55,10 @@ class Readiness(Definition):
     test_ready: bool
     production_ready: bool = False
     evidence_origin: Literal["authoritative", "synthetic"] = "authoritative"
+
+
+SUBJECT_PERSON = "subject_person"
+SUBJECT_UNIT = "subject_unit"
 
 
 def references(blueprint: Blueprint) -> tuple[Dependency, ...]:
@@ -116,6 +120,30 @@ def references(blueprint: Blueprint) -> tuple[Dependency, ...]:
                     parameter.value,
                     prefix + "/parameters/" + parameter.name,
                 )
+    subject_scopes: list[tuple[str, Any]] = [
+        (f"workflow/{task.node_id}/subjects", task.assignment.scope.subjects)
+        for task in (
+            blueprint.runtime_definition.human_tasks if blueprint.runtime_definition else ()
+        )
+        if task.assignment.scope is not None
+    ]
+    subject_scopes += [
+        (f"capabilities/{c.id}/subjects", c.authorization_requirement.any_of_subjects)
+        for c in blueprint.capabilities
+        if isinstance(c, CapabilityDeclarationV4)
+    ]
+    for path, subjects in subject_scopes:
+        for subject in subjects:
+            if subject.kind == "person":
+                for user_id in subject.user_ids:
+                    result.append(
+                        Dependency(kind=SUBJECT_PERSON, resource_id=user_id, version="1", path=path)
+                    )
+            elif subject.kind == "org_unit":
+                for unit_id in subject.unit_ids:
+                    result.append(
+                        Dependency(kind=SUBJECT_UNIT, resource_id=unit_id, version="1", path=path)
+                    )
     for capability in blueprint.capabilities:
         if isinstance(capability, CapabilityDeclarationV4):
             for role in capability.authorization_requirement.any_of_roles:
@@ -218,10 +246,20 @@ def evaluate(
         for node in blueprint.workflow.nodes:
             needs = [r for r in blueprint.requirements if r.source_node_id == node.id]
             if node.kind == "human_task":
+                has_subjects = any(
+                    task.node_id == node.id
+                    and task.assignment.scope is not None
+                    and bool(task.assignment.scope.subjects)
+                    for task in (
+                        blueprint.runtime_definition.human_tasks
+                        if blueprint.runtime_definition
+                        else ()
+                    )
+                )
                 fact(
                     f"node/{node.id}/role",
-                    any(r.kind == ResourceKind.ROLE and r.confirmed for r in needs),
-                    "Human task needs an existing global Business Role requirement",
+                    has_subjects or any(r.kind == ResourceKind.ROLE and r.confirmed for r in needs),
+                    "Human task needs a Business Role requirement or an assignment subject",
                 )
             if node.kind == "capability" or node.execution_mode in ("external", "hybrid"):
                 fact(
@@ -319,6 +357,15 @@ def evaluate(
         )
     for dep in references(blueprint):
         if dep.kind == "workflow" or dep.path.startswith("requirements/"):
+            continue
+        if dep.kind in (SUBJECT_PERSON, SUBJECT_UNIT):
+            facts.append(
+                ReadinessFact(
+                    key=f"{dep.path}/{dep.resource_id}",
+                    state="Ready",
+                    detail="Subject reference (current people and units apply at run time)",
+                )
+            )
             continue
         resource = resolver.confirm(ResourceKind(dep.kind), dep.resource_id, dep.version).resource
         if resource and resource.evidence_origin == "synthetic":

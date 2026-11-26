@@ -4,8 +4,15 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from agent_platform_api.authorization.domain import PrincipalFacts, SubjectKind
-from agent_platform_api.business.domain import HumanScope, Rule, TaskAssignment
+from agent_platform_api.authorization.domain import MembershipFacts, PrincipalFacts, SubjectKind
+from agent_platform_api.business.domain import (
+    HumanScope,
+    Rule,
+    SubjectOrgUnit,
+    SubjectPerson,
+    SubjectUnitLeader,
+    TaskAssignment,
+)
 
 from .domain import FieldValue
 from .rules import evaluate_rule
@@ -18,18 +25,91 @@ class AssignmentResolution:
     reason: str | None = None
 
 
-def in_human_scope(principal: PrincipalFacts, scope: HumanScope, at: datetime) -> bool:
-    if not set(principal.business_roles) & set(scope.role_ids):
-        return False
-    if not scope.organization_unit_ids:
-        return True
-    return any(
+@dataclass(frozen=True)
+class SubjectContext:
+    """Instance-relative leader chains (nearest leader first) for `unit_leader` subjects."""
+
+    applicant_leaders: tuple[UUID, ...] = ()
+    previous_leaders: tuple[tuple[UUID, ...], ...] = ()
+
+
+def _in_window(membership: MembershipFacts, at: datetime) -> bool:
+    return (
         membership.enabled
         and membership.active
-        and membership.unit_id in scope.organization_unit_ids
         and (membership.effective_from is None or membership.effective_from <= at)
         and (membership.effective_to is None or at < membership.effective_to)
-        for membership in principal.memberships
+    )
+
+
+def subject_matches(
+    principal: PrincipalFacts,
+    subject: SubjectPerson | SubjectOrgUnit | SubjectUnitLeader,
+    at: datetime,
+    context: SubjectContext | None,
+) -> bool:
+    if isinstance(subject, SubjectPerson):
+        return principal.subject.id in subject.user_ids
+    if isinstance(subject, SubjectOrgUnit):
+        wanted = set(subject.unit_ids)
+        return any(
+            _in_window(membership, at)
+            and (
+                membership.unit_id in wanted
+                or (subject.include_descendants and bool(wanted & set(membership.ancestor_ids)))
+            )
+            for membership in principal.memberships
+        )
+    if context is None:
+        return False
+    chains = (
+        (context.applicant_leaders,) if subject.of == "applicant" else context.previous_leaders
+    )
+    return any(
+        len(chain) > subject.levels and chain[subject.levels] == principal.subject.id
+        for chain in chains
+    )
+
+
+def scope_matches(
+    principal: PrincipalFacts,
+    scope: HumanScope,
+    at: datetime,
+    context: SubjectContext | None = None,
+) -> bool:
+    """Role (with its optional unit filter) OR any subject; the single scope predicate."""
+    if scope.role_ids and set(principal.business_roles) & set(scope.role_ids):
+        if not scope.organization_unit_ids:
+            return True
+        if any(
+            _in_window(membership, at) and membership.unit_id in scope.organization_unit_ids
+            for membership in principal.memberships
+        ):
+            return True
+    return any(subject_matches(principal, s, at, context) for s in scope.subjects)
+
+
+def in_human_scope(
+    principal: PrincipalFacts,
+    scope: HumanScope,
+    at: datetime,
+    context: SubjectContext | None = None,
+) -> bool:
+    return scope_matches(principal, scope, at, context)
+
+
+def may_handle(
+    principal: PrincipalFacts,
+    role: UUID | None,
+    scope: HumanScope | None,
+    at: datetime,
+    context: SubjectContext | None = None,
+) -> bool:
+    """Authority to act on a node: its confirmed role, or a matching assignment subject."""
+    if role is not None and role in principal.business_roles:
+        return True
+    return scope is not None and bool(scope.subjects) and scope_matches(
+        principal, scope, at, context
     )
 
 
@@ -41,6 +121,7 @@ def resolve_assignment(
     authorized_user_ids: frozenset[UUID],
     *,
     evaluated_at: datetime | None = None,
+    context: SubjectContext | None = None,
 ) -> AssignmentResolution:
     """Current facts AND separately evaluated action permission; selectors never grant access."""
     at = evaluated_at or datetime.now(UTC)
@@ -53,7 +134,7 @@ def resolve_assignment(
         and principal.enabled
         and principal.facts_complete
         and principal.subject.id in authorized_user_ids
-        and (assignment.scope is None or in_human_scope(principal, assignment.scope, at))
+        and (assignment.scope is None or scope_matches(principal, assignment.scope, at, context))
     }
     selected = assignment.user_ids
     if assignment.mode == "rule_based":

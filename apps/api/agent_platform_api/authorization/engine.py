@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from .domain import (
@@ -21,6 +21,34 @@ def policy_matches(context: AuthorizationContext, policy: PermissionPolicy) -> b
     return policy_boundaries_match(context, policy) and scope_matches(context, policy) is True
 
 
+def subject_policy_matches(context: AuthorizationContext, subject: dict[str, Any]) -> bool:
+    """person and org_unit subjects; unit_leader needs instance context and never matches here."""
+    principal, now = context.principal, context.evaluated_at
+    if subject.get("kind") == "person":
+        return str(principal.subject.id) in {str(value) for value in subject.get("user_ids", ())}
+    if subject.get("kind") == "org_unit":
+        wanted = {str(value) for value in subject.get("unit_ids", ())}
+        return any(
+            membership.active
+            and membership.enabled
+            and (
+                membership.effective_from is None
+                or now is None
+                or membership.effective_from <= now
+            )
+            and (membership.effective_to is None or now is None or now < membership.effective_to)
+            and (
+                str(membership.unit_id) in wanted
+                or (
+                    bool(subject.get("include_descendants"))
+                    and bool(wanted & {str(a) for a in membership.ancestor_ids})
+                )
+            )
+            for membership in principal.memberships
+        )
+    return False
+
+
 def policy_boundaries_match(context: AuthorizationContext, policy: PermissionPolicy) -> bool:
     resource = context.resource
     roles = (
@@ -30,7 +58,14 @@ def policy_boundaries_match(context: AuthorizationContext, policy: PermissionPol
     )
     return (
         policy.enabled
-        and policy.role_id in roles
+        and (
+            policy.role_id in roles
+            or (
+                policy.subject is not None
+                and resource.domain is PermissionDomain.BUSINESS
+                and subject_policy_matches(context, policy.subject)
+            )
+        )
         and policy.domain is resource.domain
         and policy.resource_type == resource.resource_type
         and policy.action == context.action
@@ -51,6 +86,10 @@ class ScopeConstraint(Protocol):
 def scope_matches(context: AuthorizationContext, policy: ScopeConstraint) -> bool | None:
     """None means required facts are unknown, never a nonmatching deny to ignore."""
     resource, principal = context.resource, context.principal
+    if getattr(policy, "participant_only", False) and (
+        principal.subject.id not in resource.participant_ids
+    ):
+        return False
     if policy.scope is DataScope.ALL:
         return True
     if policy.scope is DataScope.SELF_OWNED:

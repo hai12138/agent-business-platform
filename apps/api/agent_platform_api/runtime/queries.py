@@ -257,9 +257,16 @@ class RuntimeQueries:
                 instance.business_id, instance.version_id
             ).blueprint
             tasks = self.my_work(subject, instance_id=instance.id)
+            fields = self.fields(blueprint, instance.fields)
+            scope_of = getattr(self.human.people, "field_scope", None)
+            if scope_of is not None and scope_of(instance.business_id, subject.id) == "own_nodes":
+                handled = getattr(self.human.people, "handled_nodes")(instance.id, subject.id)  # noqa: B009
+                fields = visible_own_fields(
+                    blueprint, fields, handled, applicant=instance.applicant_id == subject.id
+                )
             return InstanceDetail(
                 summary=self.summary(instance, blueprint),
-                fields=self.fields(blueprint, instance.fields),
+                fields=fields,
                 workflow_nodes=tuple(
                     RuntimeNode(id=node.id, name=node.name, kind=node.kind)
                     for node in blueprint.workflow.nodes
@@ -438,3 +445,20 @@ class RuntimeQueries:
             for ui in sorted(blueprint.ui_fields, key=lambda ui: (ui.order, str(ui.field_id)))
             if ui.visible and (node_id is None or not ui.node_ids or node_id in ui.node_ids)
         )
+
+
+def visible_own_fields(
+    blueprint: Blueprint,
+    fields: tuple[RuntimeField, ...],
+    handled_nodes: frozenset[str],
+    *,
+    applicant: bool,
+) -> tuple[RuntimeField, ...]:
+    """field_scope own_nodes: fields editable at nodes the caller handled (and start fields for the
+    applicant); every other node's fields are withheld."""
+    tasks = blueprint.runtime_definition.human_tasks if blueprint.runtime_definition else ()
+    own = {f for t in tasks if t.node_id in handled_nodes for f in t.editable_field_ids}
+    anywhere = {f for t in tasks for f in t.editable_field_ids}
+    return tuple(
+        field for field in fields if field.id in own or (applicant and field.id not in anywhere)
+    )

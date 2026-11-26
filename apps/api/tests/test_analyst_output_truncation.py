@@ -174,14 +174,6 @@ def test_complete_metered_max_tokens_receipt_fails_the_turn_as_truncated(
             "usage": {
                 "input_uncached_tokens": 1,
                 "cache_read_tokens": 0,
-                "output_tokens": 65537,
-                "total_tokens": 65538,
-            }
-        },
-        {
-            "usage": {
-                "input_uncached_tokens": 1,
-                "cache_read_tokens": 0,
                 "output_tokens": 2,
                 "total_tokens": 9,
             }

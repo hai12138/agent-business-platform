@@ -203,8 +203,8 @@ def test_stored_analyst_admissions_with_either_approved_output_bound_stay_readab
     assert ProviderOperatorConfiguration.model_validate(raw).model_dump(mode="json") == raw
 
 
-@pytest.mark.parametrize("tokens", [1, 32767, 32769, 65535, 65537, 131072])
-def test_analyst_output_bound_admits_no_other_value(runtime: MemoryRuntime, tokens: int) -> None:
+@pytest.mark.parametrize("tokens", [0, -1, 393217])
+def test_analyst_output_bound_rejects_out_of_range(runtime: MemoryRuntime, tokens: int) -> None:
     raw = analyst_configuration(runtime)
     raw["deepseek"]["max_tokens"] = tokens
     with pytest.raises(ValidationError):

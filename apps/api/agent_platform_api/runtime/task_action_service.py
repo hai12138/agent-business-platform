@@ -1,7 +1,10 @@
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import (
+    AuthorizationDecision,
+    DecisionEffect,
     HumanTaskFacts,
     Subject,
     SubjectKind,
@@ -9,13 +12,14 @@ from agent_platform_api.authorization.domain import (
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import (
+    Blueprint,
     HumanTaskDefinition,
     TaskActionDefinition,
     TaskAssignment,
 )
 from agent_platform_api.business.version import snapshot_hash
 
-from .assignment import in_human_scope
+from .assignment import in_human_scope, may_handle
 from .decision_batch import active_batch
 from .domain import (
     BusinessInstance,
@@ -28,7 +32,7 @@ from .fields import phase_required_ids, validate_fields
 from .rules import evaluate_rule
 from .task_commands import TaskCommand, TaskCommandRepository
 from .task_lifecycle import OPEN, actor_relations, plan_action
-from .task_service import HumanTaskService, _node_role
+from .task_service import HumanTaskService, _node_role, subject_context
 from .tasks import HumanTask, TaskActionRequest
 
 
@@ -257,19 +261,27 @@ class TaskActionService:
         if action is None:
             raise RuntimeConflict("task_action_not_configured")
         relations = actor_relations(task, definition, subject.id, instance.applicant_id)
+        operator = getattr(self.human.people, "test_operator", None)
+        if operator is not None and operator(instance.business_id, instance.source, subject.id):
+            return self._operator_authorize(
+                subject, instance, task, request, blueprint, definition, action, trace_id,
+                validate_inputs,
+            )
         if not set(action.actors) & set(relations):
             raise AccessDeniedError()
         principal = self.human.authorization.directory.principal(subject)
         role = _node_role(blueprint, definition.node_id)
         if not principal.enabled or not principal.facts_complete:
             raise AccessDeniedError()
-        if not ("applicant" in action.actors and "applicant" in relations) and (
-            role is None or role not in principal.business_roles
+        context = subject_context(self.human.people, instance, task.id)
+        now = datetime.now(UTC)
+        if not ("applicant" in action.actors and "applicant" in relations) and not may_handle(
+            principal, role, definition.assignment.scope, now, context
         ):
             raise AccessDeniedError()
         if request.action == "claim" and (
             definition.assignment.scope is None
-            or not in_human_scope(principal, definition.assignment.scope, datetime.now(UTC))
+            or not in_human_scope(principal, definition.assignment.scope, now, context)
         ):
             raise AccessDeniedError()
         active = tuple(p for p in task.participants if p.state in OPEN)
@@ -295,7 +307,7 @@ class TaskActionService:
                         scope = selection.target_scope
                     elif definition.assignment.mode == "pool":
                         scope = definition.assignment.scope
-            if scope is not None and not in_human_scope(principal, scope, datetime.now(UTC)):
+            if scope is not None and not in_human_scope(principal, scope, now, context):
                 raise AccessDeniedError()
         owner_id = next((p.user_id for p in active if p.placement == "original"), None)
         owner = Subject(owner_id, SubjectKind.HUMAN) if owner_id else None
@@ -353,6 +365,71 @@ class TaskActionService:
             raise AccessDeniedError()
         return definition, fields, targets
 
+    def _operator_authorize(
+        self,
+        subject: Subject,
+        instance: BusinessInstance,
+        task: HumanTask,
+        request: Any,
+        blueprint: Blueprint,
+        definition: HumanTaskDefinition,
+        action: Any,
+        trace_id: UUID,
+        validate_inputs: bool,
+    ) -> tuple[HumanTaskDefinition, dict[str, FieldValue], frozenset[UUID]]:
+        """Test operator: acts as handler on this publication-test instance, recorded in audit."""
+        authorization = self.human.authorization
+        with authorization.repository.transaction():
+            authorization.repository.append_audit(
+                AuthorizationDecision(
+                    subject_id=subject.id,
+                    subject_type=subject.kind,
+                    action=request.action,
+                    resource_type="human_task",
+                    resource_id=task.id,
+                    decision=DecisionEffect.ALLOW,
+                    decision_code="test_instance_operator",
+                    reason="admin_or_owner_acting_on_publication_test_instance",
+                    policy_version=0,
+                    trace_id=str(trace_id),
+                    timestamp=datetime.now(UTC),
+                )
+            )
+        if not validate_inputs:
+            return definition, dict(instance.fields), frozenset()
+        if not set(request.fields) <= {
+            str(identifier) for identifier in definition.editable_field_ids
+        }:
+            raise RuntimeValidationError("field_not_editable_at_node")
+        fields = {**instance.fields, **request.fields}
+        required_ids = phase_required_ids(blueprint, definition.editable_field_ids, request.action)
+        lookup = getattr(self.human.runtime, "instance_attachment_attached", None)
+
+        def attached(value: str) -> bool:
+            return bool(lookup and lookup(instance.id, UUID(value)))
+
+        if required_ids is None:
+            validate_fields(blueprint.fields, fields, attachments=attached)
+        else:
+            validate_fields(
+                blueprint.fields, fields, required_ids=required_ids, attachments=attached
+            )
+        assert blueprint.workflow is not None
+        node = next(n for n in blueprint.workflow.nodes if n.id == task.node_id)
+        by_id = {rule.id: rule for rule in blueprint.rules}
+        for rule_id, values in (
+            (node.precondition_rule_id, instance.fields),
+            (action.rule_id, fields),
+        ):
+            if rule_id is not None and (
+                rule_id not in by_id or evaluate_rule(by_id[rule_id], values) is not True
+            ):
+                raise RuntimeConflict("task_rule_not_satisfied")
+        targets = self.eligible_targets(task, instance, definition, action, trace_id=trace_id)
+        if action.target_scope is not None and request.target_user_id not in targets:
+            raise AccessDeniedError()
+        return definition, fields, targets
+
     def eligible_targets(
         self,
         task: HumanTask,
@@ -378,7 +455,9 @@ class TaskActionService:
                     not candidate.enabled
                     or not candidate.facts_complete
                     or candidate.subject.kind is not SubjectKind.HUMAN
-                    or role not in candidate.business_roles
+                    or not may_handle(
+                        candidate, role, action.target_scope, datetime.now(UTC), None
+                    )
                     or not in_human_scope(candidate, action.target_scope, datetime.now(UTC))
                 ):
                     continue

@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from agent_platform_api.authorization.domain import Subject
-from agent_platform_api.business.domain import Definition
+from agent_platform_api.business.domain import Definition, SubjectOrgUnit, SubjectPerson
 
 from .domain import AgentVersion
 
@@ -22,8 +22,18 @@ class BusinessRoleEntrySelector(Definition):
     role_ids: tuple[UUID, ...] = Field(min_length=1, max_length=200)
 
 
+class SubjectEntrySelector(Definition):
+    kind: Literal["subjects"] = "subjects"
+    subjects: tuple[Annotated[SubjectPerson | SubjectOrgUnit, Field(discriminator="kind")], ...] = (
+        Field(min_length=1, max_length=50)
+    )
+
+
 class AgentEntryPolicy(Definition):
-    access: Annotated[HumanEntrySelector | BusinessRoleEntrySelector, Field(discriminator="kind")]
+    access: Annotated[
+        HumanEntrySelector | BusinessRoleEntrySelector | SubjectEntrySelector,
+        Field(discriminator="kind"),
+    ]
     test_audience_user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=200)
     channels: tuple[Literal["web", "h5"], ...] = Field(min_length=1, max_length=2)
 
@@ -33,6 +43,8 @@ class AgentEntryPolicy(Definition):
             self.access.user_ids
             if isinstance(self.access, HumanEntrySelector)
             else self.access.role_ids
+            if isinstance(self.access, BusinessRoleEntrySelector)
+            else ()
         )
         if any(
             len(set(values)) != len(values)

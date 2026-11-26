@@ -354,9 +354,38 @@ class PostgresAccessRepository:
                 "SELECT * FROM platform_access.policy_revisions "
                 "WHERE valid_until_version IS NULL ORDER BY id"
             ).fetchall()
-            return PolicySnapshot(
-                state["policy_version"], tuple(_policy(r) for r in rows), state["initialized"]
-            )
+            policies = [_policy(r) for r in rows]
+            present = connection.execute(
+                "SELECT to_regclass('platform_access.business_subject_policies') IS NOT NULL AS ok"
+            ).fetchone()
+            if present and present["ok"]:
+                subject_rows = connection.execute(
+                    "SELECT * FROM platform_access.business_subject_policies "
+                    "WHERE valid_until_version IS NULL ORDER BY id"
+                ).fetchall()
+                policies += [_subject_policy(r) for r in subject_rows]
+            return PolicySnapshot(state["policy_version"], tuple(policies), state["initialized"])
+
+
+def _subject_policy(row: dict[str, Any]) -> PermissionPolicy:
+    return PermissionPolicy(
+        id=row["id"],
+        role_id=row["id"],
+        domain=PermissionDomain.BUSINESS,
+        action=row["action"],
+        resource_type=row["resource_type"],
+        effect=DecisionEffect(row["effect"]),
+        scope=DataScope.ALL
+        if row["data_scope"] == "instance_participant"
+        else DataScope(row["data_scope"]),
+        participant_only=row["data_scope"] == "instance_participant",
+        resource_ids=tuple(UUID(str(v)) for v in row["resource_ids"]),
+        environment=row["environment"],
+        business_id=row["business_id"],
+        business_version_id=row["business_version_id"],
+        subject=row["subject"],
+        field_scope=row["field_scope"],
+    )
 
 
 def _policy(row: dict[str, Any]) -> PermissionPolicy:

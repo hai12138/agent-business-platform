@@ -10,7 +10,7 @@ from agent_platform_api.authorization.domain import (
     Subject,
     SubjectKind,
 )
-from agent_platform_api.authorization.engine import scope_matches
+from agent_platform_api.authorization.engine import scope_matches, subject_policy_matches
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import AccessRepository, PrincipalDirectory
 from agent_platform_api.authorization.service import AuthorizationService
@@ -143,7 +143,12 @@ class BusinessCapabilityAuthorization:
                 scoped = scope_matches(
                     replace(context, evaluated_at=decision.timestamp), requirement
                 )
-                if not roles.intersection(principal.business_roles) or scoped is not True:
+                timed = replace(context, evaluated_at=decision.timestamp)
+                eligible = bool(roles.intersection(principal.business_roles)) or any(
+                    subject_policy_matches(timed, item.model_dump(mode="json"))
+                    for item in requirement.any_of_subjects
+                )
+                if not eligible or scoped is not True:
                     decision = replace(
                         decision,
                         decision=DecisionEffect.DENY,

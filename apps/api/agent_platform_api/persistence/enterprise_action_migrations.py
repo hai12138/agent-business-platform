@@ -57,6 +57,13 @@ class EnterpriseActionMigrationRunner:
         """Fixture only: drops the super administrator table."""
         self._execute("0107_super_admin.down.sql")
 
+    def up_subject_policies(self) -> None:
+        self._execute("0108_business_subject_policies.up.sql")
+
+    def down_subject_policies(self) -> None:
+        """Refused while subject policies or dependencies exist."""
+        self._execute("0108_business_subject_policies.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

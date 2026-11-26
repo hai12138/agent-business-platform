@@ -413,6 +413,10 @@
     {
       "path": "migrations/platform/0107_super_admin.up.sql",
       "sha256": "952bd405a6aa82d246afab31d965f4b54a90ec43ce9440a2b448b1bb66eee33e"
+    },
+    {
+      "path": "migrations/platform/0108_business_subject_policies.up.sql",
+      "sha256": "1bab1324e7e9d7aec90929268d6ebe162b1ff2b5dc82e57c04aa336d81bd5c58"
     }
   ]
 }

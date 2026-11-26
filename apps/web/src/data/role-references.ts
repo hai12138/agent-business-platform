@@ -17,8 +17,8 @@ export function roleUses(blueprint: BusinessBlueprint, roleId: string): string[]
     }
   }
   for (const task of blueprint.runtime_definition?.human_tasks ?? []) {
-    if (task.assignment.scope?.role_ids.includes(roleId)) uses.add(nodeName(task.node_id) + ' · 候选角色');
-    for (const action of task.actions) if (action.target_scope?.role_ids.includes(roleId)) uses.add(nodeName(task.node_id) + ' · 操作接收角色');
+    if (task.assignment.scope?.role_ids?.includes(roleId)) uses.add(nodeName(task.node_id) + ' · 候选角色');
+    for (const action of task.actions) if (action.target_scope?.role_ids?.includes(roleId)) uses.add(nodeName(task.node_id) + ' · 操作接收角色');
   }
   for (const capability of blueprint.capabilities) {
     if (capability.authorization_requirement?.any_of_roles.some(role => role.resource_id === roleId)) uses.add(capability.name + ' · 能力角色');

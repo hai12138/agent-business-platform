@@ -6,6 +6,8 @@ const FIXED: Record<string, string> = {
   'Stable dynamic fields': '已定义稳定的业务字段',
   'Independent Business Status': '已定义独立的业务状态',
   'Human task needs an existing global Business Role requirement': '人工步骤需要指定一个已有的业务角色',
+  'Human task needs a Business Role requirement or an assignment subject': '人工步骤需要指定业务角色，或指定人员 / 部门',
+  'Subject reference (current people and units apply at run time)': '人员 / 部门引用（以运行时的当前人员与部门为准）',
   'Capability node needs a confirmed Enterprise Capability requirement': '能力步骤需要已确认的企业能力',
   'Knowledge need must pass analysis and human confirmation': '资料需求需经分析并由人工确认',
   'Classified data requires an explicit egress policy reference': '包含敏感信息的字段必须指定外发规则',

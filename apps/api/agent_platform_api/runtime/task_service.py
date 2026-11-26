@@ -15,7 +15,7 @@ from agent_platform_api.business.domain import (
 )
 from agent_platform_api.business.repository import BusinessRepository
 
-from .assignment import AssignmentResolution, resolve_assignment
+from .assignment import AssignmentResolution, SubjectContext, may_handle, resolve_assignment
 from .authorization import RuntimeAuthorization
 from .domain import BusinessInstance, RuntimeConflict
 from .environment import WorkflowEnvironment, WorkflowExecutionBinding
@@ -86,11 +86,11 @@ class HumanTaskService:
             )
             principals = self.people.principals(assignment)
             role = _node_role(blueprint, definition.node_id)
+            context = subject_context(self.people, instance, identifier)
             authorized = frozenset(
                 principal.subject.id
                 for principal in principals
-                if role is not None
-                and role in principal.business_roles
+                if may_handle(principal, role, assignment.scope, now, context)
                 and self._can_handle(principal.subject, instance, identifier, definition, trace_id)
             )
             resolution = resolve_assignment(
@@ -100,6 +100,7 @@ class HumanTaskService:
                 principals,
                 authorized,
                 evaluated_at=now,
+                context=context,
             )
             node = (
                 next(
@@ -204,6 +205,19 @@ class HumanTaskService:
             for action in definition.actions
             if action.action == "claim" and "candidate" in action.actors
         )
+
+
+def subject_context(
+    people: object, instance: BusinessInstance, task_id: UUID
+) -> SubjectContext | None:
+    """Leader chains for unit_leader subjects; None when the people port cannot supply them."""
+    build = getattr(people, "subject_context", None)
+    previous = getattr(people, "previous_handlers", None)
+    if build is None:
+        return None
+    handlers = previous(instance.id, task_id) if previous is not None else ()
+    context: SubjectContext = build(instance.applicant_id, handlers)
+    return context
 
 
 def _node_role(blueprint: Blueprint, node_id: str) -> UUID | None:
