@@ -302,6 +302,7 @@ def test_public_shapes_have_no_totals_profiles_claims_or_provider_private_values
                 "sort_order",
                 "created_at",
                 "updated_at",
+                "leader_user_id",
             },
         ),
     )
