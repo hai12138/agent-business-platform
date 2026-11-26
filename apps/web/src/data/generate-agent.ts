@@ -88,6 +88,7 @@ export function newAgentConfiguration(name: string, purpose: string): AgentConfi
   return {
     name: name.trim(), description: purpose.trim(), instruction: '', model_policy: null, publication_ids: [], extra_knowledge: [],
     channel_intent: ['web', 'h5'], router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' },
+    base_capabilities: ['current_time', 'attachments', 'knowledge_search'],
   };
 }
 

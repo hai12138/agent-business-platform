@@ -325,13 +325,38 @@ KNOWLEDGE_TOOL_NAME = "search_knowledge"
 
 
 def fixed_tools(
-    with_attachments: bool, with_knowledge: bool = False
+    with_attachments: bool,
+    with_knowledge: bool = False,
+    base_capabilities: tuple[str, ...] | None = None,
 ) -> tuple[dict[str, JsonValue], ...]:
-    """Fixed tools: the clock always; attachment and knowledge tools only when configured."""
+    """Fixed tools. Legacy (None): the clock always, attachment/knowledge tools when configured.
+
+    An explicit list offers a tool only when it is listed and its precondition holds.
+    """
+    listed = base_capabilities
     return (
-        CURRENT_TIME_TOOL,
-        *(ATTACHMENT_TOOLS if with_attachments else ()),
-        *((SEARCH_KNOWLEDGE_TOOL,) if with_knowledge else ()),
+        *((CURRENT_TIME_TOOL,) if listed is None or "current_time" in listed else ()),
+        *(
+            ATTACHMENT_TOOLS
+            if with_attachments and (listed is None or "attachments" in listed)
+            else ()
+        ),
+        *(
+            (SEARCH_KNOWLEDGE_TOOL,)
+            if with_knowledge and (listed is None or "knowledge_search" in listed)
+            else ()
+        ),
+    )
+
+
+def offered_fixed_tool_names(
+    with_attachments: bool,
+    with_knowledge: bool,
+    base_capabilities: tuple[str, ...] | None,
+) -> frozenset[str]:
+    return frozenset(
+        str(tool["name"])
+        for tool in fixed_tools(with_attachments, with_knowledge, base_capabilities)
     )
 
 

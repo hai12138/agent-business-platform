@@ -213,3 +213,11 @@ Human confirmation, revocation, idempotency, metering and unknown/no-retry rules
 ## Human-approved 2026-11-23 CR-AGENT-EXTERNAL-QUERY-001（A-2 外部写入）
 
 `offer_*` 会话工具新增企业写入形态：参数 `{fields}`（声明的、来自业务字段的输入），仅生成待确认的提议，目标 `enterprise_action`，仅支持 DSH 会话来源（旧的单轮路由路径与智能体运行时动作测试明确拒绝：`action_selection_invalid`、`enterprise_action_runtime_test_unsupported`）。确认后执行在事务内只登记能力调用（`conversation_action`）与执行关联（`platform_agent.enterprise_action_executions`），由 Worker 在事务外调用，调用前重新检查确认的当前权限与会话 active。企业写入不计入每轮 5 次的外部查询上限。界面在确认后每 2 秒轮询回执至多 60 秒，显示 执行中/已完成/执行失败/结果待核实。
+
+### 会话基础工具与版本的基础能力（R8）
+
+固定工具 `current_time`、`list_attachments`/`read_attachment`、`search_knowledge` 由智能体版本的
+`base_capabilities` 决定：缺省（旧版本）保持原规则（时钟总是提供，附件工具在附件桥接已配置时提供，知识检索在已选知识库时提供）；
+显式列表时仅提供“已列出且前置条件满足”的工具。未提供的工具被调用时按 `session_tool_not_registered` 拒绝。
+旧版本的 `tools_hash` 不变。系统提示中的附件/知识说明同样只在对应工具被提供时出现。
+

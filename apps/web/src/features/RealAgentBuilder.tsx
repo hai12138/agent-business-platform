@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
-import { AgentAssemblyClient, agentFreezePrerequisites, type AgentBusinessGroup, type AgentDraft } from '../data/agent-assembly';
+import { AgentAssemblyClient, agentFreezePrerequisites, type AgentBusinessGroup, type AgentDraft, type BaseCapability } from '../data/agent-assembly';
 import { agentWriteUncertain } from '../data/agent-runtime-test';
 import { DataError } from '../data/contracts';
 import { platform } from '../data/service';
@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, Checkbox, Empty, ErrorState, Input, Modal, 
 import { navigate } from '../ui/router';
 import { ContentClient } from '../data/content';
 import { displayAgentChannel } from './agent-display';
+import { AgentBaseCapabilities } from './AgentBaseCapabilities';
 import { AgentConfigurationEditor } from './AgentConfigurationEditor';
 import { AgentKnowledgePicker, type KnowledgeReference } from './AgentKnowledgePicker';
 import { AgentTabs } from './BusinessAgentShared';
@@ -26,6 +27,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
   const [client] = useState(() => new AgentAssemblyClient(platform.http));
   const [draft, setDraft] = useState<AgentDraft>();
   const [groups, setGroups] = useState<AgentBusinessGroup[]>([]);
+  const [baseCatalogue, setBaseCatalogue] = useState<BaseCapability[]>([]);
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
   const [openOnRead] = useState(() => new URLSearchParams(location.search).get('choose_business') === '1');
@@ -55,6 +57,11 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
     seeded.current = true;
     setSelection(groups.filter(group => group.capabilities.some(capability => draft.configuration.publication_ids.includes(capability.publicationId))).map(group => group.key));
   }, [openOnRead, draft, catalogueReady, groups]);
+  useEffect(() => {
+    let valid = true;
+    void client.baseCapabilities().then(items => { if (valid && accessToken.snapshot() === generation) setBaseCatalogue(items); }).catch(() => undefined);
+    return () => { valid = false; };
+  }, [client, generation]);
   const knowledgeCount = draft?.configuration.extra_knowledge.length ?? 0;
   useEffect(() => {
     if (!knowledgeCount) return;
@@ -133,6 +140,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
         <div className="actions spaced"><Button variant="secondary" onClick={() => navigate('/agents/' + id + '/capabilities')}>预览权限矩阵</Button></div>
       </Card>
       <div className="agent-side">
+      {baseCatalogue.length > 0 && <Card title="基础能力"><AgentBaseCapabilities configuration={draft.configuration} catalogue={baseCatalogue} disabled={busy || uncertain} onChange={next => void saveConfiguration({ base_capabilities: next }, '')} /></Card>}
       <Card title="知识与模型">
         <div className="agent-config-row"><strong>交互指令</strong><p className={draft.configuration.instruction ? 'agent-config-text' : 'muted'}>{draft.configuration.instruction || '尚未填写'}</p><Button variant="secondary" disabled={busy || uncertain} onClick={() => setDialog('configuration')}>编辑</Button></div>
         <div className="agent-config-row"><strong>知识库</strong>

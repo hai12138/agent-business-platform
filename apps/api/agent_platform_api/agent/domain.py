@@ -14,6 +14,9 @@ class RouterConfiguration(Definition):
     no_match: Literal["clarify"] = "clarify"
 
 
+BaseCapabilityId = Literal["current_time", "attachments", "knowledge_search"]
+
+
 class AgentConfiguration(Definition):
     """Composition only; current entry/availability policies are not immutable authority."""
 
@@ -25,6 +28,9 @@ class AgentConfiguration(Definition):
     extra_knowledge: tuple[ResourceReference, ...] = Field(default=(), max_length=100)
     channel_intent: tuple[Literal["web", "h5"], ...] = ("web", "h5")
     router: RouterConfiguration = RouterConfiguration()
+    base_capabilities: tuple[BaseCapabilityId, ...] | None = Field(
+        default=None, max_length=10, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def unique_references(self) -> Self:
@@ -33,6 +39,7 @@ class AgentConfiguration(Definition):
             raise ValueError("exact_agent_reference_required")
         if (
             len(set(self.publication_ids)) != len(self.publication_ids)
+            or len(set(self.base_capabilities or ())) != len(self.base_capabilities or ())
             or len(set(self.channel_intent)) != len(self.channel_intent)
             or len({(r.resource_id, r.version) for r in self.extra_knowledge})
             != len(self.extra_knowledge)

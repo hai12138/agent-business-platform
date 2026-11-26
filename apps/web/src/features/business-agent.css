@@ -143,3 +143,6 @@
 .agent-map-full > article:nth-child(3n) { background: #f1edff; }
 .agent-map-full h3 { margin-bottom: 12px; }
 .agent-map-full p { margin-block: 10px; }
+.agent-base-capabilities{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.agent-base-capabilities li{display:flex;flex-direction:column;gap:2px}
+.agent-base-hint{color:var(--amber)}

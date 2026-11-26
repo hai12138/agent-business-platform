@@ -64,7 +64,7 @@ function AgentCentreSession({ generation }: { generation: number }) {
     inFlight.current = true; setBusy(true); setCreateError('');
     try {
       const saved = await client.create({ name: name.trim(), description: purpose.trim(), instruction: '', model_policy: null,
-        publication_ids: [], extra_knowledge: [], channel_intent: ['web', 'h5'],
+        publication_ids: [], extra_knowledge: [], channel_intent: ['web', 'h5'], base_capabilities: ['current_time', 'attachments', 'knowledge_search'],
         router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' } });
       if (!current()) return;
       if (saved.created_by !== creator || saved.revision !== 1) throw new DataError('validation', '创建响应与当前人员或初始修订不匹配，请读取目录核查');

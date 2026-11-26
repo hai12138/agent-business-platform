@@ -15,6 +15,36 @@ from .errors import AgentError
 from .knowledge_options import KnowledgeOption, knowledge_options
 
 router = APIRouter(prefix="/v1/agents", tags=["agents"])
+catalog_router = APIRouter(prefix="/v1", tags=["agents"])
+
+
+class BaseCapability(Definition):
+    id: Literal["current_time", "attachments", "knowledge_search"]
+    name: str
+    description: str
+    requires: Literal["knowledge"] | None
+
+
+BASE_CAPABILITY_CATALOG: tuple[BaseCapability, ...] = (
+    BaseCapability(
+        id="current_time",
+        name="当前时间",
+        description="让智能体能查询当前日期和时间，回答与时间有关的问题。",
+        requires=None,
+    ),
+    BaseCapability(
+        id="attachments",
+        name="读取对话附件",
+        description="让智能体能列出并读取用户在对话中上传的附件文字内容。",
+        requires=None,
+    ),
+    BaseCapability(
+        id="knowledge_search",
+        name="检索知识库",
+        description="让智能体在回答前检索所选知识库并依据原文作答，需先选择知识库才会生效。",
+        requires="knowledge",
+    ),
+)
 
 
 class UpdateAgent(Definition):
@@ -41,6 +71,11 @@ def get_subject(request: Request) -> Subject:
 
 Service = Annotated[AgentAssemblyService, Depends(get_service)]
 Actor = Annotated[Subject, Depends(get_subject)]
+
+
+@catalog_router.get("/agent-base-capabilities", response_model=tuple[BaseCapability, ...])
+def base_capabilities(actor: Actor) -> tuple[BaseCapability, ...]:
+    return BASE_CAPABILITY_CATALOG
 
 
 @router.post("", response_model=Agent, status_code=201)

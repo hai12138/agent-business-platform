@@ -2,12 +2,17 @@ import { DataError } from './contracts';
 import { platformId } from './access';
 
 export interface AgentResourceReference { resource_id: string; version: string }
+export type BaseCapabilityId = 'current_time' | 'attachments' | 'knowledge_search';
+export const baseCapabilityIds: readonly BaseCapabilityId[] = ['current_time', 'attachments', 'knowledge_search'];
+export interface BaseCapability { id: BaseCapabilityId; name: string; description: string; requires: 'knowledge' | null }
 export interface AgentConfiguration {
   name: string; description: string; instruction: string;
   model_policy: AgentResourceReference | null;
   publication_ids: string[]; extra_knowledge: AgentResourceReference[];
   channel_intent: ('web' | 'h5')[];
   router: { mode: 'authorized_intent'; ambiguous: 'clarify'; no_match: 'clarify' };
+  /** Absent = legacy behaviour; a list = exactly these base tools (subject to their preconditions). */
+  base_capabilities?: BaseCapabilityId[];
 }
 export interface AgentDraft {
   id: string; revision: number; configuration: AgentConfiguration;
@@ -79,10 +84,15 @@ export function decodeAgentConfiguration(value: unknown): AgentConfiguration {
   if (new Set(publications).size !== publications.length || new Set(channels).size !== channels.length ||
     new Set(knowledge.map(item => item.resource_id + ':' + item.version)).size !== knowledge.length ||
     router.mode !== 'authorized_intent' || router.ambiguous !== 'clarify' || router.no_match !== 'clarify') throw invalid();
+  const base = row.base_capabilities === undefined ? undefined : array(row.base_capabilities, value => {
+    if (!baseCapabilityIds.includes(value as BaseCapabilityId)) throw invalid();
+    return value as BaseCapabilityId;
+  }, 10);
+  if (base && new Set(base).size !== base.length) throw invalid();
   return { name: text(row.name, 160, true), description: text(row.description, 4000),
     instruction: text(row.instruction, 16000), model_policy: row.model_policy === null ? null : reference(row.model_policy),
     publication_ids: publications, extra_knowledge: knowledge, channel_intent: channels,
-    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' } };
+    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, ...(base ? { base_capabilities: base } : {}) };
 }
 function decodeDraft(value: unknown): AgentDraft {
   const row = object(value);
@@ -113,6 +123,13 @@ export class AgentAssemblyClient {
     const result = decodeDraft(await this.transport.request('/agents/' + platformId(id)));
     if (result.id !== id) throw invalid();
     return result;
+  }
+  async baseCapabilities(): Promise<BaseCapability[]> {
+    return array(await this.transport.request('/agent-base-capabilities'), value => {
+      const row = object(value);
+      if (!baseCapabilityIds.includes(row.id as BaseCapabilityId) || (row.requires !== null && row.requires !== 'knowledge')) throw invalid();
+      return { id: row.id as BaseCapabilityId, name: text(row.name, 80, true), description: text(row.description, 400), requires: row.requires };
+    });
   }
   async create(configuration: AgentConfiguration): Promise<AgentDraft> {
     const input = decodeAgentConfiguration(configuration);

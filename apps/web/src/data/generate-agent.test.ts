@@ -102,7 +102,7 @@ describe('generate agent orchestration', () => {
     const result = await runGenerateAgent(f.deps, input);
     expect(result.failed).toBeUndefined();
     expect(f.calls.filter(call => ['create', 'save', 'policy', 'freeze'].includes(call))).toEqual(['create', 'save', 'policy', 'save', 'freeze']);
-    expect(f.deps.createAgent.mock.calls[0][0]).toEqual(config('招聘智能体', [], null) && { name: '招聘智能体', description: '招聘流程', instruction: '', model_policy: null, publication_ids: [], extra_knowledge: [], channel_intent: ['web', 'h5'], router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' } });
+    expect(f.deps.createAgent.mock.calls[0][0]).toEqual(config('招聘智能体', [], null) && { name: '招聘智能体', description: '招聘流程', instruction: '', model_policy: null, publication_ids: [], extra_knowledge: [], channel_intent: ['web', 'h5'], router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, base_capabilities: ['current_time', 'attachments', 'knowledge_search'] });
     expect(f.deps.saveAgent.mock.calls[0].slice(0, 2)).toEqual([f.agentId, 1]);
     expect(f.deps.saveAgent.mock.calls[0][2].publication_ids).toEqual([u(11), u(12)]);
     const [policyConfig, reason] = f.deps.savePolicy.mock.calls[0];

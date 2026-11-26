@@ -87,6 +87,9 @@ class AgentInstructionLayer(_Layer):
     instruction: str = Field(max_length=16000)
     model_policy: ResourceReference | None
     extra_knowledge: tuple[ResourceReference, ...]
+    base_capabilities: tuple[str, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CapabilityLayer(_Layer):
@@ -227,6 +230,7 @@ class ContextBuilder:
                     instruction=agent.configuration.instruction,
                     model_policy=agent.configuration.model_policy,
                     extra_knowledge=agent.configuration.extra_knowledge,
+                    base_capabilities=agent.configuration.base_capabilities,
                 ),
                 CapabilityLayer(items=capabilities),
                 RuntimeLayer(items=runtime),

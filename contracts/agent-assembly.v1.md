@@ -116,3 +116,12 @@ Original Agent authoring authority remains; trusted dependency resolution does n
 management access or require employees to manage policies. Agent freeze, independent TEST evidence,
 entry/availability and current runtime authorization stay separate. Policy enable cannot enable
 an Agent, qualify v5 plugins or replay a command. No Agent DTO, new page or implementation is added.
+
+## 基础能力（R8）
+
+`AgentConfiguration.base_capabilities` 是可选的有序唯一列表，元素取自 `current_time | attachments | knowledge_search`；
+缺省（字段不出现、不参与哈希）表示旧行为，已有草稿与版本的序列化与完整性哈希不变。列表出现时，
+会话只提供“已列出且前置条件满足”的基础工具（附件需会话已配置附件桥接，知识检索需已选知识库）。
+目录 `GET /v1/agent-base-capabilities`（需登录）返回 `[{id, name, description, requires}]`，`requires` 为 `null` 或 `"knowledge"`。
+保存经现有草稿更新路径产生新草稿修订，需重新冻结后测试。
+

@@ -41,7 +41,6 @@ from .action_confirmations import ConversationActions
 from .action_projection import EnterpriseActionTarget, StartTarget, TaskTarget
 from .agent_session import (
     ACTION_TOOL_MESSAGE,
-    ATTACHMENT_TOOL_NAMES,
     KNOWLEDGE_TOOL_NAME,
     ResultFilter,
     SessionTool,
@@ -51,6 +50,7 @@ from .agent_session import (
     fixed_tools,
     host_tool_list,
     neutral_transcript,
+    offered_fixed_tool_names,
     resolve_tool,
     tools_hash,
 )
@@ -307,7 +307,12 @@ class DshAgentSessionWorker:
                     "configuration_digest": digest,
                     "model_evidence_hash": model.evidence_hash,
                     "tools_hash": tools_hash(
-                        tools, fixed_tools(self.attachments is not None, bool(references))
+                        tools,
+                        fixed_tools(
+                            self.attachments is not None,
+                            bool(references),
+                            getattr(context.layers[1], "base_capabilities", None),
+                        ),
                     ),
                     "trace_id": str(accepted.trace_id),
                     "created_at": now.isoformat(),
@@ -319,7 +324,11 @@ class DshAgentSessionWorker:
         schemas = tuple(tool_schema(t.name, t.description, t.parameters) for t in tools)
         schemas += tuple(
             tool_schema(str(t["name"]), str(t["description"]), t["parameters"])
-            for t in fixed_tools(self.attachments is not None, bool(references))
+            for t in fixed_tools(
+                self.attachments is not None,
+                bool(references),
+                getattr(context.layers[1], "base_capabilities", None),
+            )
         )
         state: dict[str, Any] = {
             "step": 0,
@@ -331,6 +340,7 @@ class DshAgentSessionWorker:
             "time_line": time_text,
             "evaluation": evaluating,
             "knowledge": references,
+            "base": getattr(context.layers[1], "base_capabilities", None),
             "evidence": bool(self.evidence_link and self.evidence_link(conversation.id)),
         }
         status, error = "completed", None
@@ -448,6 +458,9 @@ class DshAgentSessionWorker:
             raise AgentError("agent_session_unconfigured")
         state["policy"] = policy
         records = [TranscriptRecord(**item) for item in history]
+        offered = offered_fixed_tool_names(
+            self.attachments is not None, bool(state["knowledge"]), state["base"]
+        )
         start = {
             "session_id": str(run_id),
             "model": model.name,
@@ -457,11 +470,13 @@ class DshAgentSessionWorker:
             + (EVIDENCE_LINE if state["evidence"] else "")
             + state["time_line"]
             + "\n"
-            + (ATTACHMENT_LINE if self.attachments is not None else "")
-            + (KNOWLEDGE_LINE if state["knowledge"] else "")
+            + (ATTACHMENT_LINE if "list_attachments" in offered else "")
+            + (KNOWLEDGE_LINE if KNOWLEDGE_TOOL_NAME in offered else "")
             + context.layers[1].instruction,
             "tools": host_tool_list(tools)
-            + list(fixed_tools(self.attachments is not None, bool(state["knowledge"]))),
+            + list(
+                fixed_tools(self.attachments is not None, bool(state["knowledge"]), state["base"])
+            ),
             "seed": [],
             "transcript": neutral_transcript(records),
             "text": text,
@@ -625,10 +640,8 @@ class DshAgentSessionWorker:
         tools: tuple[SessionTool, ...],
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        if (
-            frame["name"] == "current_time"
-            or (self.attachments is not None and frame["name"] in ATTACHMENT_TOOL_NAMES)
-            or (state["knowledge"] and frame["name"] == KNOWLEDGE_TOOL_NAME)
+        if frame["name"] in offered_fixed_tool_names(
+            self.attachments is not None, bool(state["knowledge"]), state["base"]
         ):
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state

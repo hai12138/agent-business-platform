@@ -46,7 +46,7 @@ async function loaded(rows:AgentDraft[]=[draft()],catalogue=groups()){
  view();h.effects.forEach(effect=>effect());await flush();view();h.effects[1]();await flush();return view();
 }
 async function filled(){await loaded([]);click(view(),'创建智能体');change(dialog(view()),'智能体名称','  New Agent 名称（虚构）  ');change(dialog(view()),'用途说明','  Original TEST 用途（虚构）  ');}
-const createConfiguration:AgentConfiguration={name:'New Agent 名称（虚构）',description:'Original TEST 用途（虚构）',instruction:'',model_policy:null,publication_ids:[],extra_knowledge:[],channel_intent:['web','h5'],router:{mode:'authorized_intent',ambiguous:'clarify',no_match:'clarify'}};
+const createConfiguration:AgentConfiguration={name:'New Agent 名称（虚构）',description:'Original TEST 用途（虚构）',instruction:'',model_policy:null,publication_ids:[],extra_knowledge:[],channel_intent:['web','h5'],router:{mode:'authorized_intent',ambiguous:'clarify',no_match:'clarify'},base_capabilities:['current_time','attachments','knowledge_search']};
 beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.effects=[];h.labels.mockReset().mockReturnValue(new Map());vi.mocked(navigate).mockClear();accessToken.accept('synthetic-centre-only',600);vi.stubGlobal('location',{search:''});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();});
 

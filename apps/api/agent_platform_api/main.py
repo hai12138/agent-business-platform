@@ -15,6 +15,7 @@ from .accounts.keycloak_admin import KeycloakUserAdmin
 from .accounts.service import AccountService
 from .agent.action_api import router as conversation_action_router
 from .agent.api import agent_error
+from .agent.api import catalog_router as agent_catalog_router
 from .agent.api import router as agent_router
 from .agent.assembly import AgentAssemblyService
 from .agent.attachment_bridge import AgentAttachments
@@ -355,6 +356,7 @@ def create_app(
     application.include_router(egress_router)
     application.include_router(publication_router)
     application.include_router(agent_router)
+    application.include_router(agent_catalog_router)
     application.include_router(agent_entry_router)
     application.include_router(agent_runtime_administration_router)
     application.include_router(conversation_router)
