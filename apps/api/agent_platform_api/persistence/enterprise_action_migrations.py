@@ -64,6 +64,13 @@ class EnterpriseActionMigrationRunner:
         """Refused while subject policies or dependencies exist."""
         self._execute("0108_business_subject_policies.down.sql")
 
+    def up_policy_subjects(self) -> None:
+        self._execute("0109_policy_subjects_without_roles.up.sql")
+
+    def down_policy_subjects(self) -> None:
+        """Refused while subject-only policy versions exist."""
+        self._execute("0109_policy_subjects_without_roles.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

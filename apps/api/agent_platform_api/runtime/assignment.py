@@ -108,6 +108,8 @@ def may_handle(
     """Authority to act on a node: its confirmed role, or a matching assignment subject."""
     if role is not None and role in principal.business_roles:
         return True
+    if role is None and scope is None:
+        return True  # explicitly designated person or applicant; the task relation is checked apart
     return scope is not None and bool(scope.subjects) and scope_matches(
         principal, scope, at, context
     )

@@ -417,6 +417,10 @@
     {
       "path": "migrations/platform/0108_business_subject_policies.up.sql",
       "sha256": "1bab1324e7e9d7aec90929268d6ebe162b1ff2b5dc82e57c04aa336d81bd5c58"
+    },
+    {
+      "path": "migrations/platform/0109_policy_subjects_without_roles.up.sql",
+      "sha256": "663d40ed233c8fb8c2cea8ef5715cbbe58e85764cfafcd4bfd52b10cff69e8e5"
     }
   ]
 }

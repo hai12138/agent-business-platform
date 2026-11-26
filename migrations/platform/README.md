@@ -282,3 +282,5 @@ Adds the immutable `platform_access.super_admin` singleton and triggers that sto
 ## 0108 business subject policies
 Adds `platform_access.business_subject_policies` (policy rows keyed by a person / department / unit-leader subject with `data_scope` including `instance_participant` and a `field_scope`) with history immutability, and the append-only `platform_business_policy.subject_dependencies`. Role policies are untouched. Down refuses while rows exist.
 
+## 0109 policy subjects without roles
+Relaxes `platform_business_policy.versions.definition` so a version may carry `any_of_subjects` and no `any_of_roles`. Down refuses while such versions exist.

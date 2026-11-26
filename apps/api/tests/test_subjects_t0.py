@@ -219,3 +219,33 @@ def test_own_nodes_field_scope_keeps_only_handled_node_fields() -> None:
     kept = visible_own_fields(blueprint, fields, frozenset({first.node_id}), applicant=False)
     assert {f.id for f in kept} == set(first.editable_field_ids)
     assert visible_own_fields(blueprint, fields, frozenset(), applicant=False) == ()
+
+
+
+def test_human_node_without_role_requirement_is_ready_by_applicant_user_or_subject() -> None:
+    from test_node_notification_blueprint import base_dump
+
+    from agent_platform_api.business.domain import Blueprint
+    from agent_platform_api.business.readiness import evaluate
+    from agent_platform_api.business.resources import ResourceResolver, StaticResourceCatalog
+
+    def node_state(assignment: dict[str, Any], keep_requirement: bool) -> str:
+        data = base_dump()
+        task = data["runtime_definition"]["human_tasks"][0]
+        task["assignment"] = assignment
+        if not keep_requirement:
+            data["requirements"] = [r for r in data["requirements"] if r["kind"] != "business_role"]
+            data["bindings"] = [b for b in data["bindings"] if b.get("requirement_id") in {r["id"] for r in data["requirements"]}]
+        result = evaluate(Blueprint.model_validate(data), ResourceResolver(StaticResourceCatalog(())))
+        return next(f.state for f in result.facts if f.key == f"node/{task['node_id']}/role")
+
+    unit = {"kind": "org_unit", "unit_ids": [str(UNIT)], "include_descendants": True}
+    assert node_state({"mode": "pool", "user_ids": [], "scope": {"subjects": [unit]}}, False) == "Confirmed"
+    assert node_state({"mode": "designated", "user_ids": [], "applicant": True}, False) == "Confirmed"
+    assert node_state({"mode": "designated", "user_ids": [str(uuid4())]}, False) == "Confirmed"
+    assert node_state({"mode": "pool", "user_ids": [], "scope": {"role_ids": [str(uuid4())]}}, False) == "NeedsConfirmation"
+
+
+def test_designated_assignment_without_role_or_scope_may_handle() -> None:
+    assert may_handle(principal(), None, None, NOW)
+    assert not may_handle(principal(), uuid4(), None, NOW)

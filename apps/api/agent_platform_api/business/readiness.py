@@ -248,8 +248,14 @@ def evaluate(
             if node.kind == "human_task":
                 has_subjects = any(
                     task.node_id == node.id
-                    and task.assignment.scope is not None
-                    and bool(task.assignment.scope.subjects)
+                    and (
+                        task.assignment.applicant is True
+                        or bool(task.assignment.user_ids)
+                        or (
+                            task.assignment.scope is not None
+                            and bool(task.assignment.scope.subjects)
+                        )
+                    )
                     for task in (
                         blueprint.runtime_definition.human_tasks
                         if blueprint.runtime_definition
