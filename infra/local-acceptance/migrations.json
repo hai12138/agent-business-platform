@@ -397,6 +397,10 @@
     {
       "path": "migrations/platform/0103_person_org_removal.up.sql",
       "sha256": "b9e4725cd95ffb86d00e5ea70c4eb3acf4d001e7274a2c98f3d2d336fb213ffe"
+    },
+    {
+      "path": "migrations/platform/0104_node_notifications.up.sql",
+      "sha256": "f243196f3d6dee196308505ad4b09fb13f393c90c27b821d5502ba00a45a1fb5"
     }
   ]
 }

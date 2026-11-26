@@ -71,3 +71,10 @@ procurement acceptance path can use v4 without a plugin; it must not claim v5 ru
 
 `runtime_definition.capability_actions`（可选，schema 3/4/5，≤ 100 项，空值不序列化）。每项 `CapabilityActionBinding {declaration_id, capability, contract, service_identity_id, input_mapping}`。
 约束：声明 `kind=Action`；合约 `kind=Action`、`side_effect=external_write`、`intent=sync`、`environment=TEST`、`idempotency≠none` 且 `verification.query` 存在；一个声明不可同时绑定外部查询与外部写入；绑定能力须是该声明的精确能力需求（与外部查询规则相同）；输入来源只可是声明的输入字段或调用者身份。第一版不映射写入结果，声明的输出字段被忽略。就绪与可执行检查要求精确且已确认的绑定。
+
+## 节点完成通知（R7）
+
+`runtime_definition.human_tasks[].completion_notification` 可选（缺省不出现、不影响既有蓝图哈希）：
+`{enabled, recipients[1..20]}`。收件人类型：`{kind:"applicant"}`、`{kind:"participants"}`（本流程实际经手人加发起人）、
+`{kind:"node_handlers", node_ids[]}`（节点必须存在且为人工节点，不得重复）、`{kind:"person", user_ids[]}`、
+`{kind:"org_unit", unit_ids[], include_descendants}`。当前组织模型没有部门负责人字段，故不提供 `applicant_unit_leader`。

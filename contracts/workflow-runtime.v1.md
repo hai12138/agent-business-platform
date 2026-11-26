@@ -333,3 +333,9 @@ Engine-origin events have no fabricated Human actor or command; those fields may
 explicit engine source. Human commands retain actor/receipt association. Task events carry their
 own aggregate revision and owning instance ID for a unified Timeline. Events and their Outbox rows
 are atomic and retained. This extends evidence typing, not permission to infer Business Status.
+
+## 节点完成通知投递（R7）
+
+人工任务进入 `completed` 终态后，由后台步骤（`NodeNotificationWorker`）在该时刻解析收件人：去重、排除办理该节点的人、
+只保留启用的人员；每个收件人写一条站内通知，按 (task_id, terminal_revision, recipient) 幂等。投递异步进行，
+失败不影响流程且下一轮重试；处理标记表 `node_notification_runs` 记录已处理的任务修订。消息为固定模板，不含业务字段值，例如“借用审批：流程「编号 f63a425f」的节点「主管审批」已由张三通过”。办理人名称取人员资料姓名，其次登录用户名，再次“未命名用户”；动作取结果码的中文标签（approved→通过、rejected→驳回、returned→退回、completed→完成，其余为“处理”）。

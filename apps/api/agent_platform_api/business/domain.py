@@ -499,12 +499,50 @@ class TaskActionDefinition(Definition):
         return self
 
 
+class NotifyApplicant(Definition):
+    kind: Literal["applicant"]
+
+
+class NotifyParticipants(Definition):
+    kind: Literal["participants"]
+
+
+class NotifyNodeHandlers(Definition):
+    kind: Literal["node_handlers"]
+    node_ids: tuple[str, ...] = Field(min_length=1, max_length=50)
+
+
+class NotifyPersons(Definition):
+    kind: Literal["person"]
+    user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=50)
+
+
+class NotifyOrgUnits(Definition):
+    kind: Literal["org_unit"]
+    unit_ids: tuple[UUID, ...] = Field(min_length=1, max_length=50)
+    include_descendants: bool
+
+
+NotificationRecipient = Annotated[
+    NotifyApplicant | NotifyParticipants | NotifyNodeHandlers | NotifyPersons | NotifyOrgUnits,
+    Field(discriminator="kind"),
+]
+
+
+class NodeCompletionNotification(Definition):
+    enabled: bool
+    recipients: tuple[NotificationRecipient, ...] = Field(min_length=1, max_length=20)
+
+
 class HumanTaskDefinition(Definition):
     node_id: str = Field(min_length=1, max_length=160)
     assignment: TaskAssignment
     actions: tuple[TaskActionDefinition, ...] = Field(min_length=1, max_length=12)
     forbid_self_approval: bool
     editable_field_ids: tuple[UUID, ...] = Field(default=(), max_length=200)
+    completion_notification: NodeCompletionNotification | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def unique_actions(self) -> Self:
@@ -749,6 +787,14 @@ class Blueprint(Definition):
                     raise ValueError("unknown assignment rule")
                 if not set(task.editable_field_ids) <= fields:
                     raise ValueError("unknown runtime editable field")
+                for recipient in (
+                    task.completion_notification.recipients if task.completion_notification else ()
+                ):
+                    if isinstance(recipient, NotifyNodeHandlers) and (
+                        not set(recipient.node_ids) <= human_nodes
+                        or len(set(recipient.node_ids)) != len(recipient.node_ids)
+                    ):
+                        raise ValueError("unknown notification node")
                 for action in task.actions:
                     if action.rule_id is not None and action.rule_id not in rules:
                         raise ValueError("unknown task action rule")

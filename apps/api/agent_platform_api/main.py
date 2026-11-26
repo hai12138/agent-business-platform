@@ -188,6 +188,7 @@ from .runtime.api import RUNTIME_ERRORS, runtime_error
 from .runtime.api import router as runtime_router
 from .runtime.authorization import RuntimeAuthorization
 from .runtime.local_runtime import WorkflowRuntimeConfiguration, install_workflow_runtime
+from .runtime.node_notifications_api import router as node_notifications_router
 from .runtime.service import RuntimeService
 from .runtime.task_action_service import TaskActionService
 from .runtime.task_knowledge_api import router as task_knowledge_router
@@ -357,6 +358,7 @@ def create_app(
     application.include_router(publication_router)
     application.include_router(agent_router)
     application.include_router(agent_catalog_router)
+    application.include_router(node_notifications_router)
     application.include_router(agent_entry_router)
     application.include_router(agent_runtime_administration_router)
     application.include_router(conversation_router)

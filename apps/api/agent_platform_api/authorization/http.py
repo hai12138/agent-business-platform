@@ -1051,6 +1051,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if path in ("/v1/agents/knowledge-options", "/v1/agent-base-capabilities") and method == "GET":
         return _Route(None)
+    if path == "/v1/node-notifications" and method == "GET":
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/node-notifications/[^/]+/read", path):
+        return _Route(None)
     if method == "GET" and re.fullmatch(
         r"/v1/agents/[^/]+(?:/(?:revisions|versions)(?:/[^/]+)?)?", path
     ):

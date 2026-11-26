@@ -266,3 +266,7 @@ offer exists, otherwise restores the previous CHECK exactly. Apply explicitly in
 
 ## 0103 person and organization removal
 Adds `deleted` to the `platform_identity.platform_users.status` CHECK (logical person deletion; terminal and never an enabled principal). Organization units and organizations reuse the existing `archived` status. Down refuses while a deleted person exists.
+
+## 0104 node completion notifications
+Adds `platform_runtime.node_notifications` (one inbox row per recipient, unique per task/terminal revision/recipient, per-recipient `read_at`) and `node_notification_runs` (processed marker per task revision). Down refuses while notifications exist.
+

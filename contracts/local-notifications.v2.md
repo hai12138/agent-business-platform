@@ -125,3 +125,10 @@ replay an engine write, resource publication, read, control or external notifica
 do not imply rejection and never generate a new key. Current action authority and dependencies are
 rechecked. This explicit idempotent replay repairs a retained local activation after a transaction
 failure without replacing the user's original request or creating a duplicate subscription.
+
+## 原生节点通知来源（R7）
+
+除插件收件箱 `/v1/notification-inbox` 外，新增原生来源：`GET /v1/node-notifications?limit=`（仅本人，返回
+`{items:[{id,instance_id,task_id,business_name,node_name,message,created_at,read_at}], unread}`）与
+`POST /v1/node-notifications/{id}/read`（仅本人已读）。界面在同一铃铛中合并两种来源，未读数相加。
+表 `platform_runtime.node_notifications`（迁移 0104）。
