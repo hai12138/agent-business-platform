@@ -20,11 +20,13 @@ from .errors import (
     AccountConflictError,
     AccountNotFoundError,
     AccountRoleUnavailableError,
+    AccountTypeError,
     AccountValidationError,
     IdentityAdminUnavailableError,
     PersonRemovalError,
 )
 from .service import AccountService, CreatedAccount
+from .types import AccountType
 
 router = APIRouter(prefix="/v1", tags=["platform-accounts"])
 
@@ -64,6 +66,7 @@ class PersonItem(StrictModel):
     status: Literal["enabled", "disabled", "deleted"]
     created_at: datetime
     organizations: list[PersonOrganizationItem]
+    account_type: Literal["super_admin", "admin", "member"] = "member"
 
 
 class PeoplePage(StrictModel):
@@ -144,6 +147,13 @@ def _code(status_code: int, code: str) -> JSONResponse:
 def _command[Result](operation: Callable[[], Result]) -> Result | JSONResponse:
     try:
         return operation()
+    except AccountTypeError as error:
+        return JSONResponse(
+            {"code": error.code},
+            status_code=status.HTTP_403_FORBIDDEN
+            if error.code in ("super_admin_required", "administrator_required")
+            else status.HTTP_409_CONFLICT,
+        )
     except PersonRemovalError as error:
         body: dict[str, object] = {"code": error.code}
         if error.open_tasks:
@@ -211,6 +221,7 @@ def list_people(
                 email=entry.email,
                 status=cast(Literal["enabled", "disabled", "deleted"], entry.status),
                 created_at=entry.created_at,
+                account_type=cast(Literal["super_admin", "admin", "member"], entry.account_type),
                 organizations=[
                     PersonOrganizationItem(
                         organization_unit_id=organization.organization_unit_id,
@@ -279,6 +290,32 @@ class DeleteResult(StrictModel):
     ended_memberships: int
     revoked_business_roles: int
     revoked_platform_roles: int
+
+
+class AccountTypeView(StrictModel):
+    account_type: Literal["super_admin", "admin", "member"]
+
+
+class AccountTypeChange(StrictModel):
+    account_type: Literal["admin", "member"]
+
+
+@router.get("/platform-users/{user_id}/account-type", response_model=AccountTypeView)
+def get_account_type(user_id: UUID, service: Service) -> AccountTypeView | JSONResponse:
+    result = _command(lambda: service.account_type(user_id))
+    if isinstance(result, JSONResponse):
+        return result
+    return AccountTypeView(account_type=result.value)
+
+
+@router.put("/platform-users/{user_id}/account-type", response_model=AccountTypeView)
+def change_account_type(
+    user_id: UUID, request: AccountTypeChange, service: Service
+) -> AccountTypeView | JSONResponse:
+    result = _command(lambda: service.set_account_type(user_id, AccountType(request.account_type)))
+    if isinstance(result, JSONResponse):
+        return result
+    return AccountTypeView(account_type=result.value)
 
 
 @router.delete("/platform-users/{user_id}", response_model=DeleteResult)

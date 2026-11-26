@@ -37,11 +37,13 @@ from .errors import (
     AccountConflictError,
     AccountNotFoundError,
     AccountRoleUnavailableError,
+    AccountTypeError,
     AccountValidationError,
     IdentityAdminUnavailableError,
     PersonRemovalError,
 )
 from .keycloak_admin import KeycloakUserAdmin
+from .types import AccountType, AccountTypes
 
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._@-]{0,254}")
 _MANAGED_ATTRIBUTE = "platform_managed"
@@ -70,6 +72,12 @@ class AccountRoles(Protocol):
     def list_roles(self) -> tuple[PlatformRole, ...]: ...
 
     def assign_user(self, role_id: UUID, platform_user_id: UUID) -> PlatformRoleAssignment: ...
+
+    def list_assignments(self, role_id: UUID) -> tuple[PlatformRoleAssignment, ...]: ...
+
+    def revoke_assignment(
+        self, role_id: UUID, assignment_id: UUID
+    ) -> PlatformRoleAssignment: ...
 
 
 class CreatedAccount:
@@ -111,6 +119,7 @@ class PersonEntry:
         "status",
         "created_at",
         "organizations",
+        "account_type",
     )
 
     def __init__(
@@ -123,7 +132,9 @@ class PersonEntry:
         status: str,
         created_at: datetime,
         organizations: tuple[PersonOrganization, ...] = (),
+        account_type: str = "member",
     ) -> None:
+        self.account_type = account_type
         self.platform_user_id = platform_user_id
         self.name = name
         self.username = username
@@ -171,7 +182,9 @@ class AccountService:
         connect: Callable[[], AbstractContextManager[object]],
         roles: AccountRoles,
         removal: PersonRemoval | None = None,
+        types: AccountTypes | None = None,
     ) -> None:
+        self.types = types
         self.access = access
         self.identity = identity
         self.profiles = profiles
@@ -312,8 +325,14 @@ class AccountService:
             ).allowed
         )
         organizations = self.profiles.list_people_organizations(member_read) if member_read else {}
+        kinds = (
+            self.types.classify_many([entry.platform_user_id for entry in page])
+            if self.types is not None
+            else {}
+        )
         for entry in page:
             entry.organizations = organizations.get(entry.platform_user_id, ())
+            entry.account_type = kinds.get(entry.platform_user_id, AccountType.MEMBER).value
         return PeoplePage(
             items=tuple(page),
             total=len(items),
@@ -371,6 +390,8 @@ class AccountService:
                 administrative_lifecycle=True,
             )
         )
+        if not enabled and self.types is not None:
+            self.types.check_lifecycle(self.access.current_subject().id, user_id)
         user = self.identity.set_platform_user_status(
             user_id, LifecycleStatus.ENABLED if enabled else LifecycleStatus.DISABLED
         )
@@ -393,6 +414,8 @@ class AccountService:
             raise IdentityAdminUnavailableError("identity_admin_unavailable")
         if self.access.current_subject().id == user_id:
             raise PersonRemovalError("cannot_delete_self")
+        if self.types is not None:
+            self.types.check_lifecycle(self.access.current_subject().id, user_id)
         user = self.identity.get_platform_user(user_id)
         if user.status is LifecycleStatus.DELETED:
             raise PersonRemovalError("person_already_deleted")
@@ -422,6 +445,36 @@ class AccountService:
             "revoked_business_roles": business,
             "revoked_platform_roles": platform,
         }
+
+    def account_type(self, user_id: UUID) -> AccountType:
+        self.access.require(Operation("read", "platform_user", user_id))
+        if self.types is None:
+            raise IdentityAdminUnavailableError("identity_admin_unavailable")
+        return self.types.classify(user_id)
+
+    def set_account_type(self, user_id: UUID, new_type: AccountType) -> AccountType:
+        """Promote grants installation_super_admin; demote revokes it (last-admin guard stays)."""
+        self.access.require(
+            Operation("update", "platform_user", user_id, administrative_lifecycle=True)
+        )
+        if self.types is None:
+            raise IdentityAdminUnavailableError("identity_admin_unavailable")
+        self.types.check_change(self.access.current_subject().id, user_id, new_type)
+        current = self.types.classify(user_id)
+        if current is new_type:
+            return current
+        role = self._admin_role()
+        try:
+            with self._connect():
+                if new_type is AccountType.ADMIN:
+                    self.roles.assign_user(role.id, user_id)
+                else:
+                    for assignment in self.roles.list_assignments(role.id):
+                        if assignment.platform_user_id == user_id and assignment.revoked_at is None:
+                            self.roles.revoke_assignment(role.id, assignment.id)
+        except LastAdministratorError:
+            raise AccountTypeError("last_installation_admin") from None
+        return self.types.classify(user_id)
 
     def link_existing(self, user_id: UUID, username: str) -> IdentityBinding:
         self.access.require(

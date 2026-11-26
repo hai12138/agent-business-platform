@@ -124,6 +124,11 @@ class OrganizationService:
             replace(unit, status=status, updated_at=datetime.now(UTC))
         )
 
+    def set_unit_leader(self, unit_id: UUID, leader_user_id: UUID | None) -> OrganizationUnit:
+        """The repository rejects a leader who is not an enabled person."""
+        self._require_unit(unit_id)
+        return self._repository.set_unit_leader(unit_id, leader_user_id)
+
     def list_ancestors(self, unit_id: UUID) -> tuple[OrganizationUnit, ...]:
         return self.get_unit_path(unit_id)[:-1]
 

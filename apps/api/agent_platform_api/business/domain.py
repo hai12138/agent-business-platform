@@ -503,6 +503,10 @@ class NotifyApplicant(Definition):
     kind: Literal["applicant"]
 
 
+class NotifyApplicantUnitLeader(Definition):
+    kind: Literal["applicant_unit_leader"]
+
+
 class NotifyParticipants(Definition):
     kind: Literal["participants"]
 
@@ -524,7 +528,12 @@ class NotifyOrgUnits(Definition):
 
 
 NotificationRecipient = Annotated[
-    NotifyApplicant | NotifyParticipants | NotifyNodeHandlers | NotifyPersons | NotifyOrgUnits,
+    NotifyApplicant
+    | NotifyApplicantUnitLeader
+    | NotifyParticipants
+    | NotifyNodeHandlers
+    | NotifyPersons
+    | NotifyOrgUnits,
     Field(discriminator="kind"),
 ]
 

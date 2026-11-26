@@ -26,6 +26,18 @@ class PostgresSecurityDirectoryRepository:
 
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
+        self._leader: str | None = None
+
+    def _leader_column(self) -> str:
+        if self._leader is None:
+            with platform_connection(self._dsn) as connection:
+                row = connection.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE "
+                    "attrelid = 'platform_organization.organization_units'::regclass "
+                    "AND attname = 'leader_user_id' AND NOT attisdropped)"
+                ).fetchone()
+            self._leader = "leader_user_id" if row and row[0] else "NULL::uuid"
+        return self._leader
 
     def candidates(
         self, target: DirectoryTarget, exception_ids: tuple[UUID, ...]
@@ -72,7 +84,7 @@ class PostgresSecurityDirectoryRepository:
             "organization": "id, name, code, status, created_at, updated_at",
             "organization_unit": (
                 "id, organization_id, parent_id, name, code, status, sort_order, "
-                "created_at, updated_at"
+                "created_at, updated_at, " + self._leader_column() + " AS leader_user_id"
             ),
         }[target.resource]
         negation = "NOT " if projection.default_allowed else ""
@@ -164,7 +176,9 @@ class PostgresSecurityDirectoryRepository:
                 replace(row, status=OrganizationStatus(row.status))
                 for row in connection.execute(
                     """SELECT id, organization_id, parent_id, name, code, status,
-                          sort_order, created_at, updated_at
+                          sort_order, created_at, updated_at, """
+                    + self._leader_column()
+                    + """ AS leader_user_id
                    FROM platform_organization.organization_units
                    WHERE organization_id = %s AND parent_id IS NULL
                    ORDER BY id LIMIT %s OFFSET %s""",

@@ -4,7 +4,7 @@ import type { BusinessBlueprint, Interview } from './business-modeling-contract'
 import { DataError, type RecordModel } from './contracts';
 
 export type NotificationRecipient =
-  | { kind: 'applicant' } | { kind: 'participants' }
+  | { kind: 'applicant' } | { kind: 'applicant_unit_leader' } | { kind: 'participants' }
   | { kind: 'node_handlers'; node_ids: string[] } | { kind: 'person'; user_ids: string[] }
   | { kind: 'org_unit'; unit_ids: string[]; include_descendants: boolean };
 export interface NodeCompletionNotification { enabled: boolean; recipients: NotificationRecipient[] }

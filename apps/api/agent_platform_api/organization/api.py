@@ -62,6 +62,7 @@ class OrganizationUnitResponse(StrictModel):
     sort_order: int
     created_at: datetime
     updated_at: datetime
+    leader_user_id: UUID | None = None
 
 
 class OrganizationMembershipCreate(StrictModel):
@@ -196,6 +197,22 @@ def set_organization_unit_lifecycle(
     organizations: OrganizationServiceDependency,
 ) -> OrganizationUnitResponse:
     return _unit_response(organizations.set_organization_unit_status(unit_id, request.status))
+
+
+class OrganizationUnitLeader(StrictModel):
+    user_id: UUID | None
+
+
+@router.put(
+    "/organization-units/{unit_id}/leader",
+    response_model=OrganizationUnitResponse,
+)
+def set_organization_unit_leader(
+    unit_id: UUID,
+    request: OrganizationUnitLeader,
+    organizations: OrganizationServiceDependency,
+) -> OrganizationUnitResponse:
+    return _unit_response(organizations.set_unit_leader(unit_id, request.user_id))
 
 
 @router.get(
@@ -384,6 +401,7 @@ def _unit_response(unit: OrganizationUnit) -> OrganizationUnitResponse:
         sort_order=unit.sort_order,
         created_at=unit.created_at,
         updated_at=unit.updated_at,
+        leader_user_id=unit.leader_user_id,
     )
 
 

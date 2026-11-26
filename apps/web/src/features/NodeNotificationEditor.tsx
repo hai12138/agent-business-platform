@@ -21,9 +21,10 @@ export function NodeNotificationEditor({ business, nodeId, onClose, onSaved }: {
   return <Editor key={business.id + ':' + nodeId + ':' + session} business={business} nodeId={nodeId} onClose={onClose} onSaved={onSaved} />;
 }
 
-export function recipientsOf(form: { applicant: boolean; participants: boolean; nodes: string[]; persons: string[]; units: string[]; descendants: boolean }): NotificationRecipient[] {
+export function recipientsOf(form: { applicant: boolean; leader?: boolean; participants: boolean; nodes: string[]; persons: string[]; units: string[]; descendants: boolean }): NotificationRecipient[] {
   return [
     ...(form.applicant ? [{ kind: 'applicant' as const }] : []),
+    ...(form.leader ? [{ kind: 'applicant_unit_leader' as const }] : []),
     ...(form.participants ? [{ kind: 'participants' as const }] : []),
     ...(form.nodes.length ? [{ kind: 'node_handlers' as const, node_ids: form.nodes }] : []),
     ...(form.persons.length ? [{ kind: 'person' as const, user_ids: form.persons }] : []),
@@ -34,7 +35,7 @@ export function recipientsOf(form: { applicant: boolean; participants: boolean; 
 export function formOf(config: NodeCompletionNotification | null) {
   const list = config?.recipients ?? [];
   const find = <K extends NotificationRecipient['kind']>(kind: K) => list.find(item => item.kind === kind) as Extract<NotificationRecipient, { kind: K }> | undefined;
-  return { enabled: config?.enabled ?? true, applicant: !!find('applicant'), participants: !!find('participants'), nodes: [...(find('node_handlers')?.node_ids ?? [])],
+  return { enabled: config?.enabled ?? true, applicant: !!find('applicant'), leader: !!find('applicant_unit_leader'), participants: !!find('participants'), nodes: [...(find('node_handlers')?.node_ids ?? [])],
     persons: [...(find('person')?.user_ids ?? [])], units: [...(find('org_unit')?.unit_ids ?? [])], descendants: find('org_unit')?.include_descendants ?? true };
 }
 
@@ -79,6 +80,7 @@ function Editor({ business, nodeId, onClose, onSaved }: { business: RecordModel;
       {proposal ? <RuntimeRoleProposalReview proposal={proposal} /> : <fieldset className="form-layout" disabled={busy}>
         <Checkbox label="启用完成后通知" checked={form.enabled} onChange={event => setForm({ ...form, enabled: event.target.checked })} />
         <Checkbox label="发起人" checked={form.applicant} onChange={event => setForm({ ...form, applicant: event.target.checked })} />
+        <Checkbox label="发起人所在部门负责人" checked={!!form.leader} onChange={event => setForm({ ...form, leader: event.target.checked })} />
         <Checkbox label="本流程全部经手人" checked={form.participants} onChange={event => setForm({ ...form, participants: event.target.checked })} />
         <section><h3>指定节点处理人</h3>{nodes.map(id => <Checkbox key={id} label={nodeName(id)} checked={form.nodes.includes(id)} onChange={event => setForm({ ...form, nodes: toggle(form.nodes, id, event.target.checked) })} />)}</section>
         <section><h3>指定人员（可按部门整体勾选，按当前成员展开）</h3><div className="agent-bounded-list"><OrgTree label="指定人员" rows={personRows} onToggle={key => setCollapsedPeople(flip(collapsedPeople, key))} /></div></section>

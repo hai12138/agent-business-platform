@@ -44,6 +44,19 @@ class EnterpriseActionMigrationRunner:
         """Disposable fixture only; retained uncapped admissions block this down."""
         self._execute("0105_remove_model_limits.down.sql")
 
+    def up_unit_leader(self) -> None:
+        self._execute("0106_unit_leader.up.sql")
+
+    def down_unit_leader(self) -> None:
+        self._execute("0106_unit_leader.down.sql")
+
+    def up_super_admin(self) -> None:
+        self._execute("0107_super_admin.up.sql")
+
+    def down_super_admin(self) -> None:
+        """Fixture only: drops the super administrator table."""
+        self._execute("0107_super_admin.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

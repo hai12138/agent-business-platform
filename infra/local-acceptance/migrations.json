@@ -405,6 +405,14 @@
     {
       "path": "migrations/platform/0105_remove_model_limits.up.sql",
       "sha256": "b8b2a424a4371bb8076bb7b0339b9fa8d317905ed21182baafae41365f668237"
+    },
+    {
+      "path": "migrations/platform/0106_unit_leader.up.sql",
+      "sha256": "c78171adedb50d28cf180f091be4e019664a5ab9882da2d9567025bba1ec36c1"
+    },
+    {
+      "path": "migrations/platform/0107_super_admin.up.sql",
+      "sha256": "952bd405a6aa82d246afab31d965f4b54a90ec43ce9440a2b448b1bb66eee33e"
     }
   ]
 }

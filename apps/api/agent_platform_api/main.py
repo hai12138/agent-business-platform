@@ -13,6 +13,7 @@ from .accounts.api import router as accounts_router
 from .accounts.configuration import build_identity_admin
 from .accounts.keycloak_admin import KeycloakUserAdmin
 from .accounts.service import AccountService
+from .accounts.types import AccountTypes
 from .agent.action_api import router as conversation_action_router
 from .agent.api import agent_error
 from .agent.api import catalog_router as agent_catalog_router
@@ -469,6 +470,7 @@ def create_app(
                     lambda: platform_connection(database_url, exclusive=True),
                     platform_role_service,
                     PostgresPersonRemovalRepository(database_url),
+                    AccountTypes(database_url),
                 )
             if identity_admin is not None:
                 _initialize_builtin_admin_once(

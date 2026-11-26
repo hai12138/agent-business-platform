@@ -7,6 +7,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_platform_api.accounts.errors import AccountTypeError
+
 from .domain import (
     IdentityBinding,
     IdentityProvider,
@@ -127,7 +129,14 @@ def set_platform_user_lifecycle(
     platform_user_id: UUID,
     request: PlatformUserLifecycleChange,
     identities: IdentityServiceDependency,
+    http_request: Request,
 ) -> PlatformUserResponse:
+    accounts = getattr(http_request.app.state, "account_service", None)
+    if accounts is not None and accounts.types is not None and request.status.value != "enabled":
+        try:
+            accounts.types.check_lifecycle(accounts.access.current_subject().id, platform_user_id)
+        except AccountTypeError as error:
+            raise HTTPException(status_code=409, detail=error.code) from None
     user = identities.set_platform_user_status(platform_user_id, request.status)
     return _platform_user_response(user)
 

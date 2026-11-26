@@ -44,6 +44,7 @@ class PostgresOrganizationRepository:
 
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
+        self._leader_column: str | None = None
 
     def add_organization(self, organization: Organization) -> Organization:
         try:
@@ -143,7 +144,7 @@ class PostgresOrganizationRepository:
     def get_unit(self, unit_id: UUID) -> OrganizationUnit | None:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(
-                """
+                self._q("""
                 SELECT
                     id,
                     organization_id,
@@ -153,13 +154,42 @@ class PostgresOrganizationRepository:
                     status,
                     sort_order,
                     created_at,
-                    updated_at
+                    updated_at,
+                    __LEADER__
                 FROM platform_organization.organization_units
                 WHERE id = %s
-                """,
+                """),
                 (unit_id,),
             ).fetchone()
         return None if row is None else _unit(row)
+
+    def _q(self, sql_text: str) -> str:
+        """Selects the leader column when migration 0106 is present (older schemas read NULL)."""
+        if self._leader_column is None:
+            with platform_connection(self._dsn) as connection:
+                row = connection.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE "
+                    "attrelid = 'platform_organization.organization_units'::regclass "
+                    "AND attname = 'leader_user_id' AND NOT attisdropped)"
+                ).fetchone()
+            self._leader_column = "leader_user_id" if row and row[0] else "NULL::uuid"
+        return sql_text.replace("__LEADER__", self._leader_column)
+
+    def set_unit_leader(self, unit_id: UUID, leader_user_id: UUID | None) -> OrganizationUnit:
+        try:
+            with platform_connection(self._dsn) as connection:
+                result = connection.execute(
+                    "UPDATE platform_organization.organization_units "
+                    "SET leader_user_id = %s, updated_at = now() WHERE id = %s",
+                    (leader_user_id, unit_id),
+                )
+                if result.rowcount != 1:
+                    raise OrganizationNotFoundError("organization unit not found")
+        except errors.CheckViolation as error:
+            raise OrganizationHierarchyError("unit leader must be an enabled person") from error
+        unit = self.get_unit(unit_id)
+        assert unit is not None
+        return unit
 
     def update_unit(self, unit: OrganizationUnit) -> OrganizationUnit:
         try:
@@ -216,13 +246,13 @@ class PostgresOrganizationRepository:
     def list_units_for_organization(self, organization_id: UUID) -> tuple[OrganizationUnit, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
-                """
+                self._q("""
                 SELECT id, organization_id, parent_id, name, code, status, sort_order,
-                       created_at, updated_at
+                       created_at, updated_at, __LEADER__
                 FROM platform_organization.organization_units
                 WHERE organization_id = %s
                 ORDER BY sort_order, code, id
-                """,
+                """),
                 (organization_id,),
             ).fetchall()
         return tuple(_unit(row) for row in rows)
@@ -257,7 +287,7 @@ class PostgresOrganizationRepository:
     def list_child_units(self, parent_id: UUID) -> tuple[OrganizationUnit, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
-                """
+                self._q("""
                 SELECT
                     id,
                     organization_id,
@@ -267,11 +297,12 @@ class PostgresOrganizationRepository:
                     status,
                     sort_order,
                     created_at,
-                    updated_at
+                    updated_at,
+                    __LEADER__
                 FROM platform_organization.organization_units
                 WHERE parent_id = %s
                 ORDER BY sort_order, code, id
-                """,
+                """),
                 (parent_id,),
             ).fetchall()
         return tuple(_unit(row) for row in rows)
@@ -608,6 +639,7 @@ def _unit(row: tuple[object, ...]) -> OrganizationUnit:
         sort_order=_integer(row[6]),
         created_at=_datetime(row[7]),
         updated_at=_datetime(row[8]),
+        leader_user_id=_optional_uuid(row[9]) if len(row) > 9 else None,
     )
 
 

@@ -10,12 +10,12 @@ it('completes a PKCE redirect into a verified platform session without persistin
   const saved=storage();const token=new MemoryAccessToken();
   const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({access_token:'synthetic-bearer',token_type:'Bearer',expires_in:60,refresh_token:'must-discard'}))).mockResolvedValueOnce(new Response(JSON.stringify({subject_id:subject,subject_type:'human',policy_version:2})));
   const login=new OidcLogin(config,saved,new AccessService('/api',transport,token),transport);
-  const start=new URL(await login.begin('/security/platform-roles'));
+  const start=new URL(await login.begin('/security/users'));
   expect(start.origin+start.pathname).toBe(config.issuer+'/protocol/openid-connect/auth');
   expect(start.searchParams.get('code_challenge_method')).toBe('S256');
   expect(start.searchParams.get('response_type')).toBe('code');
   const callback=config.redirectUri+'?code=synthetic-code&state='+start.searchParams.get('state')+'&iss='+encodeURIComponent(config.issuer);
-  expect(await login.complete(callback)).toEqual({returnTo:'/security/platform-roles',session:{subject_id:subject,subject_type:'human',policy_version:2}});
+  expect(await login.complete(callback)).toEqual({returnTo:'/security/users',session:{subject_id:subject,subject_type:'human',policy_version:2}});
   expect(saved.values.size).toBe(0);expect(token.read()).toBe('synthetic-bearer');
   await expect(login.complete(callback)).rejects.toMatchObject({code:'permission'});
 });

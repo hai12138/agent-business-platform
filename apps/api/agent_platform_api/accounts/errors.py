@@ -36,3 +36,11 @@ class AccountValidationError(AccountError):
 
 class AccountRoleUnavailableError(AccountError):
     """The required platform role for the account grant is not active."""
+
+
+class AccountTypeError(AccountError):
+    """An account-type rule forbids the operation; `code` is the stable public reason."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code

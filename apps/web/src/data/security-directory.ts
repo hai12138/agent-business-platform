@@ -9,7 +9,7 @@ export interface HumanUser {id:string;status:'enabled'|'disabled'|'deleted';prin
 export interface IdentityProvider {id:string;name:string;issuer:string;status:'enabled'|'disabled';created_at:string;updated_at:string}
 export interface HumanIdentityBinding {id:string;platform_user_id:string;identity_provider_id:string;subject:string;status:'enabled'|'unbound';created_at:string;unbound_at:string|null}
 export interface Organization {id:string;name:string;code:string;status:OrganizationStatus;created_at:string;updated_at:string}
-export interface OrganizationUnit extends Organization {organization_id:string;parent_id:string|null;sort_order:number}
+export interface OrganizationUnit extends Organization {organization_id:string;parent_id:string|null;sort_order:number;leader_user_id?:string|null}
 export interface HumanMembership {id:string;platform_user_id:string;organization_unit_id:string;membership_type:string;status:'active'|'inactive';is_primary:boolean;effective_from:string;effective_to:string|null;created_at:string;updated_at:string}
 export interface PlatformAccount {platform_user_id:string;username:string|null;enabled:boolean|null;binding_id:string|null;managed:boolean;available:boolean}
 export interface CreatedAccount {platform_user_id:string;username:string;binding_id:string}
@@ -18,12 +18,15 @@ export interface RemovalOutcome {outcome:'deleted'|'archived'}
 export interface AccountStatusResult {status:'enabled'|'disabled';keycloak_synced:boolean}
 export interface PersonCreateInput {name:string;username:string;phone:string;email:string|null;password?:string;existing_username?:string}
 export interface PersonOrganization {organization_unit_id:string;unit_name:string;organization_name:string;is_primary:boolean}
-export interface PersonItem {platform_user_id:string;name:string|null;username:string|null;phone:string|null;email:string|null;status:'enabled'|'disabled'|'deleted';created_at:string;organizations:PersonOrganization[]}
+export interface PersonItem {platform_user_id:string;name:string|null;username:string|null;phone:string|null;email:string|null;status:'enabled'|'disabled'|'deleted';created_at:string;organizations:PersonOrganization[];account_type?:AccountType}
+export type AccountType='super_admin'|'admin'|'member';
+export const accountTypeLabels:Record<AccountType,string>={super_admin:'超级管理员',admin:'管理员',member:'普通用户'};
 export interface PeoplePage {items:PersonItem[];total:number;limit:number;offset:number}
 export interface PeopleQuery {query?:string;status?:'enabled'|'disabled'|'deleted';limit:number;offset:number}
 export const directoryOffsetLimit=10000;
 export const initialDirectoryWindow:DirectoryWindow={limit:50,offset:0};
 const invalid=()=>new DataError('validation','目录响应不符合公开合同，请重新读取');
+function withOptional(value:unknown,keys:string[],optional:string[]):string[]{return value&&typeof value==='object'&&!Array.isArray(value)?[...keys,...optional.filter(key=>Object.hasOwn(value as object,key))]:keys;}
 function closed(value:unknown,keys:string[]):Record<string,unknown>{
  if(!value||typeof value!=='object'||Array.isArray(value))throw invalid();
  const row=value as Record<string,unknown>;
@@ -38,9 +41,9 @@ const organizationKeys=['id','name','code','status','created_at','updated_at'];
 function organizationFields(row:Record<string,unknown>):Organization{return {id:platformId(row.id),name:text(row.name),code:text(row.code),status:status(row.status,['enabled','disabled','archived']),created_at:time(row.created_at),updated_at:time(row.updated_at)};}
 function organization(value:unknown):Organization{return organizationFields(closed(value,organizationKeys));}
 function unit(value:unknown,organizationId:string):OrganizationUnit{
- const row=closed(value,[...organizationKeys,'organization_id','parent_id','sort_order']);
+ const row=closed(value,withOptional(value,[...organizationKeys,'organization_id','parent_id','sort_order'],['leader_user_id']));
  if(row.organization_id!==organizationId||typeof row.sort_order!=='number'||!Number.isSafeInteger(row.sort_order))throw invalid();
- return {...organizationFields(row),organization_id:platformId(row.organization_id),parent_id:row.parent_id===null?null:platformId(row.parent_id),sort_order:row.sort_order};
+ return {...organizationFields(row),organization_id:platformId(row.organization_id),parent_id:row.parent_id===null?null:platformId(row.parent_id),sort_order:row.sort_order,...(Object.hasOwn(row,'leader_user_id')?{leader_user_id:typeof row.leader_user_id==='string'?platformId(row.leader_user_id):null}:{})};
 }
 function human(value:unknown):HumanUser{const row=closed(value,['id','status','principal_kind','created_at','updated_at']);if(row.principal_kind!=='human')throw invalid();return {id:platformId(row.id),status:status(row.status,['enabled','disabled','deleted']),principal_kind:'human',created_at:time(row.created_at),updated_at:time(row.updated_at)};}
 function provider(value:unknown):IdentityProvider{const row=closed(value,['id','name','issuer','status','created_at','updated_at']);return {id:platformId(row.id),name:text(row.name),issuer:text(row.issuer),status:status(row.status,['enabled','disabled']),created_at:time(row.created_at),updated_at:time(row.updated_at)};}
@@ -73,9 +76,9 @@ function personOrganization(value:unknown):PersonOrganization{
  return {organization_unit_id:platformId(row.organization_unit_id),unit_name:text(row.unit_name),organization_name:text(row.organization_name),is_primary:row.is_primary};
 }
 function personItem(value:unknown):PersonItem{
- const row=closed(value,['platform_user_id','name','username','phone','email','status','created_at','organizations']);
+ const row=closed(value,withOptional(value,['platform_user_id','name','username','phone','email','status','created_at','organizations'],['account_type']));
  if(!Array.isArray(row.organizations))throw invalid();
- return {platform_user_id:platformId(row.platform_user_id),name:nullableText(row.name),username:nullableText(row.username),phone:nullableText(row.phone),email:nullableText(row.email),status:status(row.status,['enabled','disabled','deleted']),created_at:time(row.created_at),organizations:row.organizations.map(personOrganization)};
+ return {platform_user_id:platformId(row.platform_user_id),name:nullableText(row.name),username:nullableText(row.username),phone:nullableText(row.phone),email:nullableText(row.email),status:status(row.status,['enabled','disabled','deleted']),created_at:time(row.created_at),organizations:row.organizations.map(personOrganization),...(Object.hasOwn(row,'account_type')?{account_type:status(row.account_type,['super_admin','admin','member']) as AccountType}:{})};
 }
 function peoplePage(value:unknown,limit:number,offset:number):PeoplePage{
  const row=closed(value,['items','total','limit','offset']);
@@ -150,6 +153,8 @@ export class SecurityDirectoryClient {
   if(query.status!==undefined)path+='&status='+query.status;
   return peoplePage(await this.request(path),query.limit,query.offset);
  }
+ async accountType(userId:string):Promise<AccountType>{const row=closed(await this.request('/platform-users/'+platformId(userId)+'/account-type'),['account_type']);return status(row.account_type,['super_admin','admin','member']) as AccountType;}
+ async setAccountType(userId:string,type:'admin'|'member'):Promise<AccountType>{const row=closed(await this.request('/platform-users/'+platformId(userId)+'/account-type','PUT',{account_type:type}),['account_type']);const result=status(row.account_type,['super_admin','admin','member']) as AccountType;if(result!==type)throw invalid();return result;}
  async account(userId:string):Promise<PlatformAccount>{return this.request('/platform-users/'+platformId(userId)+'/account').then(value=>account(value,userId));}
  async resetPassword(userId:string,password:string):Promise<void>{await this.request('/platform-users/'+platformId(userId)+'/account/password','PUT',{password:accountPassword(password)});this.changed(undefined);}
  async setAccountStatus(userId:string,enabled:boolean):Promise<AccountStatusResult>{
@@ -198,6 +203,7 @@ export class SecurityDirectoryClient {
   const result=unit(await this.request('/organizations/'+platformId(organizationId)+'/units','POST',body),organizationId);
   if(result.parent_id!==parentId||result.name!==body.name||result.code!==body.code||result.sort_order!==sortOrder||result.status!=='enabled')throw invalid();return this.changed(result);
  }
+ async setUnitLeader(row:OrganizationUnit,userId:string|null):Promise<OrganizationUnit>{platformId(row.organization_id);const result=unit(await this.request('/organization-units/'+platformId(row.id)+'/leader','PUT',{user_id:userId===null?null:platformId(userId)}),row.organization_id);if(result.id!==row.id||(result.leader_user_id??null)!==userId)throw invalid();return this.changed(result);}
  async setUnitStatus(row:OrganizationUnit,value:OrganizationStatus):Promise<OrganizationUnit>{platformId(row.organization_id);const result=unit(await this.request('/organization-units/'+platformId(row.id)+'/lifecycle','PATCH',{status:status(value,['enabled','disabled','archived'])}),row.organization_id);if(result.id!==row.id||result.status!==value)throw invalid();return this.changed(result);}
  async moveUnit(row:OrganizationUnit,parentId:string|null):Promise<OrganizationUnit>{
   platformId(row.organization_id);if(parentId===row.id)throw new DataError('validation','组织单元不能移动到自身');

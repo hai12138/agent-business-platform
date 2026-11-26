@@ -44,6 +44,11 @@ class InMemoryOrganizationRepository:
     def get_unit(self, unit_id: UUID) -> OrganizationUnit | None:
         return self._units.get(unit_id)
 
+    def set_unit_leader(self, unit_id: UUID, leader_user_id: UUID | None) -> OrganizationUnit:
+        unit = replace(self._units[unit_id], leader_user_id=leader_user_id)
+        self._units[unit_id] = unit
+        return unit
+
     def update_unit(self, unit: OrganizationUnit) -> OrganizationUnit:
         self._units[unit.id] = unit
         return unit

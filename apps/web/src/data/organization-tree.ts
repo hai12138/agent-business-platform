@@ -1,14 +1,14 @@
 import { HttpResponseError } from './contracts';
 
 export interface DirOrganization { id: string; name: string; code: string; status: string }
-export interface DirUnit { id: string; organization_id: string; parent_id: string | null; name: string; code: string; status: string; sort_order: number }
+export interface DirUnit { id: string; organization_id: string; parent_id: string | null; name: string; code: string; status: string; sort_order: number; leader_user_id?: string | null }
 export interface DirMembership { userId: string; unitId: string; primary: boolean }
 export interface DirPerson { id: string; name: string; account: string; status: string; hasName?: boolean }
 /** Neutral input of every helper here; the live loader builds it from the directory APIs. */
 export interface DirectoryData { organizations: DirOrganization[]; units: DirUnit[]; memberships: DirMembership[]; people: DirPerson[]; partial?: boolean }
 
 export type NodeKind = 'organization' | 'unit';
-export interface TreeNode { key: string; kind: NodeKind; id: string; name: string; code: string; status: string; depth: number; memberCount: number; hasChildren: boolean; expanded: boolean }
+export interface TreeNode { key: string; kind: NodeKind; id: string; name: string; code: string; status: string; leaderUserId?: string | null; depth: number; memberCount: number; hasChildren: boolean; expanded: boolean }
 export const nodeKey = (kind: NodeKind, id: string) => kind + ':' + id;
 const collator = (a: string, b: string) => a.localeCompare(b, 'zh-CN');
 const sortUnits = (a: DirUnit, b: DirUnit) => a.sort_order - b.sort_order || collator(a.name, b.name) || collator(a.id, b.id);
@@ -77,7 +77,7 @@ export function organizationTreeRows(data: DirectoryData, query: string, collaps
     emitted.add(key);
     const kids = (children.get(unit.id) ?? []).filter(child => !keyword || visible.has(nodeKey('unit', child.id)));
     const expanded = !!keyword || !collapsed.has(key);
-    rows.push({ key, kind: 'unit', id: unit.id, name: unit.name, code: unit.code, status: unit.status, depth, memberCount: count('unit', unit.id), hasChildren: kids.length > 0, expanded });
+    rows.push({ key, kind: 'unit', id: unit.id, name: unit.name, code: unit.code, status: unit.status, leaderUserId: unit.leader_user_id ?? null, depth, memberCount: count('unit', unit.id), hasChildren: kids.length > 0, expanded });
     if (expanded) kids.forEach(child => unitRow(child, depth + 1));
   };
   for (const organization of [...data.organizations].sort((a, b) => collator(a.name, b.name) || collator(a.id, b.id))) {

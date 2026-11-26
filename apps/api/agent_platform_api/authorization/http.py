@@ -1195,6 +1195,13 @@ def _route(method: str, path: str, body: bytes) -> _Route:
                     administrative_lifecycle=True,
                 )
             )
+    if match := re.fullmatch(r"/v1/platform-users/([^/]+)/account-type", path):
+        if method == "GET":
+            return _Route(Operation("read", "platform_user", _uuid(match[1])))
+        if method == "PUT":
+            return _Route(
+                Operation("update", "platform_user", _uuid(match[1]), administrative_lifecycle=True)
+            )
     if method == "GET" and (match := re.fullmatch(r"/v1/platform-users/([^/]+)/account", path)):
         return _Route(Operation("read", "platform_user", _uuid(match[1])))
     if method == "POST" and (match := re.fullmatch(r"/v1/organizations/([^/]+)/units", path)):
@@ -1270,6 +1277,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
             else Operation("update", "organization_unit", _uuid(parent)),
         )
         return _Route(source, extra=extra)
+    if method == "PUT" and (
+        match := re.fullmatch(r"/v1/organization-units/([^/]+)/leader", path)
+    ):
+        return _Route(Operation("update", "organization_unit", _uuid(match[1])))
     if method == "GET" and (
         match := re.fullmatch(r"/v1/organization-units/([^/]+)/(path|ancestors|descendants)", path)
     ):

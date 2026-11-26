@@ -42,7 +42,7 @@ export async function loadDirectoryData(source: Source = securityDirectory): Pro
   const known = new Map(units.map(row => [row.id, row]));
   return {
     organizations: organizations.items.map(row => ({ id: row.id, name: row.name, code: row.code, status: row.status })),
-    units: [...known.values()].map(row => ({ id: row.id, organization_id: row.organization_id, parent_id: row.parent_id, name: row.name, code: row.code, status: row.status, sort_order: row.sort_order })),
+    units: [...known.values()].map(row => ({ id: row.id, organization_id: row.organization_id, parent_id: row.parent_id, name: row.name, code: row.code, status: row.status, sort_order: row.sort_order, leader_user_id: row.leader_user_id ?? null })),
     memberships,
     people: people.map(row => ({ id: row.platform_user_id, name: row.name || row.username || row.platform_user_id.slice(0, 8), account: row.username ?? '', status: row.status, hasName: !!row.name })),
     partial,

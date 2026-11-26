@@ -54,7 +54,6 @@ def test_every_recipient_kind_validates_and_round_trips() -> None:
         {"kind": "node_handlers", "node_ids": ["missing_node"]},
         {"kind": "node_handlers", "node_ids": []},
         {"kind": "person", "user_ids": []},
-        {"kind": "applicant_unit_leader"},
         {"kind": "org_unit", "unit_ids": [str(uuid4())]},
     ],
 )
@@ -81,3 +80,12 @@ def test_recipient_count_is_bounded() -> None:
     dump["runtime_definition"]["human_tasks"][0]["completion_notification"]["recipients"] = []
     with pytest.raises(ValidationError):
         Blueprint.model_validate(dump)
+
+
+def test_applicant_unit_leader_is_a_valid_recipient_kind() -> None:
+    dump = base_dump()
+    dump["runtime_definition"]["human_tasks"][0]["completion_notification"] = {
+        "enabled": True,
+        "recipients": [{"kind": "applicant_unit_leader"}],
+    }
+    assert Blueprint.model_validate(dump) is not None

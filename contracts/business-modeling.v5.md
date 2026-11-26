@@ -77,4 +77,4 @@ procurement acceptance path can use v4 without a plugin; it must not claim v5 ru
 `runtime_definition.human_tasks[].completion_notification` 可选（缺省不出现、不影响既有蓝图哈希）：
 `{enabled, recipients[1..20]}`。收件人类型：`{kind:"applicant"}`、`{kind:"participants"}`（本流程实际经手人加发起人）、
 `{kind:"node_handlers", node_ids[]}`（节点必须存在且为人工节点，不得重复）、`{kind:"person", user_ids[]}`、
-`{kind:"org_unit", unit_ids[], include_descendants}`。当前组织模型没有部门负责人字段，故不提供 `applicant_unit_leader`。
+`{kind:"org_unit", unit_ids[], include_descendants}`。`{kind:"applicant_unit_leader"}`：发起人主归属部门的负责人（`organization_units.leader_user_id`，本级无负责人时取最近的上级部门负责人）；无负责人则无接收人。

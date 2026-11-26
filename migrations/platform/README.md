@@ -273,3 +273,9 @@ Adds `platform_runtime.node_notifications` (one inbox row per recipient, unique 
 ## 0105 remove model limits
 Surgically upgrades `platform_provider_execution.source_guard()` so a chat price record may omit `max_tokens`, a completion is no longer rejected for exceeding a token cap or the reserved cost (actual tokens and cost stay recorded and must be non-negative), and the per-admission money budget no longer blocks a claim (the single-attempt limit stays). Replaces `platform_knowledge_execution.dispatch_guard()` so embedding dispatch is no longer limited by budget exhaustion or expiry. Down restores both functions and refuses while uncapped model admissions exist.
 
+## 0106 unit leader
+Adds nullable `organization_units.leader_user_id` (FK to platform users, SET NULL) with a trigger that requires an enabled person, and a trigger on `platform_users` that clears the leader when the person is no longer `enabled`. Down drops the triggers and the column.
+
+## 0107 super administrator
+Adds the immutable `platform_access.super_admin` singleton and triggers that stop that person from being disabled, deleted or losing `installation_super_admin`. Administrators remain the active holders of `installation_super_admin`; everyone else is an ordinary user. Down drops the triggers and the table.
+

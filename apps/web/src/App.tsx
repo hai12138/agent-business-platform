@@ -67,7 +67,7 @@ function ProductRoutes() {
   if(realAccessEnabled&&path==='/security/organizations') return <AppShell><RealSecurityDirectories view="organizations"/></AppShell>;
   if(realAccessEnabled&&path==='/security/identity-providers') return <AppShell><RealSecurityDirectories view="providers"/></AppShell>;
   if(realAccessEnabled&&path==='/security/identity-bindings') return <AppShell><RealSecurityDirectories view="bindings"/></AppShell>;
-  if(path==='/security/platform-roles'||path==='/security/business-roles') return <AppShell><Roles key={path} business={path.endsWith('business-roles')} actorId={actorId}/></AppShell>;
+  if(path==='/security/business-roles') return <AppShell><Roles key={path} business actorId={actorId}/></AppShell>;
   if(realAccessEnabled&&path==='/security/audit')return <AppShell><RealOperations key={location} kind="audit"/></AppShell>;
   if(realAccessEnabled&&path==='/runtime/traces')return <AppShell><RealOperations key={location} kind="runtime"/></AppShell>;
   if(path==='/security/audit') return <AppShell><Audit actorId={actorId}/></AppShell>;

@@ -180,7 +180,7 @@ it('lists people with profile columns, detail links, status filter and server-si
  const table=()=>projection().find(row=>row.type===Table)!;
  expect(table().props.rows).toEqual([first,second]);
  const columns=table().props.columns as {key:string;title:string;render:(row:unknown)=>ReactNode}[];
- expect(columns.map(row=>row.title)).toEqual(['姓名','登录账号','手机号','所属组织','组织归属','删除','状态','创建时间']);
+ expect(columns.map(row=>row.title)).toEqual(['姓名','登录账号','手机号','所属组织','组织归属','删除','账号类型','状态','创建时间']);
  const named=renderToStaticMarkup(columns[0].render(first));expect(named).toContain('Synthetic Person');expect(named).toContain('href="/security/users/'+id+'"');
  const fallback=renderToStaticMarkup(columns[0].render(second));expect(fallback).toContain(other);expect(fallback).toContain('href="/security/users/'+other+'"');
  const badge=columns.find(row=>row.key==='status')!.render(first) as ReactElement<{value:string}>;expect(badge.type).toBe(Status);expect(badge.props.value).toBe('enabled');

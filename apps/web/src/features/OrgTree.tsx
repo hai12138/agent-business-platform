@@ -27,7 +27,7 @@ export function OrgTree({ rows, label, onToggle, onSelect, empty }: { rows: OrgT
         ref={element => { if (element) element.indeterminate = row.check?.state === 'indeterminate'; }} onChange={event => row.check?.onChange(event.target.checked)} />}
       {row.kind === 'organization' && <BuildingIcon />}
       {onSelect
-        ? <button type="button" className="org-tree-label" aria-pressed={!!row.selected} onClick={() => onSelect(row.key)}><span className="org-tree-name">{row.label}</span>{row.code && <small className="org-tree-code">{row.code}</small>}</button>
+        ? <button type="button" className="org-tree-label" aria-pressed={!!row.selected} onClick={() => onSelect(row.key)}><span className="org-tree-name">{row.label}</span>{row.code && <small className="org-tree-code">{row.code}</small>}{row.subtitle && <small className="org-tree-code org-tree-subtitle" title={row.subtitle}>{row.subtitle}</small>}</button>
         : <span className="org-tree-label"><span className="org-tree-name">{row.label}</span>{row.code && <small className="org-tree-code">{row.code}</small>}{row.subtitle && <small className="org-tree-code org-tree-subtitle" title={row.subtitle}>{row.subtitle}</small>}</span>}
       {row.tag && <span className="org-tree-tag">{row.tag}</span>}
       {row.count !== undefined && <span className="org-tree-count" title="含下级的成员数">{row.count}</span>}

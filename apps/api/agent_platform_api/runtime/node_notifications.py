@@ -177,6 +177,24 @@ class NodeNotificationWorker:
             kind = recipient["kind"]
             if kind == "applicant" and applicant is not None:
                 result.add(applicant)
+            elif kind == "applicant_unit_leader" and applicant is not None:
+                row = connection.execute(
+                    """WITH RECURSIVE chain(id, parent_id, leader, depth) AS (
+                           SELECT unit.id, unit.parent_id, unit.leader_user_id, 0
+                           FROM platform_organization.organization_memberships membership
+                           JOIN platform_organization.organization_units unit
+                             ON unit.id = membership.organization_unit_id
+                           WHERE membership.platform_user_id = %s AND membership.status = 'active'
+                             AND membership.is_primary
+                           UNION ALL
+                           SELECT parent.id, parent.parent_id, parent.leader_user_id, chain.depth + 1
+                           FROM platform_organization.organization_units parent
+                           JOIN chain ON parent.id = chain.parent_id)
+                       SELECT leader FROM chain WHERE leader IS NOT NULL ORDER BY depth LIMIT 1""",
+                    (applicant,),
+                ).fetchone()
+                if row is not None:
+                    result.add(row[0])
             elif kind == "participants":
                 result |= handlers(None)
                 if applicant is not None:
