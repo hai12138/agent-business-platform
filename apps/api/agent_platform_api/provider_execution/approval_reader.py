@@ -79,10 +79,8 @@ class ModelApprovalReader:
             return None
         revision = int(row["revision"])
         price_reference = ResourceReference.model_validate(row["price_reference"])
-        settings = config.call_settings
-        chat_tokens = (
-            settings.max_output_tokens if settings is not None else 1024
-        )
+        # The model's own maximum applies; no stored or default output cap is sent.
+        chat_tokens = None
         input_price = int(row["input_minor_units_per_million"])
         output_price = (
             int(row["output_minor_units_per_million"])
@@ -90,7 +88,7 @@ class ModelApprovalReader:
             else 0
         )
         worst_case = ceil(
-            (65536 * input_price + chat_tokens * output_price) / 1_000_000
+            (65536 * input_price + (chat_tokens or 0) * output_price) / 1_000_000
         )
         max_cost = max(500, worst_case)
         deepseek = openai = embedding = None

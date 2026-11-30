@@ -201,11 +201,11 @@ class RealRoutingCaseProvider:
         options = chat_options(value.configuration)
         assert options is not None and options.output_minor_units_per_million is not None
         settings = config.call_settings
-        # No platform output cap: only an explicit registry maximum is passed on, unchanged.
+        # No platform output cap: the model's own maximum applies; a stored registry
+        # max_output_tokens (left over from the removed model pages) is never sent.
         max_tokens = None
         timeout = ROUTING_CASE_TIMEOUT_SECONDS
         if settings is not None:
-            max_tokens = settings.max_output_tokens
             timeout = min(timeout, settings.timeout_seconds)
         estimate = 1  # nominal marker only; nothing is reserved or enforced
         options_key = (

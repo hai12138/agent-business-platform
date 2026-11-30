@@ -1065,7 +1065,8 @@ def test_default_model_call_settings_and_profile_caps_support_normal_conversatio
     from agent_platform_api.model_governance.domain import ModelCallSettings
 
     settings = ModelCallSettings()
-    assert (settings.timeout_seconds, settings.max_output_tokens) == (120, 8192)
+    # No platform default output cap (the model's own maximum applies).
+    assert (settings.timeout_seconds, settings.max_output_tokens) == (120, None)
     assert ModelCallSettings(timeout_seconds=600).timeout_seconds == 600
     with pytest.raises(ValueError):
         ModelCallSettings(timeout_seconds=601)

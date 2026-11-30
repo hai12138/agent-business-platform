@@ -268,7 +268,8 @@ def test_save_get_and_reader_roundtrip(scenario: ApprovalScenario) -> None:
     assert policy.allowed_addresses == tuple(resolved)
     assert policy.max_cost_minor_units == 500 and policy.total_minor_units == 20000
     assert policy.attempt_limit == 100
-    assert policy.deepseek is not None and policy.deepseek.max_tokens == 1024
+    # No output cap is read from the approval or registry: the model maximum applies.
+    assert policy.deepseek is not None and policy.deepseek.max_tokens is None
     with psycopg.connect(scenario.dsn) as connection:
         operations = connection.execute(
             "SELECT operation FROM platform_provider_execution.model_approval_outbox"

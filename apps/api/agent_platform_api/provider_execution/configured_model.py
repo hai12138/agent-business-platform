@@ -193,15 +193,12 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         options = chat_options(operator)
         if options is not None:
             options_key = "deepseek" if operator.deepseek is not None else "openai_compatible"
-            # The registry's explicit maximum is passed on unchanged; there is no platform cap.
+            # No platform output cap: the model's own maximum applies; a stored registry
+            # max_output_tokens (left over from the removed model pages) is never sent.
             operator = operator.model_copy(
                 update={
                     options_key: options.model_copy(
-                        update={
-                            "max_tokens": settings.max_output_tokens
-                            if settings is not None
-                            else None
-                        }
+                        update={"max_tokens": None}
                     )
                 }
             )

@@ -143,8 +143,8 @@ def session_model(runtime: ConfiguredModelRuntime, reference: ResourceReference)
     """Model name and the registry's explicit per-step output maximum, if it defines one."""
     effective = resolve_policy(runtime.metadata, reference, "fast")
     configuration = runtime.metadata.get("registry", effective.model.resource_id).configuration
-    settings = getattr(configuration, "call_settings", None)
-    tokens = settings.max_output_tokens if settings is not None else None
+    # The model's own maximum applies; a stored registry max_output_tokens is never sent.
+    tokens = None
     return SessionModel(
         str(configuration.model_id),  # type: ignore[union-attr]
         tokens,

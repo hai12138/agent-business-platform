@@ -31,7 +31,8 @@ class ModelCallSettings(Definition):
     """Technical defaults only; never price, money or egress authority."""
 
     timeout_seconds: int = Field(default=120, strict=True, ge=1, le=600)
-    max_output_tokens: int = Field(default=8192, strict=True, ge=1, le=393216)
+    # Retained only so stored registry revisions still parse; never sent to a model.
+    max_output_tokens: int | None = Field(default=None, strict=True, ge=1, le=393216)
     stream: Literal[False] = False
     retry_limit: Literal[0] = 0
 
