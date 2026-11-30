@@ -162,7 +162,7 @@ function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll
   useEffect(() => { setName(''); setEndDialog(false); setNewRoundDialog(false); }, [interview.sessionKey]);
 
   const executionState = interview.executionStatus?.execution_state;
-  const executionNotice = executionState === 'unknown' ? (interview.historicalRoundReleased ? '旧轮记录和未知回执已保留，不会重发旧调用。可补充说明并手动提交新一轮。' : interview.turn?.status === 'cancelled' ? '本轮已结束，调用结果仍未知；历史记录保留，不会重发旧调用。可补充说明并手动开始新一轮。' : '本次调用结果未知，已停止自动查询；不会自动重试。') : executionState === 'blocked' ? '本次调用未完成，已停止自动查询；不会自动重试。' : executionState === 'result_pending' ? '调用回执已取得，但业务结果仍待核实；已停止自动查询，不会自动重试。' : '';
+  const executionNotice = executionState === 'unknown' ? (interview.historicalRoundReleased ? '旧轮记录和未知回执已保留，不会重发旧调用。可补充说明并手动提交新一轮。' : interview.turn?.status === 'cancelled' ? '本轮已结束，调用结果仍未知；历史记录保留，不会重发旧调用。可补充说明并手动开始新一轮。' : '本次调用结果未知，已停止自动查询；不会自动重试。') : executionState === 'blocked' ? (interview.historicalRoundReleased ? '旧轮记录已保留，不会重发旧调用。可补充说明并手动提交新一轮。' : '本次调用未完成，已停止自动查询；不会自动重试。可保留记录并开始新一轮。') : executionState === 'result_pending' ? '调用回执已取得，但业务结果仍待核实；已停止自动查询，不会自动重试。' : '';
   const diagnosticLabels: Record<string, string> = { invalid_key: '模型鉴权未通过。', timeout: '调用超时。', provider_rejected: '供应商拒绝了本次请求。', unknown: '具体原因尚未确认。' };
   const diagnostic = interview.executionStatus?.diagnostic_code;
   const automaticQueryStopped = interview.pollingPaused || interview.readIssue || interview.dispatchIssue || !!executionNotice;

@@ -446,12 +446,17 @@ it('opens a distinct round from historical failed unknown only after an explicit
  const next={...original,id:id(985),revision:1,status:'accepted',execution_kind:undefined,job:null};h.analyst.send.mockResolvedValue(next);h.request.mockImplementation(async(_path:string,method?:string)=>method==='POST'?{conversation_id:conversation.id,turn_id:next.id}:q);
  expect(await state.send('Retained','Explicit separate follow-up')).toBe(true);expect(render().turn?.id).toBe(next.id);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
 });
-it.each(['pending','blocked','result_pending','wrong turn','generating','read failure'])('keeps a historical round locked after a fresh %s read',async fault=>{
+it.each(['pending','result_pending','wrong turn','generating','read failure'])('keeps a historical round locked after a fresh %s read',async fault=>{
  let state=await reopenUnknown('failed');const original=state.turn!;
  if(fault==='read failure')h.analyst.turn.mockRejectedValueOnce(new HttpResponseError(503,'network','UNTRUSTED'));
  else if(fault==='wrong turn'||fault==='generating')h.analyst.turn.mockResolvedValue({...original,id:fault==='wrong turn'?id(987):original.id,status:fault==='generating'?'generating':'failed'});
  else h.analyst.executionStatus.mockImplementation(async(_conversation,current)=>({conversation_id:current.conversation_id,turn_id:current.id,turn_revision:current.revision,execution_state:fault,diagnostic_code:null,completed_at:fault==='pending'?null:stamp}));
  expect(await state.startNewRound()).toBe(false);state=render();expect(state.sendBlocked).toBe(true);expect(state.historicalRoundReleased).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it('releases a failed round that was blocked before dispatch without resending it',async()=>{
+ let state=await reopenUnknown('failed');
+ h.analyst.executionStatus.mockImplementation(async(_conversation,current)=>({conversation_id:current.conversation_id,turn_id:current.id,turn_revision:current.revision,execution_state:'blocked',diagnostic_code:'unknown',completed_at:stamp}));
+ expect(await state.startNewRound()).toBe(true);state=render();expect(state.historicalRoundReleased).toBe(true);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });
 it.each(['account','route ABA'])('ignores a historical acknowledgement after a %s change, including duplicate clicks before the read finishes',async change=>{
  let state=await reopenUnknown('failed');const original=state.turn!,href=window.location.href,reads=h.analyst.turn.mock.calls.length;

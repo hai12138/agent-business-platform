@@ -39,6 +39,8 @@ const pendingTurn=(turn:AnalystTurn)=>turn.status==='accepted'||turn.status==='g
 const stopsPolling=(value:AnalystExecutionStatus|undefined)=>!!value&&['unknown','blocked','result_pending'].includes(value.execution_state);
 // Cancelling the Turn ends the dialogue lifecycle, never the retained provider receipt.
 const unresolvedTurn=(turn:AnalystTurn|undefined,value:AnalystExecutionStatus|undefined)=>turn?.status!=='cancelled'&&stopsPolling(value);
+// A failed Turn whose outcome is unknown, or that was blocked before dispatch, can be released by the Human.
+const releasable=(value:AnalystExecutionStatus|undefined)=>value?.execution_state==='unknown'||value?.execution_state==='blocked';
 function readResult(turn:AnalystTurn,evidence:AnalystExecutionStatus|undefined,proposal:AnalystProposal|undefined){
   if(evidence?.execution_state==='unknown')return '本次调用结果未知，不会自动重试。';
   if(evidence?.execution_state==='blocked')return '本次调用未完成，不会自动重试。';
@@ -428,7 +430,7 @@ export function useAnalystInterview() {
       if(retained.id!==turn.id||retained.revision!==turn.revision||retained.status!=='failed'||retained.execution_kind!=='provider_execution')throw new DataError('conflict','旧轮状态已经变化，请读取分析状态。');
       const evidence=await analyst.executionStatus(conversation,retained);
       if(!currentOperation(operation))return false;
-      if(evidence.turn_id!==retained.id||evidence.turn_revision!==retained.revision||evidence.execution_state!=='unknown'||!evidence.completed_at)throw new DataError('conflict','尚未确认旧轮的未知回执，请读取分析状态。');
+      if(evidence.turn_id!==retained.id||evidence.turn_revision!==retained.revision||!releasable(evidence)||!evidence.completed_at)throw new DataError('conflict','尚未确认旧轮的未知回执，请读取分析状态。');
       if(pendingWrite.current?.kind==='invoke'&&pendingWrite.current.turn===retained.id)pendingWrite.current=undefined;
       // This Human acknowledgement changes only the composer gate, never the Turn or ledger.
       setTurn(retained);setExecutionStatus(evidence);setReleasedHistoricalTurn({id:retained.id,revision:retained.revision});setDispatchIssue(false);setReadIssue(false);setPollingPaused(true);setError('');
@@ -496,11 +498,11 @@ export function useAnalystInterview() {
   }
 
   const scoped=!routeNeedsRestore&&scopeGeneration===generation&&(!conversation||conversation.id===identifier);
-  const historicalRoundReleased=!!(scoped&&turn?.status==='failed'&&executionStatus?.execution_state==='unknown'&&releasedHistoricalTurn?.id===turn.id&&releasedHistoricalTurn.revision===turn.revision);
+  const historicalRoundReleased=!!(scoped&&turn?.status==='failed'&&releasable(executionStatus)&&releasedHistoricalTurn?.id===turn.id&&releasedHistoricalTurn.revision===turn.revision);
   const unresolvedCurrentTurn=unresolvedTurn(turn,executionStatus)&&!historicalRoundReleased;
   const waiting=scoped&&!!turn&&(pendingTurn(turn)||unresolvedCurrentTurn);
   const operational=!api||accessToken.isAvailable()&&!!accessToken.read();
-  const canEndTurn=operational&&scoped&&conversation?.status==='active'&&turn?.status==='generating'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!endRequested;
+  const canEndTurn=operational&&scoped&&conversation?.status==='active'&&turn?.status==='generating'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&releasable(executionStatus)&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!endRequested;
   const canStartNewRound=operational&&scoped&&conversation?.status==='active'&&turn?.status==='failed'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!historicalRoundReleased;
   const repairing=scoped&&api&&repairableFailure(turn)&&!!turn&&sawPending.current.has(turn.id)&&!(repairLookup?.turnId===turn?.id&&repairLookup?.state==='notfound');
   const secondFailure=scoped&&!!turn&&turn.status==='failed'&&isRepairTurn(turn);
