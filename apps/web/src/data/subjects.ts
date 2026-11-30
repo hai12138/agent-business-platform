@@ -32,3 +32,10 @@ export function formOfSubjects(subjects: readonly SubjectModel[] | undefined): S
 }
 
 export const subjectLabels = { person: '指定人员', org_unit: '指定部门', applicant: '发起人所在部门负责人', previous: '上一节点处理人所在部门负责人' } as const;
+
+/** Short count-only description for read-only reviews; names come from the directory where available. */
+export function describeSubjects(subjects: readonly SubjectModel[] | undefined): string {
+  return (subjects ?? []).map(item => item.kind === 'person' ? '指定人员 ' + item.user_ids.length + ' 人'
+    : item.kind === 'org_unit' ? '指定部门 ' + item.unit_ids.length + ' 个' + (item.include_descendants ? '（含下级）' : '')
+    : (item.of === 'applicant' ? subjectLabels.applicant : subjectLabels.previous)).join(' · ') || '—';
+}

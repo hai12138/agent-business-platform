@@ -20,7 +20,8 @@ export function runtimeRoleScopes(blueprint:BusinessBlueprint,nodeId:string):Run
  for(const scope of scopes){if(!Array.isArray(scope.roleIds)||!(scope.roleIds.length||scope.subjects.length)||scope.roleIds.length>100||new Set(scope.roleIds).size!==scope.roleIds.length||!Array.isArray(scope.organizationUnitIds)||scope.organizationUnitIds.length>100||new Set(scope.organizationUnitIds).size!==scope.organizationUnitIds.length)fail('当前人员范围不符合正式定义');scope.roleIds.forEach(platformId);scope.organizationUnitIds.forEach(platformId);}
  return scopes;
 }
-export function emptyRuntimeRoleInput(record:RecordModel,nodeId:string):RuntimeRoleInput {return {nodeId,scopes:runtimeRoleScopes(realBlueprint(record),nodeId).map(scope=>({key:scope.key,roleIds:[]}))};}
+/** Starts from the current scope: legacy roles stay unless subjects are chosen. */
+export function emptyRuntimeRoleInput(record:RecordModel,nodeId:string):RuntimeRoleInput {return {nodeId,scopes:runtimeRoleScopes(realBlueprint(record),nodeId).map(scope=>({key:scope.key,roleIds:scope.subjects.length?[]:[...scope.roleIds],subjects:scope.subjects.map(item=>structuredClone(item))}))};}
 /** The existing scope is the boundary. No assignment, action or scope is inferred from bindings. */
 export function changedRuntimeRoles(record:RecordModel,input:RuntimeRoleInput,roles:RecordModel[]):RuntimeDefinition{
  const blueprint=realBlueprint(record),scopes=runtimeRoleScopes(blueprint,input.nodeId);
@@ -28,7 +29,7 @@ export function changedRuntimeRoles(record:RecordModel,input:RuntimeRoleInput,ro
  if(record.status!=='Draft'||blueprint.schema_version==='1'||!scopes.length)fail('仅可编辑当前草稿已有人员任务的现有范围');
  if(input.scopes.length!==scopes.length||new Set(input.scopes.map(scope=>scope.key)).size!==scopes.length||input.scopes.some(scope=>!scopes.some(current=>current.key===scope.key)))fail('范围必须与此节点当前声明逐一对应');
  const eligible=usableRuntimeRoles(roles);
- for(const scope of input.scopes){if(scope.subjects?.length){if(scope.roleIds.length)fail('同一范围不能同时选择角色与人员或部门');continue;}if(!scope.roleIds.length||scope.roleIds.length>100||new Set(scope.roleIds).size!==scope.roleIds.length||scope.roleIds.some(id=>!eligible.some(role=>role.id===id)))fail('请为每个现有范围明确选择当前可用的真实业务角色');scope.roleIds.forEach(platformId);}
+ for(const scope of input.scopes){if(scope.subjects?.length){if(scope.roleIds.length)fail('同一范围不能同时选择角色与人员或部门');continue;}const current=scopes.find(item=>item.key===scope.key)!;const unchanged=sameRuntimeValue(scope.roleIds,current.roleIds);if(!scope.roleIds.length||scope.roleIds.length>100||new Set(scope.roleIds).size!==scope.roleIds.length||!unchanged&&scope.roleIds.some(id=>!eligible.some(role=>role.id===id)))fail('请为每个范围指定人员、部门或部门负责人');scope.roleIds.forEach(platformId);}
  const value=structuredClone(blueprint.runtime_definition!);
  const task=value.human_tasks.find(task=>task.node_id===input.nodeId)!;
  for(const scope of input.scopes){const target=scope.key==='assignment'?task.assignment.scope:task.actions.find(action=>'action:'+action.action===scope.key)?.target_scope;if(!target)fail('当前范围已改变');if(scope.subjects?.length){delete target!.role_ids;target!.subjects=scope.subjects.map(item=>structuredClone(item));target!.organization_unit_ids=[];}else{target!.role_ids=[...scope.roleIds];delete target!.subjects;}}

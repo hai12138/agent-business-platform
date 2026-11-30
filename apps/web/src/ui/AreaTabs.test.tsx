@@ -68,7 +68,7 @@ it('marks only the person tab on a user detail route', () => {
   const found = rows();
   expect(found).toHaveLength(1);
   expect(found[0].props.value).toBe('/security/users');
-  expect(labels(found[0])).toEqual([['/security/users', '人员'], ['/security/organizations', '组织架构'], ['/security/business-roles', '业务角色'], ['/security/audit', '审计']]);
+  expect(labels(found[0])).toEqual([['/security/users', '人员'], ['/security/organizations', '组织架构'], ['/security/audit', '审计']]);
 });
 
 it('renders hidden area routes with level-1 tabs and no active selection', () => {

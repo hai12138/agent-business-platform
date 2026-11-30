@@ -6,7 +6,7 @@ import {
 } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
 import {
-  ROW_STATUS_TEXT, dataRecord, generateTestData, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testFieldIds,
+  ROW_STATUS_TEXT, dataRecord, generateTestData, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, runPublishAll, summarizePlan, testFieldIds,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TestDatum,
 } from '../data/publish-all';
 import { BusinessPolicyRepository } from '../data/business-policy-api';

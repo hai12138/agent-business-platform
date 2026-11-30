@@ -16,7 +16,7 @@ export const navigation: NavigationItem[] = [
     { label: '发布管理', path: '/releases', sub: [{ label: '发布概览', path: '/releases' }, { label: '版本对比', path: '/releases/versions' }, { label: '渠道配置', path: '/releases/channels' }] },
     { label: '运行监控', path: '/runtime', sub: [{ label: '业务实例', path: '/runtime' }, { label: '待办审批', path: '/runtime/approvals' }, { label: '执行链与异常', path: '/runtime/traces' }] },
   ] },
-  { label: '组织与安全', path: '/security/users', icon: 'shield', children: [{ label: '人员', path: '/security/users' }, { label: '组织架构', path: '/security/organizations' }, { label: '业务角色', path: '/security/business-roles' }, { label: '审计', path: '/security/audit' }] },
+  { label: '组织与安全', path: '/security/users', icon: 'shield', children: [{ label: '人员', path: '/security/users' }, { label: '组织架构', path: '/security/organizations' }, { label: '审计', path: '/security/audit' }] },
   { label: '系统设置', path: '/settings/models', icon: 'setting', children: [
     { label: '模型配置', path: '/settings/models' },
     { label: '集成身份', path: '/settings/integration-identities' },

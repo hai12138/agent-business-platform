@@ -73,7 +73,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
       </Card>
       <Card title="权限与来源证据">
         {snapshot?<VersionProvenance version={snapshot} labels={labels}/>:<Alert tone="amber">尚无当前草稿的冻结快照，请先核对装配。</Alert>}
-        <div className="actions spaced"><Link className="button button-secondary" href="/security/business-roles">查看业务角色</Link><Link className="button button-secondary" href={test}>进入权限测试环境</Link></div>
+        <div className="actions spaced"><Link className="button button-secondary" href={test}>进入权限测试环境</Link></div>
       </Card>
     </div>:view==='knowledge'?<div className="detail-layout">
       <Card title="业务必需知识"><p>由源业务管理，不可在此修改。</p><Alert tone="amber">暂无依赖明细与验证结果。</Alert><Link className="button button-secondary" href={base+'/builder'}>查看智能体装配</Link></Card>

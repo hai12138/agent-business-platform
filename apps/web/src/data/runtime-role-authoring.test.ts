@@ -2,7 +2,13 @@ import {expect,it} from 'vitest';
 import {realBlueprint} from './business-api';
 import {changedRuntimeRoles,emptyRuntimeRoleInput,runtimeRoleInterview,verifyRuntimeRoleInterview} from './runtime-role-authoring';
 import {fixture,id} from './runtime-role-authoring.fixture';
-it('starts every existing scope unselected; exact original roles and organization constraints are not defaults',()=>{const f=fixture();expect(emptyRuntimeRoleInput(f.record,'handle')).toEqual({nodeId:'handle',scopes:[{key:'assignment',roleIds:[]},{key:'action:transfer',roleIds:[]}]});});
+it('starts every existing scope from its current definition so untouched legacy roles stay as they are',()=>{const f=fixture();expect(emptyRuntimeRoleInput(f.record,'handle')).toEqual({nodeId:'handle',scopes:[{key:'assignment',roleIds:[id(2)],subjects:[]},{key:'action:transfer',roleIds:[id(2)],subjects:[]}]});});
+it('keeps an untouched legacy role scope even when that role is no longer selectable, while a person subject replaces it',()=>{
+ const f=fixture(),input=emptyRuntimeRoleInput(f.record,'handle');input.scopes[0]={key:'assignment',roleIds:[],subjects:[{kind:'person',user_ids:[id(40)]}]};
+ const value=changedRuntimeRoles(f.record,input,[]),task=value.human_tasks[0];
+ expect(task.assignment.scope).toEqual({organization_unit_ids:[],subjects:[{kind:'person',user_ids:[id(40)]}]});
+ expect(task.actions[2].target_scope!.role_ids).toEqual([id(2)]);
+});
 it('changes only target role_ids, retaining all other runtime fields and every other node',()=>{
  const f=fixture(),before=structuredClone(f.blueprint),value=changedRuntimeRoles(f.record,f.input,f.roles),expected=structuredClone(before.runtime_definition!);
  expected.human_tasks[0].assignment.scope!.role_ids=[id(16)];expected.human_tasks[0].actions[2].target_scope!.role_ids=[id(16)];expect(value).toEqual(expected);expect(f.blueprint).toEqual(before);expect(realBlueprint(f.record)).toEqual(before);
@@ -25,4 +31,4 @@ it.each(['metadata','organization','user','action','other-node','workflow','scop
 it('accepts complete bounded proposal content and rejects a missing existing scope',()=>{const f=fixture(),interview=runtimeRoleInterview(f.record,f.input,f.roles,f.history),[runtime,workflow]=interview.operations;if(runtime.kind!=='set_runtime_definition'||workflow.kind!=='set_workflow')throw Error();const proposed={...f.blueprint,runtime_definition:runtime.value,workflow:workflow.value};expect(()=>verifyRuntimeRoleInterview(f.record,'handle',interview,proposed)).not.toThrow();delete runtime.value.human_tasks[0].actions[2].target_scope;expect(()=>verifyRuntimeRoleInterview(f.record,'handle',interview,proposed)).toThrow();});
 
 it('does not silently confirm unrelated pending requirements through the existing confirm API',()=>{const f=fixture();const blueprint=structuredClone(f.blueprint);blueprint.requirements.push({id:id(99),kind:'business_role',description:'unconfirmed need',source_node_id:'handle',origin:'business_interview',mandatory:true,confirmed:false});const record={...f.record,fields:{...f.record.fields,s2_blueprint:JSON.stringify(blueprint)}};expect(()=>changedRuntimeRoles(record,f.input,f.roles)).toThrow('先独立审阅');});
-it('does not treat a Published projection as current active role eligibility',()=>{const f=fixture();f.roles[1].status='Published';expect(()=>changedRuntimeRoles(f.record,f.input,f.roles)).toThrow('真实业务角色');});
+it('does not treat a Published projection as current active role eligibility',()=>{const f=fixture();f.roles[1].status='Published';expect(()=>changedRuntimeRoles(f.record,f.input,f.roles)).toThrow('指定人员');});

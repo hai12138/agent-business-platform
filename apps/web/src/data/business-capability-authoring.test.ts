@@ -16,10 +16,17 @@ it('restricts task action fields and operations to the selected existing node',(
  for(const patch of [{nodeId:'missing'},{taskAction:'transfer'},{inputFields:[id(4)]},{outputFields:[id(5)]}])expect(()=>capabilityInterview(f.record,{...f.input,...patch} as CapabilityDraftInput,f.roles)).toThrow();
 });
 it.each(['inputFields','outputFields'] as const)('rejects collection %s instead of dropping a contract',key=>{const f=fixture();expect(()=>capabilityInterview(f.record,{...f.input,[key]:[id(4)]},f.roles)).toThrow('已有字段');});
-it('requires exact current authoritative roles and explicit scope',()=>{
+it('keeps legacy role references only while they are exact and current, and requires explicit scope',()=>{
  const f=fixture();expect(()=>capabilityInterview(f.record,{...f.input,scope:''},f.roles)).toThrow('权限范围');
- for(const roles of [[],[{...f.roles[0],status:'disabled'}],[{...f.roles[0],fields:{version:'3',evidence_origin:'authoritative'}}],[{...f.roles[0],source:'mock' as const}]])expect(()=>capabilityInterview(f.record,f.input,roles)).toThrow('精确版本');
- expect(()=>capabilityInterview(f.record,{...f.input,roles:[...f.input.roles,...f.input.roles]},f.roles)).toThrow('精确版本');
+ for(const roles of [[],[{...f.roles[0],status:'disabled'}],[{...f.roles[0],fields:{version:'3',evidence_origin:'authoritative'}}],[{...f.roles[0],source:'mock' as const}]])expect(()=>capabilityInterview(f.record,f.input,roles)).toThrow('不可用');
+ expect(()=>capabilityInterview(f.record,{...f.input,roles:[...f.input.roles,...f.input.roles]},f.roles)).toThrow('不可用');
+});
+it('authorizes people or departments without any role and never sends both empty',()=>{
+ const f=fixture(),person={kind:'person' as const,user_ids:[id(40)]};
+ expect(()=>capabilityInterview(f.record,{...f.input,roles:[],subjects:[]},f.roles)).toThrow('人员或部门');
+ const op=capabilityInterview(f.record,{...f.input,roles:[],subjects:[person]},[]).operations[0];if(op.kind!=='set_capabilities')throw Error();
+ const requirement=(op.value[0] as {authorization_requirement:{any_of_roles:unknown[];any_of_subjects?:unknown[]}}).authorization_requirement;
+ expect(requirement.any_of_roles).toEqual([]);expect(requirement.any_of_subjects).toEqual([person]);
 });
 it('rejects silent legacy upgrade and retains existing unrelated declarations',()=>{
  const f=fixture(),op=capabilityInterview(f.record,f.input,f.roles).operations[0];if(op.kind!=='set_capabilities')throw Error();

@@ -53,7 +53,7 @@ it('renders overview from saved metadata in the formal three-region structure',(
 });
 it('renders actual current capability provenance without inventing permission results',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="capabilities"/>);
-  for(const text of [publication,'capability-r9',resource,versionId,'要求角色','执行时按当前授权核查','运行时核查；未作许可判定','查看业务角色'])expect(markup).toContain(text);
+  for(const text of [publication,'capability-r9',resource,versionId,'要求角色','执行时按当前授权核查','运行时核查；未作许可判定'])expect(markup).toContain(text);expect(markup).not.toContain('查看业务角色');
   expect(markup).not.toContain('示例结果');expect(markup).not.toContain('当前拒绝示例');
 });
 it('does not label historical capability provenance as the current draft',()=>{

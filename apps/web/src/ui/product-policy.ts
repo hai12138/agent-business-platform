@@ -14,7 +14,7 @@ export const productRoutePatterns = [
   '/testing', '/testing/regression', '/testing/businesses/:id', '/testing/workflows', '/releases', '/releases/versions', '/releases/channels',
   '/runtime', '/runtime/approvals', '/runtime/traces', '/runtime/:id',
   '/security/users', '/security/users/:id', '/security/organizations',
-  '/security/business-roles', '/security/identity-providers', '/security/identity-bindings', '/security/audit',
+  '/security/identity-providers', '/security/identity-bindings', '/security/audit',
   '/settings/models', '/settings/models/:id', '/settings/policy',
   '/settings/integration-identities',
   '/conversation/:agentId', '/my-work/instances/:id', '/h5/instances/:id',

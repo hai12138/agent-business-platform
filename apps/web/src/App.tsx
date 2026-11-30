@@ -23,7 +23,7 @@ import { LoginView as Login } from './features/LoginView';
 import { Conversation, EndUserWork, H5Entry, EndUserInstance } from './features/EndUser';
 import { LegacyConversationRedirect, PublishedAgentPage } from './features/PublishedAgentPage';
 import { PortalWorkspace as Portal } from './features/PortalWorkspace';
-import { Roles, Audit } from './features/SecurityActions';
+import { Audit } from './features/SecurityActions';
 import { Dashboard, Search } from './features/Dashboard';
 import { DesignSystem } from './ui/DesignSystem';
 import { useLocation, matchRoute } from './ui/router';
@@ -67,7 +67,6 @@ function ProductRoutes() {
   if(realAccessEnabled&&path==='/security/organizations') return <AppShell><RealSecurityDirectories view="organizations"/></AppShell>;
   if(realAccessEnabled&&path==='/security/identity-providers') return <AppShell><RealSecurityDirectories view="providers"/></AppShell>;
   if(realAccessEnabled&&path==='/security/identity-bindings') return <AppShell><RealSecurityDirectories view="bindings"/></AppShell>;
-  if(path==='/security/business-roles') return <AppShell><Roles key={path} business actorId={actorId}/></AppShell>;
   if(realAccessEnabled&&path==='/security/audit')return <AppShell><RealOperations key={location} kind="audit"/></AppShell>;
   if(realAccessEnabled&&path==='/runtime/traces')return <AppShell><RealOperations key={location} kind="runtime"/></AppShell>;
   if(path==='/security/audit') return <AppShell><Audit actorId={actorId}/></AppShell>;

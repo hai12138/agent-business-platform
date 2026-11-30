@@ -88,13 +88,13 @@ it('renders an unknown state safely and never enables it',async()=>{
  const tree=form(evidence.claim.id);expect(find<Parameters<typeof Alert>[0]>(tree,Alert,props=>props.title==='constructor').props.tone).toBe('amber');h.slots=[];expect(button(panel(result),'确认启用测试环境').props.disabled).toBe(true);
 });
 
-it('keeps actual access option values and submits the closed entry policy with raw channels and IDs',async()=>{
+it('offers people and department access only (business roles are retired) and submits the closed entry policy with raw channels and IDs',async()=>{
  const before=structuredClone(configuration),configure=vi.spyOn(client,'configure').mockResolvedValue(configuration);let tree=entry();startEffects();
- const choices=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(choices.props.children).map(option=>[option.props.value,option.props.children])).toEqual([['users','指定人员'],['subjects','按人员 / 部门'],['business_roles','已有业务角色']]);
- choices.props.onChange?.({target:{value:'business_roles'}} as ChangeEvent<HTMLSelectElement>);tree=entry();pick(tree,'访问业务角色',[uuid(8)]);tree=entry();pick(tree,'测试环境人员受众',[id]);
+ const choices=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(choices.props.children).filter(Boolean).map(option=>[option.props.value,option.props.children])).toEqual([['users','指定人员'],['subjects','按人员 / 部门']]);
+ choices.props.onChange?.({target:{value:'users'}} as ChangeEvent<HTMLSelectElement>);tree=entry();pick(tree,'访问人员',[uuid(8)]);tree=entry();pick(tree,'测试环境人员受众',[id]);
  const channels=elements(tree).filter(element=>element.type===Checkbox);expect(channels.map(element=>[element.props.label,element.props.checked])).toEqual([['测试环境渠道 网页端',true],['测试环境渠道 移动网页端',true]]);
  (channels[0].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:false}});click(entry(),'保存测试环境入口');await flush();
- expect(configure).toHaveBeenCalledExactlyOnceWith(version,configuration,{access:{kind:'business_roles',role_ids:[uuid(8)]},test_audience_user_ids:[id],channels:['h5']});expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);expect(configuration).toEqual(before);
+ expect(configure).toHaveBeenCalledExactlyOnceWith(version,configuration,{access:{kind:'users',user_ids:[uuid(8)]},test_audience_user_ids:[id],channels:['h5']});expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);expect(configuration).toEqual(before);
 });
 it('keeps latest access JSON raw while mapping only displayed channel names',async()=>{
  const latest={...configuration,revision:2,policy:{...configuration.policy,access:{kind:'business_roles' as const,role_ids:[uuid(8)]}},channels:['h5' as const]},before=structuredClone(latest);vi.spyOn(client,'configuration').mockResolvedValue(latest);
