@@ -284,3 +284,9 @@ Adds `platform_access.business_subject_policies` (policy rows keyed by a person 
 
 ## 0109 policy subjects without roles
 Relaxes `platform_business_policy.versions.definition` so a version may carry `any_of_subjects` and no `any_of_roles`. Down refuses while such versions exist.
+
+## 0110 resource tenants
+
+Stage B6: the nine tenant-owned resource roots gain an immutable `tenant_id` referencing the
+root organization; existing rows are backfilled with the single enabled root. Down drops the
+column, trigger and function.

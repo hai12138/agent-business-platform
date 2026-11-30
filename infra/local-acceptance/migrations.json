@@ -421,6 +421,10 @@
     {
       "path": "migrations/platform/0109_policy_subjects_without_roles.up.sql",
       "sha256": "663d40ed233c8fb8c2cea8ef5715cbbe58e85764cfafcd4bfd52b10cff69e8e5"
+    },
+    {
+      "path": "migrations/platform/0110_resource_tenants.up.sql",
+      "sha256": "ac5a4286dbf5282f969adfaf9930014d444a2bc51aa73c5a00939630c9b32e82"
     }
   ]
 }
