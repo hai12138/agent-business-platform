@@ -10,7 +10,11 @@ from test_analyst_question_compatibility import canonical, retained, seal
 from test_dsh_host_boundary import analyst_schema_module
 
 from agent_platform_api.analyst.domain import ModelingGuidance, ProviderAnalystTurn
-from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES, ANALYST_GUIDANCE_VERSION
+from agent_platform_api.analyst.guidance import (
+    ANALYST_GUIDANCE_RULES,
+    ANALYST_GUIDANCE_RULES_V7,
+    ANALYST_GUIDANCE_VERSION,
+)
 from agent_platform_api.business.version import snapshot_hash
 
 LEGACY_REQUIRED_RULE = (
@@ -26,20 +30,27 @@ LEGACY_RULE_HASHES = {
 
 
 def retained_rules(version: str) -> tuple[str, ...]:
+    v7 = ANALYST_GUIDANCE_RULES_V7  # historical /1–/7 lists are slices of the exact /7 rules
+    if version == "analyst-modeling-guidance/8":
+        return ANALYST_GUIDANCE_RULES
     if version == "analyst-modeling-guidance/1":
-        return (*ANALYST_GUIDANCE_RULES[:13],
-                "Fields use stable UUIDs; ui_fields reference existing field ids. "
-                "If statuses exist, exactly one is initial.", ANALYST_GUIDANCE_RULES[16])
+        return (
+            *v7[:13],
+            "Fields use stable UUIDs; ui_fields reference existing field ids. "
+            "If statuses exist, exactly one is initial.",
+            v7[16],
+        )
     if version in {"analyst-modeling-guidance/2", "analyst-modeling-guidance/3"}:
-        rules = (*ANALYST_GUIDANCE_RULES[:15], LEGACY_REQUIRED_RULE,
-                 *ANALYST_GUIDANCE_RULES[16:19])
+        rules = (*v7[:15], LEGACY_REQUIRED_RULE, *v7[16:19])
         return rules[:17] if version.endswith("/2") else rules
     if version == "analyst-modeling-guidance/4":
-        return ANALYST_GUIDANCE_RULES[:19]
+        return v7[:19]
     if version == "analyst-modeling-guidance/5":
-        return ANALYST_GUIDANCE_RULES[:-2]
+        return v7[:-2]
     if version == "analyst-modeling-guidance/6":
-        return ANALYST_GUIDANCE_RULES[:-1]
+        return v7[:-1]
+    if version == "analyst-modeling-guidance/7":
+        return v7
     return ANALYST_GUIDANCE_RULES
 
 
@@ -50,7 +61,8 @@ def with_guidance(version: str | None, *, rich: bool = False) -> dict[str, Any]:
         del job["context"]["modeling_guidance"]
     else:
         job["context"]["modeling_guidance"] = {
-            "version": version, "rules": list(retained_rules(version)),
+            "version": version,
+            "rules": list(retained_rules(version)),
         }
     job["context_canonical"] = canonical(job["context"])
     job["context_hash"] = snapshot_hash(job["context"])
@@ -96,14 +108,14 @@ def test_new_context_and_question_metadata_read_together_without_new_generation(
 
 
 @pytest.mark.parametrize(
-    "version", ["analyst-modeling-guidance/0", "analyst-modeling-guidance/8", ""]
+    "version", ["analyst-modeling-guidance/0", "analyst-modeling-guidance/9", ""]
 )
 def test_unknown_context_version_fails_even_with_consistent_hashes(version: str) -> None:
     with pytest.raises(ValidationError, match="version"):
         ProviderAnalystTurn.model_validate(with_guidance(version))
 
 
-@pytest.mark.parametrize("version", ["3", "4", "5", "6", "7"])
+@pytest.mark.parametrize("version", ["3", "4", "5", "6", "7", "8"])
 @pytest.mark.parametrize("fault", ["context_hash", "context_canonical", "result_context"])
 def test_new_version_does_not_relax_context_evidence(fault: str, version: str) -> None:
     raw = with_guidance(f"analyst-modeling-guidance/{version}")
@@ -118,10 +130,11 @@ def test_new_version_does_not_relax_context_evidence(fault: str, version: str) -
 
 def test_default_and_current_writer_versions_remain_selected_explicitly() -> None:
     assert ModelingGuidance(rules=ANALYST_GUIDANCE_RULES).version == "analyst-modeling-guidance/1"
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/7"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/8"
     _, raw = retained(rich=False)
     assert raw["job"]["context"]["modeling_guidance"] == {
-        "version": ANALYST_GUIDANCE_VERSION, "rules": list(ANALYST_GUIDANCE_RULES),
+        "version": ANALYST_GUIDANCE_VERSION,
+        "rules": list(ANALYST_GUIDANCE_RULES),
     }
 
 

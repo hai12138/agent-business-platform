@@ -431,7 +431,7 @@ def test_context_catalog_and_guidance_are_optional_and_hash_neutral_when_absent(
 
 def test_current_modeling_guidance_version_is_v2() -> None:
     """Keep the historical test ID while checking the explicitly selected current writer."""
-    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/7"
+    assert ANALYST_GUIDANCE_VERSION == "analyst-modeling-guidance/8"
 
 
 def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
@@ -462,7 +462,7 @@ def test_modeling_guidance_requires_statuses_and_only_start_fields() -> None:
     assert len(ANALYST_GUIDANCE_RULES) == 24
     assert "Transfer, delegate, withdraw and cancel are actions" in ANALYST_GUIDANCE_RULES[-5]
     assert "uses pool mode" in ANALYST_GUIDANCE_RULES[-4]
-    assert "do not name a role in the question" in ANALYST_GUIDANCE_RULES[-3]
+    assert "do not name one in the question" in ANALYST_GUIDANCE_RULES[-3]
     assert "at most once" in ANALYST_GUIDANCE_RULES[-2]
     assert "target_scope" in ANALYST_GUIDANCE_RULES[-1]
 
@@ -489,7 +489,7 @@ def test_existing_v1_modeling_guidance_remains_readable() -> None:
 def test_unknown_modeling_guidance_version_is_rejected() -> None:
     with pytest.raises(ValidationError, match="version"):
         ModelingGuidance.model_validate(
-            {"version": "analyst-modeling-guidance/8", "rules": list(ANALYST_GUIDANCE_RULES)}
+            {"version": "analyst-modeling-guidance/9", "rules": list(ANALYST_GUIDANCE_RULES)}
         )
 
 
@@ -499,7 +499,7 @@ def test_provider_context_records_current_modeling_guidance_version() -> None:
     provider = ProviderAnalystService(case.analyst.service, case.ledger)
     context = provider.context(conversation, turn.id)
     assert context.modeling_guidance is not None
-    assert context.modeling_guidance.version == "analyst-modeling-guidance/7"
+    assert context.modeling_guidance.version == "analyst-modeling-guidance/8"
     assert context.modeling_guidance.rules == ANALYST_GUIDANCE_RULES
 
 
@@ -529,3 +529,15 @@ def test_proposal_retains_source_interview_and_confirms_computed_blueprint(norma
     assert confirmed.blueprint.fields == proposal.proposed.fields
     assert confirmed.blueprint.runtime_definition == proposal.proposed.runtime_definition
     assert modeling.get_proposal(business, proposal.id).interview.model_dump_json() == canonical
+
+
+def test_current_guidance_assigns_people_departments_and_leaders_never_roles() -> None:
+    text = " ".join(ANALYST_GUIDANCE_RULES)
+    for expected in (
+        "directory_catalog",
+        '"kind":"org_unit"',
+        '"kind":"unit_leader"',
+        "never use role_ids",
+    ):
+        assert expected.lower() in text.lower()
+    assert "role_catalog" not in text

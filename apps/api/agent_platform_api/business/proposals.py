@@ -164,10 +164,19 @@ class DeterministicProposalProvider:
                         origin="business_interview",
                     )
                 )
+        # Business Roles are retired for people (Stage B5): a task handled by the applicant or
+        # by people / departments / leaders (scope subjects) needs no Role binding.
+        runtime = result.get("runtime_definition") or {}
+        subject_handled = {
+            task["node_id"]
+            for task in runtime.get("human_tasks", ())
+            if (task.get("assignment") or {}).get("applicant")
+            or ((task.get("assignment") or {}).get("scope") or {}).get("subjects")
+        }
         if workflow:
             for node in workflow.nodes:
                 needs = [(ResourceKind.KNOWLEDGE, need) for need in node.knowledge_needs]
-                if node.role_need:
+                if node.role_need and node.id not in subject_handled:
                     needs.append((ResourceKind.ROLE, node.role_need))
                 if node.capability_need:
                     needs.append((ResourceKind.CAPABILITY, node.capability_need))

@@ -150,12 +150,37 @@ class CatalogRole(Definition):
     name: str = Field(min_length=1, max_length=200)
 
 
+class CatalogUnit(Definition):
+    id: UUID
+    name: str = Field(min_length=1, max_length=200)
+    code: str = Field(max_length=200)
+    parent_id: UUID | None = None
+    leader_user_id: UUID | None = None
+
+
+class CatalogPerson(Definition):
+    id: UUID
+    name: str = Field(min_length=1, max_length=200)
+    unit_ids: tuple[UUID, ...] = Field(default=(), max_length=50)
+
+
+class DirectoryCatalog(Definition):
+    """Organization units and named enabled people the Analyst may use as handlers."""
+
+    units: tuple[CatalogUnit, ...] = Field(max_length=500)
+    people: tuple[CatalogPerson, ...] = Field(max_length=1000)
+
+
 class ModelingGuidance(Definition):
     version: Literal[
-        "analyst-modeling-guidance/1", "analyst-modeling-guidance/2", "analyst-modeling-guidance/3",
+        "analyst-modeling-guidance/1",
+        "analyst-modeling-guidance/2",
+        "analyst-modeling-guidance/3",
         "analyst-modeling-guidance/4",
-        "analyst-modeling-guidance/5", "analyst-modeling-guidance/6",
+        "analyst-modeling-guidance/5",
+        "analyst-modeling-guidance/6",
         "analyst-modeling-guidance/7",
+        "analyst-modeling-guidance/8",
     ] = "analyst-modeling-guidance/1"
     rules: tuple[str, ...] = Field(min_length=1, max_length=40)
 
@@ -304,6 +329,9 @@ class ProviderAnalystContext(Definition):
     # Non-authoritative reference data: binding and confirmation remain Human actions.
     role_catalog: tuple[CatalogRole, ...] | None = Field(
         default=None, max_length=100, exclude_if=lambda value: value is None
+    )
+    directory_catalog: DirectoryCatalog | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     modeling_guidance: ModelingGuidance | None = Field(
         default=None, exclude_if=lambda value: value is None

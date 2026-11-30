@@ -4,9 +4,9 @@ import json
 import re
 from datetime import UTC, datetime
 from hashlib import sha256
+from typing import Protocol
 from uuid import UUID, uuid4
 
-from agent_platform_api.business.domain import ResourceKind
 from agent_platform_api.business.errors import ModelingError, RevisionConflict
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.provider_execution.repository import ProviderExecutionRepository
@@ -18,7 +18,7 @@ from .domain import (
     AnalystMessage,
     AnalystTurn,
     AnalystTurnFailure,
-    CatalogRole,
+    DirectoryCatalog,
     ModelingGuidance,
     PendingAnalystProposal,
     ProviderAnalystContext,
@@ -31,10 +31,25 @@ from .guidance import ANALYST_GUIDANCE_RULES, ANALYST_GUIDANCE_VERSION
 from .service import AnalystService
 
 
+class AnalystDirectory(Protocol):
+    def catalog(self) -> DirectoryCatalog | None: ...
+
+
 class ProviderAnalystService:
-    def __init__(self, analyst: AnalystService, ledger: ProviderExecutionRepository) -> None:
+    def __init__(
+        self,
+        analyst: AnalystService,
+        ledger: ProviderExecutionRepository,
+        directory: AnalystDirectory | None = None,
+    ) -> None:
         self.analyst, self.ledger = analyst, ledger
         self.repository, self.modeling = analyst.repository, analyst.modeling
+        dsn = getattr(self.repository, "_dsn", None)
+        if directory is None and isinstance(dsn, str):
+            from agent_platform_api.persistence.analyst_directory import PostgresAnalystDirectory
+
+            directory = PostgresAnalystDirectory(dsn)
+        self.directory = directory
 
     def context(self, conversation: AnalystConversation, turn_id: UUID) -> ProviderAnalystContext:
         self.analyst.active(conversation)
@@ -69,7 +84,7 @@ class ProviderAnalystService:
                     interview=proposal.interview,
                 )
                 break
-        roles = self.modeling.resolver.search(ResourceKind.ROLE, "").candidates
+        # Handlers are people, departments and department leaders (Stage B5); no Role catalog.
         return ProviderAnalystContext(
             business_id=business.id,
             business_revision=business.revision,
@@ -77,10 +92,7 @@ class ProviderAnalystService:
             message=messages[-1],
             conversation_history=messages,
             pending_proposal=pending,
-            role_catalog=tuple(
-                CatalogRole(resource_id=role.id, version=role.version, name=role.name[:200])
-                for role in sorted(roles, key=lambda role: str(role.id))[:100]
-            ),
+            directory_catalog=self.directory.catalog() if self.directory is not None else None,
             modeling_guidance=ModelingGuidance(
                 version=ANALYST_GUIDANCE_VERSION, rules=ANALYST_GUIDANCE_RULES
             ),

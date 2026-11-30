@@ -9,6 +9,8 @@ import { HttpResponseError, type RecordModel } from '../data/contracts';
 import { Alert, Button, Card, Empty, Field, Input, Modal, Select, Skeleton, Status, Table, Textarea } from '../ui/components';
 import { Link } from '../ui/router';
 import { BlueprintProjection, ExpandableDiagram, useLaneNames } from './BusinessAgentShared';
+import { nodeHandlerLabel } from '../data/business-lanes';
+import { RuntimeRoleEditor } from './RuntimeRoleEditor';
 import { CapabilityAuthoringController } from './business-capability-authoring-controller';
 import { canonicalCapabilityValue } from '../data/business-capability-authoring';
 import { readinessDetail } from '../data/readiness-text';
@@ -133,7 +135,7 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
               const materials = definition.ui_fields.filter(uiField => uiField.node_ids?.includes(node.id)).map(uiField => fieldName(uiField.field_id));
               return <li key={node.id}>
                 <strong>{node.name}</strong>
-                <span className="muted">处理角色：{binding ? roleNameOf(binding.reference.resource_id) : node.role_need?.trim() || '待确认'}</span>
+                <span className="muted">处理人：{(blueprint && (() => { const item = blueprint.nodes.find(value => value.id === node.id); return item ? nodeHandlerLabel(item, roleNameOf, laneNames) : undefined; })()) ?? (binding ? roleNameOf(binding.reference.resource_id) : node.role_need?.trim() || '待确认')}</span>
                 <span className="muted">需要的资料：{materials.length ? materials.join('、') : '—'}</span>
                 {!!node.knowledge_needs?.length && <span className="muted">参考资料：{node.knowledge_needs.join('、')}</span>}
               </li>;
@@ -168,9 +170,29 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
   </div>;
 }
 
-/* ---------------------------------- step 3 · 角色和资源 ---------------------------------- */
+/* ---------------------------------- step 3 · 处理人和资源 ---------------------------------- */
 
 interface ResolutionState { resolution?: AnalystResolution; error: string; loading: boolean }
+
+/** Handlers are people, departments or department leaders (Stage B5); edited with the node handler editor. */
+function HandlersSection({ ctx }: { ctx: WizardContext }) {
+  const { interview, draft, blueprint, roles, readOnly, refreshReadiness } = ctx;
+  const [editing, setEditing] = useState('');
+  const names = useLaneNames(blueprint);
+  const humans = (blueprint?.nodes ?? []).filter(node => node.kind === 'human');
+  if (!humans.length || draft.source !== 'api') return null;
+  const roleName = (id: string) => roles.find(role => role.id === id)?.name;
+  const saved = async () => { setEditing(''); try { interview.setDraft(await platform.http.businesses.get(draft.id)); } catch { /* the next read shows the change */ } refreshReadiness(); };
+  return <Card title="处理人">
+    <p className="muted">每个人工步骤由具体人员、部门（可含下级）或部门负责人处理。</p>
+    <Table caption="处理人清单" rows={humans} rowKey={node => node.id} columns={[
+      { key: 'step', title: '步骤', render: node => node.name },
+      { key: 'handler', title: '处理人', render: node => nodeHandlerLabel(node, roleName, names) ?? '待确认' },
+      { key: 'action', title: '操作', render: node => <Button variant="secondary" disabled={readOnly} onClick={() => setEditing(node.id)}>修改处理人</Button> },
+    ]} />
+    {editing && <RuntimeRoleEditor business={draft} nodeId={editing} onClose={() => setEditing('')} onSaved={() => void saved()} />}
+  </Card>;
+}
 
 export function ResourcesStep({ ctx }: { ctx: WizardContext }) {
   const { interview, draft, definition, readOnly, readiness, refreshReadiness } = ctx;
@@ -266,10 +288,11 @@ export function ResourcesStep({ ctx }: { ctx: WizardContext }) {
 
   const adoptableCount = adoptAllPlan(rows, resolutions).length;
 
-  if (!rows.length) return <div className="stack"><Card title="角色和资源"><Empty title="暂无资源需求" description="流程确认后，角色、资料与能力需求会列在这里。" /></Card><EgressSection ctx={ctx} /></div>;
+  if (!rows.length) return <div className="stack"><HandlersSection ctx={ctx} /><Card title="资源"><Empty title="暂无资源需求" description="流程确认后，资料与能力需求会列在这里。" /></Card><EgressSection ctx={ctx} /></div>;
 
   return <div className="stack">
-    <Card title="角色和资源" actions={<Button variant="secondary" disabled={readOnly || adopting || !conversation || adoptableCount === 0} busy={adopting} onClick={() => void adoptAll()}>全部采用推荐（{adoptableCount}）</Button>}>
+    <HandlersSection ctx={ctx} />
+    <Card title="资源" actions={<Button variant="secondary" disabled={readOnly || adopting || !conversation || adoptableCount === 0} busy={adopting} onClick={() => void adoptAll()}>全部采用推荐（{adoptableCount}）</Button>}>
       <p className="muted">逐项核对需求并采用推荐资源；缺少的资源可前往对应页面创建，创建后点「重新检查」。</p>
       <Table caption="资源需求清单" rows={rows} rowKey={row => row.id} columns={[
         { key: 'need', title: '需求', render: row => <div><strong>{row.description}</strong><br /><small className="muted">{row.kindLabel}{row.stepName ? ' · ' + row.stepName : ''}{row.mandatory ? ' · 必需' : ' · 可选'}</small></div> },

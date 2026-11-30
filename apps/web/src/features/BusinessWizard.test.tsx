@@ -216,7 +216,7 @@ it('gates later steps until a workflow or pending proposal exists and derives th
   fresh();
   const emptyTree = render(() => BusinessWizard());
   const emptySteps = stepButtons(emptyTree);
-  expect(emptySteps.map(step => step.label)).toEqual(['1 描述业务', '2 确认流程', '3 角色和资源', '4 能力列表', '完成']);
+  expect(emptySteps.map(step => step.label)).toEqual(['1 描述业务', '2 确认流程', '3 处理人和资源', '4 能力列表', '完成']);
   expect(emptySteps.map(step => step.disabled)).toEqual([false, true, true, true, true]);
   expect(emptySteps[0].current).toBe('step');
   expect(rawButtons(emptyTree, '下一步')[0]?.disabled).toBe(true);
@@ -230,7 +230,7 @@ it('gates later steps until a workflow or pending proposal exists and derives th
   const midTree = render(() => BusinessWizard());
   const midSteps = stepButtons(midTree);
   expect(midSteps.map(step => step.disabled)).toEqual([false, false, false, false, false]);
-  expect(midSteps.find(step => step.label === '3 角色和资源')?.current).toBe('step');
+  expect(midSteps.find(step => step.label === '3 处理人和资源')?.current).toBe('step');
   expect(findType(midTree, ResourcesStep)).toBeDefined();
   expect(findType(midTree, ProcessStep)).toBeUndefined();
 });
@@ -261,7 +261,7 @@ it('lands on the process step with a readable change summary when a proposal is 
 it('navigates between enabled steps through the stepper', () => {
   h.interview = interviewState({ draft: draftRecord() });
   let tree = render(() => BusinessWizard());
-  expect(stepButtons(tree).find(step => step.label === '3 角色和资源')?.current).toBe('step');
+  expect(stepButtons(tree).find(step => step.label === '3 处理人和资源')?.current).toBe('step');
   const processButton = stepButtons(tree).find(step => step.label === '2 确认流程');
   expect(processButton?.disabled).toBe(false);
   processButton!.onClick!();
@@ -311,7 +311,7 @@ it('lists every requirement with kind, step, mandatory flag and resolution state
   await flush();
   const tree = render(() => ResourcesStep({ ctx }));
   const page = html(tree);
-  expect(page).toContain('角色和资源');
+  expect(page).toContain('处理人清单');expect(page).toContain('资源需求清单');
   expect(page).toContain('部门主管');
   expect(page).toContain('部门审批');
   expect(page).toContain('必需');

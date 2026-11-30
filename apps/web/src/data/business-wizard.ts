@@ -7,7 +7,7 @@ export type WizardStepId = 'describe' | 'process' | 'resources' | 'capabilities'
 export const WIZARD_STEPS: readonly { id: WizardStepId; label: string }[] = [
   { id: 'describe', label: '1 描述业务' },
   { id: 'process', label: '2 确认流程' },
-  { id: 'resources', label: '3 角色和资源' },
+  { id: 'resources', label: '3 处理人和资源' },
   { id: 'capabilities', label: '4 能力列表' },
   { id: 'complete', label: '完成' },
 ];
@@ -206,7 +206,7 @@ export type CompletionGroupId = 'process' | 'resources' | 'capabilities' | 'othe
 export interface CompletionFact { key: string; state: string; detail: string; mandatory: boolean }
 export interface CompletionGroup { id: CompletionGroupId; label: string; facts: CompletionFact[]; pending: number }
 
-const GROUP_LABELS: Record<CompletionGroupId, string> = { process: '流程', resources: '角色和资源', capabilities: '能力', other: '其他' };
+const GROUP_LABELS: Record<CompletionGroupId, string> = { process: '流程', resources: '处理人和资源', capabilities: '能力', other: '其他' };
 function groupOf(key: string): CompletionGroupId {
   if (key.startsWith('workflow')) return 'process';
   if (key.startsWith('node/') || key.startsWith('requirement/') || key.startsWith('field/')) return 'resources';

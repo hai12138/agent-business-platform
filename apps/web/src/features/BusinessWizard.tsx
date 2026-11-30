@@ -93,7 +93,7 @@ export function BusinessWizard() {
   if (interview.loading) return <Skeleton />;
 
   return <div className="formal-workspace business-wizard-page">
-    <PageHeader title="构建业务" description="描述业务、确认流程、匹配角色资源，最后生成可装配的能力列表。" actions={
+    <PageHeader title="构建业务" description="描述业务、确认流程、确认处理人和资源，最后生成可装配的能力列表。" actions={
       <>
         {draft && <Button variant="secondary" onClick={() => navigate(existingDraftDesignerPath(draft.id))}>业务设计器</Button>}
         {ctx && <Button variant="secondary" disabled={!wizardStepEnabled(progress, WIZARD_STEP_INDEX.complete)} onClick={() => goStep('complete')}>完成检查</Button>}
