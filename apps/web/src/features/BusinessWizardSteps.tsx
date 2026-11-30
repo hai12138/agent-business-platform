@@ -8,7 +8,7 @@ import { adminError } from '../data/admin-display';
 import { HttpResponseError, type RecordModel } from '../data/contracts';
 import { Alert, Button, Card, Empty, Field, Input, Modal, Select, Skeleton, Status, Table, Textarea } from '../ui/components';
 import { Link } from '../ui/router';
-import { BlueprintProjection, useLaneNames } from './BusinessAgentShared';
+import { BlueprintProjection, ExpandableDiagram, useLaneNames } from './BusinessAgentShared';
 import { CapabilityAuthoringController } from './business-capability-authoring-controller';
 import { canonicalCapabilityValue } from '../data/business-capability-authoring';
 import { readinessDetail } from '../data/readiness-text';
@@ -121,7 +121,7 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
     <div className="business-wizard-grid">
       <Card title="流程图" className="business-wizard-graph">
         {blueprint && blueprint.nodes.length
-          ? <BlueprintProjection blueprint={blueprint} roles={roles} capabilities={capabilities} xml={typeof draft.fields.bpmn_xml === 'string' ? draft.fields.bpmn_xml : undefined} view="roles" names={laneNames} />
+          ? <ExpandableDiagram title="流程图"><BlueprintProjection blueprint={blueprint} roles={roles} capabilities={capabilities} xml={typeof draft.fields.bpmn_xml === 'string' ? draft.fields.bpmn_xml : undefined} view="roles" names={laneNames} /></ExpandableDiagram>
           : <Empty title="尚无流程" description="先在第 1 步描述业务并确认变更。" />}
       </Card>
       <Card title="流程步骤" className="business-wizard-steps-card">

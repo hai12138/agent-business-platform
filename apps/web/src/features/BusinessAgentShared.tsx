@@ -3,7 +3,7 @@ import {readinessDetail} from '../data/readiness-text';
 import {accessToken} from '../data/access';
 import {platform} from '../data/service';
 import {BusinessDependencyEvidence} from './BusinessDependencyEvidence';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { RecordModel } from '../data/contracts';
 import type { Blueprint, BusinessReadiness } from '../data/business-workspace';
 import { businessWorkspace } from '../data/business-workspace';
@@ -29,6 +29,21 @@ export function useBusinessReadiness(record:RecordModel|undefined) {
 export function BusinessTabs({id,view}:{id:string;view:string}) {return <nav className="tabs formal-tabs" aria-label="业务详情">{[['overview','概览',''],['designer','业务设计器','/designer'],['capabilities','能力','/capabilities'],['knowledge','数据与知识','/knowledge'],['versions','版本','/versions']].map(([key,label,suffix])=><Link className={view===key?'active':''} key={key} href={'/businesses/'+id+suffix}>{label}</Link>)}</nav>;}
 export function AgentTabs({id,view}:{id:string;view:string}) {return <nav className="tabs formal-tabs" aria-label="智能体详情">{[['overview','概览',''],['builder','装配','/builder'],['capabilities','能力','/capabilities'],['knowledge','知识','/knowledge'],['testing','测试','/testing'],['versions','版本','/versions'],['releases','发布','/releases'],['references','资源引用','/references']].map(([key,label,suffix])=><Link className={view===key?'active':''} key={key} href={'/agents/'+id+suffix}>{label}</Link>)}</nav>;}
 export function ReadinessSummary({value}:{value:BusinessReadiness|undefined}) {return <div className="formal-readiness">{value?<><span>已确认事实 {value.confirmed} / {value.total}</span><Status value={value.design?'Design Ready':'Needs Confirmation'}/><Status value={value.test?'Test Ready':'Missing Dependency'}/><Status value={value.production?'Production Ready':'Needs Confirmation'}/></>:<span className="muted">正在读取准备状态…</span>}</div>;}
+/** A diagram that can fill the window for long processes; Escape or the same button restores it. */
+export function ExpandableDiagram({title,children}:{title:string;children:ReactNode}) {
+  const [expanded,setExpanded]=useState(false);
+  useEffect(()=>{
+    if(!expanded)return;
+    const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape')setExpanded(false);};
+    const overflow=document.body.style.overflow;
+    document.addEventListener('keydown',onKey);document.body.style.overflow='hidden';
+    return()=>{document.removeEventListener('keydown',onKey);document.body.style.overflow=overflow;};
+  },[expanded]);
+  return <div className={'diagram-frame'+(expanded?' expanded':'')} role={expanded?'dialog':undefined} aria-modal={expanded||undefined} aria-label={expanded?title:undefined}>
+    <div className="diagram-frame-bar">{expanded&&<strong>{title}</strong>}<Button variant="ghost" onClick={()=>setExpanded(!expanded)}>{expanded?'退出放大':'放大查看'}</Button></div>
+    {children}
+  </div>;
+}
 /** People and department names for handler lanes, read when a lane needs them; unreadable sources keep generic labels. */
 export function useLaneNames(blueprint:Blueprint|undefined) {
   const people=lanePeople(blueprint).join(','),active=needsLaneNames(blueprint);

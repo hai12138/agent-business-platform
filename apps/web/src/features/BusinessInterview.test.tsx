@@ -6,7 +6,7 @@ const h=vi.hoisted(()=>({state:{} as Record<string,unknown>,subjectId:undefined 
 vi.mock('./useAnalystInterview',()=>({useAnalystInterview:()=>h.state}));
 vi.mock('../data/use-current-subject',()=>({useCurrentSubjectId:()=>h.subjectId}));
 vi.mock('../data/hooks',()=>({useBusinessRecords:()=>({rows:[],reload:()=>undefined}),useRecords:()=>({rows:[]})}));
-vi.mock('./BusinessAgentShared',()=>({useWorkspaceCommand:()=>({busy:false}),BlueprintProjection:()=>null,useLaneNames:()=>undefined,ReadinessSummary:()=>null,useBusinessReadiness:()=>({})}));
+vi.mock('./BusinessAgentShared',()=>({useWorkspaceCommand:()=>({busy:false}),BlueprintProjection:()=>null,useLaneNames:()=>undefined,ExpandableDiagram:({children}:{children:unknown})=>children,ReadinessSummary:()=>null,useBusinessReadiness:()=>({})}));
 const id=(n:number)=>'a8900000-0000-4000-8000-'+String(n).padStart(12,'0');
 const blueprint={schema_version:'4',metadata:{name:'虚构业务',purpose:'自然对话'},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},permission_policies:[],capabilities:[],runtime_definition:{human_tasks:[],status_mappings:[]}};
 const draft=adaptBusiness({id:id(1),draft_id:id(2),owner_id:id(3),revision:1,blueprint,created_at:'2026-10-14T00:00:00Z',updated_at:'2026-10-14T00:00:00Z'});
