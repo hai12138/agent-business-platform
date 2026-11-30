@@ -502,8 +502,8 @@ export function useAnalystInterview() {
   const unresolvedCurrentTurn=unresolvedTurn(turn,executionStatus)&&!historicalRoundReleased;
   const waiting=scoped&&!!turn&&(pendingTurn(turn)||unresolvedCurrentTurn);
   const operational=!api||accessToken.isAvailable()&&!!accessToken.read();
-  const canEndTurn=operational&&scoped&&conversation?.status==='active'&&turn?.status==='generating'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&releasable(executionStatus)&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!endRequested;
-  const canStartNewRound=operational&&scoped&&conversation?.status==='active'&&turn?.status==='failed'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!historicalRoundReleased;
+  const canEndTurn=operational&&scoped&&conversation?.status==='active'&&turn?.status==='generating'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&executionStatus.execution_state==='unknown'&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!endRequested;
+  const canStartNewRound=operational&&scoped&&conversation?.status==='active'&&turn?.status==='failed'&&turn.execution_kind==='provider_execution'&&executionStatus?.turn_id===turn.id&&executionStatus.turn_revision===turn.revision&&releasable(executionStatus)&&!!executionStatus.completed_at&&!busy&&!loading&&!readIssue&&!historicalRoundReleased;
   const repairing=scoped&&api&&repairableFailure(turn)&&!!turn&&sawPending.current.has(turn.id)&&!(repairLookup?.turnId===turn?.id&&repairLookup?.state==='notfound');
   const secondFailure=scoped&&!!turn&&turn.status==='failed'&&isRepairTurn(turn);
   const repairCancelled=scoped&&!!turn&&turn.status==='cancelled'&&isRepairTurn(turn);
