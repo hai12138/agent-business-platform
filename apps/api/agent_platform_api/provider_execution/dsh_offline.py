@@ -75,6 +75,9 @@ def _finish_process(
     return "terminated"
 
 
+# Largest output bound the pinned DSH host accepts (it rejects 393217); the model maximum.
+DSH_MAX_OUTPUT_TOKENS = 393216
+
 class _DshExecutionTransport:
     """Shared claim/receipt/stdio mechanics; transport selection is trusted composition."""
 
@@ -164,7 +167,9 @@ class _DshExecutionTransport:
             "base_url": "https://api.deepseek.com",
             "protocol": "chat-completions",
             "timeout_ms": config.timeout_seconds * 1000,
-            **({"max_output_tokens": options.max_tokens} if options.max_tokens is not None else {}),
+            # The pinned host requires an explicit bound; without a model-specific value the
+            # model maximum the host accepts is used, never a platform cap.
+            "max_output_tokens": options.max_tokens or DSH_MAX_OUTPUT_TOKENS,
             "retry_limit": 0,
             "reasoning_effort": "max" if analyst_max else "off",
             "wire_stream": True,
