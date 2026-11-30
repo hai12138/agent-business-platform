@@ -75,8 +75,10 @@ def _finish_process(
     return "terminated"
 
 
-# Largest output bound the pinned DSH host accepts (it rejects 393217); the model maximum.
+# Largest output bounds the pinned DSH host accepts (host regression H17): 393216 in
+# general, 65536 in maximum-reasoning mode (it refuses 65537). These are the model maxima.
 DSH_MAX_OUTPUT_TOKENS = 393216
+DSH_MAX_REASONING_OUTPUT_TOKENS = 65536
 
 class _DshExecutionTransport:
     """Shared claim/receipt/stdio mechanics; transport selection is trusted composition."""
@@ -169,7 +171,8 @@ class _DshExecutionTransport:
             "timeout_ms": config.timeout_seconds * 1000,
             # The pinned host requires an explicit bound; without a model-specific value the
             # model maximum the host accepts is used, never a platform cap.
-            "max_output_tokens": options.max_tokens or DSH_MAX_OUTPUT_TOKENS,
+            "max_output_tokens": options.max_tokens
+            or (DSH_MAX_REASONING_OUTPUT_TOKENS if analyst_max else DSH_MAX_OUTPUT_TOKENS),
             "retry_limit": 0,
             "reasoning_effort": "max" if analyst_max else "off",
             "wire_stream": True,
