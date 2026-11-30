@@ -39,9 +39,11 @@ def service(disabled: set[UUID] | None = None) -> tuple[BusinessPublicationServi
     )
     built = BusinessPublicationService.__new__(BusinessPublicationService)
     built.repository = repository  # type: ignore[assignment]
-    built.modeling = SimpleNamespace(version=version)  # type: ignore[assignment]
+    built.modeling = SimpleNamespace(version=version, plugin_qualification=None)  # type: ignore[assignment]
     built.runtime_dependencies = SimpleNamespace(  # type: ignore[assignment]
-        require=lambda _version: counts.__setitem__("dependencies", counts["dependencies"] + 1)
+        require=lambda _version, _qualification=None: counts.__setitem__(
+            "dependencies", counts["dependencies"] + 1
+        )
     )
     return built, counts
 
@@ -119,7 +121,7 @@ def test_a_failed_dependency_check_is_never_remembered() -> None:
     built, counts = service()
     attempts: list[int] = []
 
-    def failing(_version: object) -> None:
+    def failing(_version: object, _qualification: object = None) -> None:
         attempts.append(1)
         raise PublicationError("authoritative_dependencies_required")
 
