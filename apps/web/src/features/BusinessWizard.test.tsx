@@ -57,7 +57,7 @@ vi.mock('./useAnalystQuestions', () => ({ useAnalystQuestions: () => h.questions
 vi.mock('./BusinessWorkspace', () => ({ useInterviewActions: () => h.ui }));
 vi.mock('../data/hooks', () => ({ useBusinessRecords: () => ({ rows: [], reload: () => undefined, loading: false, error: '' }), useRecords: () => ({ rows: [], reload: () => undefined, loading: false, error: '' }) }));
 vi.mock('../data/use-current-subject', () => ({ useCurrentSubjectId: () => h.subjectId }));
-vi.mock('./BusinessAgentShared', () => ({ BlueprintProjection: () => null }));
+vi.mock('./BusinessAgentShared', () => ({ BlueprintProjection: () => null, useLaneNames: () => undefined }));
 
 const id = (n: number) => 'a8900000-0000-4000-8000-' + String(n).padStart(12, '0');
 const OWNER = id(3), OTHER = id(9), BUSINESS = id(1), CONVERSATION = id(7);

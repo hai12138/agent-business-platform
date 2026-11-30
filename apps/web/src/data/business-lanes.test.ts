@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { procurementWorkflowXml } from './business-graph-fixtures';
-import { projectRoleLanes } from './business-lanes';
-import type { BlueprintGraph, BusinessNode } from './business-workspace';
+import { assigneeLane, laneNamesOf, lanePeople, needsLaneNames, nodeHandlerLabel, projectRoleLanes } from './business-lanes';
+import type { Blueprint, BlueprintGraph, BusinessNode, NodeAssignee } from './business-workspace';
 
 type Box = BlueprintGraph['nodes'][number];
 const node = (id: string, name: string, kind: BusinessNode['kind'], roleRef = '', roleConfirmed?: boolean): BusinessNode =>
@@ -97,8 +97,8 @@ describe('projectRoleLanes', () => {
     const xml = process('<bpmn:startEvent id="s"/><bpmn:userTask id="a" name="填写"/><bpmn:userTask id="b" name="复核"/><bpmn:serviceTask id="c" name="同步"/><bpmn:userTask id="d" name="未建模"/><bpmn:endEvent id="e"/>'
       + flow('f1', 's', 'a') + flow('f2', 'a', 'b') + flow('f3', 'b', 'c') + flow('f4', 'c', 'd') + flow('f5', 'd', 'e'));
     const graph = projectRoleLanes(xml, [node('a', '填写', 'human', 'role-requester'), node('b', '复核', 'human', 'role-department', false), node('c', '同步', 'action')], roleName)!;
-    expect(graph.lanes?.map(lane => lane.label)).toEqual(['申请人', '待确认角色', '平台']);
-    expect(['s', 'a', 'b', 'c', 'd', 'e'].map(id => laneOf(graph, byId(graph, id)))).toEqual(['申请人', '申请人', '待确认角色', '平台', '待确认角色', '待确认角色']);
+    expect(graph.lanes?.map(lane => lane.label)).toEqual(['申请人', '待确认处理人', '平台']);
+    expect(['s', 'a', 'b', 'c', 'd', 'e'].map(id => laneOf(graph, byId(graph, id)))).toEqual(['申请人', '申请人', '待确认处理人', '平台', '待确认处理人', '待确认处理人']);
     expect(byId(graph, 'd').nodeId).toBeUndefined();
     expectDrawable(graph);
   });
@@ -167,5 +167,60 @@ describe('projectRoleLanes', () => {
     expect(second).toEqual(first);
     expect(nodes).toEqual(before);
     expect(xml).toBe(procurementWorkflowXml());
+  });
+
+  // Synthetic directory（虚构）: subject-assigned versions name people and departments, not roles.
+  const zhang = 'u-zhang', li = 'u-li', sales = 'unit-sales', ops = 'unit-ops';
+  const names = laneNamesOf({ organizations: [], memberships: [], people: [{ id: zhang, name: '张三（虚构）', account: 'zhang', status: 'enabled' }, { id: li, name: '李四（虚构）', account: 'li', status: 'disabled' }], units: [{ id: sales, organization_id: 'o', parent_id: null, name: '销售部（虚构）', code: 's', status: 'active', sort_order: 0 }, { id: ops, organization_id: 'o', parent_id: null, name: '运维部（虚构）', code: 'p', status: 'archived', sort_order: 1 }] });
+  const assigned = (id: string, name: string, assignee: NodeAssignee): BusinessNode => ({ ...node(id, name, 'human'), assignee });
+
+  it('draws lanes from assigned people, departments and leaders on converted versions', () => {
+    const xml = process('<bpmn:startEvent id="s"/><bpmn:userTask id="a" name="提交"/><bpmn:userTask id="b" name="主管审批"/><bpmn:userTask id="c" name="复核"/><bpmn:userTask id="d" name="经理确认"/><bpmn:serviceTask id="e" name="登记"/><bpmn:userTask id="g" name="补充"/><bpmn:endEvent id="z"/>'
+      + flow('f1', 's', 'a') + flow('f2', 'a', 'b') + flow('f3', 'b', 'c') + flow('f4', 'c', 'd') + flow('f5', 'd', 'e') + flow('f6', 'e', 'g') + flow('f7', 'g', 'z'));
+    const blueprintNodes = [
+      assigned('a', '提交', { applicant: true, userIds: [], subjects: [] }),
+      assigned('b', '主管审批', { userIds: [], subjects: [{ kind: 'org_unit', unit_ids: [sales], include_descendants: true }] }),
+      assigned('c', '复核', { userIds: [], subjects: [{ kind: 'person', user_ids: [zhang, li] }] }),
+      assigned('d', '经理确认', { userIds: [], subjects: [{ kind: 'unit_leader', of: 'applicant', levels: 1 }, { kind: 'org_unit', unit_ids: [ops], include_descendants: false }] }),
+      node('e', '登记', 'action'),
+      // Same people in another order and through the designated list share the review lane.
+      assigned('g', '补充', { userIds: [li], subjects: [{ kind: 'person', user_ids: [zhang] }] }),
+    ];
+    const graph = projectRoleLanes(xml, blueprintNodes, roleName, names)!;
+    expect(graph.lanes?.map(lane => lane.label)).toEqual(['发起人', '销售部（虚构）（含下级）', '张三（虚构）、李四（虚构）（已停用）', '运维部（虚构）（已归档） · 发起人所在部门上 1 级负责人', '平台']);
+    expect(Object.fromEntries(['s', 'a', 'b', 'c', 'd', 'e', 'g', 'z'].map(id => [id, laneOf(graph, byId(graph, id))]))).toMatchObject({ s: '发起人', a: '发起人', b: '销售部（虚构）（含下级）', c: '张三（虚构）、李四（虚构）（已停用）', g: '张三（虚构）、李四（虚构）（已停用）', e: '平台' });
+    const text = JSON.stringify(graph);
+    for (const id of [zhang, li, sales, ops]) expect(text).not.toContain(id);
+    expectDrawable(graph);
+  });
+
+  it('labels assignments generically before or without the directory and never by identifier', () => {
+    const value: NodeAssignee = { userIds: [zhang, 'u-gone'], subjects: [{ kind: 'org_unit', unit_ids: [sales], include_descendants: false }, { kind: 'unit_leader', of: 'previous_handler', levels: 0 }] };
+    expect(assigneeLane(value)?.label).toBe('指定人员 2 人 · 指定部门 1 个 · 上一节点处理人所在部门负责人');
+    expect(assigneeLane(value, names)?.label).toBe('张三（虚构）、未知人员 · 销售部（虚构） · 上一节点处理人所在部门负责人');
+    expect(assigneeLane({ userIds: ['1', '2', '3', '4', '5'], subjects: [] }, names)?.label).toBe('未知人员、未知人员、未知人员 等 5 人');
+    expect(assigneeLane({ userIds: [], subjects: [] })).toBeUndefined();
+    // Descendant inclusion is part of the lane identity.
+    expect(assigneeLane({ userIds: [], subjects: [{ kind: 'org_unit', unit_ids: [sales], include_descendants: true }] })?.key).not.toBe(assigneeLane({ userIds: [], subjects: [{ kind: 'org_unit', unit_ids: [sales], include_descendants: false }] })?.key);
+  });
+
+  it('keeps bound roles first for older versions and asks for the directory only when names are needed', () => {
+    const both: BusinessNode = { ...node('a', '审批', 'human', 'role-department', true), assignee: { userIds: [zhang], subjects: [] } };
+    expect(nodeHandlerLabel(both, roleName, names)).toBe('部门经理');
+    expect(nodeHandlerLabel({ ...both, roleRef: '' }, roleName, names)).toBe('张三（虚构）');
+    expect(nodeHandlerLabel(node('b', '处理', 'human'), roleName, names)).toBeUndefined();
+    const blueprint = (nodes: BusinessNode[]): Blueprint => ({ nodes, fields: [], requiredKnowledge: [], extraDependencies: [], permission: '', rules: '', sla: '' });
+    expect(needsLaneNames(blueprint([assigned('a', '提交', { applicant: true, userIds: [], subjects: [{ kind: 'unit_leader', of: 'applicant', levels: 0 }] })]))).toBe(false);
+    expect(needsLaneNames(blueprint([assigned('a', '提交', { userIds: [zhang], subjects: [] })]))).toBe(true);
+    expect(needsLaneNames(undefined)).toBe(false);
+  });
+
+  it('names profile-less people by account or account label and lists the people a lane needs', () => {
+    const directory = { organizations: [], units: [], memberships: [], people: [{ id: 'u-a', name: 'u-a', account: 'local-admin', status: 'enabled', hasName: false }, { id: 'u-b', name: 'u-b', account: '', status: 'enabled', hasName: false }, { id: 'u-c', name: 'u-c', account: '', status: 'enabled', hasName: false }] };
+    const labelled = laneNamesOf(directory, new Map([['u-b', 'admin'], ['u-x', 'outside']]));
+    expect(['u-a', 'u-b', 'u-c', 'u-x'].map(labelled.person)).toEqual(['local-admin', 'admin', undefined, 'outside']);
+    const blueprint: Blueprint = { nodes: [assigned('a', '审批', { userIds: ['u-b'], subjects: [{ kind: 'person', user_ids: ['u-a', 'u-b'] }] }), node('b', '登记', 'action')], fields: [], requiredKnowledge: [], extraDependencies: [], permission: '', rules: '', sla: '' };
+    expect(lanePeople(blueprint)).toEqual(['u-b', 'u-a']);
+    expect(lanePeople(undefined)).toEqual([]);
   });
 });

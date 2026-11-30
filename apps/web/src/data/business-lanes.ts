@@ -1,5 +1,6 @@
 import { readBpmnProcess, rankBpmnNodes, type BpmnNode } from './bpmn-layout';
-import type { BlueprintGraph, BusinessNode } from './business-workspace';
+import type { Blueprint, BlueprintGraph, BusinessNode, NodeAssignee } from './business-workspace';
+import type { DirectoryData } from './organization-tree';
 
 type Box = BlueprintGraph['nodes'][number];
 type Point = [number, number];
@@ -9,12 +10,13 @@ const HUMAN_TYPES = new Set(['userTask', 'manualTask']);
 const open = (a: number, b: number, low: number, high: number) => Math.max(Math.min(a, b), low) < Math.min(Math.max(a, b), high) - 1e-9;
 
 /**
- * Display-only role swimlanes over the saved BPMN and the Business node role bindings. Lanes follow
- * bound roles; steps without a confirmed role are kept apart from platform-executed steps. Flow names
+ * Display-only handler swimlanes over the saved BPMN and the Business node assignments. Lanes follow
+ * a bound role (older versions) or else the assigned people / departments / department leaders;
+ * human steps without either are kept apart from platform-executed steps. Flow names
  * are shown verbatim and never interpreted; only BPMN structure (back edges, boundary events) styles a
- * connector. Role IDs never enter the projection. Unreadable or empty processes return undefined.
+ * connector. Role, person and unit IDs never enter the projection. Unreadable or empty processes return undefined.
  */
-export function projectRoleLanes(xml: string, blueprintNodes: readonly BusinessNode[], roleName: (roleId: string) => string | undefined): BlueprintGraph | undefined {
+export function projectRoleLanes(xml: string, blueprintNodes: readonly BusinessNode[], roleName: (roleId: string) => string | undefined, names?: LaneNames): BlueprintGraph | undefined {
   const process = readBpmnProcess(xml);
   if (!process || !process.nodes.length) return undefined;
   const { nodes } = process, ids = new Set(nodes.map(node => node.id));
@@ -23,11 +25,17 @@ export function projectRoleLanes(xml: string, blueprintNodes: readonly BusinessN
   const anchor = (id: string) => hostOf.get(id) ?? id, business = new Map(blueprintNodes.map(node => [node.id, node]));
   const taskLike = (node: BpmnNode) => !node.type.endsWith('Event') && !node.type.endsWith('Gateway');
 
-  const laneKey = new Map<string, string>();
+  const laneKey = new Map<string, string>(), handlerLabel = new Map<string, string>();
+  const handler = (bound: BusinessNode) => {
+    if (bound.roleRef && bound.roleConfirmed !== false) return 'role:' + bound.roleRef;
+    const who = bound.assignee && assigneeLane(bound.assignee, names);
+    if (who) { const key = 'who:' + who.key; if (!handlerLabel.has(key)) handlerLabel.set(key, who.label); return key; }
+    return bound.kind === 'human' ? PENDING : PLATFORM;
+  };
   for (const node of nodes) {
     if (hostOf.has(node.id) || !taskLike(node)) continue;
     const bound = business.get(node.id);
-    laneKey.set(node.id, bound?.roleRef && bound.roleConfirmed !== false ? 'role:' + bound.roleRef : bound ? (bound.kind === 'human' ? PENDING : PLATFORM) : HUMAN_TYPES.has(node.type) ? PENDING : PLATFORM);
+    laneKey.set(node.id, bound ? handler(bound) : HUMAN_TYPES.has(node.type) ? PENDING : PLATFORM);
   }
   // Events and gateways join the lane of the step they follow, or of the step they lead to.
   const unresolved = discovered.filter(id => !laneKey.has(id));
@@ -43,11 +51,11 @@ export function projectRoleLanes(xml: string, blueprintNodes: readonly BusinessN
   while (adopt('source') || adopt('target'));
   for (const id of unresolved) if (!laneKey.has(id)) laneKey.set(id, PLATFORM);
 
-  const roleKeys = [...new Set(discovered.map(id => laneKey.get(id) as string).filter(key => key.startsWith('role:')))];
+  const roleKeys = [...new Set(discovered.map(id => laneKey.get(id) as string).filter(key => key.startsWith('role:') || key.startsWith('who:')))];
   const keys = [...roleKeys, ...[PENDING, PLATFORM].filter(key => discovered.some(id => laneKey.get(id) === key))];
   const laneIndex = new Map(keys.map((key, index) => [key, index]));
   const laneHeight = 100 / keys.length;
-  const lanes = keys.map((key, index) => ({ id: 'lane-' + index, label: key === PENDING ? '待确认角色' : key === PLATFORM ? '平台' : roleName(key.slice(5)) ?? '已绑定角色', top: index * laneHeight, height: laneHeight }));
+  const lanes = keys.map((key, index) => ({ id: 'lane-' + index, label: key === PENDING ? '待确认处理人' : key === PLATFORM ? '平台' : handlerLabel.get(key) ?? roleName(key.slice(5)) ?? '已绑定角色', top: index * laneHeight, height: laneHeight }));
   const laneOf = (id: string) => laneIndex.get(laneKey.get(anchor(id)) as string) as number;
 
   // Work inside one lane moves right; a hand-off keeps its column unless a crossed lane already uses it.
@@ -118,6 +126,51 @@ export function projectRoleLanes(xml: string, blueprintNodes: readonly BusinessN
     return edge;
   });
   return { lanes, nodes: nodes.map(node => { const { id, nodeId, label, kind, tone, x, y, w, h } = placed.get(node.id) as Placed; return { id, ...(nodeId ? { nodeId } : {}), label, kind, tone, x, y, w, h }; }), edges };
+}
+
+const unique = <T,>(values: T[]) => [...new Set(values)];
+
+/** Display names for people and departments; absent until the directory is read. */
+export interface LaneNames { person: (id: string) => string | undefined; unit: (id: string) => string | undefined }
+/** Directory people without a profile name fall back to their account, then to an account label read separately. */
+export function laneNamesOf(directory: DirectoryData, usernames: ReadonlyMap<string, string> = new Map()): LaneNames {
+  const named = (row: DirectoryData['people'][number]) => row.hasName !== false ? row.name : row.account || usernames.get(row.id);
+  const people = new Map<string, string>([...usernames]);
+  for (const row of directory.people) { const name = named(row); if (name) people.set(row.id, row.status === 'enabled' ? name : name + (row.status === 'deleted' ? '（已删除）' : '（已停用）')); }
+  const units = new Map(directory.units.map(row => [row.id, row.status === 'archived' ? row.name + '（已归档）' : row.name]));
+  return { person: id => people.get(id), unit: id => units.get(id) };
+}
+/** Every person a node assignment names, in first-use order. */
+export const lanePeople = (blueprint: Blueprint | undefined) => unique((blueprint?.nodes ?? []).flatMap(node => node.assignee ? [...node.assignee.userIds, ...node.assignee.subjects.flatMap(subject => subject.kind === 'person' ? subject.user_ids : [])] : []));
+/** Only named people and departments need the directory; leader rules and the applicant do not. */
+export const needsLaneNames = (blueprint: Blueprint | undefined) => !!blueprint?.nodes.some(node => node.assignee && (node.assignee.userIds.length || node.assignee.subjects.some(subject => subject.kind !== 'unit_leader')));
+
+const LISTED = 3;
+const listed = (labels: string[], unit: string) => labels.length > LISTED ? labels.slice(0, LISTED).join('、') + ' 等 ' + labels.length + ' ' + unit : labels.join('、');
+
+/**
+ * One lane per distinct assignment: the key ignores declaration order, the label keeps it. Unknown
+ * people or departments are named generically, never by identifier.
+ */
+export function assigneeLane(assignee: NodeAssignee, names?: LaneNames): { key: string; label: string } | undefined {
+  const persons = unique([...assignee.userIds, ...assignee.subjects.flatMap(subject => subject.kind === 'person' ? subject.user_ids : [])]);
+  const units = unique(assignee.subjects.flatMap(subject => subject.kind === 'org_unit' ? subject.unit_ids.map(id => id + (subject.include_descendants ? '+' : '')) : []));
+  const leaders = unique(assignee.subjects.flatMap(subject => subject.kind === 'unit_leader' ? [subject.of + ':' + subject.levels] : []));
+  const key = [assignee.applicant ? 'applicant' : '', persons.length ? 'person:' + [...persons].sort().join(',') : '', units.length ? 'unit:' + [...units].sort().join(',') : '', leaders.length ? 'leader:' + [...leaders].sort().join(',') : ''].filter(Boolean).join('|');
+  if (!key) return undefined;
+  const label = [
+    assignee.applicant ? '发起人' : '',
+    persons.length ? names ? listed(persons.map(id => names.person(id) ?? '未知人员'), '人') : '指定人员 ' + persons.length + ' 人' : '',
+    units.length ? names ? listed(units.map(value => { const descendants = value.endsWith('+'), id = descendants ? value.slice(0, -1) : value; return (names.unit(id) ?? '未知部门') + (descendants ? '（含下级）' : ''); }), '个部门') : '指定部门 ' + units.length + ' 个' : '',
+    ...leaders.map(value => { const [of, levels] = value.split(':'); return (of === 'applicant' ? '发起人' : '上一节点处理人') + '所在部门' + (Number(levels) > 0 ? '上 ' + levels + ' 级' : '') + '负责人'; }),
+  ].filter(Boolean).join(' · ');
+  return { key, label };
+}
+
+/** The handler shown for one node: its bound role on older versions, else its assignment. */
+export function nodeHandlerLabel(node: BusinessNode, roleName: (roleId: string) => string | undefined, names?: LaneNames): string | undefined {
+  if (node.roleRef && node.roleConfirmed !== false) return roleName(node.roleRef) ?? '已绑定角色';
+  return node.assignee ? assigneeLane(node.assignee, names)?.label : undefined;
 }
 
 function simplify(points: Point[]): Point[] {

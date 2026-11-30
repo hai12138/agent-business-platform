@@ -25,7 +25,7 @@ vi.mock('react',async importOriginal=>{
 });
 vi.mock('../data/hooks',()=>({useRecords:()=>({rows:h.record?[h.record]:[],reload:vi.fn()}),useBusinessRecords:()=>({rows:[],reload:vi.fn()}),useBusinessVersions:()=>({rows:[],reload:vi.fn()})}));
 vi.mock('./BusinessAnalystResume',()=>({BusinessAnalystResume:()=>null}));
-vi.mock('./BusinessAgentShared',async importOriginal=>({...await importOriginal<typeof import('./BusinessAgentShared')>(),useBusinessReadiness:()=>({}),useWorkspaceCommand:()=>({busy:false,run:(action:()=>unknown)=>action()})}));
+vi.mock('./BusinessAgentShared',async importOriginal=>({...await importOriginal<typeof import('./BusinessAgentShared')>(),useBusinessReadiness:()=>({}),useLaneNames:()=>undefined,useWorkspaceCommand:()=>({busy:false,run:(action:()=>unknown)=>action()})}));
 
 const id='a1100000-0000-4000-8000-000000000001';
 const definition={schema_version:'4',metadata:{name:'示例业务',purpose:'字段保留原值'},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},permission_policies:[],capabilities:[],runtime_definition:{human_tasks:[],status_mappings:[]}};

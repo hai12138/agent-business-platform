@@ -18,7 +18,7 @@ const h=vi.hoisted(()=>({
 vi.mock('../data/access',async original=>{const actual=await original<typeof import('../data/access')>();return {...actual,accessToken:new actual.MemoryAccessToken(()=>h.clock)};});
 vi.mock('./useAnalystInterview',()=>({useAnalystInterview:()=>h.state}));
 vi.mock('../data/hooks',()=>({useBusinessRecords:()=>({rows:[],reload:()=>undefined}),useRecords:()=>({rows:[]})}));
-vi.mock('./BusinessAgentShared',()=>({useWorkspaceCommand:()=>({busy:false}),BlueprintProjection:()=>null,ReadinessSummary:()=>null,useBusinessReadiness:()=>({})}));
+vi.mock('./BusinessAgentShared',()=>({useWorkspaceCommand:()=>({busy:false}),BlueprintProjection:()=>null,useLaneNames:()=>undefined,ReadinessSummary:()=>null,useBusinessReadiness:()=>({})}));
 vi.mock('react',async original=>{
  const actual=await original<typeof import('react')>();return {...actual,
   useState:(initial:unknown)=>{

@@ -7,7 +7,9 @@ import { PlatformService, platform } from './service';
 import {appendReminderXml,projectBpmnXml,workflowXml} from './business';
 
 export interface BusinessField { id: string; name: string; code: string; type: string; required: boolean; sensitive: boolean; nodes: string[]; validation: string }
-export interface BusinessNode { id: string; name: string; kind: 'human' | 'action' | 'query' | 'reminder'; roleRef: string; roleConfirmed?:boolean; capabilityRef: string; mode: 'internal' | 'external' | 'hybrid'; precondition: string; hours?: number }
+/** Who handles a human step without a business role: the applicant, named people and/or subjects. */
+export interface NodeAssignee { applicant?: boolean; userIds: string[]; subjects: import('./subjects').SubjectModel[] }
+export interface BusinessNode { id: string; name: string; kind: 'human' | 'action' | 'query' | 'reminder'; roleRef: string; roleConfirmed?:boolean; assignee?: NodeAssignee; capabilityRef: string; mode: 'internal' | 'external' | 'hybrid'; precondition: string; hours?: number }
 export interface BlueprintGraph { lanes?:{id:string;label:string;top:number;height:number}[];nodes:{id:string;nodeId?:string;label:string;kind:'task'|'condition'|'terminal'|'group'|'resource';tone:'blue'|'green'|'red'|'amber'|'purple';x:number;y:number;w:number;h:number}[];edges:{id:string;points:[number,number][];label?:string;labelAt?:[number,number];tone?:'red'|'amber';dashed?:boolean}[] }
 export interface Blueprint { nodes: BusinessNode[]; fields: BusinessField[]; requiredKnowledge: string[]; extraDependencies: string[]; permission: string; rules: string; sla: string;projections?:Partial<Record<'roles'|'capability'|'data',BlueprintGraph>> }
 export interface ReadinessFact { label: string; state: string; detail: string }

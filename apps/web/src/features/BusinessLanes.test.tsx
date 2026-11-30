@@ -21,7 +21,7 @@ it('draws saved BPMN as role lanes with role names and keeps the node selection 
   const element = render();
   expect(element.type).toBe(BusinessBlueprintGraph);
   const html = renderToStaticMarkup(element);
-  expect(html).toContain('aria-label="业务角色泳道"');
+  expect(html).toContain('aria-label="业务处理人泳道"');
   expect([...html.matchAll(/class="blueprint-lane"[^>]*><span>([^<]+)<\/span>/g)].map(match => match[1])).toEqual(['借用人（虚构）', '平台']);
   expect(html).toContain('>通过</small>');
   expect(html).not.toContain(roleId);

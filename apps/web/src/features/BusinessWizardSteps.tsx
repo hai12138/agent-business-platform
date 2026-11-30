@@ -8,7 +8,7 @@ import { adminError } from '../data/admin-display';
 import { HttpResponseError, type RecordModel } from '../data/contracts';
 import { Alert, Button, Card, Empty, Field, Input, Modal, Select, Skeleton, Status, Table, Textarea } from '../ui/components';
 import { Link } from '../ui/router';
-import { BlueprintProjection } from './BusinessAgentShared';
+import { BlueprintProjection, useLaneNames } from './BusinessAgentShared';
 import { CapabilityAuthoringController } from './business-capability-authoring-controller';
 import { canonicalCapabilityValue } from '../data/business-capability-authoring';
 import { readinessDetail } from '../data/readiness-text';
@@ -94,6 +94,7 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
   const proposal = interview.proposal?.status === 'pending' ? interview.proposal : undefined;
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const laneNames = useLaneNames(blueprint);
 
   const before = useMemo(() => { try { return realBlueprint(draft); } catch { return undefined; } }, [draft]);
   const sections = useMemo<ChangeSection[]>(() => {
@@ -120,7 +121,7 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
     <div className="business-wizard-grid">
       <Card title="流程图" className="business-wizard-graph">
         {blueprint && blueprint.nodes.length
-          ? <BlueprintProjection blueprint={blueprint} roles={roles} capabilities={capabilities} xml={typeof draft.fields.bpmn_xml === 'string' ? draft.fields.bpmn_xml : undefined} view="roles" />
+          ? <BlueprintProjection blueprint={blueprint} roles={roles} capabilities={capabilities} xml={typeof draft.fields.bpmn_xml === 'string' ? draft.fields.bpmn_xml : undefined} view="roles" names={laneNames} />
           : <Empty title="尚无流程" description="先在第 1 步描述业务并确认变更。" />}
       </Card>
       <Card title="流程步骤" className="business-wizard-steps-card">

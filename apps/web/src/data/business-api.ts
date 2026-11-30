@@ -3,7 +3,7 @@ import { platformId } from './access';
 import {catalogRevision, decodeCatalogCandidates, isCatalogKind} from './business-catalog';
 import { decodePluginRuntime } from './plugin-runtime-contract';
 import type { BusinessBlueprint,BusinessDto,BusinessVersion,Interview,Proposal,Readiness,RegistryResource,ResourceKind } from './business-modeling-contract';
-import type { Blueprint,BusinessReadiness } from './business-workspace';
+import type { Blueprint,BusinessReadiness,NodeAssignee } from './business-workspace';
 
 interface ModelingTransport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
 function object(value:unknown):Record<string,unknown>{
@@ -102,10 +102,12 @@ export function realBlueprint(record:RecordModel):BusinessBlueprint{
 }
 function project(blueprint:BusinessBlueprint):Blueprint{
  const binding=(node:string,kind:string)=>{const need=blueprint.requirements.find(r=>r.source_node_id===node&&r.kind===kind);return blueprint.bindings.find(b=>b.requirement_id===need?.id);};
+ const assignee=(node:string):NodeAssignee|undefined=>{const a=blueprint.runtime_definition?.human_tasks.find(t=>t.node_id===node)?.assignment,subjects=a?.scope?.subjects??[];return a&&(a.applicant||a.user_ids.length||subjects.length)?{...(a.applicant?{applicant:true}:{}),userIds:[...a.user_ids],subjects:structuredClone(subjects)}:undefined;};
  return {
   nodes:(blueprint.workflow?.nodes??[]).filter(n=>n.kind==='human_task'||n.kind==='capability').map(n=>({
    id:n.id,name:n.name,kind:n.kind==='human_task'?'human':'action',roleRef:binding(n.id,'business_role')?.reference.resource_id??'',
    roleConfirmed:!!binding(n.id,'business_role'),capabilityRef:binding(n.id,'enterprise_capability')?.reference.resource_id??'',mode:n.execution_mode??'internal',precondition:n.precondition_rule_id??'',
+   ...(n.kind==='human_task'&&assignee(n.id)?{assignee:assignee(n.id)}:{}),
   })),
   fields:blueprint.fields.map(f=>({id:f.id,name:f.name,code:f.code??'field_'+f.id.replaceAll('-',''),type:f.field_type==='text'?'string':f.field_type,required:f.required,sensitive:['Sensitive','Restricted'].includes(f.classification),nodes:blueprint.ui_fields.find(ui=>ui.field_id===f.id)?.node_ids??[],validation:Object.values(f.validation).some(v=>Array.isArray(v)?v.length:v!==null)?JSON.stringify(f.validation):''})),
   requiredKnowledge:blueprint.bindings.filter(b=>blueprint.requirements.some(r=>r.id===b.requirement_id&&r.kind==='knowledge_asset')).map(b=>b.reference.resource_id),
