@@ -253,8 +253,9 @@ class BusinessPublicationService:
     def require_frozen(self, version) -> None:
         # Preserve original inline/legacy eligibility. The approved reference branch
         # always uses frozen trusted reads, not the current author's catalog view.
+        qualification = self.modeling.plugin_qualification
         if policy_references(version.blueprint):
-            self.runtime_dependencies.require(version)
+            self.runtime_dependencies.require(version, qualification)
         else:
             resolver = self.modeling.resolver
             if self.runtime_dependencies.egress is not None:
@@ -263,7 +264,7 @@ class BusinessPublicationService:
                         resolver.catalog, self.runtime_dependencies.egress, version.business_id
                     )
                 )
-            readiness = evaluate(version.blueprint, resolver)
+            readiness = evaluate(version.blueprint, resolver, qualification)
             if not readiness.test_ready or readiness.evidence_origin != "authoritative":
                 raise PublicationError("authoritative_dependencies_required")
 
@@ -398,7 +399,7 @@ class BusinessPublicationService:
             # Within one resolution scope the same frozen version is dependency-checked once.
             checked = (id(self), "dependencies", version.integrity_hash)
             if cache is None or checked not in cache:
-                self.runtime_dependencies.require(version)
+                self.runtime_dependencies.require(version, self.modeling.plugin_qualification)
                 if cache is not None:
                     cache[checked] = candidate
             if candidate.declaration.kind == "Query":

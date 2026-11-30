@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BusinessVersion } from './business-modeling-contract';
 import { HttpResponseError } from './contracts';
 import {
-  VERSION_BLOCKED_MESSAGE, nodeRole, requiredNodeRoles, dataRecord, generateTestData, interventionReason, isVersionBlocked, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testValueFor,
+  VERSION_BLOCKED_MESSAGE, nodeRole, requiredNodeRoles, dataRecord, generateTestData, interventionReason, isVersionBlocked, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testFieldIds, testValueFor,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TaskView,
 } from './publish-all';
 import type { RuntimeActionName } from './workflow-runtime-contract';
@@ -94,6 +94,21 @@ describe('capability mapping derivation', () => {
     expect(legacy[0].blocked).toBeTruthy();
     expect(legacy[0].operation).toBeNull();
   });
+  it('maps declarations that authorize through an exact policy version once the policy is resolved', () => {
+    const policy = (n: number) => ({ resource_id: u(70 + n), version: '2' });
+    const referenced = capabilities().map((item, index) => { const { authorization_requirement: discarded, ...rest } = item; void discarded; return { ...rest, authorization: policy(index) }; });
+    const dependencies = referenced.map((item, index) => ({ kind: 'business_permission_policy', resource_id: u(70 + index), version: '2', path: 'capabilities/' + item.id + '/permission' }));
+    const frozen = { ...version({ capabilities: referenced, schema_version: '5' }), dependencies } as unknown as BusinessVersion;
+    expect(policyReferencesOf(frozen)).toEqual(referenced.map((item, index) => ({ capabilityId: item.id, policyId: u(70 + index), version: 2 })));
+    const unresolved = planCapabilities(frozen);
+    expect(unresolved.filter(row => row.kind === 'Action').every(row => row.blocked === '缺少明确的工作流操作，无法确定执行映射。')).toBe(true);
+    const resolved = new Map(capabilities().map(item => [item.id, item.authorization_requirement]));
+    const mapped = planCapabilities(frozen, resolved);
+    expect(mapped.map(({ operation, taskAction, nodeId, decidedBy, blocked }) => ({ operation, taskAction, nodeId, decidedBy, blocked }))).toEqual(rows.map(({ operation, taskAction, nodeId, decidedBy, blocked }) => ({ operation, taskAction, nodeId, decidedBy, blocked })));
+    // Inline requirements and malformed references are never read from a policy.
+    expect(policyReferencesOf(version())).toEqual([]);
+    expect(policyReferencesOf(version({ capabilities: [{ ...referenced[0], authorization: { resource_id: u(70), version: 'x' } }] }))).toEqual([]);
+  });
   it('skips capabilities already published for the same mapping', () => {
     const marked = markPublished(rows, [{ capabilityId: u(200), mapping: { operation: 'start', node_id: null, task_action: null } }]);
     expect(marked[0].published).toBe(true);
@@ -108,6 +123,16 @@ describe('capability mapping derivation', () => {
 });
 
 describe('test data', () => {
+  it('covers the fields of steps a retried or dedicated instance passes through, runnable inputs first', () => {
+    const planned = planCapabilities(version());
+    const rows = markPublished(planned, planned.filter(row => !row.name.includes('驳回')).map(row => ({ capabilityId: row.capabilityId, mapping: { operation: row.operation!, node_id: row.nodeId, task_action: row.taskAction } })));
+    expect(rows.filter(rowRunnable).every(row => row.taskAction === 'reject')).toBe(true);
+    const ids = testFieldIds(version(), rows);
+    // Only reject rows remain to run; their inputs lead, and start/submit/approval fields stay available.
+    expect(ids[0]).toBe(u(33));
+    expect(new Set(ids)).toEqual(new Set([u(30), u(31), u(32), u(33)]));
+    expect(ids).toHaveLength(new Set(ids).size);
+  });
   const field = (name: string, field_type: string, v: Partial<typeof validation> = {}) => ({ name, field_type: field_type as 'text', validation: { ...validation, ...v } });
   it('generates a value per field type', () => {
     const today = new Date(2026, 10, 11, 8, 30);

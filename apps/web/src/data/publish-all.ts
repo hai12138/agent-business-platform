@@ -29,10 +29,25 @@ export const SIDE_ACTIONS: ReadonlySet<RuntimeActionName> = new Set(['reject', '
 /** Actions whose submission must name a receiving person inside the declared scope. */
 export const TARGET_ACTIONS: ReadonlySet<RuntimeActionName> = new Set(['transfer', 'delegate', 'add_participant']);
 
-const operationOf = (declaration: Declaration): RuntimeActionName | 'start' | null =>
-  (declaration as { authorization_requirement?: { workflow_operation?: string | null } }).authorization_requirement?.workflow_operation as RuntimeActionName | 'start' | null ?? null;
-const rolesOf = (declaration: Declaration): string[] =>
-  ((declaration as { authorization_requirement?: { any_of_roles?: { resource_id: string }[] } }).authorization_requirement?.any_of_roles ?? []).map(role => role.resource_id);
+/** A capability authorization requirement, inline (schema 4) or resolved from its referenced policy version. */
+export interface ResolvedRequirement { workflow_operation?: string | null; any_of_roles?: readonly { resource_id: string }[] }
+export type ResolvedRequirements = ReadonlyMap<string, ResolvedRequirement>;
+const requirementOf = (declaration: Declaration, resolved?: ResolvedRequirements): ResolvedRequirement | undefined =>
+  (declaration as { authorization_requirement?: ResolvedRequirement }).authorization_requirement ?? resolved?.get(declaration.id);
+const operationOf = (declaration: Declaration, resolved?: ResolvedRequirements): RuntimeActionName | 'start' | null =>
+  requirementOf(declaration, resolved)?.workflow_operation as RuntimeActionName | 'start' | null ?? null;
+const rolesOf = (declaration: Declaration, resolved?: ResolvedRequirements): string[] =>
+  (requirementOf(declaration, resolved)?.any_of_roles ?? []).map(role => role.resource_id);
+
+/** Exact policy versions that declarations without an inline requirement authorize through. */
+export function policyReferencesOf(version: BusinessVersion): { capabilityId: string; policyId: string; version: number }[] {
+  return version.blueprint.capabilities.flatMap(declaration => {
+    const value = declaration as { authorization?: { resource_id: string; version: string }; authorization_requirement?: unknown };
+    const number = Number(value.authorization?.version);
+    return value.authorization && !value.authorization_requirement && Number.isInteger(number) && number > 0
+      ? [{ capabilityId: declaration.id, policyId: value.authorization.resource_id, version: number }] : [];
+  });
+}
 export const taskRoles = (task: HumanTask): string[] => task.assignment.scope?.role_ids ?? [];
 
 /** The node role as the backend derives it (runtime/task_service.py `_node_role`): one confirmed ROLE requirement. */
@@ -49,7 +64,7 @@ export const requiredNodeRoles = (blueprint: BusinessVersion['blueprint'], task:
 };
 
 /** Deterministic mapping per capability; ambiguity is left for an explicit pick. */
-export function planCapabilities(version: BusinessVersion): CapabilityPlanRow[] {
+export function planCapabilities(version: BusinessVersion, resolved?: ResolvedRequirements): CapabilityPlanRow[] {
   const blueprint = version.blueprint;
   const tasks = blueprint.runtime_definition?.human_tasks ?? [];
   const nodeName = (id: string) => blueprint.workflow?.nodes.find(node => node.id === id)?.name ?? id;
@@ -70,7 +85,7 @@ export function planCapabilities(version: BusinessVersion): CapabilityPlanRow[] 
     if (declaration.kind !== 'Action') return { ...row, blocked: '暂不支持发布此类型的能力。' };
     if (blueprint.runtime_definition?.capability_actions?.some(item => item.declaration_id === declaration.id)) return { ...row, operation: 'enterprise_action' };
     if (declaration.output_fields.length) return { ...row, blocked: '该操作声明了输出字段，当前操作映射不支持。' };
-    const operation = operationOf(declaration);
+    const operation = operationOf(declaration, resolved);
     if (operation === null) return { ...row, blocked: '缺少明确的工作流操作，无法确定执行映射。' };
     if (operation === 'start') return { ...row, operation: 'start' };
     let candidates = tasks.filter(task => task.actions.some(item => item.action === operation));
@@ -81,7 +96,7 @@ export function planCapabilities(version: BusinessVersion): CapabilityPlanRow[] 
     const byName = candidates.filter(task => quoted.includes(nodeName(task.node_id)));
     if (byName.length) candidates = byName;
     if (byName.length === 1) return { ...base, nodeId: byName[0].node_id, decidedBy: '按名称', candidates: [{ nodeId: byName[0].node_id, name: nodeName(byName[0].node_id) }] };
-    const required = rolesOf(declaration);
+    const required = rolesOf(declaration, resolved);
     const byRole = candidates.filter(task => taskRoles(task).length > 0 && taskRoles(task).some(role => required.includes(role)) && taskRoles(task).every(role => required.includes(role)));
     if (byRole.length) candidates = byRole;
     if (byRole.length === 1) return { ...base, nodeId: byRole[0].node_id, decidedBy: '按角色', candidates: [{ nodeId: byRole[0].node_id, name: nodeName(byRole[0].node_id) }] };
@@ -100,6 +115,21 @@ export function markPublished(rows: CapabilityPlanRow[], published: { capability
 
 export const rowRunnable = (row: CapabilityPlanRow): boolean => !!row.operation && !row.blocked && !row.published && (row.operation !== 'task_action' || !!row.nodeId);
 export const rowNeedsChoice = (row: CapabilityPlanRow): boolean => row.operation === 'task_action' && !row.blocked && !row.nodeId;
+
+/**
+ * Test data fields: inputs of the rows to run first, then every other declared input and every
+ * field a step lets its handler edit. A dedicated or retried test instance is driven through
+ * steps whose capabilities are not being run (or are already published), and those steps still
+ * require their fields.
+ */
+export function testFieldIds(version: BusinessVersion, rows: readonly CapabilityPlanRow[]): string[] {
+  const blueprint = version.blueprint, runnable = new Set(rows.filter(rowRunnable).map(row => row.capabilityId));
+  return [...new Set([
+    ...blueprint.capabilities.filter(item => runnable.has(item.id)).flatMap(item => item.input_fields),
+    ...blueprint.capabilities.flatMap(item => item.input_fields),
+    ...(blueprint.runtime_definition?.human_tasks ?? []).flatMap(task => task.editable_field_ids),
+  ])];
+}
 
 export interface PublishPlanSummary { runnable: number; main: number; rejectInstances: number; skipped: number; roles: string[] }
 export function summarizePlan(version: BusinessVersion, rows: CapabilityPlanRow[]): PublishPlanSummary {

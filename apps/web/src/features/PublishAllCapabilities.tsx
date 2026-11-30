@@ -6,9 +6,10 @@ import {
 } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
 import {
-  ROW_STATUS_TEXT, dataRecord, generateTestData, markPublished, planCapabilities, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan,
+  ROW_STATUS_TEXT, dataRecord, generateTestData, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testFieldIds,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TestDatum,
 } from '../data/publish-all';
+import { BusinessPolicyRepository } from '../data/business-policy-api';
 import { platform } from '../data/service';
 import { runtimeClient } from '../data/runtime-client';
 import type { RuntimeValue } from '../data/workflow-runtime-contract';
@@ -101,9 +102,12 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
         const found = versions.find(item => item.id === versionId);
         if (!found) throw new Error('没有找到这个已冻结版本。');
         const client = new BusinessTestPublicationClient(platform.http);
-        const [items, deployments] = await Promise.all([client.list(found), runtimeClient.deployments(businessId)]);
-        const plan = markPublished(planCapabilities(found), items.map(item => ({ capabilityId: item.candidate.mapping.capability_id, mapping: item.candidate.mapping })));
-        const ids = plan.filter(rowRunnable).flatMap(row => found.blueprint.capabilities.find(item => item.id === row.capabilityId)?.input_fields ?? []);
+        const policies = new BusinessPolicyRepository(platform.http, businessId);
+        const [items, deployments, requirements] = await Promise.all([client.list(found), runtimeClient.deployments(businessId), Promise.all(policyReferencesOf(found).map(ref =>
+          policies.detail(ref.policyId, ref.version).then(detail => [ref.capabilityId, detail.selected.definition] as const, () => undefined)))]);
+        const resolved = new Map(requirements.filter(item => item !== undefined));
+        const plan = markPublished(planCapabilities(found, resolved), items.map(item => ({ capabilityId: item.candidate.mapping.capability_id, mapping: item.candidate.mapping })));
+        const ids = testFieldIds(found, plan);
         if (!live || !mounted.current) return;
         setVersion(found); setOwnerId(session.subject_id); setRows(plan);
         setDeployed(deployments.some(item => item.version_id === found.id && item.ready));

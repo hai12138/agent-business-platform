@@ -12,8 +12,10 @@ from agent_platform_api.persistence.business_repository import PostgresBusinessR
 from agent_platform_api.persistence.capability_workflow_repository import (
     PostgresCapabilityWorkflowRepository,
 )
+from agent_platform_api.persistence.channel_repository import PostgresChannelRepository
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.persistence.invocation_repository import PostgresInvocationRepository
+from agent_platform_api.persistence.plugin_repository import PostgresPluginRepository
 from agent_platform_api.persistence.publication_repository import PostgresPublicationRepository
 from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
 from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
@@ -28,7 +30,7 @@ from .action_evidence import BusinessCapabilityActionTesting
 from .authorization import AgentAuthorization, BusinessCapabilityAuthorization
 from .capability_actions import BusinessCapabilityActions
 from .publication import BusinessPublicationService
-from .runtime_dependencies import RuntimeDependencyValidator
+from .runtime_dependencies import PublishedResources, RuntimeDependencyValidator
 from .testing import BusinessCapabilityTesting
 
 
@@ -63,6 +65,10 @@ def build_publication_services(
     runtime_dependencies.policies = policies
     if runtime_dependencies.egress is None:
         runtime_dependencies.egress = PostgresEgressRepository(dsn)
+    if runtime_dependencies.published is None:
+        runtime_dependencies.published = PublishedResources(
+            PostgresPluginRepository(dsn), PostgresChannelRepository(dsn)
+        )
     publications = BusinessPublicationService(
         PostgresPublicationRepository(dsn),
         modeling,

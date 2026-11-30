@@ -5,11 +5,14 @@ owning service loads the stored Frozen Business Version and holds its platform t
 Human Business, S3, machine-execution and egress authority remain independent checks.
 """
 
-from typing import Protocol
+import re
+from dataclasses import dataclass
+from typing import Any, Protocol
 from uuid import UUID
 
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import CapabilityDeclaration, ResourceKind
+from agent_platform_api.business.plugin_qualification import PluginQualificationPort
 from agent_platform_api.business.policy_resolution import (
     BusinessPolicyResolution,
     FrozenPolicyCatalog,
@@ -30,6 +33,8 @@ from agent_platform_api.capability.runtime import ProviderFactory
 from agent_platform_api.capability.service import CapabilityRegistry
 from agent_platform_api.capability.testing import ContractTestRepository
 from agent_platform_api.events.context import current_event_context
+from agent_platform_api.notification_channels.domain import ChannelError
+from agent_platform_api.plugins.domain import PluginError
 
 from .errors import PublicationError
 
@@ -101,6 +106,22 @@ class FrozenEgressCatalog:
         return value if value is not None and value.version == version else None
 
 
+class PublishedReader(Protocol):
+    def published(self, identity: UUID, version: int) -> Any: ...
+
+
+@dataclass(frozen=True)
+class PublishedResources:
+    """Trusted exact reads of published Plugin Manifest and Channel versions.
+
+    Like egress, these answer only whether an exact published version exists and is not
+    disabled; they never consult the publisher's catalog visibility.
+    """
+
+    plugins: PublishedReader
+    channels: PublishedReader
+
+
 class RuntimeDependencyValidator:
     def __init__(
         self,
@@ -111,10 +132,20 @@ class RuntimeDependencyValidator:
         tests: ContractTestRepository | None = None,
         providers: ProviderFactory | None = None,
         egress: EgressPolicies | None = None,
+        published: PublishedResources | None = None,
     ) -> None:
         self.policies = policies
         self.egress = egress
-        self.resolver = ResourceResolver(_RuntimeCatalog(base, registry, tests, providers))
+        self._runtime = _RuntimeCatalog(base, registry, tests, providers, published)
+        self.resolver = ResourceResolver(self._runtime)
+
+    @property
+    def published(self) -> PublishedResources | None:
+        return self._runtime.published
+
+    @published.setter
+    def published(self, value: PublishedResources | None) -> None:
+        self._runtime.published = value
 
     def frozen_resolver(self, version: BusinessVersion) -> ResourceResolver:
         """Egress dependencies resolve by exact trusted reads; unset egress fails closed."""
@@ -124,8 +155,16 @@ class RuntimeDependencyValidator:
             FrozenEgressCatalog(self.resolver.catalog, self.egress, version.business_id)
         )
 
-    def require(self, version: BusinessVersion) -> None:
-        """Require current exact dependencies, never the publisher's identity or permissions."""
+    def require(
+        self,
+        version: BusinessVersion,
+        plugin_qualification: PluginQualificationPort | None = None,
+    ) -> None:
+        """Require current exact dependencies, never the publisher's identity or permissions.
+
+        Plugin-runtime (schema 5) versions also require the installed plugin profile to
+        qualify, exactly as Business readiness and runtime deployment do.
+        """
         if snapshot_hash(version.model_dump(mode="json")) != version.integrity_hash:
             raise PublicationError("authoritative_dependencies_required")
         resolver = self.frozen_resolver(version)
@@ -150,7 +189,7 @@ class RuntimeDependencyValidator:
                                 code="policy_dependency_denied",
                             )
                 raise PublicationError("authoritative_dependencies_required") from error
-        readiness = evaluate(version.blueprint, resolver)
+        readiness = evaluate(version.blueprint, resolver, plugin_qualification)
         if not readiness.test_ready or readiness.evidence_origin != "authoritative":
             raise PublicationError("authoritative_dependencies_required")
 
@@ -162,8 +201,10 @@ class _RuntimeCatalog:
         registry: CapabilityRegistry | None,
         tests: ContractTestRepository | None,
         providers: ProviderFactory | None,
+        published: PublishedResources | None = None,
     ) -> None:
         self.base, self.registry, self.tests, self.providers = base, registry, tests, providers
+        self.published = published
 
     def search(self, kind: ResourceKind, query: str) -> tuple[RegistryResource, ...]:
         return ()  # No discovery or authoring visibility is exposed by this seam.
@@ -173,9 +214,33 @@ class _RuntimeCatalog:
             return None  # Unimplemented registries cannot supply runtime authority.
         return self.base.get(kind, resource_id)
 
+    def _published(
+        self, kind: ResourceKind, resource_id: UUID, version: str
+    ) -> RegistryResource | None:
+        if self.published is None or re.fullmatch(r"[1-9][0-9]{0,9}", version) is None:
+            return None
+        reader = self.published.plugins if kind == ResourceKind.PLUGIN else self.published.channels
+        try:
+            value = reader.published(resource_id, int(version))
+        except (PluginError, ChannelError):
+            return None
+        return RegistryResource(
+            id=value.id,
+            kind=kind,
+            name=value.configuration.name,
+            version=str(value.version),
+            usable=not value.disabled,
+            published=True,
+            validity_verified=False,
+            access_verified=False,
+            contract_digest=value.configuration_digest,
+        )
+
     def get_version(
         self, kind: ResourceKind, resource_id: UUID, version: str
     ) -> RegistryResource | None:
+        if kind in (ResourceKind.PLUGIN, ResourceKind.CHANNEL):
+            return self._published(kind, resource_id, version)
         if kind != ResourceKind.CAPABILITY:
             value = (
                 self.base.get_version(kind, resource_id, version)

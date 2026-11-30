@@ -115,7 +115,9 @@ def modeling_catalog_without_context(item: EgressPolicy) -> EgressModelingResour
 def egress_probe(identifier: UUID, version: str):
     """Stands in for readiness: the field egress reference must be an exact usable binding."""
 
-    def evaluate(_blueprint: object, resolver: ResourceResolver) -> SimpleNamespace:
+    def evaluate(
+        _blueprint: object, resolver: ResourceResolver, _qualification: object = None
+    ) -> SimpleNamespace:
         state = resolver.confirm(K.EGRESS, identifier, version).state
         return SimpleNamespace(
             test_ready=state == "confirmed_binding", evidence_origin="authoritative"
@@ -125,7 +127,9 @@ def egress_probe(identifier: UUID, version: str):
 
 
 def service(item: EgressPolicy, egress: Policies | None) -> BusinessPublicationService:
-    modeling = SimpleNamespace(resolver=ResourceResolver(modeling_catalog_without_context(item)))
+    modeling = SimpleNamespace(
+        resolver=ResourceResolver(modeling_catalog_without_context(item)), plugin_qualification=None
+    )
     validator = RuntimeDependencyValidator(StaticResourceCatalog(()), egress=egress)
     return BusinessPublicationService(Mock(), modeling, Mock(), runtime_dependencies=validator)  # type: ignore[arg-type]
 
