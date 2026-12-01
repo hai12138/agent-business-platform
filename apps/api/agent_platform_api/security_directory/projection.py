@@ -61,7 +61,7 @@ def _known_fact_shapes() -> bool:
     expected = {
         ResourceFacts: "resource_type domain id environment organization_id unit_id ancestor_ids "
         "organization_enabled owner business_id business_version_id human_task "
-        "administrative_lifecycle facts_complete model_advisory participant_ids",
+        "administrative_lifecycle facts_complete model_advisory participant_ids initiator_allowed",
         PrincipalFacts: "subject enabled platform_roles business_roles memberships facts_complete "
         "leader_of tenant_ids all_tenants",
         MembershipFacts: "organization_id unit_id ancestor_ids enabled active "

@@ -187,7 +187,7 @@ def test_instance_and_timeline_queries_require_separate_read_and_preserve_event_
     assert "instance.started" in {e.event_type for e in timeline.events}
     assert all(e.node_id is None for e in timeline.events)
     all_nodes = PostgresRuntimePeople.field_scope
-    PostgresRuntimePeople.field_scope = lambda self, business_id, user_id: "all_nodes"  # type: ignore[method-assign]
+    PostgresRuntimePeople.field_scope = lambda self, business, user, version=None: "all_nodes"  # type: ignore[method-assign]
     try:
         wide = query.timeline(task.instance_id, applicant)
     finally:

@@ -281,7 +281,7 @@ class RuntimeQueries:
         scope_of = getattr(self.human.people, "field_scope", None)
         if scope_of is None or self.human.authorization.holds_all_tenants(subject):
             return None
-        if scope_of(instance.business_id, subject.id) != "own_nodes":
+        if scope_of(instance.business_id, subject.id, instance.version_id) != "own_nodes":
             return None
         handled = getattr(self.human.people, "handled_nodes")(instance.id, subject.id)  # noqa: B009
         return frozenset(handled)

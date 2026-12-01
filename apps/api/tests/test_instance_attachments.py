@@ -265,7 +265,7 @@ def test_exact_context_original_bytes_duplicate_removal_and_unchanged_runtime(sc
 def test_cross_user_shared_read_creator_only_detach_and_private_receipts(scenario, monkeypatch):
     s = scenario
     monkeypatch.setattr(
-        PostgresRuntimePeople, "field_scope", lambda self, business, user: "all_nodes"
+        PostgresRuntimePeople, "field_scope", lambda self, business, user, version=None: "all_nodes"
     )
     r = s.attach()
     record = s.service.get(s.instance, r.attachment_id, s.other, uuid4())
@@ -340,7 +340,7 @@ def test_exact_business_version_and_environment_never_follow_other_grants(scenar
 def test_owned_scope_is_instance_applicant_not_creator_or_file_owner(scenario, monkeypatch):
     s = scenario
     monkeypatch.setattr(
-        PostgresRuntimePeople, "field_scope", lambda self, business, user: "all_nodes"
+        PostgresRuntimePeople, "field_scope", lambda self, business, user, version=None: "all_nodes"
     )
     s.attach(actor=s.other)
     s.rules(

@@ -60,6 +60,7 @@ from .authorization.machine_api import router as machine_router
 from .business.api import modeling_error
 from .business.api import router as modeling_router
 from .business.application import ModelingApplication
+from .business.data_access_api import router as data_access_router
 from .business.errors import ModelingError
 from .business.policy_api import router as business_policy_read_router
 from .business.policy_application import BusinessPolicyApplication
@@ -353,6 +354,7 @@ def create_app(
     application.include_router(machine_router)
     application.include_router(security_directory_router)
     application.include_router(tenancy_router)
+    application.include_router(data_access_router)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
@@ -438,6 +440,9 @@ def create_app(
             PostgresBusinessRepository(database_url),
             catalog=PostgresModelingResourceCatalog(database_url),
             references=Guard(PostgresReferenceTenants(database_url)),
+            on_frozen=(
+                access_application.carry_data_access if access_application is not None else None
+            ),
         )
     application.add_exception_handler(ModelingError, modeling_error)
     for runtime_error_type in RUNTIME_ERRORS:
@@ -585,6 +590,11 @@ def create_app(
                     PostgresBusinessRepository(database_url),
                     catalog=capability_services.catalog,
                     references=Guard(PostgresReferenceTenants(database_url)),
+                    on_frozen=(
+                        access_application.carry_data_access
+                        if access_application is not None
+                        else None
+                    ),
                 )
             application.state.modeling_service.resolver.catalog = PluginModelingResourceCatalog(
                 ChannelModelingResourceCatalog(
@@ -615,6 +625,7 @@ def create_app(
                     plugin_qualification=previous.plugin_qualification,
                     policy_authoring=BusinessPolicyAuthoring(catalog),
                     references=previous.references,
+                    on_frozen=previous.on_frozen,
                 )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(

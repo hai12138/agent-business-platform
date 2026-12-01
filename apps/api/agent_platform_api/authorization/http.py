@@ -38,6 +38,8 @@ from .errors import (
     AccessConflictError,
     AccessDeniedError,
     CrossTenantReferenceError,
+    DataAccessDuplicateSubjectError,
+    InvalidPolicyRowError,
     LastAdministratorError,
     TenantNotAllowedError,
     TenantSelectionRequiredError,
@@ -244,6 +246,12 @@ class AccessMiddleware:
             return
         except AccessConflictError:
             await _error(scope, receive, send, 409, "access_conflict")
+            return
+        except DataAccessDuplicateSubjectError:
+            await _error(scope, receive, send, 422, "data_access_duplicate_subject")
+            return
+        except InvalidPolicyRowError:
+            await _error(scope, receive, send, 422, "invalid_policy_row")
             return
         except _BodyTooLarge:
             await _error(scope, receive, send, 413, "request_too_large")
@@ -1144,6 +1152,11 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method in ("GET", "PUT") and (
         match := re.fullmatch(r"/v1/access/subject-policies/([^/]+)", path)
+    ):
+        _uuid(match[1])
+        return _Route(None)
+    if method in ("GET", "PUT") and (
+        match := re.fullmatch(r"/v1/businesses/([^/]+)/data-access", path)
     ):
         _uuid(match[1])
         return _Route(None)

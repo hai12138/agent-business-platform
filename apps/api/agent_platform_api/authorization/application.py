@@ -18,6 +18,7 @@ from agent_platform_api.events.context import current_event_context, event_conte
 from agent_platform_api.identity.domain import PlatformUser
 from agent_platform_api.tenancy_references import Guard
 
+from .data_access import collapse, expand, is_data_access_row, writable
 from .domain import (
     AuthorizationContext,
     AuthorizationDecision,
@@ -35,7 +36,7 @@ from .errors import AccessDeniedError, TenantNotAllowedError
 from .model_advisory import intersections as model_intersections
 from .model_advisory import restrict as model_restrict
 from .repository import AccessRepository, PolicySnapshot, PrincipalDirectory
-from .service import AuthorizationService, validate_policy
+from .service import AuthorizationService, validate_policy, validate_subject_rows
 from .tenancy import TenantView, current_view, tenant_view
 
 
@@ -532,6 +533,7 @@ class AccessApplication:
         self, business_id: UUID, rows: tuple[dict[str, Any], ...], expected_version: int
     ) -> tuple[int, tuple[dict[str, Any], ...]]:
         self.require(Operation("update", "permission_policy"))
+        validate_subject_rows(business_id, rows)
         self._require_subject_tenant(business_id, rows)
         version = self.repository.replace_subject_policies(
             business_id,
@@ -541,6 +543,43 @@ class AccessApplication:
         )
         self.reload()
         return version, self.repository.subject_policies(business_id)
+
+    def data_access(self, business_id: UUID) -> tuple[int, list[dict[str, Any]]]:
+        rows = self.subject_policies(business_id)
+        return self.policy_snapshot_version(), collapse(rows)
+
+    def replace_data_access(
+        self,
+        business_id: UUID,
+        rules: tuple[dict[str, Any], ...],
+        expected_version: int,
+        version_ids: tuple[UUID, ...],
+    ) -> tuple[int, list[dict[str, Any]]]:
+        expanded = expand(rules, version_ids)
+        kept = tuple(
+            writable(row)
+            for row in self.repository.subject_policies(business_id)
+            if not is_data_access_row(row)
+        )
+        version, rows = self.replace_subject_policies(
+            business_id, kept + expanded, expected_version
+        )
+        return version, collapse(rows)
+
+    def carry_data_access(self, business_id: UUID, version_id: UUID, actor_id: UUID) -> None:
+        """A newly frozen version inherits the business's current data-access rules."""
+        rows = self.repository.subject_policies(business_id)
+        rules = collapse(rows)
+        if not rules:
+            return
+        state = self.repository.policy_snapshot().version
+        self.repository.replace_subject_policies(
+            business_id,
+            tuple(writable(row) for row in rows) + expand(tuple(rules), (version_id,)),
+            expected_version=state,
+            actor_id=actor_id,
+        )
+        self.reload()
 
     def policy_snapshot_version(self) -> int:
         return self.repository.policy_snapshot().version

@@ -3,9 +3,9 @@ import { expect, it, vi } from 'vitest';
 import { RuntimeStateCards, instanceTitle } from './RealRuntime';
 
 vi.mock('./RuntimeInteraction', () => ({ useRuntimeRead: () => ({ loading: false, data: { version: 3, rules: [
-  { subject: { kind: 'person', user_ids: ['a9000000-0000-4000-8000-000000000002'] }, scope: 'participant', fields: 'own_nodes' },
+  { subject: { kind: 'person', user_ids: ['a9000000-0000-4000-8000-000000000002'] }, scope: 'participants', fields: 'own_nodes' },
   { subject: { kind: 'org_unit', unit_ids: ['a9000000-0000-4000-8000-000000000003'], include_descendants: true }, scope: 'all', fields: 'all_nodes' },
-], foreign: [] }, reload: vi.fn() }) }));
+] }, reload: vi.fn() }) }));
 vi.mock('./SubjectPicker', () => ({ SubjectPicker: () => null }));
 
 it('lists the rules with the default explanation', async () => {

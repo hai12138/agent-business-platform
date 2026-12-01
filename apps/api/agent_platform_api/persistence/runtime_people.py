@@ -86,7 +86,7 @@ class PostgresRuntimePeople:
             ).fetchone()
         return bool(row and row[0])
 
-    def field_scope(self, business_id: UUID, user_id: UUID) -> str:
+    def field_scope(self, business_id: UUID, user_id: UUID, version_id: UUID | None = None) -> str:
         """own_nodes unless a matching configured read rule grants all_nodes."""
         with platform_connection(self._dsn) as connection:
             present = connection.execute(
@@ -98,8 +98,10 @@ class PostgresRuntimePeople:
                 """SELECT subject, field_scope FROM platform_access.business_subject_policies
                    WHERE business_id = %s AND resource_type = 'business_resource'
                      AND action = 'read' AND effect = 'allow' AND field_scope IS NOT NULL
-                     AND valid_until_version IS NULL""",
-                (business_id,),
+                     AND valid_until_version IS NULL
+                     AND (business_version_id IS NULL OR %s::uuid IS NULL
+                          OR business_version_id = %s)""",
+                (business_id, version_id, version_id),
             ).fetchall()
         principal = self._directory.principal(Subject(user_id, SubjectKind.HUMAN))
         now = datetime.now(UTC)

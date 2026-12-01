@@ -1,7 +1,9 @@
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import lru_cache
+from typing import Any
 from uuid import UUID, uuid4
 
 from .catalog import is_known_action
@@ -20,6 +22,7 @@ from .domain import (
     TaskActorRelation,
 )
 from .engine import AuthorizationEnginePort, policy_boundaries_match, scope_matches
+from .errors import InvalidPolicyRowError
 from .menus import (
     INSTALLATION_ADMIN,
     MENU_ACTIONS,
@@ -392,3 +395,32 @@ def validate_policy(policy: PermissionPolicy) -> None:
             raise ValueError("explicit resources require unique stable IDs")
     elif policy.resource_ids:
         raise ValueError("resource IDs require explicit resource scope")
+
+
+def validate_subject_rows(business_id: UUID, rows: tuple[dict[str, Any], ...]) -> None:
+    """Reject every row the snapshot loader would turn into an invalid policy, before any write."""
+    for row in rows:
+        try:
+            scope = row.get("data_scope", "all")
+            validate_policy(
+                PermissionPolicy(
+                    id=uuid4(),
+                    role_id=uuid4(),
+                    domain=PermissionDomain.BUSINESS,
+                    action=row["action"],
+                    resource_type=row["resource_type"],
+                    effect=DecisionEffect(row["effect"]),
+                    scope=DataScope.ALL
+                    if scope == "instance_participant"
+                    else DataScope(scope),
+                    participant_only=scope == "instance_participant",
+                    resource_ids=tuple(UUID(str(v)) for v in row.get("resource_ids", ())),
+                    environment=row.get("environment", "TEST"),
+                    business_id=business_id,
+                    business_version_id=row.get("business_version_id"),
+                    subject=json.dumps(row.get("subject"), sort_keys=True),
+                    field_scope=row.get("field_scope"),
+                )
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise InvalidPolicyRowError("invalid_policy_row") from error

@@ -227,3 +227,82 @@ def _run_defaults(runtime_database: str) -> None:
     assert narrow.diagnostics == ()
     summary = query.instance_detail(task.instance_id, as_user(handler)).summary
     assert summary.current_node_name is not None
+
+
+@pytest.mark.parametrize("shape", ["pool", "delegate"])
+def test_claim_and_delegate_make_participants_and_candidates_stay_outside(runtime_database: str, shape: str) -> None:
+    from test_runtime_task_effects import TaskEngine
+
+    from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
+    from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+
+    def configure(data: dict[str, object], role: UUID, shape: str = shape) -> None:
+        node = data["runtime_definition"]["human_tasks"][0]  # type: ignore[index]
+        scope = {"role_ids": [str(role)]}
+        if shape == "pool":
+            node["assignment"] = {"mode": "pool", "user_ids": [], "scope": scope}
+            node["actions"].append({"action": "claim", "actor": "candidate"})
+        else:
+            node["actions"].append({"action": "delegate", "actor": "assignee", "target_scope": scope})
+            for action in node["actions"]:
+                if action["action"] in ("complete", "reject"):
+                    action["additional_actors"].append("delegate")
+
+    scenario = aggregation_scenario(runtime_database, "designated", configure_extra=configure)
+    task = observe_synthetic_engine(scenario)
+    first, second, third = scenario.humans
+    repository = PostgresRuntimeRepository(runtime_database)
+    assert not {first, second, third} & set(repository.instance_participants(task.instance_id)) or shape == "delegate"
+    worker = TaskDispatcher(scenario.actions, TaskEngine())
+    receipt = scenario.submit(task.id, first, "claim") if shape == "pool" else scenario.submit(task.id, first, "delegate", second)
+    assert worker.dispatch(receipt.id).state == "succeeded"
+    after = set(repository.instance_participants(task.instance_id))
+    target = first if shape == "pool" else second
+    assert target in after, shape
+    assert third not in after, shape
+    if shape == "pool":
+        assert second not in after  # a candidate who did not claim is no participant
+    install(scenario, runtime_database, [rule(person(target), "allow", "business_resource", data_scope="instance_participant", field_scope="own_nodes")])
+    try:
+        query = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
+        assert query.instance_detail(task.instance_id, Subject(target, SubjectKind.HUMAN)).summary.id == task.instance_id
+        with pytest.raises(AccessDeniedError):
+            query.instance_detail(task.instance_id, Subject(third, SubjectKind.HUMAN))
+    finally:
+        with psycopg.connect(runtime_database, autocommit=True) as connection:
+            connection.execute("DROP TABLE IF EXISTS platform_access.business_subject_policies, platform_business_policy.subject_dependencies")
+            connection.execute("DROP FUNCTION IF EXISTS platform_access.protect_subject_policy_history()")
+
+
+def test_version_pinned_rows_and_carry_forward_apply_to_each_version(runtime_database: str) -> None:
+    from types import SimpleNamespace
+
+    from agent_platform_api.authorization.application import AccessApplication
+    from agent_platform_api.authorization.data_access import expand
+    from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
+
+    scenario = aggregation_scenario(runtime_database, "designated")
+    observe_synthetic_engine(scenario)
+    user, v1, v2 = scenario.humans[0], scenario.version.id, uuid4()
+    business = scenario.version.business_id
+    people = PostgresRuntimePeople(runtime_database)
+    try:
+        access = PostgresAccessRepository(runtime_database)
+        install(scenario, runtime_database, [])
+        with psycopg.connect(runtime_database, autocommit=True) as connection:  # the 0109 per-version key
+            connection.execute("ALTER TABLE platform_access.business_subject_policies DROP CONSTRAINT IF EXISTS business_subject_policies_business_id_subject_action_resour_key")
+            connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS business_subject_policies_rule_key ON platform_access.business_subject_policies (business_id, COALESCE(business_version_id, '00000000-0000-0000-0000-000000000000'::uuid), subject, action, resource_type, environment, valid_from_version)")
+        rules = ({"subject": person(user), "scope": "all", "fields": "all_nodes"},)
+        rows = expand(rules, (v1, uuid4()))
+        access.replace_subject_policies(business, rows, expected_version=access.policy_state()[0], actor_id=scenario.applicant)
+        assert people.field_scope(business, user, v1) == "all_nodes"
+        assert people.field_scope(business, user, v2) == "own_nodes"  # no row for this version yet
+        carrier = SimpleNamespace(repository=access, reload=lambda: None)
+        AccessApplication.carry_data_access(carrier, business, v2, scenario.applicant)  # type: ignore[arg-type]
+        assert people.field_scope(business, user, v2) == "all_nodes"
+        assert len(access.subject_policies(business)) == 3
+        AccessApplication.carry_data_access(SimpleNamespace(repository=access, reload=lambda: None), uuid4(), uuid4(), scenario.applicant)  # type: ignore[arg-type]
+    finally:
+        with psycopg.connect(runtime_database, autocommit=True) as connection:
+            connection.execute("DROP TABLE IF EXISTS platform_access.business_subject_policies, platform_business_policy.subject_dependencies")
+            connection.execute("DROP FUNCTION IF EXISTS platform_access.protect_subject_policy_history()")

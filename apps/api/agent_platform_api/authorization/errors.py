@@ -9,6 +9,14 @@ class AccessConflictError(ValueError):
     """Security state changed or violates a controlled binding/policy invariant."""
 
 
+class InvalidPolicyRowError(ValueError):
+    """A submitted subject policy row would not pass the policy contract."""
+
+
+class DataAccessDuplicateSubjectError(ValueError):
+    """Two data-access rules name the same person or department."""
+
+
 class AccessDeniedError(PermissionError):
     """The current request has no authoritative grant."""
 

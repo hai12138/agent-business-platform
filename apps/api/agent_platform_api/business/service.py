@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -49,8 +50,10 @@ class ModelingService:
         plugin_qualification: PluginQualificationPort | None = None,
         policy_authoring: BusinessPolicyAuthoring | None = None,
         references: Guard | None = None,
+        on_frozen: Callable[[UUID, UUID, UUID], None] | None = None,
     ) -> None:
         self.references = references
+        self.on_frozen = on_frozen
         self.policy_authoring = policy_authoring
         if policy_authoring is not None:
             policy_authoring.require_same_store(repository)
@@ -157,6 +160,8 @@ class ModelingService:
                 }
             )
             self.repository.store_version(version)
+            if self.on_frozen is not None:
+                self.on_frozen(business_id, version.id, actor_id)
             return version
 
     def version(self, business_id: UUID, version_id: UUID) -> BusinessVersion:

@@ -22,7 +22,7 @@ export function BusinessDataAccess({ businessId, readonly }: { businessId: strin
     catch (reason) { setError(failure(reason)); }
     finally { setSaving(false); }
   };
-  const add = () => { setError(''); setEditing({ index: -1, form: emptySubjectForm(), scope: 'participant', fields: 'own_nodes' }); };
+  const add = () => { setError(''); setEditing({ index: -1, form: emptySubjectForm(), scope: 'participants', fields: 'own_nodes' }); };
   const edit = (index: number) => {
     const rule = data!.rules[index]; const form = emptySubjectForm();
     if (rule.subject.kind === 'person') form.persons = [...rule.subject.user_ids];

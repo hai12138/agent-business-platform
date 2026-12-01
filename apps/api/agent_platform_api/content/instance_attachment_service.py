@@ -119,7 +119,7 @@ class InstanceAttachmentService:
         if record.creator_id == actor.id or self.authorization.holds_all_tenants(actor):
             return
         people = PostgresRuntimePeople(self.repository.dsn)
-        if people.field_scope(instance.business_id, actor.id) != "own_nodes":
+        if people.field_scope(instance.business_id, actor.id, instance.version_id) != "own_nodes":
             return
         blueprint = self.runtime.versions.version(
             instance.business_id, instance.version_id
