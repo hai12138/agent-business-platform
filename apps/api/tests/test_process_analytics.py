@@ -238,7 +238,7 @@ def stack(databases: tuple[str, str]) -> Iterator[Any]:  # noqa: F811
     Projection(src, writer_dsn).run_until_idle()
     AnalyticsViews(src, writer_dsn).refresh()
     try:
-        yield SimpleNamespace(src=src, dst=dst, reader=reader_dsn, ids=ids)
+        yield SimpleNamespace(src=src, dst=dst, reader=reader_dsn, writer=writer_dsn, ids=ids)
     finally:
         with psycopg.connect(ADMIN, autocommit=True) as admin:
             admin.execute(
@@ -501,4 +501,28 @@ def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: An
     assert (
         store.get(uuid.UUID(model["result_id"]), CLAIMER) is not None
         and store.get(uuid.UUID(model["result_id"]), OTHER) is None
+    )
+
+
+def test_database_result_store_is_shared_owner_bound_and_expiring(stack: Any) -> None:
+    from agent_platform_api.analytics.results import DatabaseResultStore
+
+    result = service(stack).query(
+        ADMINISTRATOR, BUSINESS, ProcessQuery.model_validate({"metrics": ["instance_count"]})
+    )
+    store = DatabaseResultStore(stack.writer, stack.reader)
+    other = DatabaseResultStore(stack.writer, stack.reader)  # a second process sees the same rows
+    stored = store.put(ADMINISTRATOR.id, BUSINESS, result)
+    shown = other.get(stored.result_id, ADMINISTRATOR.id)
+    assert (
+        shown is not None
+        and shown.result.rows == result.rows
+        and shown.result.caption == result.caption
+    )
+    assert other.get(stored.result_id, CLAIMER) is None
+    assert (
+        DatabaseResultStore(stack.writer, stack.reader, ttl_seconds=-1).get(
+            stored.result_id, ADMINISTRATOR.id
+        )
+        is None
     )

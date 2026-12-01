@@ -40,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
         present = connection.execute("SELECT to_regclass('analytics.process_instance')").fetchone()
     if present is None or present[0] is None:
         AnalyticsMigrationRunner(target).up()
+    else:
+        with psycopg.connect(target) as connection:
+            results = connection.execute("SELECT to_regclass('analytics.query_result')").fetchone()
+        if results is None or results[0] is None:
+            AnalyticsMigrationRunner(target).up_query_results()
     apply_roles(
         admin,
         target,

@@ -183,6 +183,7 @@ class AnalyticsViews:
                 ("time_spine", "SELECT day AS ds FROM analytics.time_spine"),
                 ("view_catalog", "SELECT * FROM analytics.view_catalog"),
                 ("projection_state", "SELECT * FROM analytics.projection_state"),
+                ("query_result", "SELECT * FROM analytics.query_result"),
             ):
                 target.execute(
                     sql.SQL("CREATE OR REPLACE VIEW analytics_views.{} AS {}").format(

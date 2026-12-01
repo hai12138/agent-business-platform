@@ -28,6 +28,10 @@ def reader_dsn(environ: Mapping[str, str] | None = None) -> str:
     return _dsn(os.environ if environ is None else environ, READER_DSN)
 
 
+def writer_dsn(environ: Mapping[str, str] | None = None) -> str:
+    return _dsn(os.environ if environ is None else environ, WRITER_DSN)
+
+
 def build_projection_loop(environ: Mapping[str, str] | None = None) -> ProjectionLoop | None:
     """The loop needs the writer DSN; the read-only source defaults to the platform database."""
     env = os.environ if environ is None else environ

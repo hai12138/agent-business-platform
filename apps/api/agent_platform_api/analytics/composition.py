@@ -13,9 +13,9 @@ from agent_platform_api.authorization.domain import PermissionDomain, ResourceFa
 from agent_platform_api.authorization.tenancy import UNRESOLVED
 from agent_platform_api.persistence.tenant_resolver import PostgresTenantResolver
 
-from .config import reader_dsn
+from .config import reader_dsn, writer_dsn
 from .execution import ProcessAnalytics
-from .results import ResultStore
+from .results import DatabaseResultStore, ResultStore
 from .scope import ProcessScopeResolver
 
 
@@ -54,5 +54,8 @@ def install_process_analytics(
         dsn, ProcessScopeResolver(access, versions, tenant), timezone=zone_name()
     )
     application.state.process_analytics = service
-    application.state.analytics_results = ResultStore()
+    writer = writer_dsn()
+    application.state.analytics_results = (
+        DatabaseResultStore(writer, dsn) if writer else ResultStore()
+    )
     return service
