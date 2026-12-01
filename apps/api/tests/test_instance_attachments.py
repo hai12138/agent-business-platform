@@ -48,6 +48,7 @@ from agent_platform_api.persistence.instance_attachment_repository import (
     PostgresInstanceAttachmentRepository,
 )
 from agent_platform_api.persistence.role_repository import PostgresBusinessRoleRepository
+from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
 from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
 from agent_platform_api.role.service import BusinessRoleService
 from agent_platform_api.runtime.domain import BusinessStart
@@ -261,8 +262,11 @@ def test_exact_context_original_bytes_duplicate_removal_and_unchanged_runtime(sc
         s.attach()
 
 
-def test_cross_user_shared_read_creator_only_detach_and_private_receipts(scenario):
+def test_cross_user_shared_read_creator_only_detach_and_private_receipts(scenario, monkeypatch):
     s = scenario
+    monkeypatch.setattr(
+        PostgresRuntimePeople, "field_scope", lambda self, business, user: "all_nodes"
+    )
     r = s.attach()
     record = s.service.get(s.instance, r.attachment_id, s.other, uuid4())
     assert record.creator_id == s.actor.id
@@ -333,8 +337,11 @@ def test_exact_business_version_and_environment_never_follow_other_grants(scenar
         s.attach()
 
 
-def test_owned_scope_is_instance_applicant_not_creator_or_file_owner(scenario):
+def test_owned_scope_is_instance_applicant_not_creator_or_file_owner(scenario, monkeypatch):
     s = scenario
+    monkeypatch.setattr(
+        PostgresRuntimePeople, "field_scope", lambda self, business, user: "all_nodes"
+    )
     s.attach(actor=s.other)
     s.rules(
         replace(p, scope=DataScope.SELF_OWNED) if p.resource_type == "business_attachment" else p

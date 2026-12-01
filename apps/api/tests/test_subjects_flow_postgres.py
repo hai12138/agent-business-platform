@@ -185,3 +185,45 @@ def _request(scenario: AggregationScenario, task_id: UUID, action: str):  # type
         comment="",
         fields={},
     )
+
+
+def test_default_own_nodes_widest_rule_wins_and_timeline_is_filtered(runtime_database: str) -> None:
+    try:
+        _run_defaults(runtime_database)
+    finally:
+        with psycopg.connect(runtime_database, autocommit=True) as connection:
+            connection.execute("DROP TABLE IF EXISTS platform_access.business_subject_policies, platform_business_policy.subject_dependencies")
+            connection.execute("DROP FUNCTION IF EXISTS platform_access.protect_subject_policy_history()")
+
+
+def _run_defaults(runtime_database: str) -> None:
+    from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
+
+    scenario = aggregation_scenario(runtime_database, "designated")
+    task = observe_synthetic_engine(scenario)
+    handler, outsider = scenario.humans[0], scenario.humans[1]
+    people = PostgresRuntimePeople(runtime_database)
+    business = scenario.version.business_id
+    # no configured rules: every non-admin defaults to own_nodes
+    install(scenario, runtime_database, [])
+    assert people.field_scope(business, handler) == "own_nodes"
+    install(
+        scenario,
+        runtime_database,
+        [
+            rule(person(handler), "allow", "business_resource", data_scope="instance_participant", field_scope="own_nodes"),
+            rule({"kind": "person", "user_ids": [str(handler), str(uuid4())]}, "allow", "business_resource", data_scope="instance_participant", field_scope="all_nodes"),
+            rule(person(outsider), "allow", "business_resource", field_scope="own_nodes"),
+        ],
+    )
+    assert people.field_scope(business, handler) == "all_nodes"  # widest wins
+    assert people.field_scope(business, outsider) == "own_nodes"
+    query = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
+    as_user = lambda user: Subject(user, SubjectKind.HUMAN)  # noqa: E731
+    wide = query.timeline(task.instance_id, as_user(handler))
+    narrow = query.timeline(task.instance_id, as_user(outsider))
+    assert any(event.node_id is not None for event in wide.events)
+    assert all(event.node_id is None or event.node_id in people.handled_nodes(task.instance_id, outsider) for event in narrow.events)
+    assert narrow.diagnostics == ()
+    summary = query.instance_detail(task.instance_id, as_user(handler)).summary
+    assert summary.current_node_name is not None

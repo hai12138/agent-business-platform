@@ -258,9 +258,8 @@ class RuntimeQueries:
             ).blueprint
             tasks = self.my_work(subject, instance_id=instance.id)
             fields = self.fields(blueprint, instance.fields)
-            scope_of = getattr(self.human.people, "field_scope", None)
-            if scope_of is not None and scope_of(instance.business_id, subject.id) == "own_nodes":
-                handled = getattr(self.human.people, "handled_nodes")(instance.id, subject.id)  # noqa: B009
+            handled = self.own_nodes(instance, subject)
+            if handled is not None:
                 fields = visible_own_fields(
                     blueprint, fields, handled, applicant=instance.applicant_id == subject.id
                 )
@@ -277,6 +276,16 @@ class RuntimeQueries:
                 next_task_cursor=tasks.next_cursor,
             )
 
+    def own_nodes(self, instance: BusinessInstance, subject: Subject) -> frozenset[str] | None:
+        """None when the caller sees every node; otherwise the nodes the caller handled."""
+        scope_of = getattr(self.human.people, "field_scope", None)
+        if scope_of is None or self.human.authorization.holds_all_tenants(subject):
+            return None
+        if scope_of(instance.business_id, subject.id) != "own_nodes":
+            return None
+        handled = getattr(self.human.people, "handled_nodes")(instance.id, subject.id)  # noqa: B009
+        return frozenset(handled)
+
     def timeline(self, instance_id: UUID, subject: Subject) -> RuntimeTimeline:
         with self.human.runtime.transaction():
             self.require_human(subject)
@@ -288,13 +297,17 @@ class RuntimeQueries:
             if len(events) > 10000:
                 raise RuntimeConflict("timeline_limit_exceeded")
             # Technical observation diagnostics have a separate explicitly typed projection.
+            handled = self.own_nodes(instance, subject)
             ordered = causal_order(
-                event for event in events if not event.event_type.startswith("runtime.")
+                event
+                for event in events
+                if not event.event_type.startswith("runtime.")
+                and (handled is None or event.node_id is None or event.node_id in handled)
             )
             return RuntimeTimeline(
                 instance_id=instance.id,
                 events=tuple(ordered),
-                diagnostics=self.diagnostics.current(instance.id),
+                diagnostics=self.diagnostics.current(instance.id) if handled is None else (),
             )
 
     def interaction(self, task_id: UUID, subject: Subject) -> TaskInteraction:
@@ -405,6 +418,7 @@ class RuntimeQueries:
         summary = RuntimeSummary.from_instance(
             instance, name=blueprint.metadata.name, status_label=label
         )
+        summary = summary.model_copy(update=self._header(instance, blueprint))
         if (
             self.integration_status is not None
             and blueprint.runtime_definition is not None
@@ -414,6 +428,17 @@ class RuntimeQueries:
                 update={"integration_status": self.integration_status(instance)}
             )
         return summary
+
+    def _header(self, instance: BusinessInstance, blueprint: Blueprint) -> dict[str, str | None]:
+        name_of = getattr(self.human.people, "person_name", None)
+        open_nodes = getattr(self.human.runtime, "current_node_ids", None)
+        nodes = blueprint.workflow.nodes if blueprint.workflow else ()
+        names = {node.id: node.name for node in nodes}
+        current = [names.get(node, node) for node in open_nodes(instance.id)] if open_nodes else []
+        return {
+            "applicant_name": name_of(instance.applicant_id) if name_of else None,
+            "current_node_name": "、".join(current) if current else None,
+        }
 
     def fields(
         self,
@@ -456,9 +481,15 @@ def visible_own_fields(
 ) -> tuple[RuntimeField, ...]:
     """field_scope own_nodes: fields editable at nodes the caller handled (and start fields for the
     applicant); every other node's fields are withheld."""
+    visible = visible_own_field_ids(blueprint, handled_nodes, applicant=applicant)
+    return tuple(field for field in fields if field.id in visible)
+
+
+def visible_own_field_ids(
+    blueprint: Blueprint, handled_nodes: frozenset[str], *, applicant: bool
+) -> frozenset[UUID]:
     tasks = blueprint.runtime_definition.human_tasks if blueprint.runtime_definition else ()
     own = {f for t in tasks if t.node_id in handled_nodes for f in t.editable_field_ids}
     anywhere = {f for t in tasks for f in t.editable_field_ids}
-    return tuple(
-        field for field in fields if field.id in own or (applicant and field.id not in anywhere)
-    )
+    start = {f.id for f in blueprint.fields if f.id not in anywhere} if applicant else set()
+    return frozenset(own | start)

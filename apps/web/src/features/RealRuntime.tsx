@@ -21,9 +21,10 @@ export function RuntimeTimeline({value}:{value:Timeline}){
  </>;
 }
 export function InstanceTimeline({id}:{id:string}){const read=useCallback(()=>runtimeClient.timeline(id),[id]),state=useRuntimeRead(read);return state.loading?<Skeleton/>:state.error?<ErrorState message={userError(state.error)} onRetry={state.reload}/>:state.data?<RuntimeTimeline value={state.data}/>:null;}
+export const instanceTitle=(summary:RuntimeSummary)=>summary.business_name+' · '+summary.id.slice(0,8);
 export function RuntimeStateCards({summary,tasks}:{summary:RuntimeSummary;tasks:RuntimeTask[]}){
  const open=tasks.filter(t=>t.state!=='completed'&&t.state!=='cancelled');
- return <div className="metrics four-metrics"><Card><small className="muted">业务状态</small><p><Status value={summary.business_status_label}/></p></Card><Card><small className="muted">流程状态</small><p>{runtimeLabel(summary.workflow_state)}</p></Card><Card><small className="muted">任务状态</small><p>{open.length?open.map(t=>runtimeLabel(t.state)).filter((s,i,a)=>a.indexOf(s)===i).join(' / '):'无可见活动任务'}</p></Card><Card><small className="muted">集成状态</small><p>{runtimeLabel(summary.integration_status)}</p></Card></div>;
+ return <><p className="muted instance-header"><strong>{instanceTitle(summary)}</strong> · 当前节点：{summary.current_node_name??'—'} · 发起人：{summary.applicant_name??'—'}</p><div className="metrics four-metrics"><Card><small className="muted">业务状态</small><p><Status value={summary.business_status_label}/></p></Card><Card><small className="muted">流程状态</small><p>{runtimeLabel(summary.workflow_state)}</p></Card><Card><small className="muted">任务状态</small><p>{open.length?open.map(t=>runtimeLabel(t.state)).filter((s,i,a)=>a.indexOf(s)===i).join(' / '):'无可见活动任务'}</p></Card><Card><small className="muted">集成状态</small><p>{runtimeLabel(summary.integration_status)}</p></Card></div></>;
 }
 export function RealRuntimeDetail({id,endUser=false,mobile=false}:{id:string;endUser?:boolean;mobile?:boolean}){
  const read=useCallback(()=>runtimeClient.detail(id),[id]),state=useRuntimeRead(read),[tab,setTab]=useState('overview');

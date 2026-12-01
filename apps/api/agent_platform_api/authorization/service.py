@@ -174,6 +174,15 @@ class AuthorizationService:
             and _tenant_member_grant(context, all_tenants)
         ):
             verdict = EngineVerdict(DecisionEffect.ALLOW, "tenant_member")
+        elif (
+            self._tenants is not None
+            and denial is None
+            and verdict.decision is DecisionEffect.DENY
+            and verdict.decision_code != "explicit_deny"
+        ):
+            code = _participation_grant(context, all_tenants)
+            if code is not None:
+                verdict = EngineVerdict(DecisionEffect.ALLOW, code)
         return AuthorizationDecision(
             subject_id=context.principal.subject.id,
             subject_type=context.principal.subject.kind,
@@ -201,6 +210,35 @@ def _tenant_member_grant(context: AuthorizationContext, all_tenants: bool) -> bo
             and context.action not in READ_ACTIONS
         )
     )
+
+
+def _participation_grant(context: AuthorizationContext, all_tenants: bool) -> str | None:
+    """Default process participation for members of the business tenant (tenant check passed)."""
+    principal, resource = context.principal, context.resource
+    if (
+        resource.domain is not PermissionDomain.BUSINESS
+        or principal.subject.kind is not SubjectKind.HUMAN
+        or not (principal.tenant_ids or all_tenants or principal.all_tenants)
+    ):
+        return None
+    if resource.resource_type == "human_task":
+        return "task_participant"
+    if resource.resource_type == "business_capability":
+        return "tenant_capability"
+    if resource.resource_type == "business_attachment":
+        related = (
+            resource.owner == principal.subject or principal.subject.id in resource.participant_ids
+        )
+        return "process_participant" if related else None
+    if resource.resource_type != "business_resource":
+        return None
+    if context.action == "read" and (
+        resource.owner == principal.subject or principal.subject.id in resource.participant_ids
+    ):
+        return "process_participant"
+    if context.action == "execute" and resource.initiator_allowed is not False:
+        return "process_initiator"
+    return None
 
 
 def _invariant_denial(context: AuthorizationContext, policy_version: int) -> str | None:

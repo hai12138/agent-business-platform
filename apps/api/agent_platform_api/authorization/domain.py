@@ -116,6 +116,7 @@ class ResourceFacts:
     facts_complete: bool = True
     model_advisory: ModelAdvisoryFacts | None = None
     participant_ids: tuple[UUID, ...] = field(default=(), kw_only=True)
+    initiator_allowed: bool | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)

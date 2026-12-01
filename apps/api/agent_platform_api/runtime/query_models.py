@@ -30,6 +30,8 @@ class RuntimeSummary(Definition):
     ]
     integration_status: Literal["pending", "succeeded", "failed", "outcome_unknown"]
     applicant_id: UUID
+    applicant_name: str | None = None
+    current_node_name: str | None = None
     revision: int
     created_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
     updated_at: datetime

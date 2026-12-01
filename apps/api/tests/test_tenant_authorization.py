@@ -1,6 +1,7 @@
 # ruff: noqa: E501
 from __future__ import annotations
 
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
@@ -167,7 +168,13 @@ def test_business_domain_is_never_granted_by_membership() -> None:
         business_version_id=version,
     )
     result = decide(principal(T1), "query", resource, FakeResolver({business: T1}))
-    assert (result.decision, result.decision_code) == (DecisionEffect.DENY, "no_matching_allow")
+    assert (result.decision, result.decision_code) == (DecisionEffect.ALLOW, "tenant_capability")
+    other = replace(resource, resource_type="business_attachment", id=uuid4())
+    unrelated = decide(principal(T1), "read", other, FakeResolver({business: T1}))
+    assert (unrelated.decision, unrelated.decision_code) == (
+        DecisionEffect.DENY,
+        "no_matching_allow",
+    )
     mismatched = decide(principal(T1), "query", resource, FakeResolver({business: T2}))
     assert mismatched.decision_code == "tenant_mismatch"
 

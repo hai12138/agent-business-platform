@@ -159,6 +159,7 @@ def test_instance_and_timeline_queries_require_separate_read_and_preserve_event_
     runtime_database: str,
 ) -> None:
     from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
+    from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
     from agent_platform_api.runtime.failures import classify_failure
     from agent_platform_api.runtime.queries import RuntimeQueries
 
@@ -182,11 +183,21 @@ def test_instance_and_timeline_queries_require_separate_read_and_preserve_event_
     view = query.instance_detail(task.instance_id, applicant)
     assert view.summary == summary and view.tasks == ()  # Instance read is not task read.
     timeline = query.timeline(task.instance_id, applicant)
-    assert {e.event_type for e in timeline.events} >= {
+    # The applicant handled no node: own_nodes (the default) keeps instance-level events only.
+    assert "instance.started" in {e.event_type for e in timeline.events}
+    assert all(e.node_id is None for e in timeline.events)
+    all_nodes = PostgresRuntimePeople.field_scope
+    PostgresRuntimePeople.field_scope = lambda self, business_id, user_id: "all_nodes"  # type: ignore[method-assign]
+    try:
+        wide = query.timeline(task.instance_id, applicant)
+    finally:
+        PostgresRuntimePeople.field_scope = all_nodes  # type: ignore[method-assign]
+    assert {e.event_type for e in wide.events} >= {
         "instance.started",
         "task.created",
         "task.assigned",
     }
+    timeline = wide
     assert not any(e.event_type.startswith("runtime.diagnostic") for e in timeline.events)
     assert len(timeline.diagnostics) == 1 and timeline.diagnostics[0].failure is not None
     assert timeline.diagnostics[0].failure.code == "engine_timeout"

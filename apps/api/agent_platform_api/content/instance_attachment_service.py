@@ -1,3 +1,4 @@
+from typing import cast
 from uuid import UUID
 
 from agent_platform_api.authorization.domain import (
@@ -13,9 +14,11 @@ from agent_platform_api.persistence.business_repository import PostgresBusinessR
 from agent_platform_api.persistence.instance_attachment_repository import (
     PostgresInstanceAttachmentRepository,
 )
+from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
 from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
 from agent_platform_api.runtime.authorization import RuntimeAuthorization
 from agent_platform_api.runtime.domain import BusinessInstance, RuntimeNotFound
+from agent_platform_api.runtime.queries import visible_own_field_ids
 from agent_platform_api.runtime.service import RuntimeService
 
 from .domain import ContentError, FileRecord, digest
@@ -91,6 +94,9 @@ class InstanceAttachmentService:
                         business_id=value.business_id,
                         business_version_id=value.version_id,
                         owner=Subject(value.applicant_id, SubjectKind.HUMAN),
+                        participant_ids=cast(
+                            PostgresRuntimeRepository, self.runtime.repository
+                        ).instance_participants(value.id),
                     ),
                 ),
                 snapshot.policies,
@@ -105,6 +111,25 @@ class InstanceAttachmentService:
         ):
             raise ContentError("attachment_context_conflict")
         return value
+
+    def _require_visible(
+        self, instance: BusinessInstance, record: AttachmentRecord, actor: Subject
+    ) -> None:
+        """own_nodes callers see attachments they uploaded or on fields of nodes they handled."""
+        if record.creator_id == actor.id or self.authorization.holds_all_tenants(actor):
+            return
+        people = PostgresRuntimePeople(self.repository.dsn)
+        if people.field_scope(instance.business_id, actor.id) != "own_nodes":
+            return
+        blueprint = self.runtime.versions.version(
+            instance.business_id, instance.version_id
+        ).blueprint
+        handled = people.handled_nodes(instance.id, actor.id)
+        visible = visible_own_field_ids(
+            blueprint, handled, applicant=instance.applicant_id == actor.id
+        )
+        if record.purpose not in {f.name for f in blueprint.fields if f.id in visible}:
+            raise AccessDeniedError()
 
     def file(self, identity: UUID, actor: Subject, trace: UUID) -> FileRecord:
         value = self.content.file(identity, actor, trace)
@@ -125,6 +150,7 @@ class InstanceAttachmentService:
                 or record.file_sha256 != file.sha256
             ):
                 raise ContentError("attachment_source_conflict")
+            self._require_visible(context, record, actor)
             return record.model_copy(
                 update={
                     "file_name": file.name,

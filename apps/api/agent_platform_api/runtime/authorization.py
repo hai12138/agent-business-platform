@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from agent_platform_api.authorization.domain import (
@@ -18,6 +19,7 @@ from agent_platform_api.authorization.repository import (
 )
 from agent_platform_api.authorization.service import AuthorizationService
 
+from .assignment import subject_matches
 from .decision_batch import active_batch
 from .domain import BusinessInstance, RuntimeConflict, WorkflowDeployment
 from .environment import WorkflowEnvironment, WorkflowExecutionBinding
@@ -164,8 +166,9 @@ class RuntimeAuthorization:
             snapshot = self._snapshot()
             if not snapshot.initialized or subject.kind is not SubjectKind.HUMAN:
                 raise AccessDeniedError()
+            principal = self._principal(subject)
             context = AuthorizationContext(
-                self._principal(subject),
+                principal,
                 "execute",
                 ResourceFacts(
                     "business_resource",
@@ -175,6 +178,7 @@ class RuntimeAuthorization:
                     business_id=deployment.business_id,
                     business_version_id=deployment.version_id,
                     owner=subject,
+                    initiator_allowed=self._initiator_allowed(principal, deployment),
                 ),
             )
             decision = self.authorization.authorize(
@@ -183,6 +187,24 @@ class RuntimeAuthorization:
             self._audit(decision)
             if not decision.allowed:
                 raise AccessDeniedError(decision)
+
+    def holds_all_tenants(self, subject: Subject) -> bool:
+        with self.repository.transaction():
+            snapshot = self._snapshot()
+            return self.authorization.holds_all_tenants(
+                self._principal(subject), snapshot.policies, self.binding.environment
+            )
+
+    def _initiator_allowed(
+        self, principal: PrincipalFacts, deployment: WorkflowDeployment
+    ) -> bool | None:
+        """None when the Business declares no start scope (every tenant member may start)."""
+        lookup = getattr(self.runtime, "start_scope", None)
+        scope = lookup(deployment.business_id, deployment.version_id) if lookup else ()
+        if not scope:
+            return None
+        now = datetime.now(UTC)
+        return any(subject_matches(principal, subject, now, None) for subject in scope)
 
     def require_instance_read(
         self, subject: Subject, instance: BusinessInstance, trace_id: UUID

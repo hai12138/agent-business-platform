@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.business.domain import CapabilityDeclarationV4
 from agent_platform_api.business.version import BusinessVersion
 from agent_platform_api.request_scope import memoized
 from agent_platform_api.runtime.admission import DispatchAdmission
@@ -29,6 +30,28 @@ class PostgresRuntimeRepository:
 
     def version(self, business_id: UUID, version_id: UUID) -> BusinessVersion:
         return PostgresBusinessRepository(self._dsn).version(business_id, version_id)
+
+    def current_node_ids(self, instance_id: UUID) -> tuple[str, ...]:
+        """Nodes with a task still open (not completed or cancelled), in creation order."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT node_id FROM platform_runtime.human_tasks
+                   WHERE instance_id = %s AND state NOT IN ('completed', 'cancelled')
+                   ORDER BY created_at, id""",
+                (instance_id,),
+            ).fetchall()
+        return tuple(dict.fromkeys(row[0] for row in rows))
+
+    def start_scope(self, business_id: UUID, version_id: UUID) -> tuple[object, ...]:
+        """Subjects the Business allows to start an instance (start capability declarations)."""
+        blueprint = self.version(business_id, version_id).blueprint
+        return tuple(
+            subject
+            for declaration in blueprint.capabilities
+            if isinstance(declaration, CapabilityDeclarationV4)
+            and declaration.authorization_requirement.workflow_operation == "start"
+            for subject in declaration.authorization_requirement.any_of_subjects
+        )
 
     def require_dispatch_boundary(self) -> None:
         require_standalone_dispatch()

@@ -87,13 +87,13 @@ class PostgresRuntimePeople:
         return bool(row and row[0])
 
     def field_scope(self, business_id: UUID, user_id: UUID) -> str:
-        """all_nodes unless a matching subject policy restricts the caller to own_nodes."""
+        """own_nodes unless a matching configured read rule grants all_nodes."""
         with platform_connection(self._dsn) as connection:
             present = connection.execute(
                 "SELECT to_regclass('platform_access.business_subject_policies') IS NOT NULL"
             ).fetchone()
             if not present or not present[0]:
-                return "all_nodes"
+                return "own_nodes"
             rows = connection.execute(
                 """SELECT subject, field_scope FROM platform_access.business_subject_policies
                    WHERE business_id = %s AND resource_type = 'business_resource'
@@ -108,9 +108,20 @@ class PostgresRuntimePeople:
             for subject, scope in rows
             if subject_matches(principal, _subject_model(subject), now, None)
         }
-        if not scopes or "all_nodes" in scopes:
-            return "all_nodes"
-        return "own_nodes"
+        return "all_nodes" if "all_nodes" in scopes else "own_nodes"
+
+    def person_name(self, user_id: UUID) -> str | None:
+        with platform_connection(self._dsn) as connection:
+            present = connection.execute(
+                "SELECT to_regclass('platform_identity.human_profiles') IS NOT NULL"
+            ).fetchone()
+            if not present or not present[0]:
+                return None
+            row = connection.execute(
+                "SELECT name FROM platform_identity.human_profiles WHERE platform_user_id = %s",
+                (user_id,),
+            ).fetchone()
+        return str(row[0]) if row else None
 
     def handled_nodes(self, instance_id: UUID, user_id: UUID) -> frozenset[str]:
         with platform_connection(self._dsn) as connection:
