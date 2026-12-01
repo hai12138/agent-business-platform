@@ -12,7 +12,7 @@ const storageKey=(id:string)=>'abp.integration-egress.v1:'+id;
 function policy(value:unknown):Policy{
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('连接策略格式无效');
  const row=value as Policy;platformId(row.id);
- if(row.scope!=='platform'||row.environment!=='TEST'||row.effect!=='allow'||row.enabled!==true||row.business_id!==null||row.deployment_id!==null||!Number.isSafeInteger(row.revision)||row.revision<1||!Array.isArray(row.destinations)||!Array.isArray(row.classifications))throw Error('请选择已启用的 TEST 平台策略');
+ if(row.scope!=='platform'||row.environment!=='TEST'||row.effect!=='allow'||row.enabled!==true||row.business_id!==null||row.deployment_id!==null||!Number.isSafeInteger(row.revision)||row.revision<1||!Array.isArray(row.destinations)||!Array.isArray(row.classifications))throw Error('请选择已启用的测试环境平台策略');
  row.destinations.forEach(platformId);return row;
 }
 export function extendTestSourcePolicy(value:unknown,sourceId:string):Policy{
@@ -53,10 +53,10 @@ export function SourceEgressDialog({source,onClose}:{source:RecordModel;onClose:
    sessionStorage.removeItem(storageKey(source.id));setDone(true);
   }catch(reason){setError(resourceError(reason instanceof Error?reason.message:'连接范围保存失败'));}finally{setBusy(false);}
  }
- return <Modal open scrollBody footer={<> <Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button>{!done&&<Button busy={busy} disabled={!intent&&(!current||included)} onClick={()=>void execute()}>{intent?'核实原连接范围':'加入 TEST 连接范围'}</Button>} </>} title="TEST 连接范围" onClose={onClose} dismissible={!busy}>
+ return <Modal open scrollBody footer={<> <Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button>{!done&&<Button busy={busy} disabled={!intent&&(!current||included)} onClick={()=>void execute()}>{intent?'核实原连接范围':'加入测试环境连接范围'}</Button>} </>} title="测试环境连接范围" onClose={onClose} dismissible={!busy}>
   <div className="stack spaced"><p>{source.name}</p>
    {intent?<p>原策略 {intent.after.id} · 修订 {intent.before.revision} → {intent.after.revision}</p>:<>
-    <Field label="平台策略"><Select aria-label="平台策略" disabled={loading||busy} value={selected} onChange={event=>setSelected(event.target.value)}><option value="">选择 TEST 平台策略</option>{rows.map(row=><option key={row.id} value={row.id}>{row.id} · 修订 {row.revision}</option>)}</Select></Field>
+    <Field label="平台策略"><Select aria-label="平台策略" disabled={loading||busy} value={selected} onChange={event=>setSelected(event.target.value)}><option value="">选择测试环境平台策略</option>{rows.map(row=><option key={row.id} value={row.id}>{row.id} · 修订 {row.revision}</option>)}</Select></Field>
     {current&&<p>数据范围：{current.classifications.join('、')} · 已含 {current.destinations.length} 个目标</p>}
     {included&&<Alert>所选策略已包含此来源。</Alert>}
    </>}

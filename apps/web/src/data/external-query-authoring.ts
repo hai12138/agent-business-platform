@@ -53,7 +53,7 @@ export function externalQueryBinding(b:BusinessBlueprint,input:ExternalQueryInpu
  if(!declaration)return fail('请选择尚未绑定外部来源的查询能力');
  if(capability.source!=='api'||capability.module!=='capabilities'||capability.status!=='Published')fail('请选择已发布企业能力');
  const contract=contractOf(capability),version=Number(capability.fields.version),capId=platformId(capability.fields.capability_id);
- if(contract.kind!=='Query'||contract.side_effect!=='none'||contract.intent!=='sync'||contract.environment!=='TEST'||!Number.isSafeInteger(version)||version<1||capability.id!==capId+'@'+version)fail('只可绑定 TEST 同步只读查询能力');
+ if(contract.kind!=='Query'||contract.side_effect!=='none'||contract.intent!=='sync'||contract.environment!=='TEST'||!Number.isSafeInteger(version)||version<1||capability.id!==capId+'@'+version)fail('只可绑定测试环境同步只读查询能力');
  platformId(input.serviceId);
  const inputFields=mappedInputs(b,declaration,contract,input.inputs);
  const outputs=declaration.output_fields,names=outputProperties(contract,input.mode,input.rowsPath);
@@ -74,7 +74,7 @@ export function externalActionBinding(b:BusinessBlueprint,input:ExternalQueryInp
  if(!declaration)return fail('请选择尚未配置外部写入的操作能力');
  if(capability.source!=='api'||capability.module!=='capabilities'||capability.status!=='Published')fail('请选择已发布企业能力');
  const contract=contractOf(capability),version=Number(capability.fields.version),capId=platformId(capability.fields.capability_id);
- if(!writeContractUsable(contract)||!Number.isSafeInteger(version)||version<1||capability.id!==capId+'@'+version)fail('只可绑定带核实查询的 TEST 同步幂等写入能力');
+ if(!writeContractUsable(contract)||!Number.isSafeInteger(version)||version<1||capability.id!==capId+'@'+version)fail('只可绑定带核实查询的测试环境同步幂等写入能力');
  platformId(input.serviceId);
  const inputFields=mappedInputs(b,declaration,contract,input.inputs);
  return {declaration_id:declaration.id,capability:{capability_id:capId,version},contract,service_identity_id:input.serviceId,input_mapping:inputFields.length?{fields:inputFields}:null};

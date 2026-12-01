@@ -13,7 +13,7 @@ it.each(['model','data_egress_policy'] as const)('projects %s only and submits o
  const request=vi.fn(async(path:string)=>path.includes('/resources/')?result(kind):bound(kind));
  const api=new BusinessModelingRepository({request}), record=adaptBusiness(receipt(kind));
  const rows=await api.resources(record.id,kind,'查询 &');
- expect(rows).toHaveLength(1);expect(rows[0].fields).toEqual({version:'12',scope:'',evidence_origin:'authoritative',resource_kind:kind});
+ expect(rows).toHaveLength(1);expect(rows[0].fields).toEqual({version:'12',scope:'',evidence_origin:'authoritative',usable:true,resource_kind:kind});
  expect(request).toHaveBeenNthCalledWith(1,'/businesses/'+record.id+'/resources/'+kind+'?query='+encodeURIComponent('查询 &'));
  expect((await api.bindCatalog(record,id(5),rows[0])).revision).toBe(3);
  expect(request).toHaveBeenNthCalledWith(2,'/businesses/'+record.id+'/bindings','POST',{expected_revision:2,requirement_id:id(5),resource_id:id(4),version:'12'});
