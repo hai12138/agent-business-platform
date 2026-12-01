@@ -105,6 +105,16 @@ describe('platform account commands',()=>{
   const base={name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null};
   await expect(service.createPerson({...base,...extra})).rejects.toThrow();expect(request).not.toHaveBeenCalled();
  });
+ it('sends the department filter parameters and rejects conflicting ones',async()=>{
+  const {client:service,request}=client({items:[],total:0,limit:20,offset:0});
+  await service.people({limit:20,offset:0,unit_id:third,include_descendants:true});
+  expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=0&unit_id='+third+'&include_descendants=true','GET',undefined);
+  await service.people({limit:20,offset:0,unit_id:third,include_descendants:false});
+  expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=0&unit_id='+third+'&include_descendants=false','GET',undefined);
+  await service.people({limit:20,offset:0,unassigned:true});
+  expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=0&unassigned=true','GET',undefined);
+  await expect(service.people({limit:20,offset:0,unit_id:third,unassigned:true})).rejects.toThrow('部门筛选无效');
+ });
  it('reads the paged people directory with bounded query parameters',async()=>{
   const orgEntry={organization_unit_id:third,unit_name:'Synthetic Unit',organization_name:'Synthetic Org',is_primary:true};
   const item={platform_user_id:id,name:'Synthetic Person',username:'synthetic-login',phone:'+8613800138000',email:null,status:'enabled' as const,created_at:time,organizations:[orgEntry]};

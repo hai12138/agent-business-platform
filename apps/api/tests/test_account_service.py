@@ -171,6 +171,9 @@ class FakeProfiles:
         self.people = list(people)
         self.organizations = organizations or {}
         self.organization_calls = []
+        self.member_calls = []
+        self.unit_members = {}
+        self.children = {}
 
     def put_profile(self, user_id, expected_revision, profile):
         self.calls.append((user_id, expected_revision, profile))
@@ -178,6 +181,21 @@ class FakeProfiles:
 
     def list_people(self):
         return tuple(self.people)
+
+    def member_ids(self, unit_id, include_descendants):
+        self.member_calls.append((unit_id, include_descendants))
+        if unit_id is None:
+            return frozenset(user for users in self.unit_members.values() for user in users)
+        pending, seen, found = [unit_id], set(), set()
+        while pending:
+            unit = pending.pop()
+            if unit in seen:
+                continue
+            seen.add(unit)
+            found |= self.unit_members.get(unit, set())
+            if include_descendants:
+                pending.extend(self.children.get(unit, ()))
+        return frozenset(found)
 
     def list_people_organizations(self, user_ids):
         self.organization_calls.append(tuple(user_ids))
@@ -738,3 +756,72 @@ def test_create_person_link_mode_sends_no_profile_fields():
         "Person One", "extuser", "+8613800000000", "p@example.com", None, "extuser"
     )
     assert not keycloak.created
+
+
+def _department_people():
+    now = datetime.now(UTC)
+    root, child, other = uuid4(), uuid4(), uuid4()
+    rows = [
+        _person(
+            uuid4(), name, name.lower() + "001", "+8613800000001", None,
+            LifecycleStatus.ENABLED, now,
+        )
+        for name in ("Direct", "Nested", "Elsewhere", "Nobody", "Ended")
+    ]
+    ids = [row.platform_user_id for row in rows]
+    profiles = FakeProfiles(people=rows)
+    # "Ended" has no active, effective membership anywhere: the repository never returns it.
+    profiles.unit_members = {root: {ids[0]}, child: {ids[1]}, other: {ids[2]}}
+    profiles.children = {root: [child]}
+    return profiles, rows, ids, (root, child, other)
+
+
+def test_people_unit_filter_includes_descendants_only_when_asked():
+    profiles, rows, ids, (root, child, other) = _department_people()
+    service, access, *_ = make_service(profiles=profiles)
+    both = service.people("", None, 20, 0, root, True)
+    assert {item.platform_user_id for item in both.items} == {ids[0], ids[1]} and both.total == 2
+    direct = service.people("", None, 20, 0, root, False)
+    assert [item.platform_user_id for item in direct.items] == [ids[0]] and direct.total == 1
+    assert service.people("", None, 20, 0, child, True).total == 1
+    assert profiles.member_calls == [(root, True), (root, False), (child, True)]
+    assert any(
+        op.action == "read" and op.resource_type == "organization_unit" and op.resource_id == root
+        for op in access.required
+    )
+
+
+def test_people_unassigned_filter_and_paging_after_filtering():
+    profiles, rows, ids, (root, child, other) = _department_people()
+    service, *_ = make_service(profiles=profiles)
+    page = service.people("", None, 20, 0, None, True, True)
+    assert {item.platform_user_id for item in page.items} == {ids[3], ids[4]} and page.total == 2
+    first = service.people("", None, 1, 0, root, True)
+    second = service.people("", None, 1, 1, root, True)
+    assert first.total == second.total == 2 and len(first.items) == len(second.items) == 1
+    assert first.items[0].platform_user_id != second.items[0].platform_user_id
+    assert service.people("", None, 1, 2, root, True).items == ()
+
+
+def test_people_unassigned_with_unit_is_rejected_before_any_read():
+    profiles, rows, ids, (root, *_rest) = _department_people()
+    service, access, *_ = make_service(profiles=profiles)
+    with pytest.raises(AccountValidationError):
+        service.people("", None, 20, 0, root, True, True)
+    assert not access.required and not profiles.member_calls
+
+
+def test_people_unit_filter_requires_unit_read_authority():
+    profiles, rows, ids, (root, *_rest) = _department_people()
+    access = FakeAccess()
+
+    def require(operation):
+        access.required.append(operation)
+        if operation.resource_type == "organization_unit":
+            raise AccessDeniedError()
+
+    access.require = require  # type: ignore[method-assign]
+    service, *_ = make_service(access=access, profiles=profiles)
+    with pytest.raises(AccessDeniedError):
+        service.people("", None, 20, 0, root, True)
+    assert not profiles.member_calls

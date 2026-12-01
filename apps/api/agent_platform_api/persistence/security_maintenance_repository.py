@@ -147,6 +147,28 @@ class PostgresSecurityMaintenanceRepository:
             for row in rows
         )
 
+    def member_ids(self, unit_id: UUID | None, include_descendants: bool) -> frozenset[UUID]:
+        """People with an active, currently effective membership: anywhere (`unit_id` None) or in
+        one unit, optionally including every descendant unit."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """WITH RECURSIVE scope(id) AS (
+                       SELECT id FROM platform_organization.organization_units WHERE id = %(unit)s
+                       UNION ALL
+                       SELECT child.id FROM platform_organization.organization_units child
+                       JOIN scope ON child.parent_id = scope.id WHERE %(descendants)s
+                   )
+                   SELECT DISTINCT membership.platform_user_id
+                   FROM platform_organization.organization_memberships membership
+                   WHERE membership.status = 'active'
+                     AND membership.effective_from <= now()
+                     AND (membership.effective_to IS NULL OR now() < membership.effective_to)
+                     AND (%(unit)s::uuid IS NULL
+                          OR membership.organization_unit_id IN (SELECT id FROM scope))""",
+                {"unit": unit_id, "descendants": include_descendants},
+            ).fetchall()
+        return frozenset(row[0] for row in rows)
+
     def list_people_organizations(
         self, user_ids: tuple[UUID, ...]
     ) -> dict[UUID, tuple[PersonOrganization, ...]]:

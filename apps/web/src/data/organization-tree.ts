@@ -128,6 +128,22 @@ export function assignableUnits(data: DirectoryData, userId: string): UnitChoice
 export const transferTargets = (data: DirectoryData, userId: string, currentUnitId: string): UnitChoice[] =>
   assignableUnits(data, userId).filter(choice => choice.unitId !== currentUnitId);
 /** Archived organizations and units are hidden from trees and pickers; their history stays in the data. */
+export interface DepartmentOption { value: string; label: string }
+export const ALL_DEPARTMENTS = '', UNASSIGNED_DEPARTMENT = 'unassigned';
+/** People-filter choices: 全部部门, 未分配部门, then every unit as an indented tree in sort order (organization prefix when several). */
+export function departmentOptions(data: DirectoryData): DepartmentOption[] {
+  const options: DepartmentOption[] = [{ value: ALL_DEPARTMENTS, label: '全部部门' }, { value: UNASSIGNED_DEPARTMENT, label: '未分配部门' }];
+  const organizations = new Map(data.organizations.map(row => [row.id, row.name]));
+  const unitOrganization = new Map(data.units.map(unit => [unit.id, unit.organization_id]));
+  const several = data.organizations.length > 1;
+  for (const node of organizationTreeRows(data, '', new Set())) {
+    if (node.kind !== 'unit') continue;
+    const prefix = several ? (organizations.get(unitOrganization.get(node.id) ?? '') ?? '') + ' · ' : '';
+    options.push({ value: node.id, label: '\u00a0\u00a0'.repeat(Math.max(0, node.depth - 1)) + prefix + node.name });
+  }
+  return options;
+}
+
 export function withoutArchived<T extends DirectoryData>(data: T): T {
   const organizations = data.organizations.filter(row => row.status !== 'archived');
   const live = new Set(organizations.map(row => row.id));

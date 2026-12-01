@@ -206,8 +206,15 @@ def list_people(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    unit_id: UUID | None = None,
+    include_descendants: bool = True,
+    unassigned: bool = False,
 ) -> PeoplePage | JSONResponse:
-    result = _command(lambda: service.people(query, status_filter, limit, offset))
+    result = _command(
+        lambda: service.people(
+            query, status_filter, limit, offset, unit_id, include_descendants, unassigned
+        )
+    )
     if isinstance(result, JSONResponse):
         return result
     page = result

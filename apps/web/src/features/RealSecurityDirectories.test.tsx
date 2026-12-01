@@ -36,7 +36,7 @@ it('shows a read Human account name while keeping the directory route on its sta
  const html=renderToStaticMarkup((read.props.children as (data:unknown)=>ReactNode)(h.read.data));
  expect(html).toContain('Synthetic login 用户');expect(html).toContain('href="/security/users/'+id+'"');expect(html).toContain(id);
  expect(h.labels).toHaveBeenCalledWith([id],true);
- expect(h.callbacks).toHaveLength(1);expect(profile).not.toHaveBeenCalled();
+ expect(h.callbacks).toHaveLength(2);expect(profile).not.toHaveBeenCalled();
 });
 it('shows authorized pages only, and disables next at the authorized-result horizon without source counts',()=>{
  const items=Array.from({length:50},(_,index)=>index);
@@ -191,10 +191,10 @@ it('lists people with profile columns, detail links, status filter and server-si
  const search=elements(view()).find(row=>row.type===Input)!;expect(search.props.placeholder).toBe('姓名 / 登录账号 / 手机号');expect(search.props['aria-label']).toBe('搜索姓名、登录账号或手机号');
  const paging=projection().find(row=>row.type===Pagination)!;expect(paging.props).toMatchObject({page:1,count:42,pageSize:20});
  (paging.props.onChange as (page:number)=>void)(2);view();
- const people=vi.spyOn(securityDirectory,'people').mockResolvedValue(page);void h.callbacks.at(-1)!();
+ const people=vi.spyOn(securityDirectory,'people').mockResolvedValue(page);void h.callbacks.at(-2)!();
  expect(people).toHaveBeenCalledWith({query:undefined,status:undefined,limit:20,offset:20});
  let node=view();(elements(node).find(row=>row.type===Select)!.props.onChange as (event:unknown)=>void)({target:{value:'disabled'}});node=view();
- void h.callbacks.at(-1)!();expect(people).toHaveBeenLastCalledWith({query:undefined,status:'disabled',limit:20,offset:0});
+ void h.callbacks.at(-2)!();expect(people).toHaveBeenLastCalledWith({query:undefined,status:'disabled',limit:20,offset:0});
  click(node,'新增人员');const dialog=elements(view()).find(row=>row.type===PersonCreateDialog)!;(dialog.props.onSaved as (row:unknown)=>void)({id:first.platform_user_id,status:'enabled'});node=view();const receipt=elements(node).find(row=>row.props.tone==='green')!;expect(renderToStaticMarkup(receipt)).toContain('已创建平台用户');expect(renderToStaticMarkup(receipt)).not.toContain('尚未绑定外部身份');expect(renderToStaticMarkup(receipt)).toContain(' · 启用');
 });
 it('titles the directory 人员 and keeps only the business-role entry in the identity card',()=>{
@@ -352,3 +352,39 @@ it('links an existing login account from the unbound card',async()=>{
  (field.props.onChange as (e:unknown)=>void)({target:{value:'existing-login'}});confirm(pass.dialogTree!);pass=accountPass(unbound);click(pass.dialogTree!,'确认关联');await flush();
  expect(link).toHaveBeenCalledExactlyOnceWith(id,'existing-login');pass=accountPass(accountView());expect(renderToStaticMarkup(pass.tree)).toContain('登录账号已关联');
 });
+
+it('filters people by department: options, request parameters, checkbox state and offset reset',()=>{
+ const page={items:[],total:0,limit:20,offset:0};h.read={loading:false,data:page};
+ const view=()=>{h.cursor=0;return HumanDirectory();};
+ const department=(node:ReactNode)=>elements(node).find(row=>row.type===Select&&row.props['aria-label']==='按部门筛选')!;
+ const checkbox=(node:ReactNode)=>elements(node).find(row=>row.type===Checkbox&&row.props.label==='包含下级部门')!;
+ const unit='a9000000-0000-4000-8000-000000000014';
+ const people=vi.spyOn(securityDirectory,'people').mockResolvedValue(page);
+ const run=()=>{view();void h.callbacks.at(-2)!();return people.mock.lastCall![0];};
+ expect(renderToStaticMarkup(department(view()))).toContain('全部部门');
+ expect(checkbox(view()).props.disabled).toBe(true);expect(checkbox(view()).props.checked).toBe(true);
+ expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0});
+ // directory unreadable: the people read still works and only 全部部门 is offered
+ expect(renderToStaticMarkup(department(view()))).not.toContain('未分配部门');
+ // a readable directory offers every choice
+ h.read={loading:false,data:Object.assign([{value:'',label:'全部部门'},{value:'unassigned',label:'未分配部门'},{value:unit,label:'客服组'}],page)};
+ const options=renderToStaticMarkup(department(view()));expect(options).toContain('未分配部门');expect(options).toContain('客服组');
+ h.read={loading:false,data:page};
+ const choose=(value:string)=>(department(view()).props.onChange as (event:unknown)=>void)({target:{value}});
+ choose(unit);expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0,unit_id:unit,include_descendants:true});
+ expect(checkbox(view()).props.disabled).toBe(false);
+ (checkbox(view()).props.onChange as (event:unknown)=>void)({target:{checked:false}});
+ expect(run()).toMatchObject({unit_id:unit,include_descendants:false});
+ choose('unassigned');expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0,unassigned:true});
+ expect(checkbox(view()).props.disabled).toBe(true);
+ choose('');expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0});
+ // changing the department returns to the first page
+ h.read={loading:false,data:{...page,total:42}};
+ const read=elements(view()).find(row=>typeof row.props.children==='function')!;
+ const paging=elements((read.props.children as (data:unknown)=>ReactNode)({...page,total:42})).find(row=>row.type===Pagination)!;
+ (paging.props.onChange as (page:number)=>void)(2);expect(run()).toMatchObject({offset:20});
+ choose(unit);expect(run()).toMatchObject({offset:0,unit_id:unit});
+ (paging.props.onChange as (page:number)=>void)(3);expect(run()).toMatchObject({offset:40});
+ (checkbox(view()).props.onChange as (event:unknown)=>void)({target:{checked:false}});expect(run()).toMatchObject({offset:0,include_descendants:false});
+});
+

@@ -277,12 +277,31 @@ class AccountService:
             raise AccountBindingUnconfirmedError("account_binding_unconfirmed") from None
         return CreatedAccount(user.id, login, binding.id)
 
-    def people(self, query: str, status: str | None, limit: int, offset: int) -> PeoplePage:
+    def people(
+        self,
+        query: str,
+        status: str | None,
+        limit: int,
+        offset: int,
+        unit_id: UUID | None = None,
+        include_descendants: bool = True,
+        unassigned: bool = False,
+    ) -> PeoplePage:
+        if unassigned and unit_id is not None:
+            raise AccountValidationError("people_filter_conflict")
         self.access.require_query(Operation("read", "platform_user"))
+        scope: frozenset[UUID] | None = None
+        if unit_id is not None:
+            self.access.require(Operation("read", "organization_unit", unit_id))
+            scope = self.profiles.member_ids(unit_id, include_descendants)
+        elif unassigned:
+            scope = self.profiles.member_ids(None, False)
         needle = query.strip().lower()
         items: list[PersonEntry] = []
         for row in self.profiles.list_people():
             user_id = row.platform_user_id
+            if scope is not None and (user_id in scope) == unassigned:
+                continue
             if not self.access.authorization.person_in_view(user_id, view_filter()):
                 continue
             if not self.access.decide("read", "platform_user", user_id).allowed:

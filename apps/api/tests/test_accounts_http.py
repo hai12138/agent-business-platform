@@ -86,3 +86,28 @@ def test_credential_private_paths():
     assert _credential_path(f"/v1/platform-users/{USER}/account/link") is False
     assert _credential_path(f"/v1/platform-users/{USER}/account") is False
     assert _credential_path("/v1/people/extra") is False
+
+
+def test_people_department_params_are_forwarded_and_conflict_is_422():
+    from uuid import uuid4
+
+    from agent_platform_api.accounts.api import list_people
+    from agent_platform_api.accounts.errors import AccountValidationError
+    from agent_platform_api.accounts.service import PeoplePage
+
+    calls = []
+
+    class Service:
+        def people(self, *args):
+            calls.append(args)
+            if args[5] is True and args[4] is not None:
+                raise AccountValidationError("people_filter_conflict")
+            return PeoplePage(items=(), total=0, limit=args[2], offset=args[3])
+
+    unit = uuid4()
+    page = list_people(Service(), "", None, 20, 5, unit, False, False)
+    assert calls[-1] == ("", None, 20, 5, unit, False, False) and page.total == 0
+    default = list_people(Service(), "", None, 20, 0, None, True, True)
+    assert calls[-1][4:] == (None, True, True) and default.total == 0
+    conflict = list_people(Service(), "", None, 20, 0, unit, True, True)
+    assert conflict.status_code == 422
