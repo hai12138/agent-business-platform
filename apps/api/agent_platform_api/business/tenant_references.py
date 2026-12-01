@@ -71,6 +71,13 @@ def blueprint_references(blueprint: Blueprint) -> tuple[dict[str, set[UUID]], se
                     found["enterprise_capability"].add(reference)
                 if identity := _id(node.get("service_identity_id")):
                     found["service_identity"].add(identity)
+            if "mode" in node and isinstance(node.get("user_ids"), list):
+                persons.update(i for i in map(_id, node["user_ids"]) if i)  # TaskAssignment
+            for selection in node.get("selections") or ():
+                if isinstance(selection, dict) and (person := _id(selection.get("user_id"))):
+                    persons.add(person)  # AssignmentSelection
+            if isinstance(node.get("organization_unit_ids"), list):
+                units.update(i for i in map(_id, node["organization_unit_ids"]) if i)  # HumanScope
             if node.get("kind") == "person":
                 persons.update(i for i in map(_id, node.get("user_ids", [])) if i)
             elif node.get("kind") == "org_unit":

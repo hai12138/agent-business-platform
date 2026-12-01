@@ -8,6 +8,8 @@ export interface TenantColumn<T> { key: string; title: string; render: (row: T) 
 
 /** "所属租户" column, only when the tenant switcher applies; one ownership call per page of rows. */
 export function useTenantColumn<T>(kind: OwnershipKind | undefined, rows: readonly T[], idOf: (row: T) => string, request: (path: string) => Promise<unknown> = path => platform.http.request(path)): TenantColumn<T>[] {
+  const [, refresh] = useState(0);
+  useEffect(() => tenantSelection.subscribe(() => refresh(count => count + 1)), []);
   const visible = tenantSelection.columnsVisible();
   const ids = rows.map(idOf);
   const key = ids.join(',');

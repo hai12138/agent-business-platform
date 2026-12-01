@@ -41,6 +41,7 @@ export class TenantSelection {
   header(): string | undefined { return this.value === ALL_TENANTS ? undefined : this.value; }
   /** Apply a fresh session: restore the stored choice or fall back to the default. */
   sync(session: TenantSessionView): void {
+    const wasVisible = this.columnsVisible();
     this.session = session;
     this.subject = session.subject_id;
     const stored = this.storage?.getItem(PREFIX + session.subject_id) ?? undefined;
@@ -48,7 +49,7 @@ export class TenantSelection {
     const allowedAll = session.all_tenants === true || (session.tenants?.length ?? 0) !== 1;
     const next = stored !== undefined && ((stored === ALL_TENANTS && allowedAll) || known(stored))
       ? stored : defaultTenantSelection(session);
-    this.apply(next, false);
+    if (!this.apply(next, false) && wasVisible !== this.columnsVisible()) this.emit();
   }
   select(value: string): void { if (this.apply(value, true)) this.fireChosen(); }
   /** A rejected tenant (403 tenant_not_allowed) returns to the default choice. */

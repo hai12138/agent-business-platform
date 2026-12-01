@@ -292,3 +292,63 @@ def test_all_tenant_administrators_satisfy_person_references_without_membership(
     for person in (ordinary, foreign):
         with pytest.raises(CrossTenantReferenceError):
             guard.persons(T1, {person})
+
+
+def test_extractor_covers_every_person_and_unit_field_of_the_blueprint() -> None:
+    from types import SimpleNamespace
+
+    from agent_platform_api.business.tenant_references import blueprint_references
+
+    designated, selected, scope_person, notify_person, authz_person = (uuid4() for _ in range(5))
+    scope_unit, notify_unit, filter_unit, authz_unit = (uuid4() for _ in range(4))
+    data = {
+        "requirements": [],
+        "bindings": [],
+        "fields": [],
+        "runtime_definition": {
+            "human_tasks": [
+                {
+                    "node_id": "a",
+                    "assignment": {
+                        "mode": "designated",
+                        "user_ids": [str(designated)],
+                        "scope": {
+                            "organization_unit_ids": [str(filter_unit)],
+                            "subjects": [
+                                {"kind": "person", "user_ids": [str(scope_person)]},
+                                {"kind": "org_unit", "unit_ids": [str(scope_unit)]},
+                            ],
+                        },
+                        "selections": [{"rule_id": str(uuid4()), "user_id": str(selected)}],
+                    },
+                    "actions": [
+                        {
+                            "action": "transfer",
+                            "target_scope": {
+                                "subjects": [{"kind": "person", "user_ids": [str(authz_person)]}]
+                            },
+                        }
+                    ],
+                    "completion_notification": {
+                        "enabled": True,
+                        "recipients": [
+                            {"kind": "person", "user_ids": [str(notify_person)]},
+                            {"kind": "org_unit", "unit_ids": [str(notify_unit)]},
+                        ],
+                    },
+                }
+            ]
+        },
+        "capabilities": [
+            {
+                "authorization_requirement": {
+                    "any_of_subjects": [{"kind": "org_unit", "unit_ids": [str(authz_unit)]}]
+                }
+            }
+        ],
+    }
+    _found, units, persons = blueprint_references(
+        SimpleNamespace(model_dump=lambda mode=None: data)
+    )  # type: ignore[arg-type]
+    assert persons == {designated, selected, scope_person, notify_person, authz_person}
+    assert units == {scope_unit, notify_unit, filter_unit, authz_unit}

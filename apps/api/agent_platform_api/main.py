@@ -584,6 +584,7 @@ def create_app(
                 application.state.modeling_service = ModelingService(
                     PostgresBusinessRepository(database_url),
                     catalog=capability_services.catalog,
+                    references=Guard(PostgresReferenceTenants(database_url)),
                 )
             application.state.modeling_service.resolver.catalog = PluginModelingResourceCatalog(
                 ChannelModelingResourceCatalog(
@@ -613,6 +614,7 @@ def create_app(
                     catalog=catalog,
                     plugin_qualification=previous.plugin_qualification,
                     policy_authoring=BusinessPolicyAuthoring(catalog),
+                    references=previous.references,
                 )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(
