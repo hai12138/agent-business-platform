@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
-from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.domain import PrincipalFacts, Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
@@ -201,6 +201,21 @@ class AgentEntryService:
             )
             return self._context(config, channel, subject, "candidate_test", trace_id)
 
+    def _require_tenant(self, config: AgentRuntimeConfiguration, principal: PrincipalFacts) -> None:
+        """The conversing person must belong to the agent's tenant (all-tenant admins exempt)."""
+        authority = self.administration.authority
+        if not authority.authorization.tenants_enforced:
+            return
+        tenant = authority.directory.agent_tenant(config.agent_id)
+        if tenant is None:
+            raise AccessDeniedError()
+        if tenant in principal.tenant_ids:
+            return
+        if not authority.authorization.holds_all_tenants(
+            principal, authority.repository.policy_snapshot().policies, config.environment
+        ):
+            raise AccessDeniedError()
+
     def _context(
         self,
         config: AgentRuntimeConfiguration,
@@ -231,6 +246,7 @@ class AgentEntryService:
             or subject.id not in config.policy.test_audience_user_ids
         ):
             raise AccessDeniedError()
+        self._require_tenant(config, principal)
         selector = config.policy.access
         if isinstance(selector, HumanEntrySelector):
             permitted = subject.id in selector.user_ids

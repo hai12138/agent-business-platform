@@ -24,16 +24,18 @@ from .domain import (
     DecisionEffect,
     PermissionDomain,
     PermissionPolicy,
+    PrincipalFacts,
     ResourceFacts,
     Subject,
     SubjectKind,
 )
 from .engine import policy_boundaries_match
-from .errors import AccessDeniedError
+from .errors import AccessDeniedError, TenantNotAllowedError
 from .model_advisory import intersections as model_intersections
 from .model_advisory import restrict as model_restrict
 from .repository import AccessRepository, PolicySnapshot, PrincipalDirectory
 from .service import AuthorizationService, validate_policy
+from .tenancy import TenantView, current_view, tenant_view
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +78,7 @@ class AccessApplication:
         self._cache_lock = Lock()
 
     @contextmanager
-    def authenticated(self, token: str) -> Iterator[Subject]:
+    def authenticated(self, token: str, tenant: str | None = None) -> Iterator[Subject]:
         identity = self.verifier.verify(token)
         decisions: list[AuthorizationDecision] = []
         try:
@@ -89,11 +91,15 @@ class AccessApplication:
                 subject = self.directory.resolve(identity.issuer, identity.subject)
                 if subject is None:
                     raise AccountNotProvisionedError()
+                view = self._tenant_view(subject, tenant)
                 handle = _subject.set((self, subject))
                 journal = _decisions.set(decisions)
                 try:
-                    with event_context(
-                        actor_id=subject.id, actor_kind=subject.kind.value, trace_id=uuid4()
+                    with (
+                        tenant_view(view),
+                        event_context(
+                            actor_id=subject.id, actor_kind=subject.kind.value, trace_id=uuid4()
+                        ),
                     ):
                         yield subject
                 finally:
@@ -118,6 +124,29 @@ class AccessApplication:
             self.require(operation)
             return command()
 
+    def _tenant_principal(self, subject: Subject) -> tuple[PrincipalFacts, bool]:
+        principal = self.directory.principal(subject)
+        everything = self.authorization.holds_all_tenants(
+            principal, self._snapshot().policies, self.environment
+        )
+        return principal, everything
+
+    def _tenant_view(self, subject: Subject, tenant: str | None) -> TenantView | None:
+        """Resolve the request's tenant view; None when tenants are not enforced."""
+        if not self.authorization.tenants_enforced:
+            return None
+        principal, everything = self._tenant_principal(subject)
+        allowed = None if everything else frozenset(principal.tenant_ids)
+        selected: UUID | None = None
+        if tenant:
+            try:
+                selected = UUID(tenant)
+            except ValueError:
+                raise TenantNotAllowedError() from None
+            if allowed is not None and selected not in allowed:
+                raise TenantNotAllowedError()
+        return TenantView(allowed, selected)
+
     def current_subject(self) -> Subject:
         current = _subject.get()
         if current is None or current[0] is not self:
@@ -140,11 +169,21 @@ class AccessApplication:
 
     def session(self) -> dict[str, object]:
         subject = self.current_subject()
-        return {
+        result: dict[str, object] = {
             "subject_id": str(subject.id),
             "subject_type": subject.kind.value,
             "policy_version": self._snapshot().version,
         }
+        view = current_view()
+        if view is not None:
+            ids = None if view.allowed is None else tuple(sorted(view.allowed))
+            result["tenants"] = [
+                {"id": str(identity), "name": name}
+                for identity, name in self.directory.tenant_names(ids)
+            ]
+            result["all_tenants"] = view.allowed is None
+            result["selected_tenant_id"] = None if view.selected is None else str(view.selected)
+        return result
 
     def _resource(self, operation: Operation) -> ResourceFacts:
         kind, target = operation.resource_type, operation.resource_id

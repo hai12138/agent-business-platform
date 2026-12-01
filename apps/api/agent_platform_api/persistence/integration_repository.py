@@ -5,6 +5,7 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.capability.errors import CapabilityConflict, CapabilityNotFound
 from agent_platform_api.integrations.domain import (
     BindingConfiguration,
@@ -75,7 +76,9 @@ class PostgresIntegrationRepository:
     def sources(self) -> tuple[DataSource, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
-                "SELECT payload FROM platform_integration.sources ORDER BY id"
+                "SELECT payload FROM platform_integration.sources "
+                "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[])) ORDER BY id",
+                (view_ids(), view_ids()),
             ).fetchall()
         return tuple(DataSource.model_validate(row[0]) for row in rows)
 

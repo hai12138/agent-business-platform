@@ -15,3 +15,7 @@ class AccessDeniedError(PermissionError):
     def __init__(self, decision: AuthorizationDecision | None = None) -> None:
         super().__init__("Access denied.")
         self.decision = decision
+
+
+class TenantNotAllowedError(PermissionError):
+    """The selected tenant is malformed or not among the caller's tenants."""

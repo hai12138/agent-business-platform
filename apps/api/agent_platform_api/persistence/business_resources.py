@@ -3,6 +3,7 @@ from uuid import UUID
 
 from psycopg.rows import dict_row
 
+from agent_platform_api.authorization.tenancy import current_catalog_tenant
 from agent_platform_api.business.domain import ResourceKind
 from agent_platform_api.business.resources import RegistryResource
 
@@ -38,6 +39,16 @@ def _knowledge(row: dict[str, Any]) -> RegistryResource:
     )
 
 
+def _tenant_clause(kind: ResourceKind) -> str:
+    """Pickers offer only the Business's own tenant; roles stay platform-shared."""
+    return " AND (%s::uuid IS NULL OR tenant_id = %s)" if kind == ResourceKind.SERVICE else ""
+
+
+def _tenant_parameters(kind: ResourceKind) -> tuple[UUID | None, ...]:
+    tenant = current_catalog_tenant()
+    return (tenant, tenant) if kind == ResourceKind.SERVICE else ()
+
+
 class PostgresModelingResourceCatalog:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
@@ -56,8 +67,9 @@ class PostgresModelingResourceCatalog:
                     "JOIN (" + publications + ") p "
                     "ON p.asset_id=a.id AND p.revision=a.revision "
                     "WHERE position(lower(%s) in lower(r.name)) > 0 "
+                    "AND (%s::uuid IS NULL OR a.tenant_id = %s) "
                     "ORDER BY a.id LIMIT 100",
-                    (query,),
+                    (query, current_catalog_tenant(), current_catalog_tenant()),
                 ).fetchall()
             return tuple(_knowledge(row) for row in rows)
         statement = _QUERIES.get(kind)
@@ -66,8 +78,11 @@ class PostgresModelingResourceCatalog:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             # Only the fixed internal statement is composed; user query is always bound.
             rows = connection.execute(
-                statement + " WHERE position(lower(%s) in lower(name)) > 0 ORDER BY id LIMIT 100",
-                (query,),
+                statement
+                + " WHERE position(lower(%s) in lower(name)) > 0"
+                + _tenant_clause(kind)
+                + " ORDER BY id LIMIT 100",
+                (query, *_tenant_parameters(kind)),
             ).fetchall()
             return tuple(
                 RegistryResource(
@@ -93,15 +108,18 @@ class PostgresModelingResourceCatalog:
                     "ON r.asset_id=a.id AND r.revision=a.revision "
                     "JOIN (" + publications + ") p "
                     "ON p.asset_id=a.id AND p.revision=a.revision "
-                    "WHERE a.id=%s",
-                    (resource_id,),
+                    "WHERE a.id=%s AND (%s::uuid IS NULL OR a.tenant_id = %s)",
+                    (resource_id, current_catalog_tenant(), current_catalog_tenant()),
                 ).fetchone()
             return None if row is None else _knowledge(row)
         statement = _QUERIES.get(kind)
         if statement is None:
             return None
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
-            row = connection.execute(statement + " WHERE id = %s", (resource_id,)).fetchone()
+            row = connection.execute(
+                statement + " WHERE id = %s" + _tenant_clause(kind),
+                (resource_id, *_tenant_parameters(kind)),
+            ).fetchone()
             return (
                 None
                 if row is None

@@ -3,6 +3,7 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.capability.domain import Capability, CapabilityEvent
 from agent_platform_api.capability.errors import CapabilityConflict, CapabilityNotFound
 
@@ -86,7 +87,9 @@ class PostgresCapabilityRepository:
     def list(self) -> tuple[Capability, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
-                "SELECT payload FROM platform_capability.catalog ORDER BY id, version"
+                "SELECT payload FROM platform_capability.catalog "
+                "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[])) ORDER BY id, version",
+                (view_ids(), view_ids()),
             ).fetchall()
         return tuple(Capability.model_validate(row[0]) for row in rows)
 

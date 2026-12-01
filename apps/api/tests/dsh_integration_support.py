@@ -140,6 +140,9 @@ class MemoryState:
 
 
 class MemoryBusinessRepository:
+    def business_tenant(self, business_id):  # type: ignore[no-untyped-def]
+        return None
+
     def __init__(self, state: MemoryState) -> None:
         self.state = state
 
@@ -435,6 +438,12 @@ class MemoryDirectory:
     def resolve(self, issuer: str, subject: str) -> Subject | None:
         return self.actor if (issuer, subject) == (ISSUER, "fixture-owner") else None
 
+    def agent_tenant(self, agent_id):  # type: ignore[no-untyped-def]
+        return None
+
+    def tenant_names(self, ids):  # type: ignore[no-untyped-def]
+        return []
+
     def principal(self, subject: Subject) -> PrincipalFacts:
         return PrincipalFacts(
             subject,
@@ -491,6 +500,9 @@ class MemoryEgress(PostgresEgressRepository):
                 classifications=("Public",),
             )
         ]
+
+    def visible_policies(self) -> tuple[EgressPolicy, ...]:
+        return self.policies()
 
     def policies(self) -> tuple[EgressPolicy, ...]:
         return tuple(self.rows)

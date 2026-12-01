@@ -1,8 +1,10 @@
 from dataclasses import replace
+from typing import Any
 from uuid import UUID
 
 from psycopg.rows import class_row
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.identity.domain import (
     BindingStatus,
     IdentityBinding,
@@ -197,13 +199,21 @@ def _validate_ids(ids: tuple[UUID, ...]) -> None:
         raise ValueError("invalid directory exception identities")
 
 
-def _scope(target: DirectoryTarget) -> tuple[str, str, tuple[UUID, ...]]:
+def _scope(target: DirectoryTarget) -> tuple[str, str, tuple[Any, ...]]:
     if target.resource == "service_identity" and target.parent_id is None:
-        return "platform_identity.service_identities", "TRUE", ()
+        return (
+            "platform_identity.service_identities",
+            "(%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[]))",
+            (view_ids(), view_ids()),
+        )
     if target.resource == "identity_provider" and target.parent_id is None:
         return "platform_identity.identity_providers", "TRUE", ()
     if target.resource == "organization" and target.parent_id is None:
-        return "platform_organization.organizations", "TRUE", ()
+        return (
+            "platform_organization.organizations",
+            "(%s::uuid[] IS NULL OR id = ANY(%s::uuid[]))",
+            (view_ids(), view_ids()),
+        )
     if not isinstance(target.parent_id, UUID):
         raise ValueError("invalid directory parent boundary")
     if target.resource == "identity_binding":

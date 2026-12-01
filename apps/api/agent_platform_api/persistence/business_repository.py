@@ -7,6 +7,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.business.domain import (
     Blueprint,
     Business,
@@ -27,12 +28,20 @@ class PostgresBusinessRepository:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
 
+    def business_tenant(self, business_id: UUID) -> UUID | None:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT tenant_id FROM platform_business.businesses WHERE id = %s", (business_id,)
+            ).fetchone()
+        return None if row is None else row[0]
+
     def list_businesses(self, limit: int = 100, offset: int = 0) -> tuple[Business, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 """SELECT id FROM platform_business.businesses
+                   WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[]))
                    ORDER BY created_at, id LIMIT %s OFFSET %s""",
-                (limit, offset),
+                (view_ids(), view_ids(), limit, offset),
             ).fetchall()
             return tuple(self.get(row[0]) for row in rows)
 

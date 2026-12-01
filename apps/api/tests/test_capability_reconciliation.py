@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from capability_fixtures import ControlledContractTest, query_contract
@@ -139,6 +139,46 @@ def reconciliation_server() -> Iterator[str]:
         thread.join(timeout=5)
 
 
+def _seed_tenant(dsn: str, business_id: UUID, machine_id: UUID, owner_id: UUID) -> None:
+    """Production always has the business row and tenant-bound principals; model that here.
+
+    One root organization is the tenant of the business, of the worker's service identity and
+    (through a membership) of the acting human, so the worker still takes the real tenant check.
+    """
+    import psycopg
+
+    from agent_platform_api.organization.service import OrganizationService
+    from agent_platform_api.persistence.organization_repository import (
+        PostgresOrganizationRepository,
+    )
+
+    organizations = OrganizationService(PostgresOrganizationRepository(dsn))
+    tenant = organizations.create_organization(name="Tenant", code="reconcile-tenant").id
+    unit = organizations.create_organization_unit(
+        organization_id=tenant, parent_id=None, name="Unit", code="unit", sort_order=0
+    )
+    organizations.add_membership(
+        platform_user_id=owner_id,
+        organization_unit_id=unit.id,
+        membership_type="employee",
+        is_primary=True,
+    )
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("CREATE SCHEMA IF NOT EXISTS platform_business")
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS platform_business.businesses "
+            "(id uuid PRIMARY KEY, tenant_id uuid NOT NULL)"
+        )
+        connection.execute(
+            "INSERT INTO platform_business.businesses (id, tenant_id) VALUES (%s, %s)",
+            (business_id, tenant),
+        )
+        connection.execute(
+            "UPDATE platform_identity.service_identities SET tenant_id = %s WHERE id = %s",
+            (tenant, machine_id),
+        )
+
+
 @pytest.fixture
 def reconciliation_operation_database(capability_runtime_database: str) -> Iterator[str]:
     from agent_platform_api.persistence.capability_operation_migrations import (
@@ -151,6 +191,10 @@ def reconciliation_operation_database(capability_runtime_database: str) -> Itera
         yield capability_runtime_database
     finally:
         runner.down()
+        import psycopg
+
+        with psycopg.connect(capability_runtime_database, autocommit=True) as connection:
+            connection.execute("DROP TABLE IF EXISTS platform_business.businesses")
 
 
 @pytest.mark.parametrize(
@@ -313,6 +357,7 @@ def test_reconcile_requires_independent_grant_and_real_readback_never_rewrites_a
             "initiated_by": owner.id,
         }
     )
+    _seed_tenant(dsn, command.business_id, machine.id, owner.id)
     grants = tuple(
         PermissionPolicy(
             uuid4(),

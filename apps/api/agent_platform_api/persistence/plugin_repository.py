@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.plugins.domain import (
     Command,
     ManifestConfiguration,
@@ -50,8 +51,10 @@ class PostgresPluginRepository:
         with platform_connection(self.dsn) as connection:
             if identity is None:
                 rows = connection.execute(
-                    "SELECT id FROM platform_plugins.manifest ORDER BY id LIMIT %s OFFSET %s",
-                    (limit, offset),
+                    "SELECT id FROM platform_plugins.manifest "
+                    "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[])) "
+                    "ORDER BY id LIMIT %s OFFSET %s",
+                    (view_ids(), view_ids(), limit, offset),
                 ).fetchall()
             else:
                 rows = connection.execute(

@@ -124,7 +124,15 @@ def test_session_response_is_only_stable_subject_and_current_policy_version() ->
     body = SessionResponse.model_validate(
         {"subject_id": uuid4(), "subject_type": "human", "policy_version": 1}
     ).model_dump(mode="json")
-    assert set(body) == {"subject_id", "subject_type", "policy_version"}
+    assert set(body) == {
+        "subject_id",
+        "subject_type",
+        "policy_version",
+        "tenants",
+        "all_tenants",
+        "selected_tenant_id",
+    }
+    assert body["tenants"] is None and body["all_tenants"] is None
     with pytest.raises(ValidationError):
         SessionResponse.model_validate({**body, "refresh_token": "forbidden"})
 

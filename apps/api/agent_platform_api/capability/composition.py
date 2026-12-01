@@ -27,6 +27,7 @@ from agent_platform_api.persistence.discovery_repository import PostgresDiscover
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.persistence.integration_repository import PostgresIntegrationRepository
 from agent_platform_api.persistence.invocation_repository import PostgresInvocationRepository
+from agent_platform_api.persistence.tenant_resolver import PostgresTenantResolver
 
 from .authorization import CapabilityAuthorization
 from .callbacks import CallbackReceiptService
@@ -91,7 +92,9 @@ def build_capability_services(
         PostgresPrincipalDirectory(dsn),
         authorization
         if authorization is not None
-        else AuthorizationService(CasbinAuthorizationEngine()),
+        else AuthorizationService(
+            CasbinAuthorizationEngine(), tenants=PostgresTenantResolver(dsn)
+        ),
         PostgresEgressRepository(dsn),
     )
     test_repository = PostgresCapabilityTestRepository(dsn)

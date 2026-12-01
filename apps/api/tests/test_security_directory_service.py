@@ -124,6 +124,12 @@ class Facts:
             subject
         )
 
+    def agent_tenant(self, agent_id):  # type: ignore[no-untyped-def]
+        return None
+
+    def tenant_names(self, ids):  # type: ignore[no-untyped-def]
+        return []
+
     def principal(self, subject: Subject) -> PrincipalFacts:
         return self.actor if subject.id == ACTOR else PrincipalFacts(subject, True)
 

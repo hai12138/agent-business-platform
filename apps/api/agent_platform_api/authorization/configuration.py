@@ -8,6 +8,7 @@ from agent_platform_api.authentication import KeycloakIntrospectionVerifier
 from agent_platform_api.authentication.keycloak import validate_keycloak_issuer
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+from agent_platform_api.persistence.tenant_resolver import PostgresTenantResolver
 
 from .application import AccessApplication
 from .casbin_adapter import CasbinAuthorizationEngine
@@ -67,7 +68,9 @@ def build_development_worker_authorization() -> AuthorizationService:
     if configuration.environment.upper() == "PROD":
         raise ValueError("development_prod_forbidden")
     return AuthorizationService(
-        CasbinAuthorizationEngine(), platform_access_mode=PlatformAccessMode.DEVELOPMENT
+        CasbinAuthorizationEngine(),
+        platform_access_mode=PlatformAccessMode.DEVELOPMENT,
+        tenants=PostgresTenantResolver(configuration.dsn),
     )
 
 
@@ -91,6 +94,10 @@ def _build_access_application(mode: PlatformAccessMode) -> AccessApplication | N
         PostgresAccessRepository(configuration.dsn),
         PostgresPrincipalDirectory(configuration.dsn),
         verifier,
-        AuthorizationService(CasbinAuthorizationEngine(), platform_access_mode=mode),
+        AuthorizationService(
+            CasbinAuthorizationEngine(),
+            platform_access_mode=mode,
+            tenants=PostgresTenantResolver(configuration.dsn),
+        ),
         environment=configuration.environment,
     )

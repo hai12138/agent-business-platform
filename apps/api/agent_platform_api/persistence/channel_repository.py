@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.notification_channels.domain import (
     ChannelConfiguration,
     ChannelError,
@@ -50,8 +51,10 @@ class PostgresChannelRepository:
         with platform_connection(self.dsn) as connection:
             if identity is None:
                 rows = connection.execute(
-                    "SELECT id FROM platform_channel.channel ORDER BY id LIMIT %s OFFSET %s",
-                    (limit, offset),
+                    "SELECT id FROM platform_channel.channel "
+                    "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[])) "
+                    "ORDER BY id LIMIT %s OFFSET %s",
+                    (view_ids(), view_ids(), limit, offset),
                 ).fetchall()
             else:
                 rows = connection.execute(

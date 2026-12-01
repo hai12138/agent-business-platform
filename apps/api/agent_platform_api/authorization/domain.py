@@ -70,6 +70,8 @@ class PrincipalFacts:
     memberships: tuple[MembershipFacts, ...] = ()
     facts_complete: bool = True
     leader_of: tuple[UUID, ...] = ()
+    tenant_ids: tuple[UUID, ...] = field(default=(), kw_only=True)
+    all_tenants: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)

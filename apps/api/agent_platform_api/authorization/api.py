@@ -82,10 +82,18 @@ class DecisionResponse(StrictModel):
     timestamp: datetime
 
 
+class TenantEntry(StrictModel):
+    id: UUID
+    name: str
+
+
 class SessionResponse(StrictModel):
     subject_id: UUID
     subject_type: SubjectKind
     policy_version: int = Field(ge=0)
+    tenants: list[TenantEntry] | None = None
+    all_tenants: bool | None = None
+    selected_tenant_id: UUID | None = None
 
 
 class ActionResponse(StrictModel):

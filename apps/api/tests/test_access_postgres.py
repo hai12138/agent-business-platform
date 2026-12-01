@@ -4,6 +4,7 @@ import os
 from collections.abc import Iterator
 from urllib.parse import urlparse
 
+import psycopg
 import pytest
 from psycopg import Error
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -72,6 +73,12 @@ def database() -> Iterator[str]:
         runner.down()
     for runner in runners:
         runner.up()
+    # Migration 0110 column; the principal directory reads it for service identities.
+    with psycopg.connect(safe_dsn, autocommit=True) as connection:
+        connection.execute(
+            "ALTER TABLE platform_identity.service_identities "
+            "ADD COLUMN IF NOT EXISTS tenant_id uuid"
+        )
     try:
         yield safe_dsn
     finally:

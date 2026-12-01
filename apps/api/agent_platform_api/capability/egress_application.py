@@ -11,6 +11,7 @@ from .management import ManagementAuthorization
 @runtime_checkable
 class EgressPolicyRepository(Protocol):
     def policies(self) -> tuple[EgressPolicy, ...]: ...
+    def visible_policies(self) -> tuple[EgressPolicy, ...]: ...
     def save(
         self, policy: EgressPolicy, *, expected: int | None, actor_id: UUID, trace_id: UUID
     ) -> EgressPolicy: ...
@@ -32,7 +33,7 @@ class EgressApplication:
         self.authority.require_query("data_egress_policy")
         policies = tuple(
             policy
-            for policy in self.repository.policies()
+            for policy in self.repository.visible_policies()
             if policy.environment == "TEST"
             and self.authority.decision("read", "data_egress_policy", policy.id).allowed
         )

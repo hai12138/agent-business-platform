@@ -63,7 +63,7 @@ def _known_fact_shapes() -> bool:
         "organization_enabled owner business_id business_version_id human_task "
         "administrative_lifecycle facts_complete model_advisory participant_ids",
         PrincipalFacts: "subject enabled platform_roles business_roles memberships facts_complete "
-        "leader_of",
+        "leader_of tenant_ids all_tenants",
         MembershipFacts: "organization_id unit_id ancestor_ids enabled active "
         "effective_from effective_to",
         AuthorizationContext: "principal action resource organization_id evaluated_at",

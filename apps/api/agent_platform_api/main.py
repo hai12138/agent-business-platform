@@ -544,12 +544,7 @@ def create_app(
                 capability_services = build_capability_services(
                     database_url,
                     integration_settings,
-                    authorization=(
-                        access_application.authorization
-                        if access_application.authorization.platform_access_mode
-                        is PlatformAccessMode.DEVELOPMENT
-                        else None
-                    ),
+                    authorization=access_application.authorization,
                 )
                 runtime_dependencies = RuntimeDependencyValidator(
                     capability_services.catalog.base,

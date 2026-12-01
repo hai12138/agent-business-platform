@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.content.domain import (
     AssetRecord,
     Capabilities,
@@ -309,8 +310,10 @@ class PostgresContentRepository:
     def ids(self, limit: int, offset: int) -> tuple[UUID, ...]:
         with platform_connection(self.dsn) as connection:
             rows = connection.execute(
-                "SELECT id FROM platform_content.asset ORDER BY id LIMIT %s OFFSET %s",
-                (limit, offset),
+                "SELECT id FROM platform_content.asset "
+                "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[])) "
+                "ORDER BY id LIMIT %s OFFSET %s",
+                (view_ids(), view_ids(), limit, offset),
             ).fetchall()
         return tuple(row[0] for row in rows)
 

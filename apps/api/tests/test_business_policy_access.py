@@ -55,6 +55,12 @@ class Directory(MemoryDirectory):
         self.owner = Subject(uuid4(), SubjectKind.HUMAN)
         self.lookups = []
 
+    def agent_tenant(self, agent_id):  # type: ignore[no-untyped-def]
+        return None
+
+    def tenant_names(self, ids):  # type: ignore[no-untyped-def]
+        return []
+
     def principal(self, subject):
         if subject == self.owner:
             return PrincipalFacts(subject, True, platform_roles=(ADMIN,))

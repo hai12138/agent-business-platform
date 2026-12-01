@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -119,6 +120,24 @@ class PostgresPrincipalDirectory:
                 return None
             return Subject(rows[0]["id"], SubjectKind(rows[0]["kind"]))
 
+    def agent_tenant(self, agent_id: UUID) -> UUID | None:
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            row = connection.execute(
+                "SELECT tenant_id FROM platform_agent.agents WHERE id = %s", (agent_id,)
+            ).fetchone()
+        return None if row is None else row["tenant_id"]
+
+    def tenant_names(self, ids: tuple[UUID, ...] | None) -> list[tuple[UUID, str]]:
+        """Enabled root organizations (all, or only `ids`), for the tenant selector."""
+        with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                "SELECT id, name FROM platform_organization.organizations "
+                "WHERE status = 'enabled' AND (%s::uuid[] IS NULL OR id = ANY(%s::uuid[])) "
+                "ORDER BY name, id",
+                (list(ids) if ids is not None else None, list(ids) if ids is not None else None),
+            ).fetchall()
+        return [(row["id"], row["name"]) for row in rows]
+
     def principal(self, subject: Subject) -> PrincipalFacts:
         return memoized(("principal", id(self), subject), lambda: self._principal(subject))
 
@@ -133,7 +152,8 @@ class PostgresPrincipalDirectory:
                 ).fetchone()
             else:
                 row = connection.execute(
-                    "SELECT status FROM platform_identity.service_identities WHERE id = %s",
+                    "SELECT status, tenant_id AS tenant "
+                    "FROM platform_identity.service_identities WHERE id = %s",
                     (subject.id,),
                 ).fetchone()
             if row is None:
@@ -150,7 +170,10 @@ class PostgresPrincipalDirectory:
                     (subject.id,),
                 ).fetchall()
                 return PrincipalFacts(
-                    subject, enabled=True, business_roles=tuple(role["id"] for role in roles)
+                    subject,
+                    enabled=True,
+                    business_roles=tuple(role["id"] for role in roles),
+                    tenant_ids=(row["tenant"],) if row.get("tenant") else (),
                 )
             platform_roles = connection.execute(
                 """SELECT role.id FROM platform_role.platform_role_assignments assignment
@@ -204,6 +227,7 @@ class PostgresPrincipalDirectory:
                 memberships=tuple(memberships),
                 facts_complete=complete,
                 leader_of=tuple(unit["id"] for unit in led),
+                tenant_ids=_tenant_ids(memberships, datetime.now(UTC)),
             )
 
     def resource(
@@ -386,3 +410,19 @@ def _has_leader_column(connection: Any) -> bool:
         "AND attname = 'leader_user_id' AND NOT attisdropped) AS present"
     ).fetchone()
     return bool(row and row["present"])
+
+
+def _tenant_ids(memberships: list[MembershipFacts], at: datetime) -> tuple[UUID, ...]:
+    """Root organizations of active, enabled, currently effective memberships."""
+    return tuple(
+        sorted(
+            {
+                m.organization_id
+                for m in memberships
+                if m.active
+                and m.enabled
+                and (m.effective_from is None or m.effective_from <= at)
+                and (m.effective_to is None or at < m.effective_to)
+            }
+        )
+    )

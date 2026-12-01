@@ -14,11 +14,21 @@ from .domain import (
     EngineVerdict,
     PermissionDomain,
     PermissionPolicy,
+    PrincipalFacts,
+    ResourceFacts,
     SubjectKind,
     TaskActorRelation,
 )
 from .engine import AuthorizationEnginePort, policy_boundaries_match, scope_matches
-from .menus import MENU_ACTIONS, MODEL_MENU, installation_admin_verdict, menu_verdict
+from .menus import (
+    INSTALLATION_ADMIN,
+    MENU_ACTIONS,
+    MODEL_MENU,
+    capability_context,
+    installation_admin_verdict,
+    menu_verdict,
+)
+from .tenancy import READ_ACTIONS, STRUCTURE_WRITE_TYPES, UNRESOLVED, TenantResolver
 
 
 class AuthorizationService:
@@ -30,12 +40,82 @@ class AuthorizationService:
         *,
         clock: Callable[[], datetime] | None = None,
         platform_access_mode: PlatformAccessMode = PlatformAccessMode.ENFORCED,
+        tenants: TenantResolver | None = None,
     ) -> None:
         if not isinstance(platform_access_mode, PlatformAccessMode):
             raise ValueError("invalid_platform_access_mode")
         self._engine = engine
         self._clock = clock or (lambda: datetime.now(UTC))
         self._platform_access_mode = platform_access_mode
+        self._tenants = tenants
+
+    def person_in_view(self, user_id: UUID, tenants: frozenset[UUID] | None) -> bool:
+        """People list narrowing: members of a viewed tenant; None = unfiltered (all see all)."""
+        if tenants is None or self._tenants is None:
+            return True
+        return bool(set(self._tenants.person_tenants(user_id)) & tenants)
+
+    @property
+    def tenants_enforced(self) -> bool:
+        return self._tenants is not None
+
+    def holds_all_tenants(
+        self,
+        principal: PrincipalFacts,
+        policies: tuple[PermissionPolicy, ...],
+        environment: str,
+    ) -> bool:
+        context = AuthorizationContext(
+            principal,
+            "access",
+            ResourceFacts(INSTALLATION_ADMIN, PermissionDomain.PLATFORM, environment=environment),
+            evaluated_at=self._clock(),
+        )
+        return self._installation_admin(context, policies)
+
+    def _installation_admin(
+        self, context: AuthorizationContext, policies: tuple[PermissionPolicy, ...]
+    ) -> bool:
+        principal = context.principal
+        if principal.all_tenants:
+            return True
+        if principal.subject.kind is not SubjectKind.HUMAN:
+            return False
+        try:
+            for policy in policies:
+                _validated(policy)
+        except ValueError:
+            return False
+        result = self._engine.evaluate(capability_context(context, INSTALLATION_ADMIN), policies)
+        return result.decision is DecisionEffect.ALLOW
+
+    def _tenant_denial(
+        self, context: AuthorizationContext, policies: tuple[PermissionPolicy, ...]
+    ) -> tuple[str | None, bool]:
+        """Central tenant comparison; returns (denial code, principal holds all tenants)."""
+        assert self._tenants is not None
+        resource, principal = context.resource, context.principal
+        everything = self._installation_admin(context, policies)
+        if everything:
+            return self._unresolved_denial(resource), True
+        if resource.resource_type == "platform_user" and resource.id is not None:
+            if context.action in READ_ACTIONS and resource.id != principal.subject.id and not (
+                set(self._tenants.person_tenants(resource.id)) & set(principal.tenant_ids)
+            ):
+                return "tenant_mismatch", False
+            return None, False
+        owner = self._tenants.tenant_of(resource)
+        if owner is None:
+            return None, False
+        if owner == UNRESOLVED:
+            return "tenant_unresolved", False
+        if owner not in principal.tenant_ids:
+            return "tenant_mismatch", False
+        return None, False
+
+    def _unresolved_denial(self, resource: ResourceFacts) -> str | None:
+        assert self._tenants is not None
+        return "tenant_unresolved" if self._tenants.tenant_of(resource) == UNRESOLVED else None
 
     @property
     def platform_access_mode(self) -> PlatformAccessMode:
@@ -52,6 +132,9 @@ class AuthorizationService:
         evaluated_at = self._clock()
         context = replace(context, evaluated_at=evaluated_at)
         denial = _invariant_denial(context, policy_version)
+        all_tenants = False
+        if denial is None and self._tenants is not None:
+            denial, all_tenants = self._tenant_denial(context, policies)
         independent = context.resource.resource_type == "business_policy_management"
         development = (
             development_verdict(context, self._platform_access_mode)
@@ -83,6 +166,14 @@ class AuthorizationService:
                 verdict = installation_admin_verdict(self._engine, context, policies, verdict)
             else:
                 verdict = menu_verdict(self._engine, context, policies, verdict)
+        if (
+            self._tenants is not None
+            and denial is None
+            and verdict.decision is DecisionEffect.DENY
+            and verdict.decision_code != "explicit_deny"
+            and _tenant_member_grant(context, all_tenants)
+        ):
+            verdict = EngineVerdict(DecisionEffect.ALLOW, "tenant_member")
         return AuthorizationDecision(
             subject_id=context.principal.subject.id,
             subject_type=context.principal.subject.kind,
@@ -96,6 +187,20 @@ class AuthorizationService:
             trace_id=trace_id or str(uuid4()),
             timestamp=evaluated_at,
         )
+
+
+def _tenant_member_grant(context: AuthorizationContext, all_tenants: bool) -> bool:
+    principal, resource = context.principal, context.resource
+    return (
+        resource.domain is PermissionDomain.PLATFORM
+        and principal.subject.kind is SubjectKind.HUMAN
+        and bool(principal.tenant_ids or all_tenants or principal.all_tenants)
+        and resource.resource_type not in (INSTALLATION_ADMIN, "business_policy_management")
+        and not (
+            resource.resource_type in STRUCTURE_WRITE_TYPES
+            and context.action not in READ_ACTIONS
+        )
+    )
 
 
 def _invariant_denial(context: AuthorizationContext, policy_version: int) -> str | None:

@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from agent_platform_api.authorization.api import get_access
+from agent_platform_api.authorization.tenancy import catalog_tenant
 
 from .application import ModelingApplication
 from .domain import Blueprint, Business, Definition, ResourceKind, Revision
@@ -189,9 +190,11 @@ def search_resources(
     app: ModelingDependency,
     query: Annotated[str, Query(max_length=160)] = "",
 ) -> Resolution:
-    return app.perform(
-        "read", business_id, lambda _actor, _trace: app.service.resolver.search(kind, query)
-    )
+    def search(_actor: object, _trace: object) -> Resolution:
+        with catalog_tenant(app.service.repository.business_tenant(business_id)):
+            return app.service.resolver.search(kind, query)
+
+    return app.perform("read", business_id, search)
 
 
 @router.get("/{business_id}/readiness", response_model=Readiness)

@@ -13,6 +13,7 @@ from agent_platform_api.agent.domain import (
     AgentVersion,
 )
 from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.business.version import snapshot_hash
 
 from .connection import platform_connection
@@ -66,8 +67,10 @@ class PostgresAgentRepository:
     def list_agents(self, limit: int, offset: int) -> tuple[Agent, ...]:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
-                "SELECT payload FROM platform_agent.agents ORDER BY id LIMIT %s OFFSET %s",
-                (limit, offset),
+                "SELECT payload FROM platform_agent.agents "
+                "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[])) "
+                "ORDER BY id LIMIT %s OFFSET %s",
+                (view_ids(), view_ids(), limit, offset),
             ).fetchall()
         return tuple(Agent.model_validate(row[0]) for row in rows)
 

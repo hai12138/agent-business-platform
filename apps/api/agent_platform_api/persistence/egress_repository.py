@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.authorization.tenancy import view_ids
 from agent_platform_api.capability.egress import EgressPolicy
 from agent_platform_api.capability.errors import CapabilityConflict
 
@@ -25,6 +26,17 @@ class PostgresEgressRepository:
         with platform_connection(self._dsn) as connection:
             rows = connection.execute(
                 "SELECT payload FROM platform_egress.policies ORDER BY id"
+            ).fetchall()
+        return tuple(EgressPolicy.model_validate(row[0]) for row in rows)
+
+    def visible_policies(self) -> tuple[EgressPolicy, ...]:
+        """List view: the current tenant view plus platform-scoped rules (never used to decide)."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT payload FROM platform_egress.policies "
+                "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[]) "
+                "OR payload->>'scope' = 'platform') ORDER BY id",
+                (view_ids(), view_ids()),
             ).fetchall()
         return tuple(EgressPolicy.model_validate(row[0]) for row in rows)
 

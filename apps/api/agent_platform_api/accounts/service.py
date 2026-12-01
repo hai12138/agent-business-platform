@@ -18,6 +18,7 @@ from pydantic import SecretStr
 
 from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.errors import AccessDeniedError, LastAdministratorError
+from agent_platform_api.authorization.tenancy import view_filter
 from agent_platform_api.identity.domain import (
     IdentityBinding,
     IdentityProvider,
@@ -285,6 +286,8 @@ class AccountService:
         items: list[PersonEntry] = []
         for row in self.profiles.list_people():
             user_id = row.platform_user_id
+            if not self.access.authorization.person_in_view(user_id, view_filter()):
+                continue
             if not self.access.decide("read", "platform_user", user_id).allowed:
                 continue
             if status is None and row.status is LifecycleStatus.DELETED:

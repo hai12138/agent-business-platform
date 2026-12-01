@@ -34,7 +34,12 @@ from agent_platform_api.security_maintenance.http import is_maintenance_path as 
 
 from .application import AccessApplication, Operation
 from .domain import AuthorizationDecision, DecisionEffect
-from .errors import AccessConflictError, AccessDeniedError, LastAdministratorError
+from .errors import (
+    AccessConflictError,
+    AccessDeniedError,
+    LastAdministratorError,
+    TenantNotAllowedError,
+)
 
 _REQUEST_LIMIT = 1_048_576
 _RESPONSE_LIMIT = 8_388_608
@@ -223,6 +228,9 @@ class AccessMiddleware:
                 status_code=403,
             )(scope, receive, send)
             return
+        except TenantNotAllowedError:
+            await _error(scope, receive, send, 403, "tenant_not_allowed")
+            return
         except LastAdministratorError:
             await _error(scope, receive, send, 409, "last_administrator")
             return
@@ -242,7 +250,14 @@ class AccessMiddleware:
         assert self.access is not None
         access = self.access
         context = copy_context()
-        manager = access.authenticated(token)
+        tenant_header = next(
+            (v.decode("latin-1") for k, v in scope["headers"] if k == b"x-tenant-id"), None
+        )
+        manager = (
+            access.authenticated(token, tenant_header)
+            if tenant_header
+            else access.authenticated(token)
+        )
         entered = False
 
         def enter() -> None:
@@ -1282,9 +1297,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
             else Operation("update", "organization_unit", _uuid(parent)),
         )
         return _Route(source, extra=extra)
-    if method == "PUT" and (
-        match := re.fullmatch(r"/v1/organization-units/([^/]+)/leader", path)
-    ):
+    if method == "PUT" and (match := re.fullmatch(r"/v1/organization-units/([^/]+)/leader", path)):
         return _Route(Operation("update", "organization_unit", _uuid(match[1])))
     if method == "GET" and (
         match := re.fullmatch(r"/v1/organization-units/([^/]+)/(path|ancestors|descendants)", path)

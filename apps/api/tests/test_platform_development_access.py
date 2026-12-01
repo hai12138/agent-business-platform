@@ -275,6 +275,12 @@ class MemoryDirectory:
     def resolve(self, issuer: str, identity: str) -> Subject | None:
         return self.subject if identity == "known-human" else None
 
+    def agent_tenant(self, agent_id):  # type: ignore[no-untyped-def]
+        return None
+
+    def tenant_names(self, ids):  # type: ignore[no-untyped-def]
+        return []
+
     def principal(self, subject: Subject) -> PrincipalFacts:
         return PrincipalFacts(subject, True)
 

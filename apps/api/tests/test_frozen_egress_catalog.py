@@ -31,6 +31,9 @@ class Policies:
         self.items = policies
         self.reads = 0
 
+    def visible_policies(self) -> tuple[EgressPolicy, ...]:
+        return self.policies()
+
     def policies(self) -> tuple[EgressPolicy, ...]:
         self.reads += 1
         return self.items
