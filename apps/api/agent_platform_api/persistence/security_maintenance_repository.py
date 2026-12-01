@@ -169,6 +169,22 @@ class PostgresSecurityMaintenanceRepository:
             ).fetchall()
         return frozenset(row[0] for row in rows)
 
+    def organization_member_ids(self, organization_id: UUID) -> frozenset[UUID]:
+        """People with an active, currently effective membership in any unit of the organization."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT DISTINCT membership.platform_user_id
+                   FROM platform_organization.organization_memberships membership
+                   JOIN platform_organization.organization_units unit
+                       ON unit.id = membership.organization_unit_id
+                   WHERE unit.organization_id = %s
+                     AND membership.status = 'active'
+                     AND membership.effective_from <= now()
+                     AND (membership.effective_to IS NULL OR now() < membership.effective_to)""",
+                (organization_id,),
+            ).fetchall()
+        return frozenset(row[0] for row in rows)
+
     def list_people_organizations(
         self, user_ids: tuple[UUID, ...]
     ) -> dict[UUID, tuple[PersonOrganization, ...]]:

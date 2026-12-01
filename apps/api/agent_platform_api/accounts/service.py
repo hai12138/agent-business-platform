@@ -286,14 +286,18 @@ class AccountService:
         unit_id: UUID | None = None,
         include_descendants: bool = True,
         unassigned: bool = False,
+        organization_id: UUID | None = None,
     ) -> PeoplePage:
-        if unassigned and unit_id is not None:
+        if sum((unassigned, unit_id is not None, organization_id is not None)) > 1:
             raise AccountValidationError("people_filter_conflict")
         self.access.require_query(Operation("read", "platform_user"))
         scope: frozenset[UUID] | None = None
         if unit_id is not None:
             self.access.require(Operation("read", "organization_unit", unit_id))
             scope = self.profiles.member_ids(unit_id, include_descendants)
+        elif organization_id is not None:
+            self.access.require(Operation("read", "organization", organization_id))
+            scope = self.profiles.organization_member_ids(organization_id)
         elif unassigned:
             scope = self.profiles.member_ids(None, False)
         needle = query.strip().lower()

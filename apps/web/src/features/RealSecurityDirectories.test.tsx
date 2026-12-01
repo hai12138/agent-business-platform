@@ -356,18 +356,18 @@ it('links an existing login account from the unbound card',async()=>{
 it('filters people by department: options, request parameters, checkbox state and offset reset',()=>{
  const page={items:[],total:0,limit:20,offset:0};h.read={loading:false,data:page};
  const view=()=>{h.cursor=0;return HumanDirectory();};
- const department=(node:ReactNode)=>elements(node).find(row=>row.type===Select&&row.props['aria-label']==='按部门筛选')!;
+ const department=(node:ReactNode)=>elements(node).find(row=>row.type===Select&&row.props['aria-label']==='按组织/部门筛选')!;
  const checkbox=(node:ReactNode)=>elements(node).find(row=>row.type===Checkbox&&row.props.label==='包含下级部门')!;
- const unit='a9000000-0000-4000-8000-000000000014';
+ const unit='a9000000-0000-4000-8000-000000000014',org='a9000000-0000-4000-8000-000000000001';
  const people=vi.spyOn(securityDirectory,'people').mockResolvedValue(page);
  const run=()=>{view();void h.callbacks.at(-2)!();return people.mock.lastCall![0];};
- expect(renderToStaticMarkup(department(view()))).toContain('全部部门');
+ expect(renderToStaticMarkup(department(view()))).toContain('全部组织/部门');
  expect(checkbox(view()).props.disabled).toBe(true);expect(checkbox(view()).props.checked).toBe(true);
  expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0});
  // directory unreadable: the people read still works and only 全部部门 is offered
  expect(renderToStaticMarkup(department(view()))).not.toContain('未分配部门');
  // a readable directory offers every choice
- h.read={loading:false,data:Object.assign([{value:'',label:'全部部门'},{value:'unassigned',label:'未分配部门'},{value:unit,label:'客服组'}],page)};
+ h.read={loading:false,data:Object.assign([{value:'',label:'全部组织/部门'},{value:'unassigned',label:'未分配部门'},{value:unit,label:'客服组'}],page)};
  const options=renderToStaticMarkup(department(view()));expect(options).toContain('未分配部门');expect(options).toContain('客服组');
  h.read={loading:false,data:page};
  const choose=(value:string)=>(department(view()).props.onChange as (event:unknown)=>void)({target:{value}});
@@ -375,6 +375,8 @@ it('filters people by department: options, request parameters, checkbox state an
  expect(checkbox(view()).props.disabled).toBe(false);
  (checkbox(view()).props.onChange as (event:unknown)=>void)({target:{checked:false}});
  expect(run()).toMatchObject({unit_id:unit,include_descendants:false});
+ choose('organization:'+org);expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0,organization_id:org});
+ expect(checkbox(view()).props.disabled).toBe(true);expect(checkbox(view()).props.checked).toBe(true);
  choose('unassigned');expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0,unassigned:true});
  expect(checkbox(view()).props.disabled).toBe(true);
  choose('');expect(run()).toEqual({query:undefined,status:undefined,limit:20,offset:0});

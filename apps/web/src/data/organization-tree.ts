@@ -129,17 +129,14 @@ export const transferTargets = (data: DirectoryData, userId: string, currentUnit
   assignableUnits(data, userId).filter(choice => choice.unitId !== currentUnitId);
 /** Archived organizations and units are hidden from trees and pickers; their history stays in the data. */
 export interface DepartmentOption { value: string; label: string }
-export const ALL_DEPARTMENTS = '', UNASSIGNED_DEPARTMENT = 'unassigned';
-/** People-filter choices: 全部部门, 未分配部门, then every unit as an indented tree in sort order (organization prefix when several). */
+export const ALL_DEPARTMENTS = '', UNASSIGNED_DEPARTMENT = 'unassigned', ORGANIZATION_PREFIX = 'organization:';
+export const organizationChoice = (value: string) => value.startsWith(ORGANIZATION_PREFIX) ? value.slice(ORGANIZATION_PREFIX.length) : undefined;
+/** People-filter choices: 全部, 未分配部门, then each organization followed by its units as an indented tree in sort order. */
 export function departmentOptions(data: DirectoryData): DepartmentOption[] {
-  const options: DepartmentOption[] = [{ value: ALL_DEPARTMENTS, label: '全部部门' }, { value: UNASSIGNED_DEPARTMENT, label: '未分配部门' }];
-  const organizations = new Map(data.organizations.map(row => [row.id, row.name]));
-  const unitOrganization = new Map(data.units.map(unit => [unit.id, unit.organization_id]));
-  const several = data.organizations.length > 1;
+  const options: DepartmentOption[] = [{ value: ALL_DEPARTMENTS, label: '全部组织/部门' }, { value: UNASSIGNED_DEPARTMENT, label: '未分配部门' }];
   for (const node of organizationTreeRows(data, '', new Set())) {
-    if (node.kind !== 'unit') continue;
-    const prefix = several ? (organizations.get(unitOrganization.get(node.id) ?? '') ?? '') + ' · ' : '';
-    options.push({ value: node.id, label: '\u00a0\u00a0'.repeat(Math.max(0, node.depth - 1)) + prefix + node.name });
+    if (node.kind === 'organization') options.push({ value: ORGANIZATION_PREFIX + node.id, label: node.name });
+    else options.push({ value: node.id, label: '\u00a0\u00a0'.repeat(Math.max(1, node.depth)) + node.name });
   }
   return options;
 }

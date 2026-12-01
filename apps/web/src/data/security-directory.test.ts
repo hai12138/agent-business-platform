@@ -113,7 +113,11 @@ describe('platform account commands',()=>{
   expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=0&unit_id='+third+'&include_descendants=false','GET',undefined);
   await service.people({limit:20,offset:0,unassigned:true});
   expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=0&unassigned=true','GET',undefined);
+  await service.people({limit:20,offset:0,organization_id:third});
+  expect(request).toHaveBeenLastCalledWith('/people?limit=20&offset=0&organization_id='+third,'GET',undefined);
   await expect(service.people({limit:20,offset:0,unit_id:third,unassigned:true})).rejects.toThrow('部门筛选无效');
+  await expect(service.people({limit:20,offset:0,unit_id:third,organization_id:third})).rejects.toThrow('部门筛选无效');
+  await expect(service.people({limit:20,offset:0,unassigned:true,organization_id:third})).rejects.toThrow('部门筛选无效');
  });
  it('reads the paged people directory with bounded query parameters',async()=>{
   const orgEntry={organization_unit_id:third,unit_name:'Synthetic Unit',organization_name:'Synthetic Org',is_primary:true};

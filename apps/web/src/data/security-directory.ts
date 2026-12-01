@@ -22,7 +22,7 @@ export interface PersonItem {platform_user_id:string;name:string|null;username:s
 export type AccountType='super_admin'|'admin'|'member';
 export const accountTypeLabels:Record<AccountType,string>={super_admin:'超级管理员',admin:'管理员',member:'普通用户'};
 export interface PeoplePage {items:PersonItem[];total:number;limit:number;offset:number}
-export interface PeopleQuery {query?:string;status?:'enabled'|'disabled'|'deleted';limit:number;offset:number;unit_id?:string;include_descendants?:boolean;unassigned?:boolean}
+export interface PeopleQuery {query?:string;status?:'enabled'|'disabled'|'deleted';limit:number;offset:number;unit_id?:string;include_descendants?:boolean;unassigned?:boolean;organization_id?:string}
 export const directoryOffsetLimit=10000;
 export const initialDirectoryWindow:DirectoryWindow={limit:50,offset:0};
 const invalid=()=>new DataError('validation','目录响应不符合公开合同，请重新读取');
@@ -151,8 +151,9 @@ export class SecurityDirectoryClient {
   let path='/people?limit='+query.limit+'&offset='+query.offset;
   if(needle)path+='&query='+encodeURIComponent(needle);
   if(query.status!==undefined)path+='&status='+query.status;
-  if(query.unassigned&&query.unit_id!==undefined)throw new DataError('validation','部门筛选无效');
+  if([query.unassigned===true,query.unit_id!==undefined,query.organization_id!==undefined].filter(Boolean).length>1)throw new DataError('validation','部门筛选无效');
   if(query.unit_id!==undefined)path+='&unit_id='+platformId(query.unit_id)+'&include_descendants='+(query.include_descendants===false?'false':'true');
+  if(query.organization_id!==undefined)path+='&organization_id='+platformId(query.organization_id);
   if(query.unassigned)path+='&unassigned=true';
   return peoplePage(await this.request(path),query.limit,query.offset);
  }

@@ -106,8 +106,26 @@ def test_people_department_params_are_forwarded_and_conflict_is_422():
 
     unit = uuid4()
     page = list_people(Service(), "", None, 20, 5, unit, False, False)
-    assert calls[-1] == ("", None, 20, 5, unit, False, False) and page.total == 0
+    assert calls[-1] == ("", None, 20, 5, unit, False, False, None) and page.total == 0
     default = list_people(Service(), "", None, 20, 0, None, True, True)
-    assert calls[-1][4:] == (None, True, True) and default.total == 0
+    assert calls[-1][4:] == (None, True, True, None) and default.total == 0
     conflict = list_people(Service(), "", None, 20, 0, unit, True, True)
     assert conflict.status_code == 422
+
+
+def test_people_organization_param_is_forwarded():
+    from uuid import uuid4
+
+    from agent_platform_api.accounts.api import list_people
+    from agent_platform_api.accounts.service import PeoplePage
+
+    calls = []
+
+    class Service:
+        def people(self, *args):
+            calls.append(args)
+            return PeoplePage(items=(), total=0, limit=args[2], offset=args[3])
+
+    org = uuid4()
+    list_people(Service(), "", None, 20, 0, None, True, False, org)
+    assert calls[-1] == ("", None, 20, 0, None, True, False, org)

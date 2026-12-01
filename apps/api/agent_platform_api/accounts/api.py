@@ -209,10 +209,18 @@ def list_people(
     unit_id: UUID | None = None,
     include_descendants: bool = True,
     unassigned: bool = False,
+    organization_id: UUID | None = None,
 ) -> PeoplePage | JSONResponse:
     result = _command(
         lambda: service.people(
-            query, status_filter, limit, offset, unit_id, include_descendants, unassigned
+            query,
+            status_filter,
+            limit,
+            offset,
+            unit_id,
+            include_descendants,
+            unassigned,
+            organization_id,
         )
     )
     if isinstance(result, JSONResponse):

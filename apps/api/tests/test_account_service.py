@@ -174,6 +174,7 @@ class FakeProfiles:
         self.member_calls = []
         self.unit_members = {}
         self.children = {}
+        self.organization_units = {}
 
     def put_profile(self, user_id, expected_revision, profile):
         self.calls.append((user_id, expected_revision, profile))
@@ -181,6 +182,11 @@ class FakeProfiles:
 
     def list_people(self):
         return tuple(self.people)
+
+    def organization_member_ids(self, organization_id):
+        self.member_calls.append(("organization", organization_id))
+        units = self.organization_units.get(organization_id, set())
+        return frozenset(user for unit in units for user in self.unit_members.get(unit, set()))
 
     def member_ids(self, unit_id, include_descendants):
         self.member_calls.append((unit_id, include_descendants))
@@ -825,3 +831,48 @@ def test_people_unit_filter_requires_unit_read_authority():
     with pytest.raises(AccessDeniedError):
         service.people("", None, 20, 0, root, True)
     assert not profiles.member_calls
+
+
+def test_people_organization_filter_covers_every_unit_of_that_organization_only():
+    profiles, rows, ids, (root, child, other) = _department_people()
+    org, foreign_org = uuid4(), uuid4()
+    profiles.organization_units = {org: {root, child}, foreign_org: {other}}
+    service, access, *_ = make_service(profiles=profiles)
+    page = service.people("", None, 20, 0, None, True, False, org)
+    assert {item.platform_user_id for item in page.items} == {ids[0], ids[1]} and page.total == 2
+    foreign = service.people("", None, 20, 0, None, True, False, foreign_org)
+    assert [item.platform_user_id for item in foreign.items] == [ids[2]]
+    assert ids[4] not in {item.platform_user_id for item in page.items}  # no active membership
+    assert profiles.member_calls == [("organization", org), ("organization", foreign_org)]
+    assert any(
+        op.action == "read" and op.resource_type == "organization" and op.resource_id == org
+        for op in access.required
+    )
+
+
+def test_people_organization_filter_conflicts_and_authority():
+    profiles, rows, ids, (root, *_rest) = _department_people()
+    org = uuid4()
+    service, access, *_ = make_service(profiles=profiles)
+    for kwargs in (
+        {"unit_id": root},
+        {"unassigned": True},
+    ):
+        with pytest.raises(AccountValidationError):
+            service.people(
+                "", None, 20, 0, kwargs.get("unit_id"), True, kwargs.get("unassigned", False), org
+            )
+    assert not access.required and not profiles.member_calls
+    denied = FakeAccess()
+
+    def require(operation):
+        denied.required.append(operation)
+        if operation.resource_type == "organization":
+            raise AccessDeniedError()
+
+    denied.require = require  # type: ignore[method-assign]
+    service, *_ = make_service(access=denied, profiles=profiles)
+    with pytest.raises(AccessDeniedError):
+        service.people("", None, 20, 0, None, True, False, org)
+    assert not profiles.member_calls
+
