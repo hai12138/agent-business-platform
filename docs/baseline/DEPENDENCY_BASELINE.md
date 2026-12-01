@@ -7,6 +7,12 @@ dependency recorded in the manifest/lock. Mac ARM isolated tests, synthetic reco
 installed license/SBOM and public vulnerability-query evidence are recorded in its task.
 Linux wheels are pinned and verified; Linux runtime/release acceptance is not implied.
 
+STAGE-C2-DESIGN-20261201 section 11 (user decision 2026-12-01) approves the bounded
+process-analytics dependencies metricflow 0.213.0, sqlglot 30.31.0 and Apache ECharts 6.1.0 with
+their locked transitive closures. Lock entries, the transitive CycloneDX inventory, license copies
+and the public OSV query are recorded in `docs/tasks/CR-C2A-DEPENDENCIES-20261201.md` and
+`third_party/evidence/c2a/`.
+
 `THIRD_PARTY_MANIFEST.yaml` is the hand-maintained direct architecture-dependency register.
 `pnpm-lock.yaml`, `apps/api/uv.lock` and immutable container/image records are authoritative for
 resolved artifacts. `LICENSE_INVENTORY.md` and `THIRD_PARTY_NOTICES.md` define current licensing and

@@ -27,6 +27,27 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | pypdf | 6.21.4 | BSD-3-Clause | Local L04 text PDF extraction; no extras |
 | Uvicorn | 0.53.0 | BSD-3-Clause | Local ASGI runtime |
 | Psycopg / psycopg-binary | 3.3.6 | LGPL-3.0-only | PostgreSQL repository/test driver and governed external PostgreSQL Provider Adapter (CR-S4-001 A3); pins/artifact hashes unchanged |
+| metricflow | 0.213.0 | Apache-2.0 | Process-data analytics SQL compiler (STAGE-C2-DESIGN-20261201 §11); CR-C2A evidence |
+| sqlglot | 30.31.0 | MIT | Analytics SQL parsing and permission injection |
+| echarts | 6.1.0 | Apache-2.0 | Web chart rendering; NOTICE retained |
+| zrender | 6.1.0 | BSD-3-Clause | Locked echarts dependency |
+| tslib | 2.3.0 | 0BSD | Locked echarts/zrender dependency |
+| attrs | 26.1.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| importlib-metadata | 10.2.0 | Apache-2.0 | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| jinja2 | 3.1.6 | BSD-3-Clause | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| jsonschema | 4.26.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| jsonschema-specifications | 2025.9.1 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| lazy-importer | 0.1.0 | Apache-2.0 | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| markupsafe | 3.0.4 | BSD-3-Clause | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| more-itertools | 10.8.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| python-dateutil | 2.9.0.post0 | BSD-3-Clause OR Apache-2.0 | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| pyyaml | 6.0.4 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| rapidfuzz | 3.14.6 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| referencing | 0.37.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| rpds-py | 2026.9.1 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| six | 1.17.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| tabulate | 0.10.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| zipp | 4.1.2 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
 | pytest | 9.1.1 | MIT | Python tests |
 | Ruff | 0.16.8 | MIT | Python linting |
 | mypy | 2.3.1 | MIT | Python type checking |

@@ -1,0 +1,10 @@
+{
+  "text_encoding": "utf-8-lf",
+  "note": "Analytics database only; independent of migrations.json",
+  "migrations": [
+    {
+      "path": "migrations/analytics/0001_process_analytics.up.sql",
+      "sha256": "39f8ad01f17fe84742ffb1faa2000104db0bfe6024a7214b96da6e5a730b7559"
+    }
+  ]
+}

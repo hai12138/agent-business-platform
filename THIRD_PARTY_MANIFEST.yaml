@@ -36,6 +36,40 @@ components:
       - Mac ARM tested; Linux ARM/x86 wheels verified, runtime acceptance remains separate.
       - Installation master key and actual persistent backend activation require explicit approval.
 
+  - name: dbt MetricFlow (metricflow)
+    status: approved_bounded
+    version: 0.213.0
+    license: Apache-2.0
+    source: https://pypi.org/project/metricflow/0.213.0/
+    resolved_artifacts: apps/api/uv.lock
+    evidence: docs/tasks/CR-C2A-DEPENDENCIES-20261201.md
+    constraints:
+      - STAGE-C2-DESIGN-20261201 section 11; embedded semantic-layer SQL compiler for process-data analytics only; no dbt-core, no dbt project.
+      - Platform executes the compiled SQL itself; the model never submits SQL.
+      - Exact transitive closure is locked in apps/api/uv.lock (18 added packages, each published at least 7 days before locking).
+
+  - name: sqlglot
+    status: approved_bounded
+    version: 30.31.0
+    license: MIT
+    source: https://pypi.org/project/sqlglot/30.31.0/
+    resolved_artifacts: apps/api/uv.lock
+    evidence: docs/tasks/CR-C2A-DEPENDENCIES-20261201.md
+    constraints:
+      - STAGE-C2-DESIGN-20261201 section 11; parses compiled analytics SQL to inject per-caller permission conditions; direct pin because the platform imports it.
+
+  - name: Apache ECharts (echarts)
+    status: approved_bounded
+    version: 6.1.0
+    license: Apache-2.0
+    source: https://www.npmjs.com/package/echarts/v/6.1.0
+    resolved_artifacts: pnpm-lock.yaml
+    npm_integrity: sha512-q0yaFPggC9FUdsWH4blavRWFmxdrIodbkoKNAjJudAI6CA9gNPxHtV2RcZNEepZVlk4yvBYkOkbk6HIVpIyHZA==
+    evidence: docs/tasks/CR-C2A-DEPENDENCIES-20261201.md
+    constraints:
+      - STAGE-C2-DESIGN-20261201 section 11; chart rendering in the web app; preserve the Apache NOTICE.
+      - zrender 6.1.0 (BSD-3-Clause) and tslib 2.3.0 (0BSD) are exact locked dependencies.
+
   - name: Flowable OSS Engine
     status: hard_frozen
     version: 8.0.0

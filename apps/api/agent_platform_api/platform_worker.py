@@ -18,6 +18,7 @@ from agent_platform_api.analyst.domain import (
 )
 from agent_platform_api.analyst.model import AnalystModelPort
 from agent_platform_api.analyst.worker import AnalystGenerationWorker
+from agent_platform_api.analytics.config import build_projection_loop
 from agent_platform_api.batch_isolation import IsolatedBatch
 from agent_platform_api.events.delivery import Delivery
 from agent_platform_api.main import create_production_app
@@ -47,6 +48,12 @@ class DeliveryLoop(Protocol):
     def run_once(self, limit: int = 100) -> Sequence[Delivery]: ...
 
 
+class AnalyticsLoop(Protocol):
+    """Process-data projection round; absent unless the analytics DSNs are configured."""
+
+    def run_once(self, limit: int = 100) -> int: ...
+
+
 class PlatformWorker:
     """One round of the accepted loops. An infrastructure error stops the round."""
 
@@ -55,8 +62,10 @@ class PlatformWorker:
         conversation: ConversationRuntimeWorker,
         analyst: AnalystGenerationWorker,
         delivery: DeliveryLoop | None = None,
+        analytics: AnalyticsLoop | None = None,
     ) -> None:
         self.conversation, self.analyst, self.delivery = conversation, analyst, delivery
+        self.analytics = analytics
         self.deliveries: tuple[Delivery, ...] = ()
 
     def run_once(self, limit: int = 100) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
@@ -65,6 +74,8 @@ class PlatformWorker:
         analyst = self.analyst.run_once(limit)
         if self.delivery is not None:
             self.deliveries = tuple(self.delivery.run_once(limit))
+        if self.analytics is not None:
+            self.analytics.run_once(limit)
         return conversation, analyst
 
 
@@ -96,6 +107,7 @@ def build_worker(application: FastAPI, delivery: DeliveryLoop | None = None) -> 
             environment=access.environment,
         ),
         delivery,
+        build_projection_loop(),
     )
 
 

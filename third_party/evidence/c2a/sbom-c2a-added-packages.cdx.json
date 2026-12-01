@@ -1,0 +1,934 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.5",
+ "version": 1,
+ "metadata": {
+  "timestamp": "2026-12-01T10:03:04Z",
+  "component": {
+   "type": "application",
+   "name": "agent-business-platform C2a additions"
+  },
+  "tools": {
+   "components": [
+    {
+     "type": "application",
+     "name": "uv lock + npm registry metadata (script)"
+    }
+   ]
+  }
+ },
+ "components": [
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/attrs@26.1.0",
+   "name": "attrs",
+   "version": "26.1.0",
+   "purl": "pkg:pypi/attrs@26.1.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-03-19T14:22:23.645Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/importlib-metadata@10.2.0",
+   "name": "importlib-metadata",
+   "version": "10.2.0",
+   "purl": "pkg:pypi/importlib-metadata@10.2.0",
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "9413a2029fd9ca5669d27f1386071bbfe3c7ebca0545692ec975088241fe1d79"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "c7a4bf1c7479601f6b8e437cfc14f4f77028ba62a8f34ae95cd93d9774dfba51"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-11-09T19:09:09.942Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/jinja2@3.1.6",
+   "name": "jinja2",
+   "version": "3.1.6",
+   "purl": "pkg:pypi/jinja2@3.1.6",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2025-03-05T20:05:00.369Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/jsonschema@4.26.0",
+   "name": "jsonschema",
+   "version": "4.26.0",
+   "purl": "pkg:pypi/jsonschema@4.26.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0c26707e2efad8aa1bfc5b7ce170f3fccc2e4918ff85989ba9ffa9facb2be326"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-01-07T13:41:05.306Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/jsonschema-specifications@2025.9.1",
+   "name": "jsonschema-specifications",
+   "version": "2025.9.1",
+   "purl": "pkg:pypi/jsonschema-specifications@2025.9.1",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2025-09-08T01:34:57.871Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/lazy-importer@0.1.0",
+   "name": "lazy-importer",
+   "version": "0.1.0",
+   "purl": "pkg:pypi/lazy-importer@0.1.0",
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b2e296716ce015c0cd80e57b940e52727c5b934b34b8656d5ce06bdd0ee5fbdd"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "bd93fab7bef18e842eea02b839410954d37889140dc64ca4d9680aec6880c739"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-10-20T00:36:57.176Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/markupsafe@3.0.4",
+   "name": "markupsafe",
+   "version": "3.0.4",
+   "purl": "pkg:pypi/markupsafe@3.0.4",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0930db9bdc62d22944e10b066448bb65dc9abe9112880c7cab8da54db4284d5f"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "11935df9bf455ed0c04eb87bcd720f02b1fe5e02128a9430f23aed6f93336fc7"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "1e1451fab512d1bcc3dc26988ec1edb0b82c2db909132872cd9356070a6b63df"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "2e9ad7dd851bf45fab9f75cbff4cb493fee9979e8d8c7c9c3ee119022518edd6"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "61631e08084be9e21a8967ec3139c7616ed7c5e9368e05c86d1b39562c8a57b6"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "64511c54db4e4987aef4c41923235927428729e8174c5dba488429be70a998ed"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "6a45c3d514f2436064db00d7fc8778d888f0236ebfed649b53d13a59e69ad51b"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "9f098115c247e11d138ab83a28fa0323c77015007ea2df73ba5fd714dfefd67c"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "a4bbd2d87dd233b9fc5812160c3d0ffbe42edc22a26ce0469f58479ede633fe9"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "bd3ce56ae2cbae3ba82b683bc425cd7e48d2ed8b10f3e818186b6f5646d9271c"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "c02e8f18bdedba082cef725942ac823b9b60656db07f7e265cb31618dfd00d77"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "c9a7f43c0b202b334cc9184af09bb8f21d3a209e038efaf106936fb69e6b026e"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "d5f93ebbeb8032d47e349328ec8662d973d9b05a70b3c35df1f91fe419b84749"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "e1a622f13970d81f95d0c72f9dc090dce9085fccfa4c9f2174377ee32bd15786"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "f0ec3b750b59375eab5b0fb2b9254810c00a3375be6d789899f1055a1d556237"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-10-02T23:04:51.876Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/metricflow@0.213.0",
+   "name": "metricflow",
+   "version": "0.213.0",
+   "purl": "pkg:pypi/metricflow@0.213.0",
+   "licenses": [
+    {
+     "expression": "Apache-2.0"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "6e1865535a200607529970f6ca1a9fcd22b7814d0b71cd654d9ee01eecf0157b"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "e6b5e8f05a0b9b0183430416052a61747fc89f809c39f2cdc5a3d9ba7a3f6931"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-09-10T19:24:17.846Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/more-itertools@10.8.0",
+   "name": "more-itertools",
+   "version": "10.8.0",
+   "purl": "pkg:pypi/more-itertools@10.8.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "52d4362373dcf7c52546bc4af9a86ee7c4579df9a8dc268be0a2f949d376cc9b"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "f638ddf8a1a0d134181275fb5d58b086ead7c6a72429ad725c67503f13ba30bd"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2025-09-02T15:23:09.635Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/python-dateutil@2.9.0.post0",
+   "name": "python-dateutil",
+   "version": "2.9.0.post0",
+   "purl": "pkg:pypi/python-dateutil@2.9.0.post0",
+   "licenses": [
+    {
+     "expression": "BSD-3-Clause OR Apache-2.0"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "37dd54208da7e1cd875388217d5e00ebd4179249f90fb72437e91a35459a0ad3"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2024-03-01T18:36:18.57Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/pyyaml@6.0.4",
+   "name": "pyyaml",
+   "version": "6.0.4",
+   "purl": "pkg:pypi/pyyaml@6.0.4",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "1088ad740f50c13178dad16fbc2fa1f634c791d42c7009fdb390e38e5b90b788"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "131d11bd9b60d705a6388366d77ed67850995a4d2be85fe149785a257c17e531"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "45e37dd647db9d67b757444c74060c064ace5fdaa08f42bf4fda3812275d423e"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "4d30c2f186612bd2f9f07c08a4c96721af59cfc8da3ec7cb27dfa2834e8bb019"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "60e9da2772e259307650e03c24f50e3bc2d9fa5ed1ba44c47582e13b0e7708d1"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "69380d4bae12aab2a2c9532deff6a2841bc9fda47c333691bd2368b696301768"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "84e97378010f3da8daf673b82d39ed638098d236a1b760d61c0c1348a642bd70"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "93bfb2459195406a518e2f487a9bbf01df240175f31e06f5a252ac6734c7bbf0"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "9e7ec9dc75cadd392fd687cc9b8ccf7dd59ada0a991e0d14ae0fad9ecdba00c3"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "f5c410f9e2ffc9286279a46f2e8c107edaf3b1123510af59c828a9c15b23c9db"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-11-20T23:35:00.829Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/rapidfuzz@3.14.6",
+   "name": "rapidfuzz",
+   "version": "3.14.6",
+   "purl": "pkg:pypi/rapidfuzz@3.14.6",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "0debb5f43662ea84d2f0228a0c7407ff647f9c3d13f3b692efff0cde46eebce0"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "1901414b135afb1a7f4b1ef940b95523b49cc5642aecf02af740f37567e98137"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "1d253e1fe44648242a0029b42ba23adf238ed2a7eb3d8ed0a03731a23f074ae0"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "35db2670f69fa3a4eb4741055581477ff92f2cf39e7e06f43ebcb97c2192fe7c"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "96a548979cd939b2c69358a0f5088a408524fbf7454f04bf90939fa971e64310"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "96bbd5a1c67d135334d02fae74f1d933fdda204ea03d544a59dab6b1cbfbf565"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "9e974251a9833791bc557b46f975676a56c2d58946f795cd2964b095496dfdcc"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "b22ef7e5e2341efc6216b666491022027b984e5aef93446064742f43f3c1d926"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "b46cecf27025e7a934332ade033e6a394da8a493f19fa1d835e3b2968a4ff7da"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "cfca36e4612208875e08611a779164b6cb8900ab8bbd3d82d4cfdfae9efbfac9"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "d85a6e9180e53cde95c95dfeb05a2ac94ead4d9d803a8fd186d2719a678b8483"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "e06c6050c9bf6cd72305e3e6a293918b2b92cf2a067007585a53898624902e3c"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "e13a8160d017b499ec7a2fa9d0ce1ae2e7377080815785819f966fb235d4eb60"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "f0d2d95c787d812b9106cfbcb94ad37a49f59df9287e00a75eb61afc246e8759"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "f9b0a501f37fb852c54469375baa25874246b3bbc8b6e21fb4cd186a32335868"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "f9d93e5424d1e4c103b57906b8beba270e680afda3ffdff7ea3bc6173b37083c"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-08-30T21:42:24.164Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/referencing@0.37.0",
+   "name": "referencing",
+   "version": "0.37.0",
+   "purl": "pkg:pypi/referencing@0.37.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2025-10-13T15:30:47.625Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/rpds-py@2026.9.1",
+   "name": "rpds-py",
+   "version": "2026.9.1",
+   "purl": "pkg:pypi/rpds-py@2026.9.1",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "01445c8d194aa032a08e944f16567672da1c62dbdbefd8b6d0693032e290cf68"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "10e208f2425d973938afcd56e28a7c4be32e27b6a60b5d381f49fb9d8acf9759"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "2693b2728bbcc48d09a981a356954b0c47c53ff25b545856f28a889ea619f69a"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "3890a6aa36e6baa53d5258a2a25d3ef8b37ad165a6ab27a892d7c3e3a432cd69"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "3b5a6f40f0a1486b4b36c888123afc67acdbd9f33235927acf5ff295429a0ba3"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "46d80bc76b51a6c24f9944368c28d38b8bcbcea1da4f2f8d3ebc31a67e8c6ec6"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "4793ef7f78268b124b73fa933440f01d258bbae01de9fa53e9080c9ab0425a12"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "492e5e428cbe126221611f47e068f01660352feec4ad18bc0f5ea9b2ae88fb14"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "501909f2e4a1e2dee528ef766fe3c469060ebc17e54a8383d404ba07a81a6f02"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "50906f5aea24b5a865cbd0a589698288631d9f3a54c3a937c83aefa95a0d14af"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "56c6952a9b15047466d0c2347c446a761d4527f89976156341e68f0ce5cc08b0"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "5ce8943f79c2210f7abcc28e86367b03b28d95027fd01c46d2472373ae70c86f"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "684fd492fff4fead00587544e059be2bbcb6f93454f21fa2a91b66fc7508be82"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "6b5b393eda5ea42cca1c1a6665f2a4882b4fd5d1777e41ce0545a107fb008c9d"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "6b9bf3135b4ad5981df9a73d71a35272d650a2985ae9c2746357b24d59de2448"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "6c0dbbcc19735fe5f8b0a54c07659d154a9e69f47e15d0a6ab7299215daf62cb"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "6cdc537c8633d7fd92a82e2e0d2ab74320a3f63d5e59fb9cf08711e08fe151c4"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "815d26356930846a40c7bc1366e7b1b0320ab8a063e66c11298a208bed0fd237"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "8601470267d938bcb7f3ab1a336100af51a4fd5b6ed030ef52461bb3ef5e7e07"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "88b5268892fde430d5531f95bc560b6efbbd67c929662c586afd729a96e7461c"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "b242c27c8f836305a4a72df9cdd564386ac57b807bd252a063223331c9316b37"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "b5b8b0753718d258fd454283fbd57e14545d3b40583fa672e27cb4f987626bcc"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "befc2d6a953e563f8a7bfd87a42c22ebf8a3e980dcb7b6a4d17b70b0e914e8a3"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "d1028417bb44037eb3069c1009bd7b7277212876cda22fbe565b0bca9fab6d2c"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "d9edf30457d74eebfd76b045535e36f1cd89062566a128a0db2145ca042d787e"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "e21c1429e205828ea886a2293a4a2c8e01f4c25d9893ca330e97a6cf73f52e7b"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "eef6a03b0b6d08d0835ccfa8ec8d1bc70525e3801387567137b50c557695e6da"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-10-04T16:29:16.258Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/six@1.17.0",
+   "name": "six",
+   "version": "1.17.0",
+   "purl": "pkg:pypi/six@1.17.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2024-12-04T17:35:26.475Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/sqlglot@30.31.0",
+   "name": "sqlglot",
+   "version": "30.31.0",
+   "purl": "pkg:pypi/sqlglot@30.31.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "448404736cb0ed1335774e34399a3a99d28274778fb718877556fb7d475d8808"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "51a876a43edecf8ee6fd4c872cf6713d899c4234256bba0be96a8c7c8d8781e8"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-11-10T18:02:49.108Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/tabulate@0.10.0",
+   "name": "tabulate",
+   "version": "0.10.0",
+   "purl": "pkg:pypi/tabulate@0.10.0",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "e2cfde8f79420f6deeffdeda9aaec3b6bc5abce947655d17ac662b126e48a60d"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-03-04T18:55:31.284Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:pypi/zipp@4.1.2",
+   "name": "zipp",
+   "version": "4.1.2",
+   "purl": "pkg:pypi/zipp@4.1.2",
+   "licenses": [
+    {
+     "expression": "MIT"
+    }
+   ],
+   "hashes": [
+    {
+     "alg": "SHA-256",
+     "content": "b30cb6cd253122169c47de245ca24a86bac2a5d3802ba15bf7ba6414eb9e144d"
+    },
+    {
+     "alg": "SHA-256",
+     "content": "cf474b90b07ea932637e17c6b9479de2b2882900b0d311bdaf4f5c000a15a97f"
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-10-21T18:57:03.79Z"
+    },
+    {
+     "name": "ecosystem",
+     "value": "PyPI"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:npm/echarts@6.1.0",
+   "name": "echarts",
+   "version": "6.1.0",
+   "purl": "pkg:npm/echarts@6.1.0",
+   "licenses": [
+    {
+     "license": {
+      "id": "Apache-2.0"
+     }
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-05-19T17:52:11.076Z"
+    },
+    {
+     "name": "npm-integrity",
+     "value": "sha512-q0yaFPggC9FUdsWH4blavRWFmxdrIodbkoKNAjJudAI6CA9gNPxHtV2RcZNEepZVlk4yvBYkOkbk6HIVpIyHZA=="
+    },
+    {
+     "name": "ecosystem",
+     "value": "npm"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:npm/zrender@6.1.0",
+   "name": "zrender",
+   "version": "6.1.0",
+   "purl": "pkg:npm/zrender@6.1.0",
+   "licenses": [
+    {
+     "license": {
+      "id": "BSD-3-Clause"
+     }
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2026-05-04T09:43:16.692Z"
+    },
+    {
+     "name": "npm-integrity",
+     "value": "sha512-oEGMDB6pOP2S6OwRR4PdVv610zrjnA3Bh+JnSG12fYJlBKjtNAoEb5fSUoCOOINlH96I2fU38/A2UpRKs67xYQ=="
+    },
+    {
+     "name": "ecosystem",
+     "value": "npm"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "bom-ref": "pkg:npm/tslib@2.3.0",
+   "name": "tslib",
+   "version": "2.3.0",
+   "purl": "pkg:npm/tslib@2.3.0",
+   "licenses": [
+    {
+     "license": {
+      "id": "0BSD"
+     }
+    }
+   ],
+   "properties": [
+    {
+     "name": "published",
+     "value": "2021-06-11"
+    },
+    {
+     "name": "npm-integrity",
+     "value": "sha512-N82ooyxVNm6h1riLCoyS9e3fuJ3AMG2zIZs2Gd1ATcSFjSA23Q0fzjjZeh0jbJvWVDZ0cJT8yaNNaaXHzueNjg=="
+    },
+    {
+     "name": "ecosystem",
+     "value": "npm"
+    }
+   ]
+  }
+ ]
+}

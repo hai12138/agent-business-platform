@@ -17,7 +17,11 @@
           {"key": "LANG", "default": "en_US.UTF-8"},
           {"key": "LC_CTYPE", "default": "en_US.UTF-8"}
         ],
-        "set": {"SSL_CERT_FILE": "path:path/to/python-ca-bundle.pem"}
+        "set": {
+          "SSL_CERT_FILE": "path:path/to/python-ca-bundle.pem",
+          "PLATFORM_ANALYTICS_WRITER_DSN_FILE": "path:path/to/analytics-writer.dsn",
+          "PLATFORM_ANALYTICS_READER_DSN_FILE": "path:path/to/analytics-reader.dsn"
+        }
       },
       "health": ["https://localhost:19444/health"],
       "ready_timeout_s": 180

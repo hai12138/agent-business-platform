@@ -1,0 +1,151 @@
+{
+ "queries": [
+  {
+   "package": {
+    "name": "attrs",
+    "ecosystem": "PyPI"
+   },
+   "version": "26.1.0"
+  },
+  {
+   "package": {
+    "name": "importlib-metadata",
+    "ecosystem": "PyPI"
+   },
+   "version": "10.2.0"
+  },
+  {
+   "package": {
+    "name": "jinja2",
+    "ecosystem": "PyPI"
+   },
+   "version": "3.1.6"
+  },
+  {
+   "package": {
+    "name": "jsonschema",
+    "ecosystem": "PyPI"
+   },
+   "version": "4.26.0"
+  },
+  {
+   "package": {
+    "name": "jsonschema-specifications",
+    "ecosystem": "PyPI"
+   },
+   "version": "2025.9.1"
+  },
+  {
+   "package": {
+    "name": "lazy-importer",
+    "ecosystem": "PyPI"
+   },
+   "version": "0.1.0"
+  },
+  {
+   "package": {
+    "name": "markupsafe",
+    "ecosystem": "PyPI"
+   },
+   "version": "3.0.4"
+  },
+  {
+   "package": {
+    "name": "metricflow",
+    "ecosystem": "PyPI"
+   },
+   "version": "0.213.0"
+  },
+  {
+   "package": {
+    "name": "more-itertools",
+    "ecosystem": "PyPI"
+   },
+   "version": "10.8.0"
+  },
+  {
+   "package": {
+    "name": "python-dateutil",
+    "ecosystem": "PyPI"
+   },
+   "version": "2.9.0.post0"
+  },
+  {
+   "package": {
+    "name": "pyyaml",
+    "ecosystem": "PyPI"
+   },
+   "version": "6.0.4"
+  },
+  {
+   "package": {
+    "name": "rapidfuzz",
+    "ecosystem": "PyPI"
+   },
+   "version": "3.14.6"
+  },
+  {
+   "package": {
+    "name": "referencing",
+    "ecosystem": "PyPI"
+   },
+   "version": "0.37.0"
+  },
+  {
+   "package": {
+    "name": "rpds-py",
+    "ecosystem": "PyPI"
+   },
+   "version": "2026.9.1"
+  },
+  {
+   "package": {
+    "name": "six",
+    "ecosystem": "PyPI"
+   },
+   "version": "1.17.0"
+  },
+  {
+   "package": {
+    "name": "sqlglot",
+    "ecosystem": "PyPI"
+   },
+   "version": "30.31.0"
+  },
+  {
+   "package": {
+    "name": "tabulate",
+    "ecosystem": "PyPI"
+   },
+   "version": "0.10.0"
+  },
+  {
+   "package": {
+    "name": "zipp",
+    "ecosystem": "PyPI"
+   },
+   "version": "4.1.2"
+  },
+  {
+   "package": {
+    "name": "echarts",
+    "ecosystem": "npm"
+   },
+   "version": "6.1.0"
+  },
+  {
+   "package": {
+    "name": "zrender",
+    "ecosystem": "npm"
+   },
+   "version": "6.1.0"
+  },
+  {
+   "package": {
+    "name": "tslib",
+    "ecosystem": "npm"
+   },
+   "version": "2.3.0"
+  }
+ ]
+}

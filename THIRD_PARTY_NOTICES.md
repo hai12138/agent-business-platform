@@ -35,6 +35,20 @@ and source hashes are recorded in `apps/api/uv.lock`; distribution must also pre
 notices for the wheel's bundled native components. The local test SBOM, exact installed
 license hashes and public OSV query are evidence for this addition, not a release-wide audit.
 
+STAGE-C2-DESIGN-20261201 section 11 adds **metricflow 0.213.0** (Apache-2.0), **sqlglot 30.31.0**
+(MIT) and their locked transitive closure for process-data analytics: attrs, importlib-metadata
+(Apache-2.0), jinja2 (BSD-3-Clause), jsonschema, jsonschema-specifications, lazy-importer
+(Apache-2.0), markupsafe (BSD-3-Clause), more-itertools, python-dateutil (BSD-3-Clause OR
+Apache-2.0), pyyaml, rapidfuzz, referencing, rpds-py, six, tabulate and zipp. None of the Python
+packages ships a NOTICE file; preserve each distributed LICENSE (copies and SHA-256 sums are in
+`third_party/evidence/c2a/licenses/`). It also adds **Apache ECharts 6.1.0** (Apache-2.0) with
+**zrender 6.1.0** (BSD-3-Clause) and **tslib 2.3.0** (0BSD). The Apache ECharts NOTICE
+("Apache ECharts, Copyright 2017-2026 The Apache Software Foundation. This product includes software
+developed at The Apache Software Foundation") and its bundled `licenses/` directory must be preserved
+in redistributed web bundles. The unchanged exact artifacts are in `apps/api/uv.lock` and
+`pnpm-lock.yaml`; the transitive SBOM and OSV query are in `third_party/evidence/c2a/`. No upstream
+code is modified.
+
 LiteLLM and RAGFlow are recorded only as `candidate_pin`. No version, commit, artifact, license conclusion, or production use is approved by S0.
 
 ## Release procedure
