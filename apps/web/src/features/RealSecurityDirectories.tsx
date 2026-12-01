@@ -142,7 +142,7 @@ export function PersonCreateDialog({onClose,onSaved}:{onClose:()=>void;onSaved:(
  return <Modal open title="新增人员" dismissible={!busy} onClose={onClose}><div className="stack">
   <div className="filter-bar" role="group" aria-label="创建方式"><Button variant={mode==='create'?'primary':'secondary'} disabled={disabled} onClick={()=>{setMode('create');setConfirmed(false);}}>创建登录账号</Button><Button variant={mode==='link'?'primary':'secondary'} disabled={disabled} onClick={()=>{setMode('link');setConfirmed(false);}}>关联已有登录账号</Button></div>
   {mode==='link'&&<Alert tone="amber">将创建平台人员并关联已存在的登录账号；不会修改该登录账号的密码或状态。</Alert>}
-  <Alert tone="blue">新增的人员将拥有平台全部管理权限。</Alert>
+  <Alert tone="blue">新增的人员默认为普通成员，不含平台管理权限；需要管理权限时请在人员详情中设为管理员。</Alert>
   <Field label="姓名" required><Input value={name} disabled={disabled} onChange={event=>{setName(event.target.value);setConfirmed(false);}}/></Field>
   <Field label={mode==='create'?'登录账号':'已有登录账号'} required hint={mode==='create'?'小写字母、数字及 . _ @ -；admin 为内置账号不可使用':'填写登录服务中已存在的账号'}><Input value={login} disabled={disabled} onChange={event=>{setLogin(event.target.value);setConfirmed(false);}}/></Field>
   <Field label="手机号" required hint="可选 +，后接 7–15 位数字"><Input type="tel" value={phone} disabled={disabled} onChange={event=>{setPhone(event.target.value);setConfirmed(false);}}/></Field>

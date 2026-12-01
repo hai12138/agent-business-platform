@@ -13,7 +13,6 @@ from agent_platform_api.accounts.errors import (
     AccountBindingUnconfirmedError,
     AccountConflictError,
     AccountNotFoundError,
-    AccountRoleUnavailableError,
     AccountValidationError,
     IdentityAdminUnavailableError,
 )
@@ -77,6 +76,7 @@ class FakeAccess:
         self.profile_readable = None
         self.membership_readable = None
         self.decisions = []
+        self.authorization = SimpleNamespace(person_in_view=lambda _user, _tenants: True)
 
     def require(self, operation):
         self.required.append(operation)
@@ -288,9 +288,7 @@ def make_service(
         if connect_fail:
             raise RuntimeError("transaction failed")
 
-    service = AccountService(
-        access, identity, profiles, bindings, keycloak, ISSUER, connect, roles
-    )
+    service = AccountService(access, identity, profiles, bindings, keycloak, ISSUER, connect, roles)
     return service, access, identity, profiles, bindings, keycloak, state
 
 
@@ -316,13 +314,12 @@ def test_create_person_success_writes_all_three():
     assert len(profile_ops) == 1
     assert profile_ops[0].resource_id == result.platform_user_id
     assert profile_ops[0].resource_id == next(iter(identity.users))
-    assert service.roles.assigned == [(ROLE_ID, result.platform_user_id)]
-    assign_ops = [
+    assert service.roles.assigned == []
+    assert not [
         op
         for op in access.required
         if op.action == "assign" and op.resource_type == "platform_role_assignment"
     ]
-    assert len(assign_ops) == 1 and assign_ops[0].resource_id == ROLE_ID
 
 
 def test_create_person_username_exists_no_writes():
@@ -491,14 +488,12 @@ def test_create_person_link_mode_binds_existing_without_keycloak_write():
     keycloak = FakeKeycloak()
     keycloak.found = KeycloakUser("ext-subject", "extuser", True, {}, None)
     service, access, identity, profiles, bindings, kc, state = make_service(keycloak=keycloak)
-    result = service.create_person(
-        "Person One", "extuser", "+8613800000000", None, None, "extuser"
-    )
+    result = service.create_person("Person One", "extuser", "+8613800000000", None, None, "extuser")
     assert result.username == "extuser"
     assert kc.lookups == ["extuser"] and not kc.created
     assert identity.bindings[0].subject == "ext-subject"
     assert profiles.calls[0][1] == 0
-    assert service.roles.assigned == [(ROLE_ID, result.platform_user_id)]
+    assert service.roles.assigned == []
 
 
 def test_create_person_link_mode_unknown_login():
@@ -532,13 +527,11 @@ def test_create_person_mode_requires_exactly_one_credential():
     with pytest.raises(AccountValidationError):
         service.create_person("P", "person1", "+8613800000000", None, None)
     with pytest.raises(AccountValidationError):
-        service.create_person(
-            "P", "person1", "+8613800000000", None, SecretStr(PASSWORD), "other"
-        )
+        service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD), "other")
     assert not service.keycloak.lookups and not service.keycloak.created
 
 
-def test_create_person_assign_denied_before_any_keycloak_call():
+def test_create_person_needs_no_role_assignment_authority_and_creates_an_ordinary_member():
     access = FakeAccess()
 
     def require(operation):
@@ -547,28 +540,17 @@ def test_create_person_assign_denied_before_any_keycloak_call():
             raise AccessDeniedError()
 
     access.require = require  # type: ignore[method-assign]
-    service, *_ = make_service(access=access)
-    with pytest.raises(AccessDeniedError):
-        service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
-    assert not service.keycloak.lookups and not service.keycloak.created
-    with pytest.raises(AccessDeniedError):
-        service.create_person(
-            "P", "extuser", "+8613800000000", None, None, existing_username="extuser"
-        )
-    assert not service.keycloak.lookups and not service.keycloak.created
+    service, _, identity, _, _, keycloak, _ = make_service(access=access)
+    result = service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
+    assert keycloak.created and identity.users
+    assert service.roles.assigned == [] and result.username == "person1"
 
 
-def test_create_person_role_missing_returns_unavailable_no_keycloak():
-    service, *_ = make_service(roles=FakeRoles(roles=[]))
-    with pytest.raises(AccountRoleUnavailableError):
+def test_create_person_does_not_need_the_administrator_role_to_exist():
+    for roles in (FakeRoles(roles=[]), FakeRoles(roles=[make_role(RoleStatus.DISABLED)])):
+        service, _, identity, _, _, keycloak, _ = make_service(roles=roles)
         service.create_person("P", "person1", "+8613800000000", None, SecretStr(PASSWORD))
-    assert not service.keycloak.lookups and not service.keycloak.created
-    disabled = make_service(roles=FakeRoles(roles=[make_role(RoleStatus.DISABLED)]))
-    with pytest.raises(AccountRoleUnavailableError):
-        disabled[0].create_person(
-            "P", "extuser", "+8613800000000", None, None, existing_username="extuser"
-        )
-    assert not disabled[5].lookups and not disabled[5].created
+        assert keycloak.created and identity.users and service.roles.assigned == []
 
 
 def _person(uid, name, username, phone, email, lifecycle, created):
@@ -581,12 +563,15 @@ def test_people_returns_profile_rows_and_nulls_for_missing_profile():
     profiles = FakeProfiles(
         people=[
             _person(
-                first, "Alice", "alice", "+8613800000001", "a@example.com",
-                LifecycleStatus.ENABLED, now,
+                first,
+                "Alice",
+                "alice",
+                "+8613800000001",
+                "a@example.com",
+                LifecycleStatus.ENABLED,
+                now,
             ),
-            _person(
-                second, None, None, None, None, LifecycleStatus.DISABLED, now
-            ),
+            _person(second, None, None, None, None, LifecycleStatus.DISABLED, now),
         ]
     )
     service, access, *_ = make_service(profiles=profiles)
@@ -595,14 +580,18 @@ def test_people_returns_profile_rows_and_nulls_for_missing_profile():
     assert [row.platform_user_id for row in page.items] == [first, second]
     head = page.items[0]
     assert (head.name, head.username, head.phone, head.email) == (
-        "Alice", "alice", "+8613800000001", "a@example.com",
+        "Alice",
+        "alice",
+        "+8613800000001",
+        "a@example.com",
     )
     assert head.status == "enabled"
     tail = page.items[1]
     assert (tail.name, tail.username, tail.phone, tail.email) == (None,) * 4
     assert tail.status == "disabled"
     query_ops = [
-        op for op in access.required
+        op
+        for op in access.required
         if op.action == "read" and op.resource_type == "platform_user" and op.resource_id is None
     ]
     assert query_ops
@@ -614,8 +603,13 @@ def test_people_filters_query_status_and_pages():
         _person(uuid4(), "Alice", "alice001", "+8613800000001", None, LifecycleStatus.ENABLED, now),
         _person(uuid4(), "Bob", "bob002", "+8613900000002", None, LifecycleStatus.DISABLED, now),
         _person(
-            uuid4(), "Alicia", "alicia003", "+8613700000003", None,
-            LifecycleStatus.ENABLED, now,
+            uuid4(),
+            "Alicia",
+            "alicia003",
+            "+8613700000003",
+            None,
+            LifecycleStatus.ENABLED,
+            now,
         ),
     ]
     service, access, *_ = make_service(profiles=FakeProfiles(people=rows))

@@ -205,7 +205,7 @@ it('titles the directory 人员 and keeps only the business-role entry in the id
  for(const removed of ['管理平台角色','查看身份映射','查看身份源'])expect(html).not.toContain(removed);
 });
 it('shows Chinese person-create choices, the full-permission notice and unchanged organization lifecycle values',()=>{
- const {view}=personDialog();const node=view();expect(elements(node).find(row=>row.type===Modal)!.props.title).toBe('新增人员');const html=renderToStaticMarkup(node);expect(html).toContain('我确认创建登录账号与平台人员');expect(html).toContain('创建登录账号');expect(html).toContain('关联已有登录账号');expect(html).toContain('新增的人员将拥有平台全部管理权限。');
+ const {view}=personDialog();const node=view();expect(elements(node).find(row=>row.type===Modal)!.props.title).toBe('新增人员');const html=renderToStaticMarkup(node);expect(html).toContain('我确认创建登录账号与平台人员');expect(html).toContain('创建登录账号');expect(html).toContain('关联已有登录账号');expect(html).toContain('新增的人员默认为普通成员，不含平台管理权限；需要管理权限时请在人员详情中设为管理员。');
  h.slots=[];h.cursor=0;const orgNode=OrganizationCommandDialog({command:{kind:'organization_status',organization:org},onClose:vi.fn(),onSaved:vi.fn()});expect(elements(orgNode).filter(row=>row.type==='option').map(row=>[row.props.value,row.props.children])).toEqual([['enabled','启用'],['disabled','停用'],['archived','归档']]);
 });
 it('localizes Human detail with the account card and keeps open membership values untouched',()=>{

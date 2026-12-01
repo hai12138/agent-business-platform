@@ -232,8 +232,6 @@ class AccountService:
         else:
             assert existing_username is not None
             existing_username = _username(existing_username)
-        role = self._admin_role()
-        self.access.require(Operation("assign", "platform_role_assignment", role.id))
         admin = self._admin()
         if password is not None:
             if admin.find_by_username(username) is not None:
@@ -267,7 +265,6 @@ class AccountService:
                 )
                 self.access.require(Operation("update", "platform_user_profile", user.id))
                 self.profiles.put_profile(user.id, 0, profile)
-                self.roles.assign_user(role.id, user.id)
         except AccessDeniedError:
             raise
         except AccountConflictError:
