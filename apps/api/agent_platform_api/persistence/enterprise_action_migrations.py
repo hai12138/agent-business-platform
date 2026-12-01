@@ -77,6 +77,12 @@ class EnterpriseActionMigrationRunner:
     def down_resource_tenants(self) -> None:
         self._execute("0110_resource_tenants.down.sql")
 
+    def up_resource_tenant_defaults(self) -> None:
+        self._execute("0111_resource_tenant_defaults.up.sql")
+
+    def down_resource_tenant_defaults(self) -> None:
+        self._execute("0111_resource_tenant_defaults.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

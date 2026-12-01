@@ -24,6 +24,7 @@ from agent_platform_api.authorization.tenancy import (
     view_filter,
 )
 
+MANAGES_TENANCY = True
 T1, T2, T3 = uuid4(), uuid4(), uuid4()
 ROLE = uuid4()
 

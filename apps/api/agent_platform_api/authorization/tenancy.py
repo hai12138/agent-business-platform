@@ -8,6 +8,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from .domain import ResourceFacts
+from .errors import TenantSelectionRequiredError
 
 Unresolved = Literal["unresolved"]
 UNRESOLVED: Unresolved = "unresolved"
@@ -62,6 +63,7 @@ class TenantView:
 
     allowed: frozenset[UUID] | None
     selected: UUID | None = None
+    sole: UUID | None = None  # the only enabled root organization, when there is exactly one
 
 
 _view: ContextVar[TenantView | None] = ContextVar("tenant_view", default=None)
@@ -83,6 +85,10 @@ def view_filter() -> frozenset[UUID] | None:
 
 @contextmanager
 def tenant_view(view: TenantView | None) -> Iterator[None]:
+    """Enter a request tenant view; None leaves the surrounding view untouched."""
+    if view is None:
+        yield
+        return
     token = _view.set(view)
     try:
         yield
@@ -111,3 +117,22 @@ def catalog_tenant(tenant: UUID | None) -> Iterator[None]:
 
 def current_catalog_tenant() -> UUID | None:
     return _catalog_tenant.get()
+
+
+def creation_tenant(explicit: UUID | None = None) -> UUID:
+    """Tenant for a NEW root resource: explicit, selected, the caller's only tenant, or the
+    platform's only tenant (all-tenant view). Otherwise the caller must choose one."""
+    if explicit is not None:
+        return explicit
+    view = _view.get()
+    if view is None:
+        raise TenantSelectionRequiredError()
+    if view.selected is not None:
+        return view.selected
+    if view.allowed is not None:
+        if len(view.allowed) == 1:
+            return next(iter(view.allowed))
+        raise TenantSelectionRequiredError()
+    if view.sole is not None:
+        return view.sole
+    raise TenantSelectionRequiredError()

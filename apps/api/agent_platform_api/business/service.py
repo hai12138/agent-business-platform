@@ -3,6 +3,8 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, ValidationError
 
+from agent_platform_api.tenancy_references import Guard
+
 from .domain import (
     Blueprint,
     Business,
@@ -24,6 +26,7 @@ from .proposals import DeterministicProposalProvider, Interview, Proposal, Propo
 from .readiness import DependencyImpact, Readiness, evaluate, references
 from .repository import BusinessRepository
 from .resources import ResourceCatalog, ResourceResolver, UnavailableResourceCatalog
+from .tenant_references import check_blueprint
 from .version import BusinessVersion, snapshot_hash
 
 
@@ -45,7 +48,9 @@ class ModelingService:
         catalog: ResourceCatalog | None = None,
         plugin_qualification: PluginQualificationPort | None = None,
         policy_authoring: BusinessPolicyAuthoring | None = None,
+        references: Guard | None = None,
     ) -> None:
+        self.references = references
         self.policy_authoring = policy_authoring
         if policy_authoring is not None:
             policy_authoring.require_same_store(repository)
@@ -119,6 +124,7 @@ class ModelingService:
             current = self.get(business_id)
             if current.revision != expected:
                 raise RevisionConflict(expected, current.revision)
+            self._require_tenant(business_id, current.blueprint)
             readiness = self._readiness(current.blueprint)
             if not readiness.test_ready:
                 raise ModelingError("test_ready_required")
@@ -264,6 +270,7 @@ class ModelingService:
                         ).resource
                         if resolved is None or resolved.kind != ResourceKind.ROLE:
                             raise ModelingError("authorization_role_missing_dependency")
+            self._require_tenant(business_id, proposal.proposed)
             confirmed = proposal.proposed.model_dump()
             confirmed["requirements"] = [
                 {**r.model_dump(), "confirmed": True} for r in proposal.proposed.requirements
@@ -279,6 +286,12 @@ class ModelingService:
             self.repository.confirm_proposal(business_id, proposal_id)
             return result
 
+    def _require_tenant(self, business_id: UUID, blueprint: Blueprint) -> None:
+        if self.references is not None:
+            check_blueprint(
+                self.references, self.repository.business_tenant(business_id), blueprint
+            )
+
     def save(
         self,
         business_id: UUID,
@@ -290,6 +303,7 @@ class ModelingService:
     ) -> Business:
         with self.repository.transaction():
             current = self.get(business_id)
+            self._require_tenant(business_id, blueprint)
             if self.policy_authoring is not None:
                 self.policy_authoring.direct(current.blueprint, blueprint)
             if blueprint.plugin_runtime != current.blueprint.plugin_runtime or (
@@ -379,10 +393,12 @@ class ModelingService:
                 for b in current.blueprint.bindings
                 if b.requirement_id != requirement_id
             ] + [binding.model_dump()]
+            bound = Blueprint.model_validate(payload)
+            self._require_tenant(business_id, bound)
             return self.repository.save(
                 business_id,
                 expected,
-                Blueprint.model_validate(payload),
+                bound,
                 actor_id,
                 trace_id,
                 "resource.bound",

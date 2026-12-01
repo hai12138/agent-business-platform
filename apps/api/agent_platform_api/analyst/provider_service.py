@@ -32,7 +32,7 @@ from .service import AnalystService
 
 
 class AnalystDirectory(Protocol):
-    def catalog(self) -> DirectoryCatalog | None: ...
+    def catalog(self, tenant: UUID | None = None) -> DirectoryCatalog | None: ...
 
 
 class ProviderAnalystService:
@@ -92,7 +92,11 @@ class ProviderAnalystService:
             message=messages[-1],
             conversation_history=messages,
             pending_proposal=pending,
-            directory_catalog=self.directory.catalog() if self.directory is not None else None,
+            directory_catalog=(
+                self.directory.catalog(self.modeling.repository.business_tenant(business.id))
+                if self.directory is not None
+                else None
+            ),
             modeling_guidance=ModelingGuidance(
                 version=ANALYST_GUIDANCE_VERSION, rules=ANALYST_GUIDANCE_RULES
             ),

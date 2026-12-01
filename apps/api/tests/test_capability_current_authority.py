@@ -2,6 +2,7 @@ from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
+from tenant_fixtures import stub_business
 from test_access_postgres import DSN
 from test_access_postgres import database as database
 from test_capability_invocation import action_command
@@ -107,6 +108,7 @@ def test_current_machine_grant_and_tightened_egress_are_rechecked(authority_data
         )
         for scope in ("platform", "business", "deployment")
     )
+    stub_business(dsn, command.business_id)
     for policy in policies:
         egress.save(policy, expected=None, actor_id=owner.id, trace_id=command.trace_id)
     assert authority.require_execution(command).allowed

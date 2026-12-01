@@ -72,6 +72,9 @@ class CapabilityRegistry:
     def get(self, capability_id: UUID, version: int = 1) -> Capability:
         return self.repository.get(capability_id, version)
 
+    def versions(self, capability_id: UUID) -> tuple[Capability, ...]:
+        return self.repository.versions(capability_id)
+
     def list(self) -> tuple[Capability, ...]:
         return self.repository.list()
 
@@ -91,7 +94,7 @@ class CapabilityRegistry:
         previous = self.get(capability_id, version)
         if previous.published_at is None:
             raise CapabilityConflict("published_version_required")
-        versions = tuple(v for v in self.list() if v.id == capability_id)
+        versions = self.repository.versions(capability_id)
         if any(v.published_at is None for v in versions):
             raise CapabilityConflict("candidate_version_exists")
         now = datetime.now(UTC)

@@ -17,6 +17,7 @@ from agent_platform_api.persistence.migrations import MigrationRunner, Organizat
 from agent_platform_api.persistence.organization_repository import PostgresOrganizationRepository
 from agent_platform_api.persistence.tenant_resolver import PostgresTenantResolver
 
+MANAGES_TENANCY = True
 TEST_DATABASE_URL = os.getenv("S1_TEST_DATABASE_URL")
 pytestmark = [
     pytest.mark.integration,

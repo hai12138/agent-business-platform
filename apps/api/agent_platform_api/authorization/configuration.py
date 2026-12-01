@@ -8,7 +8,9 @@ from agent_platform_api.authentication import KeycloakIntrospectionVerifier
 from agent_platform_api.authentication.keycloak import validate_keycloak_issuer
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+from agent_platform_api.persistence.reference_tenants import PostgresReferenceTenants
 from agent_platform_api.persistence.tenant_resolver import PostgresTenantResolver
+from agent_platform_api.tenancy_references import Guard
 
 from .application import AccessApplication
 from .casbin_adapter import CasbinAuthorizationEngine
@@ -100,4 +102,5 @@ def _build_access_application(mode: PlatformAccessMode) -> AccessApplication | N
             tenants=PostgresTenantResolver(configuration.dsn),
         ),
         environment=configuration.environment,
+        references=Guard(PostgresReferenceTenants(configuration.dsn)),
     )

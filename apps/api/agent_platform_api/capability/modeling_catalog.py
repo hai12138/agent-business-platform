@@ -45,7 +45,11 @@ class EnterpriseResourceCatalog:
     def get(self, kind: ResourceKind, resource_id: UUID) -> RegistryResource | None:
         if kind != ResourceKind.CAPABILITY:
             return self.base.get(kind, resource_id)
-        matches = [resource for resource in self.search(kind, "") if resource.id == resource_id]
+        matches = [
+            resource
+            for value in self.registry.versions(resource_id)
+            if (resource := self.get_version(kind, value.id, str(value.version))) is not None
+        ]
         return max(matches, key=lambda value: int(value.version)) if matches else None
 
     def get_version(

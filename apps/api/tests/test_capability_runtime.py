@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from capability_fixtures import ControlledContractTest
+from tenant_fixtures import stub_business
 from test_access_postgres import DSN
 from test_access_postgres import database as database
 from test_capability_current_authority import authority_database as authority_database
@@ -174,6 +175,7 @@ def test_governed_real_http_action_rechecks_dispatch_and_never_duplicates(
         actor_id=owner.id,
     )
     egress = PostgresEgressRepository(dsn)
+    stub_business(dsn, command.business_id)
     for scope in ("platform", "business", "deployment"):
         egress.save(
             EgressPolicy(

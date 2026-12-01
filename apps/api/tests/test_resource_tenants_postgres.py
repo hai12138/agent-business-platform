@@ -14,6 +14,7 @@ from agent_platform_api.persistence.enterprise_action_migrations import (
 from agent_platform_api.persistence.migrations import MigrationRunner, OrganizationMigrationRunner
 from agent_platform_api.persistence.organization_repository import PostgresOrganizationRepository
 
+MANAGES_TENANCY = True
 TEST_DATABASE_URL = os.getenv("S1_TEST_DATABASE_URL")
 pytestmark = [
     pytest.mark.integration,
@@ -110,3 +111,44 @@ def test_0110_refuses_backfill_without_exactly_one_enabled_root() -> None:
     with pytest.raises(psycopg.errors.RaiseException, match="exactly one enabled root"):
         runner.up_resource_tenants()
     assert _tenant_columns() == 0
+
+
+def test_0111_removes_the_default_and_down_restores_it_only_for_one_tenant() -> None:
+    assert TEST_DATABASE_URL is not None
+    _reset()
+    runner = EnterpriseActionMigrationRunner(TEST_DATABASE_URL)
+    orgs = OrganizationService(PostgresOrganizationRepository(TEST_DATABASE_URL))
+    tenant = orgs.create_organization(name="测试组织", code="T1").id
+    runner.up_resource_tenants()
+    try:
+        for _ in range(2):
+            runner.up_resource_tenant_defaults()
+            with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
+                for root in ROOTS:
+                    with pytest.raises(psycopg.errors.NotNullViolation):
+                        connection.execute(f"INSERT INTO {root} (id) VALUES (%s)", (uuid4(),))
+                    connection.execute(
+                        f"INSERT INTO {root} (id, tenant_id) VALUES (%s, %s)", (uuid4(), tenant)
+                    )
+            runner.down_resource_tenant_defaults()
+            with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
+                for root in ROOTS:
+                    connection.execute(f"INSERT INTO {root} (id) VALUES (%s)", (uuid4(),))
+        runner.up_resource_tenant_defaults()
+        orgs.create_organization(name="第二组织", code="T2")
+        with pytest.raises(psycopg.errors.RaiseException, match="exactly one enabled root"):
+            runner.down_resource_tenant_defaults()
+    finally:
+        runner.down_resource_tenants()
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _drop_stub_schemas_afterwards():  # type: ignore[no-untyped-def]
+    yield
+    if TEST_DATABASE_URL is None:
+        return
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as connection:
+        for schema in STUB_SCHEMAS:
+            connection.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+    OrganizationMigrationRunner(TEST_DATABASE_URL).down()
+    MigrationRunner(TEST_DATABASE_URL).down()

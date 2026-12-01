@@ -5,7 +5,7 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_platform_api.authorization.tenancy import view_ids
+from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 from agent_platform_api.capability.errors import CapabilityConflict, CapabilityNotFound
 from agent_platform_api.integrations.domain import (
     BindingConfiguration,
@@ -38,8 +38,14 @@ class PostgresIntegrationRepository:
                     if source.revision != 1:
                         raise CapabilityConflict("revision_conflict")
                     connection.execute(
-                        "INSERT INTO platform_integration.sources VALUES (%s,%s,%s)",
-                        (source.id, source.revision, Jsonb(source.model_dump(mode="json"))),
+                        "INSERT INTO platform_integration.sources "
+                        "(id, revision, payload, tenant_id) VALUES (%s,%s,%s,%s)",
+                        (
+                            source.id,
+                            source.revision,
+                            Jsonb(source.model_dump(mode="json")),
+                            creation_tenant(),
+                        ),
                     )
                 else:
                     changed = connection.execute(

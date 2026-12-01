@@ -1,5 +1,7 @@
 """Organization directory reference data for the Analyst context; reads only, no grants."""
 
+from uuid import UUID
+
 from agent_platform_api.analyst.domain import CatalogPerson, CatalogUnit, DirectoryCatalog
 
 from .connection import platform_connection
@@ -13,7 +15,7 @@ class PostgresAnalystDirectory:
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
 
-    def catalog(self) -> DirectoryCatalog | None:
+    def catalog(self, tenant: UUID | None = None) -> DirectoryCatalog | None:
         with platform_connection(self.dsn) as connection:
             # Probe the schema instead of failing inside a borrowed transaction: installations
             # without the organization directory (or before unit leaders) still build a context.
@@ -42,8 +44,9 @@ class PostgresAnalystDirectory:
                 "FROM platform_organization.organization_units u "
                 "JOIN platform_organization.organizations o ON o.id = u.organization_id "
                 "WHERE u.status = 'enabled' AND o.status = 'enabled' "
+                "AND (%s::uuid IS NULL OR o.id = %s) "
                 "ORDER BY u.sort_order, u.name, u.id LIMIT %s",
-                (MAX_UNITS,),
+                (tenant, tenant, MAX_UNITS),
             ).fetchall()
             people = connection.execute(
                 "SELECT u.id, coalesce(nullif(p.name, ''), p.username) AS label, "
@@ -55,8 +58,14 @@ class PostgresAnalystDirectory:
                 "ON m.platform_user_id = u.id "
                 "WHERE u.status = 'enabled' "
                 "AND coalesce(nullif(p.name, ''), p.username) IS NOT NULL "
+                "AND (%s::uuid IS NULL OR EXISTS ("
+                "SELECT 1 FROM platform_organization.organization_memberships tm "
+                "JOIN platform_organization.organization_units tu "
+                "ON tu.id = tm.organization_unit_id "
+                "WHERE tm.platform_user_id = u.id AND tm.status = 'active' "
+                "AND tu.organization_id = %s)) "
                 "GROUP BY u.id, p.name, p.username ORDER BY label, u.id LIMIT %s",
-                (MAX_PEOPLE,),
+                (tenant, tenant, MAX_PEOPLE),
             ).fetchall()
         known = {row[0] for row in units}
         return DirectoryCatalog(

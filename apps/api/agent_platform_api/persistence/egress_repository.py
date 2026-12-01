@@ -1,14 +1,16 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_platform_api.authorization.tenancy import view_ids
+from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 from agent_platform_api.capability.egress import EgressPolicy
 from agent_platform_api.capability.errors import CapabilityConflict
+from agent_platform_api.tenancy_references import require_same_tenant
 
 from .connection import platform_connection
 
@@ -40,6 +42,39 @@ class PostgresEgressRepository:
             ).fetchall()
         return tuple(EgressPolicy.model_validate(row[0]) for row in rows)
 
+    @staticmethod
+    def _require_destinations(
+        connection: psycopg.Connection[Any], tenant: UUID, policy: EgressPolicy
+    ) -> None:
+        """Destinations are data sources and must belong to the policy's tenant."""
+        if not policy.destinations:
+            return
+        # The egress schema does not require the data-source registry; without it nothing can
+        # be a data-source destination.
+        registry = connection.execute("SELECT to_regclass('platform_integration.sources')")
+        if registry.fetchone() == (None,):
+            return
+        rows = connection.execute(
+            "SELECT id, tenant_id FROM platform_integration.sources WHERE id = ANY(%s)",
+            (list(policy.destinations),),
+        ).fetchall()
+        require_same_tenant(tenant, {row[0]: row[1] for row in rows})
+
+    @staticmethod
+    def _creation_tenant(connection: psycopg.Connection[Any], policy: EgressPolicy) -> UUID:
+        """Business- and deployment-scoped rules belong to the business's tenant; platform-scope
+        rules to the creating tenant."""
+        if policy.business_id is not None:
+            row = connection.execute(
+                "SELECT tenant_id FROM platform_business.businesses WHERE id = %s",
+                (policy.business_id,),
+            ).fetchone()
+            if row is None:
+                raise CapabilityConflict("egress_business_not_found")
+            tenant: UUID = row[0]
+            return tenant
+        return creation_tenant()
+
     def save(
         self,
         policy: EgressPolicy,
@@ -54,12 +89,24 @@ class PostgresEgressRepository:
         try:
             with platform_connection(self._dsn) as connection:
                 if expected is None:
+                    tenant = self._creation_tenant(connection, policy)
+                    self._require_destinations(connection, tenant, policy)
                     connection.execute(
-                        """INSERT INTO platform_egress.policies (id,revision,payload)
-                        VALUES (%s,%s,%s)""",
-                        (policy.id, policy.revision, Jsonb(policy.model_dump(mode="json"))),
+                        """INSERT INTO platform_egress.policies (id,revision,payload,tenant_id)
+                        VALUES (%s,%s,%s,%s)""",
+                        (
+                            policy.id,
+                            policy.revision,
+                            Jsonb(policy.model_dump(mode="json")),
+                            tenant,
+                        ),
                     )
                 else:
+                    owner = connection.execute(
+                        "SELECT tenant_id FROM platform_egress.policies WHERE id=%s", (policy.id,)
+                    ).fetchone()
+                    if owner is not None:
+                        self._require_destinations(connection, owner[0], policy)
                     row = connection.execute(
                         """UPDATE platform_egress.policies SET revision=%s,payload=%s
                         WHERE id=%s AND revision=%s RETURNING id""",

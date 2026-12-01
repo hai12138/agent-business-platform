@@ -37,8 +37,10 @@ from .domain import AuthorizationDecision, DecisionEffect
 from .errors import (
     AccessConflictError,
     AccessDeniedError,
+    CrossTenantReferenceError,
     LastAdministratorError,
     TenantNotAllowedError,
+    TenantSelectionRequiredError,
 )
 
 _REQUEST_LIMIT = 1_048_576
@@ -230,6 +232,12 @@ class AccessMiddleware:
             return
         except TenantNotAllowedError:
             await _error(scope, receive, send, 403, "tenant_not_allowed")
+            return
+        except TenantSelectionRequiredError:
+            await _error(scope, receive, send, 409, "tenant_selection_required")
+            return
+        except CrossTenantReferenceError:
+            await _error(scope, receive, send, 409, "cross_tenant_reference")
             return
         except LastAdministratorError:
             await _error(scope, receive, send, 409, "last_administrator")

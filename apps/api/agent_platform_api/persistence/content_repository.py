@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from agent_platform_api.authorization.tenancy import view_ids
+from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 from agent_platform_api.content.domain import (
     AssetRecord,
     Capabilities,
@@ -336,9 +336,10 @@ class PostgresContentRepository:
         with platform_connection(self.dsn) as connection:
             if revision == 1:
                 connection.execute(
-                    "INSERT INTO platform_content.asset(id,owner_id,environment,revision,event_id) "
-                    "VALUES (%s,%s,%s,1,%s)",
-                    (identity, actor, environment, event),
+                    "INSERT INTO platform_content.asset"
+                    "(id,owner_id,environment,revision,event_id,tenant_id) "
+                    "VALUES (%s,%s,%s,1,%s,%s)",
+                    (identity, actor, environment, event, creation_tenant()),
                 )
             else:
                 result = connection.execute(

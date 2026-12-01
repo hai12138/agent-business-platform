@@ -1,11 +1,13 @@
+from typing import Any
 from uuid import UUID
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_platform_api.authorization.tenancy import view_ids
+from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 from agent_platform_api.capability.domain import Capability, CapabilityEvent
 from agent_platform_api.capability.errors import CapabilityConflict, CapabilityNotFound
+from agent_platform_api.tenancy_references import require_same_tenant
 
 from .connection import platform_connection
 
@@ -13,6 +15,19 @@ from .connection import platform_connection
 class PostgresCapabilityRepository:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
+
+    @staticmethod
+    def _require_source_tenant(
+        connection: psycopg.Connection[Any], tenant: UUID, capability: Capability
+    ) -> None:
+        sources = {capability.source_id}
+        if capability.contract is not None:
+            sources.add(capability.contract.provider.source_id)
+        rows = connection.execute(
+            "SELECT id, tenant_id FROM platform_integration.sources WHERE id = ANY(%s)",
+            (list(sources),),
+        ).fetchall()
+        require_same_tenant(tenant, {row[0]: row[1] for row in rows})
 
     def save(
         self, capability: Capability, event: CapabilityEvent, expected_revision: int | None
@@ -26,10 +41,16 @@ class PostgresCapabilityRepository:
                 if expected_revision is None:
                     if capability.revision != 1:
                         raise CapabilityConflict("revision_conflict")
+                    existing = connection.execute(
+                        "SELECT tenant_id FROM platform_capability.catalog WHERE id=%s LIMIT 1",
+                        (capability.id,),
+                    ).fetchone()
+                    tenant = existing[0] if existing is not None else creation_tenant()
+                    self._require_source_tenant(connection, tenant, capability)
                     connection.execute(
                         """INSERT INTO platform_capability.catalog
-                           (id, version, revision, state, published_at, payload)
-                           VALUES (%s, %s, %s, %s, %s, %s)""",
+                           (id, version, revision, state, published_at, payload, tenant_id)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                         (
                             capability.id,
                             capability.version,
@@ -37,6 +58,7 @@ class PostgresCapabilityRepository:
                             capability.state.value,
                             capability.published_at,
                             data,
+                            tenant,
                         ),
                     )
                 else:
@@ -83,6 +105,15 @@ class PostgresCapabilityRepository:
         if row is None:
             raise CapabilityNotFound("capability_not_found")
         return Capability.model_validate(row[0])
+
+    def versions(self, capability_id: UUID) -> tuple[Capability, ...]:
+        """Every version of one capability by id; never narrowed by the request's tenant view."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT payload FROM platform_capability.catalog WHERE id=%s ORDER BY version",
+                (capability_id,),
+            ).fetchall()
+        return tuple(Capability.model_validate(row[0]) for row in rows)
 
     def list(self) -> tuple[Capability, ...]:
         with platform_connection(self._dsn) as connection:

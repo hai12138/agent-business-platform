@@ -16,6 +16,7 @@ from agent_platform_api.authentication import (
 )
 from agent_platform_api.events.context import current_event_context, event_context
 from agent_platform_api.identity.domain import PlatformUser
+from agent_platform_api.tenancy_references import Guard
 
 from .domain import (
     AuthorizationContext,
@@ -71,7 +72,9 @@ class AccessApplication:
         verifier: AuthenticationVerifier,
         authorization: AuthorizationService,
         environment: str = "default",
+        references: Guard | None = None,
     ) -> None:
+        self.references = references
         self.repository, self.directory = repository, directory
         self.verifier, self.authorization, self.environment = verifier, authorization, environment
         self._cache: PolicySnapshot | None = None
@@ -145,7 +148,11 @@ class AccessApplication:
                 raise TenantNotAllowedError() from None
             if allowed is not None and selected not in allowed:
                 raise TenantNotAllowedError()
-        return TenantView(allowed, selected)
+        sole: UUID | None = None
+        if allowed is None:
+            enabled = self.directory.tenant_names(None)
+            sole = enabled[0][0] if len(enabled) == 1 else None
+        return TenantView(allowed, selected, sole)
 
     def current_subject(self) -> Subject:
         current = _subject.get()
@@ -505,10 +512,27 @@ class AccessApplication:
             ),
         )
 
+    def _require_subject_tenant(self, business_id: UUID, rows: tuple[dict[str, Any], ...]) -> None:
+        """Every person / department of a business permission rule is in the business's tenant."""
+        if self.references is None:
+            return
+        owner = self.references.tenants.tenants_of("business", (business_id,)).get(business_id)
+        persons: set[UUID] = set()
+        units: set[UUID] = set()
+        for row in rows:
+            subject = row.get("subject") or {}
+            if subject.get("kind") == "person":
+                persons.update(UUID(str(i)) for i in subject.get("user_ids", []))
+            elif subject.get("kind") == "org_unit":
+                units.update(UUID(str(i)) for i in subject.get("unit_ids", []))
+        self.references.check(owner, "organization_unit", units)
+        self.references.persons(owner, persons)
+
     def replace_subject_policies(
         self, business_id: UUID, rows: tuple[dict[str, Any], ...], expected_version: int
     ) -> tuple[int, tuple[dict[str, Any], ...]]:
         self.require(Operation("update", "permission_policy"))
+        self._require_subject_tenant(business_id, rows)
         version = self.repository.replace_subject_policies(
             business_id,
             rows,

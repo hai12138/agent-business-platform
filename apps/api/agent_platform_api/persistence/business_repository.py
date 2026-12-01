@@ -7,7 +7,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from agent_platform_api.authorization.tenancy import view_ids
+from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 from agent_platform_api.business.domain import (
     Blueprint,
     Business,
@@ -228,8 +228,9 @@ class PostgresBusinessRepository:
         payload = Jsonb(blueprint.model_dump(mode="json"))
         with platform_connection(self._dsn) as connection:
             connection.execute(
-                "INSERT INTO platform_business.businesses (id, owner_id) VALUES (%s, %s)",
-                (business_id, actor_id),
+                "INSERT INTO platform_business.businesses (id, owner_id, tenant_id) "
+                "VALUES (%s, %s, %s)",
+                (business_id, actor_id, creation_tenant()),
             )
             connection.execute(
                 """INSERT INTO platform_business.drafts (id, business_id, revision, blueprint)

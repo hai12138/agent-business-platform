@@ -13,7 +13,7 @@ from agent_platform_api.agent.domain import (
     AgentVersion,
 )
 from agent_platform_api.agent.errors import AgentError
-from agent_platform_api.authorization.tenancy import view_ids
+from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 from agent_platform_api.business.version import snapshot_hash
 
 from .connection import platform_connection
@@ -41,7 +41,8 @@ class PostgresAgentRepository:
         with platform_connection(self._dsn) as connection:
             connection.execute(
                 "INSERT INTO platform_agent.agents "
-                "(id,revision,created_by,created_at,updated_at,payload) VALUES (%s,%s,%s,%s,%s,%s)",
+                "(id,revision,created_by,created_at,updated_at,payload,tenant_id) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s)",
                 (
                     agent.id,
                     agent.revision,
@@ -49,6 +50,7 @@ class PostgresAgentRepository:
                     now,
                     now,
                     Jsonb(agent.model_dump(mode="json")),
+                    creation_tenant(),
                 ),
             )
             self._revision(agent, actor_id, trace_id)

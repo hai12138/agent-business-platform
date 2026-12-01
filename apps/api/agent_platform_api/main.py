@@ -53,6 +53,7 @@ from .authorization.configuration import (
 )
 from .authorization.default_admin import DefaultAdminInitializer
 from .authorization.development import PlatformAccessMode
+from .authorization.errors import CrossTenantReferenceError, TenantSelectionRequiredError
 from .authorization.http import AccessMiddleware
 from .authorization.machine import MachineAdministration
 from .authorization.machine_api import router as machine_router
@@ -157,6 +158,7 @@ from .persistence.model_governance_repository import PostgresModelGovernanceRepo
 from .persistence.organization_repository import PostgresOrganizationRepository
 from .persistence.person_removal_repository import PostgresPersonRemovalRepository
 from .persistence.plugin_repository import PostgresPluginRepository
+from .persistence.reference_tenants import PostgresReferenceTenants
 from .persistence.role_repository import (
     PostgresBusinessRoleRepository,
     PostgresPlatformRoleRepository,
@@ -199,6 +201,7 @@ from .security_directory.api import router as security_directory_router
 from .security_directory.service import SecurityDirectory
 from .security_maintenance.api import router as security_maintenance_router
 from .security_maintenance.service import SecurityMaintenance
+from .tenancy_references import Guard
 
 
 class HealthResponse(TypedDict):
@@ -396,6 +399,17 @@ def create_app(
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
+
+    async def tenant_conflict(_request: Request, error: Exception) -> JSONResponse:
+        code = (
+            "tenant_selection_required"
+            if isinstance(error, TenantSelectionRequiredError)
+            else "cross_tenant_reference"
+        )
+        return JSONResponse({"code": code}, status_code=409)
+
+    application.add_exception_handler(TenantSelectionRequiredError, tenant_conflict)
+    application.add_exception_handler(CrossTenantReferenceError, tenant_conflict)
     if database_url:
         application.state.operations_repository = OperationsRepository(database_url)
         application.state.resource_repository = ResourceRepository(database_url)
@@ -419,6 +433,7 @@ def create_app(
         application.state.modeling_service = ModelingService(
             PostgresBusinessRepository(database_url),
             catalog=PostgresModelingResourceCatalog(database_url),
+            references=Guard(PostgresReferenceTenants(database_url)),
         )
     application.add_exception_handler(ModelingError, modeling_error)
     for runtime_error_type in RUNTIME_ERRORS:
@@ -551,6 +566,7 @@ def create_app(
                     registry=capability_services.registry,
                     tests=capability_services.catalog.tests,
                     providers=capability_services.providers,
+                    references=Guard(PostgresReferenceTenants(database_url)),
                 )
                 application.state.capability_services = capability_services
                 application.state.integration_registry = capability_services.sources
@@ -619,12 +635,14 @@ def create_app(
                 application.state.publication_services.publications,
                 knowledge=application.state.agent_knowledge,
                 direct_models=DirectModelPolicies(PostgresModelGovernanceRepository(database_url)),
+                references=Guard(PostgresReferenceTenants(database_url)),
             )
             application.state.agent_runtime_administration = AgentRuntimeAdministration(
                 PostgresAgentEntryRepository(database_url),
                 application.state.agent_assembly.repository,
                 application.state.publication_services.publications.authority,
                 PostgresBusinessRoleRepository(database_url),
+                references=Guard(PostgresReferenceTenants(database_url)),
             )
             application.state.agent_entry = AgentEntryService(
                 application.state.agent_runtime_administration,

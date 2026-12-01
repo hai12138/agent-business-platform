@@ -11,6 +11,7 @@ from agent_platform_api.request_scope import memoized
 from agent_platform_api.role.domain import BusinessRole, BusinessRoleAssignment, RoleStatus
 from agent_platform_api.role.repository import RoleRepository
 from agent_platform_api.runtime.assignment import subject_matches
+from agent_platform_api.tenancy_references import Guard
 
 from .authorization import AgentAuthorization
 from .domain import AgentRepository, AgentVersion
@@ -36,7 +37,9 @@ class AgentRuntimeAdministration:
         agents: AgentRepository,
         authority: AgentAuthorization,
         roles: RoleRepository[BusinessRole, BusinessRoleAssignment],
+        references: Guard | None = None,
     ) -> None:
+        self.references = references
         self.repository, self.agents, self.authority, self.roles = (
             repository,
             agents,
@@ -66,6 +69,7 @@ class AgentRuntimeAdministration:
             if expected < 0 or expected != (previous.revision if previous else 0):
                 raise AgentError("agent_runtime_revision_conflict")
             self.validate_policy(policy, version)
+            self._require_tenant(agent_id, policy)
             config = AgentRuntimeConfiguration(
                 id=previous.id if previous else uuid4(),
                 agent_id=agent_id,
@@ -83,6 +87,24 @@ class AgentRuntimeAdministration:
             )
             self.repository.save(config, expected)
             return config
+
+    def _require_tenant(self, agent_id: UUID, policy: AgentEntryPolicy) -> None:
+        """Audience, selector people and departments must be within the agent's tenant."""
+        if self.references is None:
+            return
+        owner = self.references.tenants.tenants_of("agent", (agent_id,)).get(agent_id)
+        persons = set(policy.test_audience_user_ids)
+        units: set[UUID] = set()
+        if isinstance(policy.access, HumanEntrySelector):
+            persons.update(policy.access.user_ids)
+        elif isinstance(policy.access, SubjectEntrySelector):
+            for item in policy.access.subjects:
+                if item.kind == "person":
+                    persons.update(item.user_ids)
+                else:
+                    units.update(item.unit_ids)
+        self.references.check(owner, "organization_unit", units)
+        self.references.persons(owner, persons)
 
     def validate_policy(self, policy: AgentEntryPolicy, version: AgentVersion) -> None:
         if not set(policy.channels) <= set(version.configuration.channel_intent):

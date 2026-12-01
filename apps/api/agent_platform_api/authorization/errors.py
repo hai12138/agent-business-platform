@@ -19,3 +19,11 @@ class AccessDeniedError(PermissionError):
 
 class TenantNotAllowedError(PermissionError):
     """The selected tenant is malformed or not among the caller's tenants."""
+
+
+class TenantSelectionRequiredError(PermissionError):
+    """A new tenant-owned resource needs one explicit tenant and none can be inferred."""
+
+
+class CrossTenantReferenceError(ValueError):
+    """A resource references a tenant-owned resource of another tenant."""

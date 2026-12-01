@@ -290,3 +290,7 @@ Relaxes `platform_business_policy.versions.definition` so a version may carry `a
 Stage B6: the nine tenant-owned resource roots gain an immutable `tenant_id` referencing the
 root organization; existing rows are backfilled with the single enabled root. Down drops the
 column, trigger and function.
+
+## 0111 resource tenant defaults
+
+Stage B7b: drops the single-tenant default of `tenant_id` on the nine roots, so every INSERT must name its tenant. Down restores the default to the only enabled root and refuses unless exactly one exists.

@@ -25,6 +25,7 @@ from agent_platform_api.business.resources import (
     ResourceResolver,
     VersionedResourceCatalog,
 )
+from agent_platform_api.business.tenant_references import check_blueprint
 from agent_platform_api.business.version import BusinessVersion, snapshot_hash
 from agent_platform_api.capability.contracts import CapabilityReference
 from agent_platform_api.capability.egress import EgressPolicy
@@ -35,6 +36,7 @@ from agent_platform_api.capability.testing import ContractTestRepository
 from agent_platform_api.events.context import current_event_context
 from agent_platform_api.notification_channels.domain import ChannelError
 from agent_platform_api.plugins.domain import PluginError
+from agent_platform_api.tenancy_references import Guard
 
 from .errors import PublicationError
 
@@ -133,7 +135,9 @@ class RuntimeDependencyValidator:
         providers: ProviderFactory | None = None,
         egress: EgressPolicies | None = None,
         published: PublishedResources | None = None,
+        references: Guard | None = None,
     ) -> None:
+        self.references = references
         self.policies = policies
         self.egress = egress
         self._runtime = _RuntimeCatalog(base, registry, tests, providers, published)
@@ -167,6 +171,11 @@ class RuntimeDependencyValidator:
         """
         if snapshot_hash(version.model_dump(mode="json")) != version.integrity_hash:
             raise PublicationError("authoritative_dependencies_required")
+        if self.references is not None:
+            owner = self.references.tenants.tenants_of("business", (version.business_id,)).get(
+                version.business_id
+            )
+            check_blueprint(self.references, owner, version.blueprint)
         resolver = self.frozen_resolver(version)
         if policy_references(version.blueprint):
             if self.policies is None:

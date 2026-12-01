@@ -3,10 +3,12 @@ from uuid import UUID, uuid4
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.tenancy import creation_tenant
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
 from agent_platform_api.model_governance.direct_model import DirectModelPolicies
 from agent_platform_api.model_governance.domain import MetadataError
+from agent_platform_api.tenancy_references import Guard
 
 from .domain import (
     Agent,
@@ -32,11 +34,22 @@ class AgentAssemblyService:
         *,
         knowledge: AgentKnowledge | None = None,
         direct_models: DirectModelPolicies | None = None,
+        references: Guard | None = None,
     ) -> None:
         self.direct_models = direct_models
+        self.references = references
         self.repository, self.publications = repository, publications
         self.authority = publications.authority
         self.knowledge = knowledge
+
+    def _require_tenant(self, owner: UUID | None, config: AgentConfiguration) -> None:
+        """Publications and supplementary knowledge must belong to the agent's tenant."""
+        if self.references is None:
+            return
+        self.references.check(owner, "publication", config.publication_ids)
+        self.references.check(
+            owner, "knowledge_asset", {item.resource_id for item in config.extra_knowledge}
+        )
 
     def create(self, config: AgentConfiguration, *, subject: Subject, trace_id: UUID) -> Agent:
         with (
@@ -44,6 +57,7 @@ class AgentAssemblyService:
             self.repository.transaction(),
         ):
             self.authority.require_platform(subject, "agent_definition", "create", None, trace_id)
+            self._require_tenant(creation_tenant(), config)
             return self.repository.create(config, subject.id, trace_id)
 
     def get(self, agent_id: UUID, *, subject: Subject, trace_id: UUID) -> Agent:
@@ -91,6 +105,9 @@ class AgentAssemblyService:
             self.authority.require_platform(
                 subject, "agent_definition", "update", agent_id, trace_id
             )
+            if self.references is not None:
+                owner = self.references.tenants.tenants_of("agent", (agent_id,)).get(agent_id)
+                self._require_tenant(owner, config)
             return self.repository.update(
                 agent_id,
                 expected,

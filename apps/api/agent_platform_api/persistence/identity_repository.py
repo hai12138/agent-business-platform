@@ -6,6 +6,7 @@ from uuid import UUID
 
 from psycopg import errors
 
+from agent_platform_api.authorization.tenancy import creation_tenant
 from agent_platform_api.identity.domain import (
     BindingStatus,
     IdentityBinding,
@@ -98,8 +99,8 @@ class PostgresIdentityRepository:
                 connection.execute(
                     """
                     INSERT INTO platform_identity.service_identities
-                        (id, name, status, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s)
+                        (id, name, status, created_at, updated_at, tenant_id)
+                    VALUES (%s, %s, %s, %s, %s, %s)
                     """,
                     (
                         identity.id,
@@ -107,6 +108,7 @@ class PostgresIdentityRepository:
                         identity.status.value,
                         identity.created_at,
                         identity.updated_at,
+                        creation_tenant(),
                     ),
                 )
         except errors.UniqueViolation:

@@ -34,6 +34,14 @@ class InMemoryCapabilityRepository:
         with self._lock:
             return tuple(value.model_copy(deep=True) for value in self._values.values())
 
+    def versions(self, capability_id: UUID) -> tuple[Capability, ...]:
+        with self._lock:
+            return tuple(
+                value.model_copy(deep=True)
+                for (identity, _), value in sorted(self._values.items(), key=lambda i: i[0][1])
+                if identity == capability_id
+            )
+
     def events(self, capability_id: UUID) -> tuple[CapabilityEvent, ...]:
         with self._lock:
             return tuple(e for e in self._events if e.capability_id == capability_id)

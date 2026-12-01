@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from agent_platform_api.authorization.tenancy import view_ids
+from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 from agent_platform_api.plugins.domain import (
     Command,
     ManifestConfiguration,
@@ -139,9 +139,9 @@ class PostgresPluginRepository:
             if current is None:
                 connection.execute(
                     "INSERT INTO platform_plugins.manifest "
-                    "(id,revision,environment,mechanism,owner_id,created_at,updated_at) "
-                    "VALUES (%s,1,'TEST',%s,%s,%s,%s)",
-                    (identity, config.mechanism, actor, now, now),
+                    "(id,revision,environment,mechanism,owner_id,created_at,updated_at,tenant_id) "
+                    "VALUES (%s,1,'TEST',%s,%s,%s,%s,%s)",
+                    (identity, config.mechanism, actor, now, now, creation_tenant()),
                 )
             elif (
                 connection.execute(
