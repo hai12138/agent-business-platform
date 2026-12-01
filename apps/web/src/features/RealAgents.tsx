@@ -78,12 +78,12 @@ function AgentCentreSession({ generation }: { generation: number }) {
       }
     } finally { inFlight.current = false; if (current()) setBusy(false); }
   };
+  const tenantColumns = useTenantColumn('agent', rows, row => row.id);
   if (loading) return <Skeleton />;
   if (!creator) return <ErrorState message={error} onRetry={() => { setLoading(true); setSequence(value => value + 1); }} />;
   const actualGroups = agent ? groups.filter(group => group.capabilities.some(cap => agent.configuration.publication_ids.includes(cap.publicationId))) : [];
   const unreadReferences = agent?.configuration.publication_ids.filter(identifier => !groups.some(group => group.capabilities.some(capability => capability.publicationId === identifier))) ?? [];
   const factsReady = agent && factsId === agent.id && !factsLoading && !factsError;
-  const tenantColumns = useTenantColumn('agent', rows, row => row.id);
   return <div className="formal-workspace">
     <PageHeader title="智能体中心" description="管理智能体与版本。" actions={<><Button variant="secondary" disabled={!agent} onClick={() => agent && navigate('/agents/' + agent.id + '/versions')}>更多操作</Button><Button onClick={() => setCreate(true)}>创建智能体</Button></>} />
     {error && <Alert tone="red">{error}；当前显示上次已读取的目录，不能据此假定当前权限仍有效。</Alert>}
