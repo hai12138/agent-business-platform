@@ -365,3 +365,4 @@ td .button { min-height: var(--control-compact); font-size: var(--text-label); }
 .published-turn-files { list-style: none; margin: -2px 0 8px auto; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 78%; }
 .published-turn-file { background: #f1f3f5; color: #3a4350; border-radius: 12px; padding: 2px 10px; font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .published-turn-file::before { content: '📎 '; }
+.tenant-switcher{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;white-space:nowrap}.tenant-switcher .input{width:auto;min-width:140px;min-height:32px;padding:4px 8px}

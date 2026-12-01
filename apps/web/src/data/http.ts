@@ -1,4 +1,5 @@
 import { dispositionFileName } from '../features/attachment-files';
+import { tenantSelection } from './tenant-selection';
 import { BusinessModelingRepository } from './business-api';
 import { IntegrationRepository } from './integration-api';
 import { DataError, HttpResponseError, inProgressCodes, releaseConflictCodes, runtimeReasonCodes, type HttpReasonCode, type Module, type RecordInput, type RecordModel, type Repository } from './contracts';
@@ -8,7 +9,9 @@ type FetchPort = typeof fetch;
 export const BUSY_TEXT = '平台服务暂时无法连接（可能正忙），请稍后重试';
 async function denialReason(response:Response,path:string):Promise<{reason?:HttpReasonCode;openTasks?:number}>{
   const accountRoute=path==='/people'||/^\/platform-users\/[^/]+\/account(?:\/|$)/.test(path);
-  const allowed:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===404?accountRoute?['account_not_found']:[]:response.status===409?(path.startsWith('/release-center/')?releaseConflictCodes:accountRoute?['account_username_exists','account_binding_unconfirmed','last_administrator','account_role_unavailable']:/^\/organization-memberships\/[^/]+\/(?:end|transfer|primary)$/.test(path)?['membership_not_active','primary_membership_changed']:/^\/organization(?:s|-units)\/[^/]+\/remove$/.test(path)?['unit_has_children','unit_has_active_members','organization_has_units']:/^\/platform-users\/[^/]+$/.test(path)?['cannot_delete_self','last_installation_admin','person_has_open_tasks','person_already_deleted']:path.startsWith('/platform-users/')?['last_administrator']:path.startsWith('/model-registry/')?['connection_test_busy']:path.startsWith('/business-capability-publications')?['authoritative_dependencies_required']:/^\/business-instances\/[^/]+\/(?:terminate|attachments)/.test(path)?runtimeReasonCodes:/(?:\/routing-evaluations|\/routing-case-generations|\/repairs)(?:\/|$)/.test(path)?inProgressCodes:[]):response.status===422&&(path.startsWith('/human-tasks/')||path.startsWith('/business-capability-publications')||path==='/business-instances')?runtimeReasonCodes:response.status===503?[...(accountRoute?['identity_admin_unavailable']:[]),'identity_provider_unavailable']:[];
+  const tenantCodes:readonly string[]=response.status===403?['tenant_not_allowed']:response.status===409?['tenant_selection_required','cross_tenant_reference']:[];
+  const allowedByRoute:readonly string[]=response.status===403?['analyst_scope_denied','access_denied']:response.status===404?accountRoute?['account_not_found']:[]:response.status===409?(path.startsWith('/release-center/')?releaseConflictCodes:accountRoute?['account_username_exists','account_binding_unconfirmed','last_administrator','account_role_unavailable']:/^\/organization-memberships\/[^/]+\/(?:end|transfer|primary)$/.test(path)?['membership_not_active','primary_membership_changed']:/^\/organization(?:s|-units)\/[^/]+\/remove$/.test(path)?['unit_has_children','unit_has_active_members','organization_has_units']:/^\/platform-users\/[^/]+$/.test(path)?['cannot_delete_self','last_installation_admin','person_has_open_tasks','person_already_deleted']:path.startsWith('/platform-users/')?['last_administrator']:path.startsWith('/model-registry/')?['connection_test_busy']:path.startsWith('/business-capability-publications')?['authoritative_dependencies_required']:/^\/business-instances\/[^/]+\/(?:terminate|attachments)/.test(path)?runtimeReasonCodes:/(?:\/routing-evaluations|\/routing-case-generations|\/repairs)(?:\/|$)/.test(path)?inProgressCodes:[]):response.status===422&&(path.startsWith('/human-tasks/')||path.startsWith('/business-capability-publications')||path==='/business-instances')?runtimeReasonCodes:response.status===503?[...(accountRoute?['identity_admin_unavailable']:[]),'identity_provider_unavailable']:[];
+  const allowed:readonly string[]=[...tenantCodes,...allowedByRoute];
   const none={};
   if(!allowed.length||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)return none;
   const length=response.headers.get('Content-Length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return none;
@@ -38,6 +41,7 @@ function raceCallerAbort<T>(pending:Promise<T>,signal:AbortSignal|undefined):Pro
 }
 export interface RequestOptions {timeoutMs?:number;onSlow?:()=>void}
 /** Interactive actions wait 60 s; background polling passes a longer budget and a soft slow-response hook. */
+export const TENANT_REQUIRED_TEXT='请先在顶部选择一个租户，再新建',CROSS_TENANT_TEXT='所选资源不属于当前业务所在的租户，请选择同一租户的资源';
 export const INTERACTIVE_TIMEOUT_MS=60000,BACKGROUND_TIMEOUT_MS=120000,SLOW_NOTICE_MS=15000;
 export type RoleModule='platform-roles'|'business-roles';
 export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}
@@ -69,7 +73,7 @@ export class HttpRepository implements Repository {
     const dedupable=method==='GET'&&body===undefined&&responseType==='json'&&eventHeaders===undefined;
     let result:unknown;
     if(dedupable){
-      const key=JSON.stringify([method,this.base+'/v1'+path,credential,epoch,this.token.sessionSnapshot()]);
+      const key=JSON.stringify([method,this.base+'/v1'+path,credential,epoch,this.token.sessionSnapshot(),tenantSelection.header()??null]);
       let shared=this.inFlightGets.get(key);
       if(shared===undefined){
         shared=this.perform(path,method,body,responseType,AbortSignal.timeout(timeoutMs),eventHeaders,bearer,credential);
@@ -86,10 +90,11 @@ export class HttpRepository implements Repository {
   }
   private async perform(path:string,method:string,body:string|undefined,responseType:'json'|'blob',signal:AbortSignal,eventHeaders:undefined|{'X-Event-Timestamp':string;'X-Event-Signature':string},bearer:string,credential:number):Promise<unknown>{
     let response: Response;
-    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}) }, ...(body === undefined ? {} : { body }), signal }); }
+    const tenant=tenantSelection.header();
+    try { response = await this.transport(this.base + '/v1' + path, { method, credentials: 'omit', redirect:'error', headers: { 'Content-Type': 'application/json',...eventHeaders,...(bearer?{Authorization:'Bearer '+bearer}:{}),...(tenant?{'X-Tenant-Id':tenant}:{}) }, ...(body === undefined ? {} : { body }), signal }); }
     catch (error) { throw new DataError('network', error instanceof Error && error.name === 'TimeoutError' ? '请求超时，平台服务可能正忙，请稍后重试' : '连接失败，请检查服务后重试'); }
     if (response.status === 502 || response.status === 504) throw new DataError('network', BUSY_TEXT);
-    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();const {reason,openTasks}=await denialReason(response,path);if(response.status===503&&reason==='identity_provider_unavailable')throw new DataError('network','平台暂时无法连接企业身份服务，请稍后重试或联系管理员');throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', '服务请求失败（' + response.status + '）',reason,openTasks);}
+    if (!response.ok) {if(response.status===401&&bearer&&credential===this.token.credentialSnapshot())this.token.invalidate();const {reason,openTasks}=await denialReason(response,path);if(response.status===503&&reason==='identity_provider_unavailable')throw new DataError('network','平台暂时无法连接企业身份服务，请稍后重试或联系管理员');if(reason==='tenant_not_allowed')tenantSelection.reset();throw new HttpResponseError(response.status,response.status === 409 ? 'conflict' : response.status === 403 || response.status === 401 ? 'permission' : response.status === 404 ? 'not_found' : 'validation', reason==='tenant_selection_required'?TENANT_REQUIRED_TEXT:reason==='cross_tenant_reference'?CROSS_TENANT_TEXT:'服务请求失败（' + response.status + '）',reason,openTasks);}
     return response.status === 204 ? undefined : responseType === 'blob' ? namedBlob(await response.blob(), response.headers.get('Content-Disposition')) : await response.json();
   }
   async download(path:string):Promise<Blob>{return await this.request(path,'GET',undefined,'blob') as Blob;}

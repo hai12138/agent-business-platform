@@ -201,6 +201,7 @@ from .security_directory.api import router as security_directory_router
 from .security_directory.service import SecurityDirectory
 from .security_maintenance.api import router as security_maintenance_router
 from .security_maintenance.service import SecurityMaintenance
+from .tenancy_api import router as tenancy_router
 from .tenancy_references import Guard
 
 
@@ -351,6 +352,9 @@ def create_app(
     application.include_router(account_label_router)
     application.include_router(machine_router)
     application.include_router(security_directory_router)
+    application.include_router(tenancy_router)
+    if database_url:
+        application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
     application.include_router(accounts_router)
     application.include_router(modeling_router)

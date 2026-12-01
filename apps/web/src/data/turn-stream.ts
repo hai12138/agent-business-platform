@@ -1,3 +1,4 @@
+import { tenantSelection } from './tenant-selection';
 import { platformId } from './access';
 
 export type StreamEvent = { k: 'text' | 'thinking' | 'step_end' | 'turn_end'; s?: number; q?: number; d?: string };
@@ -37,7 +38,7 @@ export async function readTurnStream(issue: () => Promise<string>, onEvent: (eve
     const ticket = await issue();
     const response = await transport(base + '/v1/turn-streams', {
       method: 'POST', credentials: 'omit', redirect: 'error', signal,
-      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }),
+      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json', ...(tenantSelection.header() ? { 'X-Tenant-Id': tenantSelection.header() as string } : {}) }, body: JSON.stringify({ ticket }),
     });
     if (!response.ok || !response.body) return false;
     const reader = response.body.getReader(), decoder = new TextDecoder(), lines = new SseLines();

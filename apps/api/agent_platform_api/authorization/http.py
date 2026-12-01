@@ -850,6 +850,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and path == "/v1/data-egress-policies":
         return _Route(None)
+    # The handler decides read per row; unreadable or missing ids are omitted.
+    if method == "GET" and path == "/v1/tenancy/ownership":
+        return _Route(None)
     if method in ("GET", "PUT") and re.fullmatch(r"/v1/data-egress-policies/[^/]+", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/capability-invocations/[^/]+", path):
