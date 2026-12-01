@@ -72,6 +72,41 @@ def _slug(value: str) -> str:
     return cleaned or "x"
 
 
+def node_fact_view(business_id: UUID) -> str:
+    return f"nf_{business_id.hex}"
+
+
+def participant_view(business_id: UUID) -> str:
+    return f"pa_{business_id.hex}"
+
+
+NODE_FACT_COLUMNS = (
+    "task_id",
+    "instance_id",
+    "tenant_id",
+    "business_id",
+    "version_id",
+    "node_id",
+    "node_name",
+    "state",
+    "handler_id",
+    "started_at",
+    "completed_at",
+    "duration_seconds",
+    "overdue",
+    "return_count",
+    "transfer_count",
+)
+PARTICIPANT_COLUMNS = (
+    "instance_id",
+    "user_id",
+    "tenant_id",
+    "business_id",
+    "is_applicant",
+    "handled_nodes",
+)
+
+
 def view_name(business_id: UUID, node_id: str | None = None) -> str:
     base = f"p_{business_id.hex}"
     if node_id is None:
@@ -124,6 +159,7 @@ class AnalyticsViews:
 
     def refresh(self) -> int:
         regenerated = 0
+        self._static_views()
         with psycopg.connect(self._source) as source:
             source.read_only = True
             businesses = source.execute(
@@ -141,6 +177,38 @@ class AnalyticsViews:
                     regenerated += 1
         return regenerated
 
+    def _static_views(self) -> None:
+        with psycopg.connect(self._writer) as target:
+            for name, query in (
+                ("time_spine", "SELECT day AS ds FROM analytics.time_spine"),
+                ("view_catalog", "SELECT * FROM analytics.view_catalog"),
+                ("projection_state", "SELECT * FROM analytics.projection_state"),
+            ):
+                target.execute(
+                    sql.SQL("CREATE OR REPLACE VIEW analytics_views.{} AS {}").format(
+                        sql.Identifier(name),
+                        sql.SQL(query),
+                    )
+                )
+            target.commit()
+
+    def _support_views(self, target: psycopg.Connection[Any], business_id: UUID) -> None:
+        for name, table, columns in (
+            (node_fact_view(business_id), "node_fact", NODE_FACT_COLUMNS),
+            (participant_view(business_id), "participant", PARTICIPANT_COLUMNS),
+        ):
+            target.execute(
+                sql.SQL(
+                    "CREATE OR REPLACE VIEW analytics_views.{} AS SELECT {} FROM analytics.{}"
+                    " WHERE business_id = {}"
+                ).format(
+                    sql.Identifier(name),
+                    sql.SQL(", ").join(sql.Identifier(c) for c in columns),
+                    sql.Identifier(table),
+                    sql.Literal(business_id),
+                )
+            )
+
     def _generate(
         self, business_id: UUID, tenant_id: UUID, versions: list[tuple[UUID, dict[str, Any]]]
     ) -> bool:
@@ -155,6 +223,7 @@ class AnalyticsViews:
             blueprints = [v[1] or {} for v in versions]
             columns = field_columns(blueprints)
             nodes = node_field_ids(blueprints)
+            self._support_views(target, business_id)
             self._create(target, business_id, tenant_id, ids, None, columns, None)
             for node_id, editable in sorted(nodes.items()):
                 own = [c for c in columns if c.field_id in editable]

@@ -13,6 +13,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
+from agent_platform_api.analytics.tools import analytics_tools
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 
@@ -328,6 +329,7 @@ def fixed_tools(
     with_attachments: bool,
     with_knowledge: bool = False,
     base_capabilities: tuple[str, ...] | None = None,
+    analytics: tuple[tuple[str, str], ...] = (),
 ) -> tuple[dict[str, JsonValue], ...]:
     """Fixed tools. Legacy (None): the clock always, attachment/knowledge tools when configured.
 
@@ -346,6 +348,11 @@ def fixed_tools(
             if with_knowledge and (listed is None or "knowledge_search" in listed)
             else ()
         ),
+        *(
+            analytics_tools(analytics)
+            if analytics and listed is not None and "process_analytics" in listed
+            else ()
+        ),
     )
 
 
@@ -353,10 +360,11 @@ def offered_fixed_tool_names(
     with_attachments: bool,
     with_knowledge: bool,
     base_capabilities: tuple[str, ...] | None,
+    analytics: tuple[tuple[str, str], ...] = (),
 ) -> frozenset[str]:
     return frozenset(
         str(tool["name"])
-        for tool in fixed_tools(with_attachments, with_knowledge, base_capabilities)
+        for tool in fixed_tools(with_attachments, with_knowledge, base_capabilities, analytics)
     )
 
 

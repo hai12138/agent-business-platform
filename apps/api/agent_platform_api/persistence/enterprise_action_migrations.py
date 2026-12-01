@@ -83,6 +83,13 @@ class EnterpriseActionMigrationRunner:
     def down_resource_tenant_defaults(self) -> None:
         self._execute("0111_resource_tenant_defaults.down.sql")
 
+    def up_session_analytics_calls(self) -> None:
+        self._execute("0112_session_analytics_calls.up.sql")
+
+    def down_session_analytics_calls(self) -> None:
+        """Disposable fixture only; retained process-analytics calls block this down."""
+        self._execute("0112_session_analytics_calls.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

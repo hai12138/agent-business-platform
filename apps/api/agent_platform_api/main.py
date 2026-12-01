@@ -44,6 +44,8 @@ from .agent.turn_api import router as conversation_turn_router
 from .agent.turn_api import stream_router as turn_stream_router
 from .analyst.api import router as analyst_router
 from .analyst.application import AnalystApplication
+from .analytics.api import router as analytics_router
+from .analytics.composition import install_process_analytics
 from .authorization.api import router as access_router
 from .authorization.application import AccessApplication
 from .authorization.configuration import (
@@ -355,6 +357,7 @@ def create_app(
     application.include_router(security_directory_router)
     application.include_router(tenancy_router)
     application.include_router(data_access_router)
+    application.include_router(analytics_router)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
@@ -449,6 +452,8 @@ def create_app(
         application.add_exception_handler(runtime_error_type, runtime_error)
     if access_application is not None:
         application.state.access_application = access_application
+        if database_url:
+            install_process_analytics(application, access_application, database_url)
         same_database = bool(
             database_url
             and getattr(access_application.repository, "_dsn", None) == database_url

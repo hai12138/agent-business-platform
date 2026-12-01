@@ -16,6 +16,12 @@ from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 
+from agent_platform_api.analytics.tools import (
+    ANALYTICS_LINE,
+    ANALYTICS_TOOL_NAMES,
+    QUERY_TOOL_NAME,
+    AnalyticsTools,
+)
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
@@ -194,7 +200,10 @@ class DshAgentSessionWorker:
         turn_end: Callable[[UUID], None] | None = None,
         attachments: AgentAttachments | None = None,
         knowledge: AgentKnowledge | None = None,
+        analytics: AnalyticsTools | None = None,
+        business_names: Callable[[tuple[UUID, ...]], dict[UUID, str]] | None = None,
     ) -> None:
+        self.analytics, self.business_names = analytics, business_names
         self.turn_end = turn_end
         self.attachments = attachments
         self.knowledge = knowledge
@@ -282,6 +291,7 @@ class DshAgentSessionWorker:
             if context.layers[6].items:
                 raise AgentError("agent_knowledge_policy_unresolved")
             tools = build_tools(context)
+            offered_analytics = self._analytics_offer(context)
             references = (
                 tuple(context.layers[1].extra_knowledge) if self.knowledge is not None else ()
             )
@@ -312,6 +322,7 @@ class DshAgentSessionWorker:
                             self.attachments is not None,
                             bool(references),
                             getattr(context.layers[1], "base_capabilities", None),
+                            offered_analytics,
                         ),
                     ),
                     "trace_id": str(accepted.trace_id),
@@ -328,6 +339,7 @@ class DshAgentSessionWorker:
                 self.attachments is not None,
                 bool(references),
                 getattr(context.layers[1], "base_capabilities", None),
+                offered_analytics,
             )
         )
         state: dict[str, Any] = {
@@ -341,6 +353,7 @@ class DshAgentSessionWorker:
             "evaluation": evaluating,
             "knowledge": references,
             "base": getattr(context.layers[1], "base_capabilities", None),
+            "analytics": offered_analytics,
             "evidence": bool(self.evidence_link and self.evidence_link(conversation.id)),
         }
         status, error = "completed", None
@@ -459,7 +472,10 @@ class DshAgentSessionWorker:
         state["policy"] = policy
         records = [TranscriptRecord(**item) for item in history]
         offered = offered_fixed_tool_names(
-            self.attachments is not None, bool(state["knowledge"]), state["base"]
+            self.attachments is not None,
+            bool(state["knowledge"]),
+            state["base"],
+            state["analytics"],
         )
         start = {
             "session_id": str(run_id),
@@ -472,10 +488,16 @@ class DshAgentSessionWorker:
             + "\n"
             + (ATTACHMENT_LINE if "list_attachments" in offered else "")
             + (KNOWLEDGE_LINE if KNOWLEDGE_TOOL_NAME in offered else "")
+            + (ANALYTICS_LINE if QUERY_TOOL_NAME in offered else "")
             + context.layers[1].instruction,
             "tools": host_tool_list(tools)
             + list(
-                fixed_tools(self.attachments is not None, bool(state["knowledge"]), state["base"])
+                fixed_tools(
+                    self.attachments is not None,
+                    bool(state["knowledge"]),
+                    state["base"],
+                    state["analytics"],
+                )
             ),
             "seed": [],
             "transcript": neutral_transcript(records),
@@ -549,6 +571,15 @@ class DshAgentSessionWorker:
         if outcome["end"].get("aborted") or cancelled():
             raise AgentError("turn_cancelled")
 
+    def _analytics_offer(self, context: LayeredContext) -> tuple[tuple[str, str], ...]:
+        """Businesses whose publications this agent assembled, when analytics is enabled."""
+        listed = getattr(context.layers[1], "base_capabilities", None)
+        if self.analytics is None or listed is None or "process_analytics" not in listed:
+            return ()
+        ids = tuple(dict.fromkeys(item.reference.business_id for item in context.layers[2].items))
+        names = self.business_names(ids) if self.business_names is not None else {}
+        return tuple((str(i), names.get(i, str(i)[:8])) for i in ids)
+
     def _attachment_tool(
         self,
         frame: dict[str, Any],
@@ -562,6 +593,7 @@ class DshAgentSessionWorker:
         name, args = str(frame["name"]), frame["args"]
         status, code = "ok", None
         result: dict[str, Any] | None = None
+        kept: dict[str, Any] | None = None
         try:
             if not isinstance(args, dict):
                 raise AgentError("session_tool_input_invalid")
@@ -582,6 +614,19 @@ class DshAgentSessionWorker:
                     else {"hits": [], "note": "未找到相关原文"}
                     | ({"omitted": found.omitted} if found.omitted else {})
                 )
+            elif name in ANALYTICS_TOOL_NAMES:
+                if self.analytics is None:
+                    raise AgentError("session_tool_input_invalid")
+                state["analytics_calls"] = state.get("analytics_calls", 0) + 1
+                result, ledger = self.analytics.run(
+                    name,
+                    args,
+                    subject,
+                    frozenset(UUID(b[0]) for b in state["analytics"]),
+                    state["analytics_calls"] - 1,
+                    state.get("policy"),
+                )
+                kept = ledger
             elif name == "list_attachments":
                 if args or self.attachments is None:
                     raise AgentError("session_tool_input_invalid")
@@ -620,7 +665,7 @@ class DshAgentSessionWorker:
                 "tool_name": name,
                 "input": dict(args) if isinstance(args, dict) else {},
                 "status": status,
-                "result": result,
+                "result": kept if kept is not None else result,
                 "error_code": code,
                 "created_at": datetime.now(UTC).isoformat(),
             }
@@ -641,7 +686,10 @@ class DshAgentSessionWorker:
         state: dict[str, Any],
     ) -> dict[str, Any]:
         if frame["name"] in offered_fixed_tool_names(
-            self.attachments is not None, bool(state["knowledge"]), state["base"]
+            self.attachments is not None,
+            bool(state["knowledge"]),
+            state["base"],
+            state["analytics"],
         ):
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state

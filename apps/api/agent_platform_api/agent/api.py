@@ -19,10 +19,10 @@ catalog_router = APIRouter(prefix="/v1", tags=["agents"])
 
 
 class BaseCapability(Definition):
-    id: Literal["current_time", "attachments", "knowledge_search"]
+    id: Literal["current_time", "attachments", "knowledge_search", "process_analytics"]
     name: str
     description: str
-    requires: Literal["knowledge"] | None
+    requires: Literal["knowledge", "business"] | None
 
 
 BASE_CAPABILITY_CATALOG: tuple[BaseCapability, ...] = (
@@ -43,6 +43,15 @@ BASE_CAPABILITY_CATALOG: tuple[BaseCapability, ...] = (
         name="检索知识库",
         description="让智能体在回答前检索所选知识库并依据原文作答，需先选择知识库才会生效。",
         requires="knowledge",
+    ),
+    BaseCapability(
+        id="process_analytics",
+        name="流程数据分析",
+        description=(
+            "让智能体按对话者的数据权限，统计已装配业务的流程数据（数量、完成率、处理时长、"
+            "节点积压等），并以表格和图表回答；需先装配至少一个业务能力才会生效。"
+        ),
+        requires="business",
     ),
 )
 

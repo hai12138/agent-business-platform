@@ -294,3 +294,7 @@ column, trigger and function.
 ## 0111 resource tenant defaults
 
 Stage B7b: drops the single-tenant default of `tenant_id` on the nine roots, so every INSERT must name its tenant. Down restores the default to the only enabled root and refuses unless exactly one exists.
+
+## 0112 session analytics calls
+
+Stage C2a-2: the fixed-tool call ledger `session_attachment_calls` also retains `query_process_metrics` and `show_chart` calls (inputs and result summaries only, never field values). Down refuses while such calls exist.

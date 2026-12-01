@@ -43,3 +43,17 @@ describe('base capabilities', () => {
     expect(request).toHaveBeenLastCalledWith('/agents/' + id + '/draft', 'PUT', expect.objectContaining({ configuration: expect.objectContaining({ base_capabilities: ['attachments'] }) }));
   });
 });
+
+describe('process analytics base capability', () => {
+  const analytics: BaseCapability = { id: 'process_analytics', name: '流程数据分析', description: '', requires: 'business' };
+  it('is a catalogue entry that needs an assembled business capability', () => {
+    expect(baseCapabilityHint(analytics, base())).toBe('需先装配至少一个业务能力才会生效');
+    expect(toggleBaseCapability(base({ base_capabilities: ['current_time'] }), [...catalogue, analytics], 'process_analytics', true)).toEqual(['current_time', 'process_analytics']);
+  });
+
+  it('is read from the catalogue endpoint and accepted in a draft configuration', async () => {
+    const request = vi.fn().mockResolvedValue([{ id: 'process_analytics', name: '流程数据分析', description: 'd', requires: 'business' }]);
+    expect(await new AgentAssemblyClient({ request }).baseCapabilities()).toEqual([{ id: 'process_analytics', name: '流程数据分析', description: 'd', requires: 'business' }]);
+    expect(decodeAgentConfiguration({ ...base(), base_capabilities: ['process_analytics'] }).base_capabilities).toEqual(['process_analytics']);
+  });
+});

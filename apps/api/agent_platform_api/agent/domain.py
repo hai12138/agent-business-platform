@@ -14,7 +14,9 @@ class RouterConfiguration(Definition):
     no_match: Literal["clarify"] = "clarify"
 
 
-BaseCapabilityId = Literal["current_time", "attachments", "knowledge_search"]
+BaseCapabilityId = Literal[
+    "current_time", "attachments", "knowledge_search", "process_analytics"
+]
 
 
 class AgentConfiguration(Definition):

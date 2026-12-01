@@ -3,7 +3,7 @@
 export const productRoutePatterns = [
   '/', '/dashboard', '/search', '/login', '/portal', '/h5', '/my-work',
   '/businesses', '/businesses/new', '/businesses/:id', '/businesses/:id/designer',
-  '/businesses/:id/capabilities', '/businesses/:id/knowledge', '/businesses/:id/data-access', '/businesses/:id/versions',
+  '/businesses/:id/capabilities', '/businesses/:id/knowledge', '/businesses/:id/data', '/businesses/:id/data-access', '/businesses/:id/versions',
   '/agents', '/agents/:id', '/agents/:id/builder', '/agents/:id/capabilities',
   '/agents/:id/knowledge', '/agents/:id/versions',
   '/agents/:id/testing', '/agents/:id/releases', '/agents/:id/references', '/agents/:agentId/my-work',

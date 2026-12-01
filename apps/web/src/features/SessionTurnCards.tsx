@@ -4,6 +4,7 @@ import { userError } from '../data/user-display';
 import type { ConversationRuntimeClient, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
 import { HttpResponseError } from '../data/contracts';
 import { Alert, Button, Card } from '../ui/components';
+import { ProcessChartCard, ProcessMetricsCard } from './ProcessAnalytics';
 
 export const RECEIPT_POLL_MS = 2000, RECEIPT_POLL_LIMIT_MS = 60000;
 export type OfferExecution = 'pending' | 'succeeded' | 'failed' | 'outcome_unknown' | 'timeout' | 'unreadable';
@@ -37,6 +38,11 @@ export async function followReceipt(
 }
 const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
 const errorLabels: Record<string, string> = {
+  analytics_field_not_visible: '该字段不在你的数据权限内，无法用于统计',
+  analytics_access_denied: '你没有查看该业务流程数据的权限',
+  analytics_result_too_large: '结果行数过多，请缩小范围或减少分组',
+  analytics_not_ready: '该业务的流程数据尚未同步',
+  analytics_call_limit: '本轮分析次数已达上限',
   session_tool_input_invalid: '智能体给出的办理信息不符合要求，未生成提议',
   session_tool_target_unavailable: '所选办理对象当前不可用，未生成提议',
   action_offer_source_conflict: '业务状态已变化，未生成提议，请重新说明需求',
@@ -69,6 +75,10 @@ export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onC
 
 function SessionItemCard({ item, runtime, busy, onConfirmed, plain }: { plain: boolean; item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   if (item.kind === 'text') return plain ? <div className="published-agent-message"><Markdown text={item.text} /></div> : <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
+  if (item.toolName === 'query_process_metrics' || item.toolName === 'show_chart') return <Card title={item.toolName === 'show_chart' ? '图表' : '流程数据分析'}>
+    {item.status !== 'ok' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '分析未完成：' + (item.errorCode ?? '等待结果')}</Alert>
+      : item.toolName === 'show_chart' ? <ProcessChartCard spec={item.result} /> : <ProcessMetricsCard resultId={(item.result as { result_id?: unknown } | undefined)?.result_id} />}
+  </Card>;
   if (item.toolKind === 'Query') return <Card title={'查询结果：' + item.capabilityName}>
     {item.status === 'ok' ? <QueryResult result={item.result} /> : <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '查询未完成：' + (item.errorCode ?? '等待结果')}</Alert>}
   </Card>;

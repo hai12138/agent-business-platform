@@ -31,6 +31,8 @@ API_KEYS = frozenset(
         "SSL_CERT_FILE",
         "PLATFORM_DATABASE_URL",
         "PLATFORM_AUTHORIZATION_ENVIRONMENT",
+        "PLATFORM_ANALYTICS_WRITER_DSN_FILE",
+        "PLATFORM_ANALYTICS_READER_DSN_FILE",
         "KEYCLOAK_ISSUER",
         "KEYCLOAK_AUDIENCE",
         "KEYCLOAK_INTROSPECTION_CLIENT_ID",
@@ -59,8 +61,22 @@ def local_state_environment(
             "KEYCLOAK_AUDIENCE": configuration["client_id"],
             "KEYCLOAK_INTROSPECTION_CLIENT_ID": configuration["client_id"],
             "KEYCLOAK_INTROSPECTION_CLIENT_SECRET": configuration["client_secret"],
-        },
+        }
+        | analytics_environment(),
     )
+
+
+def analytics_environment() -> dict[str, str]:
+    """Process-analytics DSN files, offered only when both private files exist."""
+    for base in (ROOT, *ROOT.parents):  # a release tree sits below the repository's .local
+        directory = base / ".local/analytics"
+        writer, reader = directory / "analytics-writer.dsn", directory / "analytics-reader.dsn"
+        if writer.is_file() and reader.is_file():
+            return {
+                "PLATFORM_ANALYTICS_WRITER_DSN_FILE": str(writer),
+                "PLATFORM_ANALYTICS_READER_DSN_FILE": str(reader),
+            }
+    return {}
 
 
 def api_environment(profile: dict[str, Any], source: dict[str, str]) -> dict[str, str]:

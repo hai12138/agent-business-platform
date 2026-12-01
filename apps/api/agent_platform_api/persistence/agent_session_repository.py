@@ -281,7 +281,7 @@ class PostgresAgentSessionRepository:
             )
             rows = connection.execute(
                 "SELECT m.seq,'text',m.text,NULL::text,NULL::text,NULL::text,NULL::text,"
-                "NULL::jsonb,NULL::text,NULL::uuid,NULL::text,NULL::text "
+                "NULL::jsonb,NULL::text,NULL::uuid,NULL::text,NULL::text,m.created_at "
                 "FROM platform_conversation.session_messages m WHERE m.run_id=%s "
                 "UNION ALL SELECT c.seq,'tool',NULL,c.tool_name,c.kind,"
                 "c.payload->'capability'->>'capability_id',r.status,r.result,r.error_code,"
@@ -289,13 +289,14 @@ class PostgresAgentSessionRepository:
                 + offer_state
                 + ","
                 + CAPABILITY_NAME_SQL
-                + "FROM platform_conversation.session_tool_calls c "
+                + ", c.created_at FROM platform_conversation.session_tool_calls c "
                 "LEFT JOIN platform_conversation.session_tool_results r ON r.tool_call_id=c.id "
                 + offer_joins
                 + "WHERE c.run_id=%s ORDER BY 1",
                 (run[0], run[0]),
             ).fetchall()
         items: list[dict[str, Any]] = []
+        stamps: list[Any] = []
         for (
             _seq,
             kind,
@@ -309,7 +310,9 @@ class PostgresAgentSessionRepository:
             offer,
             state,
             capability_name,
+            created,
         ) in rows:
+            stamps.append(created)
             if kind == "text":
                 items.append({"kind": "text", "text": text})
                 continue
@@ -326,6 +329,40 @@ class PostgresAgentSessionRepository:
                     "offer_id": None if offer is None else str(offer),
                     "offer_state": state,
                 }
+            )
+        with platform_connection(self._dsn) as connection:
+            present = connection.execute(
+                "SELECT to_regclass('platform_conversation.session_attachment_calls')"
+            ).fetchone()
+            analytics = (
+                []
+                if not present or present[0] is None
+                else connection.execute(
+                    "SELECT tool_name, status, result, error_code, created_at"
+                    " FROM platform_conversation.session_attachment_calls"
+                    " WHERE run_id=%s AND tool_name IN ('query_process_metrics','show_chart')"
+                    " ORDER BY created_at, id",
+                    (run[0],),
+                ).fetchall()
+            )
+        for name, status, result, code, created in analytics:
+            # merge at its turn position: after every item recorded at or before it
+            position = sum(1 for stamp in stamps if stamp <= created)
+            stamps.insert(position, created)
+            items.insert(
+                position,
+                {
+                    "kind": "tool",
+                    "tool_name": name,
+                    "tool_kind": "Query",
+                    "capability_id": None,
+                    "capability_name": "流程数据分析",
+                    "status": status or "pending",
+                    "result": result,
+                    "error_code": code,
+                    "offer_id": None,
+                    "offer_state": None,
+                },
             )
         return {
             "is_session": True,

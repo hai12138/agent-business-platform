@@ -1160,6 +1160,19 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[1])
         return _Route(None)
+    if method == "GET" and (
+        match := re.fullmatch(r"/v1/analytics/process/([^/]+)/catalog", path)
+    ):
+        _uuid(match[1])
+        return _Route(None)
+    if method == "POST" and (
+        match := re.fullmatch(r"/v1/analytics/process/([^/]+)/query", path)
+    ):
+        _uuid(match[1])
+        return _Route(None)
+    if method == "GET" and (match := re.fullmatch(r"/v1/analytics/results/([^/]+)", path)):
+        _uuid(match[1])
+        return _Route(None)
     # These six exact routes enforce current authority and child ownership in
     # MachineAdministration. Unknown methods/paths remain denied below.
     if method in ("GET", "POST") and (

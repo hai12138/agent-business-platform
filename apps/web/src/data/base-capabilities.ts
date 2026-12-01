@@ -13,5 +13,6 @@ export function toggleBaseCapability(configuration: AgentConfiguration, catalogu
 }
 
 export function baseCapabilityHint(item: BaseCapability, configuration: AgentConfiguration): string | undefined {
-  return item.requires === 'knowledge' && configuration.extra_knowledge.length === 0 ? '需先选择知识库才会生效' : undefined;
+  if (item.requires === 'knowledge' && configuration.extra_knowledge.length === 0) return '需先选择知识库才会生效';
+  return item.requires === 'business' ? '需先装配至少一个业务能力才会生效' : undefined;
 }

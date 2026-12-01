@@ -97,13 +97,14 @@ def test_a_call_to_a_tool_that_is_not_offered_is_rejected() -> None:
     assert str(raised.value) == "session_tool_not_registered"
 
 
-def test_catalog_lists_the_three_base_capabilities_with_chinese_names() -> None:
+def test_catalog_lists_the_base_capabilities_with_chinese_names() -> None:
     items = base_capabilities(None)  # type: ignore[arg-type]
     assert items == BASE_CAPABILITY_CATALOG
     assert [(item.id, item.name, item.requires) for item in items] == [
         ("current_time", "当前时间", None),
         ("attachments", "读取对话附件", None),
         ("knowledge_search", "检索知识库", "knowledge"),
+        ("process_analytics", "流程数据分析", "business"),
     ]
 
 

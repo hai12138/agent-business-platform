@@ -2,9 +2,9 @@ import { DataError } from './contracts';
 import { platformId } from './access';
 
 export interface AgentResourceReference { resource_id: string; version: string }
-export type BaseCapabilityId = 'current_time' | 'attachments' | 'knowledge_search';
-export const baseCapabilityIds: readonly BaseCapabilityId[] = ['current_time', 'attachments', 'knowledge_search'];
-export interface BaseCapability { id: BaseCapabilityId; name: string; description: string; requires: 'knowledge' | null }
+export type BaseCapabilityId = 'current_time' | 'attachments' | 'knowledge_search' | 'process_analytics';
+export const baseCapabilityIds: readonly BaseCapabilityId[] = ['current_time', 'attachments', 'knowledge_search', 'process_analytics'];
+export interface BaseCapability { id: BaseCapabilityId; name: string; description: string; requires: 'knowledge' | 'business' | null }
 export interface AgentConfiguration {
   name: string; description: string; instruction: string;
   model_policy: AgentResourceReference | null;
@@ -135,7 +135,7 @@ export class AgentAssemblyClient {
   async baseCapabilities(): Promise<BaseCapability[]> {
     return array(await this.transport.request('/agent-base-capabilities'), value => {
       const row = object(value);
-      if (!baseCapabilityIds.includes(row.id as BaseCapabilityId) || (row.requires !== null && row.requires !== 'knowledge')) throw invalid();
+      if (!baseCapabilityIds.includes(row.id as BaseCapabilityId) || (row.requires !== null && row.requires !== 'knowledge' && row.requires !== 'business')) throw invalid();
       return { id: row.id as BaseCapabilityId, name: text(row.name, 80, true), description: text(row.description, 400), requires: row.requires };
     });
   }

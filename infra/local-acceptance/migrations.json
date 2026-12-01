@@ -429,6 +429,10 @@
     {
       "path": "migrations/platform/0111_resource_tenant_defaults.up.sql",
       "sha256": "e604a4367688b103eab52e43d630bba974596ddc512a8c47d48b03c4bdc70b43"
+    },
+    {
+      "path": "migrations/platform/0112_session_analytics_calls.up.sql",
+      "sha256": "82764875e00c53b55b3954bd3560b40b8953ece3edef46dc21600c205155e518"
     }
   ]
 }

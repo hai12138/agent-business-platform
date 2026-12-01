@@ -1,0 +1,123 @@
+"""Analytics ledger items appear at their turn position among the other session items."""
+# ruff: noqa: E501
+
+from __future__ import annotations
+
+import uuid
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from agent_platform_api.persistence import agent_session_repository as module
+
+T0 = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+RUN = uuid.uuid4()
+
+
+class Cursor:
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self._rows = rows
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self._rows
+
+
+class Connection:
+    def __init__(self, items: list[tuple[Any, ...]], analytics: list[tuple[Any, ...]]) -> None:
+        self.items, self.analytics = items, analytics
+
+    def execute(self, query: str, params: object = None) -> Cursor:
+        if "session_runs')" in query:
+            return Cursor([(True,)])
+        if "FROM platform_conversation.session_runs r" in query:
+            return Cursor([(RUN, "completed", None)])
+        if "action_offers')" in query:
+            return Cursor([(False,)])
+        if "to_regclass('platform_conversation.session_attachment_calls')" in query:
+            return Cursor([("platform_conversation.session_attachment_calls",)])
+        if "session_attachment_calls" in query:
+            return Cursor(self.analytics)
+        return Cursor(self.items)
+
+
+def text(seq: int, at: datetime, body: str) -> tuple[Any, ...]:
+    return (seq, "text", body, None, None, None, None, None, None, None, None, None, at)
+
+
+def tool(seq: int, at: datetime, name: str) -> tuple[Any, ...]:
+    return (
+        seq,
+        "tool",
+        None,
+        name,
+        "Query",
+        None,
+        "ok",
+        {"fields": []},
+        None,
+        None,
+        None,
+        "能力",
+        at,
+    )
+
+
+def view(
+    monkeypatch: pytest.MonkeyPatch, items: list[tuple[Any, ...]], analytics: list[tuple[Any, ...]]
+) -> list[dict[str, Any]]:
+    @contextmanager
+    def connect(_dsn: str, **_kw: object) -> Any:
+        yield Connection(items, analytics)
+
+    monkeypatch.setattr(module, "platform_connection", connect)
+    result = module.PostgresAgentSessionRepository("dsn").view(uuid.uuid4())
+    assert result is not None
+    return list(result["items"])
+
+
+def describe(items: list[dict[str, Any]]) -> list[str]:
+    return [i["text"] if i["kind"] == "text" else i["tool_name"] for i in items]
+
+
+def test_analytics_calls_sit_between_the_messages_and_tools_around_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    items = [
+        text(1, T0, "先说明"),
+        tool(2, T0 + timedelta(seconds=10), "query_1"),
+        text(3, T0 + timedelta(seconds=30), "最后总结"),
+    ]
+    analytics = [
+        ("query_process_metrics", "ok", {"result_id": "r"}, None, T0 + timedelta(seconds=20)),
+        ("show_chart", "ok", {"type": "bar"}, None, T0 + timedelta(seconds=25)),
+    ]
+    assert describe(view(monkeypatch, items, analytics)) == [
+        "先说明",
+        "query_1",
+        "query_process_metrics",
+        "show_chart",
+        "最后总结",
+    ]
+
+
+def test_ties_and_edges_keep_existing_order_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    items = [text(1, T0, "a"), text(2, T0, "b")]
+    early: list[tuple[Any, ...]] = [
+        ("query_process_metrics", "ok", {}, None, T0 - timedelta(seconds=1))
+    ]
+    same: list[tuple[Any, ...]] = [("show_chart", "error", None, "analytics_call_limit", T0)]
+    late: list[tuple[Any, ...]] = [("show_chart", "ok", {}, None, T0 + timedelta(hours=1))]
+    assert describe(view(monkeypatch, items, early)) == ["query_process_metrics", "a", "b"]
+    assert describe(view(monkeypatch, items, same)) == ["a", "b", "show_chart"]
+    assert describe(view(monkeypatch, items, late)) == ["a", "b", "show_chart"]
+    shown = view(monkeypatch, [], same)[0]
+    assert (
+        shown["capability_name"] == "流程数据分析"
+        and shown["status"] == "error"
+        and shown["error_code"] == "analytics_call_limit"
+    )

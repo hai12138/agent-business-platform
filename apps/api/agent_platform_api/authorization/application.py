@@ -135,6 +135,10 @@ class AccessApplication:
         )
         return principal, everything
 
+    def tenant_principal(self, subject: Subject) -> tuple[PrincipalFacts, bool]:
+        """The caller's facts and whether they hold every tenant (all-tenant administrator)."""
+        return self._tenant_principal(subject)
+
     def _tenant_view(self, subject: Subject, tenant: str | None) -> TenantView | None:
         """Resolve the request's tenant view; None when tenants are not enforced."""
         if not self.authorization.tenants_enforced:
