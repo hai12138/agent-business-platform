@@ -197,12 +197,12 @@ it('lists people with profile columns, detail links, status filter and server-si
  void h.callbacks.at(-2)!();expect(people).toHaveBeenLastCalledWith({query:undefined,status:'disabled',limit:20,offset:0});
  click(node,'新增人员');const dialog=elements(view()).find(row=>row.type===PersonCreateDialog)!;(dialog.props.onSaved as (row:unknown)=>void)({id:first.platform_user_id,status:'enabled'});node=view();const receipt=elements(node).find(row=>row.props.tone==='green')!;expect(renderToStaticMarkup(receipt)).toContain('已创建平台用户');expect(renderToStaticMarkup(receipt)).not.toContain('尚未绑定外部身份');expect(renderToStaticMarkup(receipt)).toContain(' · 启用');
 });
-it('titles the directory 人员 and keeps only the business-role entry in the identity card',()=>{
+it('titles the directory 人员 without business-role entries',()=>{
  h.read={loading:false,data:{items:[],total:0,limit:20,offset:0}};const node=HumanDirectory();
  expect(elements(node).find(row=>row.type===PageHeader)!.props.title).toBe('人员');
- const card=elements(node).find(row=>row.type===Card&&row.props.title==='角色与身份')!;
- const html=renderToStaticMarkup(card);expect(html).toContain('管理业务角色');
- for(const removed of ['管理平台角色','查看身份映射','查看身份源'])expect(html).not.toContain(removed);
+ expect(elements(node).some(row=>row.type===Card&&row.props.title==='角色与身份')).toBe(false);
+ const html=renderToStaticMarkup(<>{node}</>);
+ for(const removed of ['管理业务角色','批量赋角色','管理平台角色','查看身份映射','查看身份源'])expect(html).not.toContain(removed);
 });
 it('shows Chinese person-create choices, the full-permission notice and unchanged organization lifecycle values',()=>{
  const {view}=personDialog();const node=view();expect(elements(node).find(row=>row.type===Modal)!.props.title).toBe('新增人员');const html=renderToStaticMarkup(node);expect(html).toContain('我确认创建登录账号与平台人员');expect(html).toContain('创建登录账号');expect(html).toContain('关联已有登录账号');expect(html).toContain('新增的人员默认为普通成员，不含平台管理权限；需要管理权限时请在人员详情中设为管理员。');
