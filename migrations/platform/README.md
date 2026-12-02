@@ -310,3 +310,7 @@ Stage C2b: the `analytics-model/1` provider execution profile. Adds `model_call`
 ## 0115 analytics model draft requests
 
 Stage C2b: `draft_request` (durable AI draft requests, one open request per business, state queued/running/completed/failed with heartbeat) and `evaluation_run.restricted_user_id`, so a worker can execute queued drafts and evaluation runs outside any request. Down refuses while draft requests exist.
+
+## 0116 analytics draft diagnostics
+
+Stage C2b: `draft_request.raw_output` and `validation_errors`, kept when an AI draft fails validation (the reply is generated from the data dictionary only).

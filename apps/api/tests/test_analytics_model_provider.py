@@ -1,4 +1,4 @@
-# mypy: disable-error-code="arg-type,return-value,unused-ignore,var-annotated,assignment,method-assign,attr-defined,func-returns-value,index"
+# mypy: disable-error-code="arg-type,return-value,unused-ignore,var-annotated,assignment,method-assign,attr-defined,func-returns-value,index,operator,call-overload"
 # ruff: noqa: E501
 """analytics-model/1: profile bounds, request shape, reply parsing and the call ledger."""
 
@@ -134,7 +134,11 @@ def test_draft_sends_only_the_data_dictionary() -> None:
         },
     ]
     context = draft_context(rows)
-    assert set(context) == {"schema", "mode", "task", "fields"} and context["mode"] == "draft"
+    assert set(context) == {"schema", "mode", "task", "proposal_schema", "fields"}
+    assert context["mode"] == "draft"
+    assert (
+        "attributes" in context["proposal_schema"]["properties"]
+    )  # the reply format is in the request
     sent = context["fields"]
     assert (
         isinstance(sent, list)
@@ -274,7 +278,7 @@ def test_no_tool_reply_and_draft_mapping(monkeypatch: pytest.MonkeyPatch) -> Non
         [{"field_id": "f", "name": "金额", "type": "decimal", "value": 9}],
         ModelCallContext(ACTOR, BUSINESS),
     )
-    assert proposal == {"metrics": [{"id": "a"}]} and "value" not in json.dumps(sent[0])
+    assert proposal == {"metrics": [{"id": "a"}]} and '"value": 9' not in json.dumps(sent[0])
 
 
 # -- dispatch never runs inside a request's platform transaction --------------------------------

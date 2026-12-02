@@ -250,7 +250,8 @@ class ModelRepository:
         with self._connect() as c:
             row = c.execute(
                 "SELECT id, business_id, requested_by, state, proposal, error_code, created_at,"
-                f" finished_at FROM {SCHEMA}.draft_request WHERE id = %s",
+                f" finished_at, raw_output, validation_errors FROM {SCHEMA}.draft_request"
+                " WHERE id = %s",
                 (identity,),
             ).fetchone()
         if row is None:
@@ -264,6 +265,8 @@ class ModelRepository:
             "error_code",
             "created_at",
             "finished_at",
+            "raw_output",
+            "validation_errors",
         )
         return dict(zip(keys, row, strict=True))
 
@@ -302,12 +305,23 @@ class ModelRepository:
                 (Jsonb(proposal), identity),
             )
 
-    def fail_draft_request(self, identity: UUID, code: str) -> None:
+    def fail_draft_request(
+        self,
+        identity: UUID,
+        code: str,
+        raw_output: dict[str, Any] | None = None,
+        validation_errors: list[str] | None = None,
+    ) -> None:
         with self._connect() as c:
             c.execute(
                 f"UPDATE {SCHEMA}.draft_request SET state = 'failed', error_code = %s,"
-                " finished_at = now() WHERE id = %s",
-                (code[:80], identity),
+                " raw_output = %s, validation_errors = %s, finished_at = now() WHERE id = %s",
+                (
+                    code[:80],
+                    Jsonb(raw_output) if raw_output is not None else None,
+                    Jsonb(validation_errors) if validation_errors is not None else None,
+                    identity,
+                ),
             )
 
     def interrupt_stale_runs(self, max_age_seconds: int = HEARTBEAT_STALE_SECONDS) -> int:

@@ -434,6 +434,28 @@ class ProcessAnalytics:
             tuple(VersionScope(v, "all", "all_nodes") for v in catalog.version_ids),
         )
 
+    def usable_fields(self, subject: Subject, business_id: UUID) -> tuple[tuple[str, str], ...]:
+        """Fields the caller may use (scope, published forbidden fields removed); none when the
+        caller has no access or analytics is not ready."""
+        try:
+            scope = self._scopes.resolve(subject, business_id)
+            if not scope.sees_any:
+                return ()
+            catalog = self.load_catalog(business_id)
+        except (AccessDeniedError, AnalyticsError):
+            return ()
+        visible = self._visible(scope, catalog, self.published(business_id))
+        return tuple((f.field_id, f.label) for f in catalog.fields if f.field_id in visible)
+
+    def administrator_fields(
+        self, business_id: UUID, published: PublishedModel | None
+    ) -> tuple[tuple[str, str], ...]:
+        """The fields an all-tenant administrator may use under a given model."""
+        catalog = self.load_catalog(business_id)
+        scope = self.administrator_scope(business_id)
+        visible = self._visible(scope, catalog, published)
+        return tuple((f.field_id, f.label) for f in catalog.fields if f.field_id in visible)
+
     def sample_applicant(self, business_id: UUID) -> UUID | None:
         """The applicant with the most instances: a stand-in participant for permission tests."""
         with self._connect() as connection:

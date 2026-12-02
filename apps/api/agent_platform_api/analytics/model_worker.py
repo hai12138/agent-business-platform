@@ -12,6 +12,8 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from .isolation import run_outside_transaction
 from .model_evaluation import AnalyticsModelPort, ModelCallContext, ModelEvaluator, proposal_from
 from .model_service import HEARTBEAT_SECONDS, AnalyticsModelService
@@ -78,9 +80,20 @@ class AnalyticsModelWorker:
                 self._dictionary(business_id),
                 ModelCallContext(actor, business_id),
             )
-            repository.finish_draft_request(
-                identity, proposal_from(proposal).model_dump(mode="json")
-            )
+            try:
+                checked = proposal_from(proposal)
+            except ValidationError as invalid:
+                repository.fail_draft_request(
+                    identity,
+                    "proposal_invalid",
+                    proposal,
+                    [
+                        ".".join(str(part) for part in item["loc"]) + ": " + item["type"]
+                        for item in invalid.errors()[:30]
+                    ],
+                )
+                return
+            repository.finish_draft_request(identity, checked.model_dump(mode="json"))
         except Exception as error:  # noqa: BLE001 - recorded as a failed request
             logger.exception("analytics draft request failed")
             code = getattr(error, "code", None) or (error.args[0] if error.args else None)

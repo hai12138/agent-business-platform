@@ -111,6 +111,13 @@ class EnterpriseActionMigrationRunner:
         """Disposable fixture only; retained draft requests block this down."""
         self._execute("0115_analytics_model_draft_requests.down.sql")
 
+    def up_analytics_draft_diagnostics(self) -> None:
+        self._execute("0116_analytics_draft_diagnostics.up.sql")
+
+    def down_analytics_draft_diagnostics(self) -> None:
+        """Disposable fixture only; the diagnostic columns are dropped."""
+        self._execute("0116_analytics_draft_diagnostics.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

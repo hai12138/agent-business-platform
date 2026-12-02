@@ -75,6 +75,7 @@ UP = (
 DOWN = UP.with_name("0113_process_analytics_models.down.sql")
 EXECUTION = UP.with_name("0114_analytics_model_execution.up.sql")
 REQUESTS = UP.with_name("0115_analytics_model_draft_requests.up.sql")
+DIAGNOSTICS = UP.with_name("0116_analytics_draft_diagnostics.up.sql")
 
 
 def execution_tables_sql() -> str:
@@ -435,6 +436,10 @@ class FakePort:
     ) -> ModelChoice:
         self.asked.append(question)
         assert tools[0]["name"] == "query_process_metrics" and "无法回答" in system
+        assert "当前时间：" in system  # the same time line the agent session carries
+        properties = tools[0]["parameters"]["properties"]
+        assert any(i.startswith("field:") for i in properties["group_by"]["items"]["enum"])
+        assert "金额" in properties["group_by"]["description"]
         match = next((e for e in content().examples if e.question == question), None)
         if match is None or match.negative or question in self.breaker:
             if question in self.breaker and match is not None and not match.negative:
@@ -462,6 +467,7 @@ class Lifecycle:
             c.execute(UP.read_text(encoding="utf-8"))
             c.execute(execution_tables_sql())
             c.execute(REQUESTS.read_text(encoding="utf-8"))
+            c.execute(DIAGNOSTICS.read_text(encoding="utf-8"))
         self.port = port
         self.analytics = ProcessAnalytics(stack.reader, resolver(), row_cap=1000)
         self.service = AnalyticsModelService(
@@ -814,7 +820,12 @@ def test_an_evaluation_run_dispatches_outside_the_ambient_transaction(stack: Any
         def execute(
             call_id: Any, trace: Any, actor: Any, model: Any, context: dict[str, Any]
         ) -> AnalyticsModelOutput:
-            choice = fake.choose(context["question"], tuple(context["tools"]), "无法回答", None)
+            choice = fake.choose(
+                context["question"],
+                tuple(context["tools"]),
+                "无法回答 " + context["instructions"],
+                None,
+            )
             return AnalyticsModelOutput(
                 tool_name=choice.tool_name, arguments=choice.arguments, text=choice.text
             )  # type: ignore[arg-type]
@@ -1020,7 +1031,9 @@ def test_a_failing_draft_and_an_interrupted_draft_are_visible(stack: Any) -> Non
     bad = model_api.read_proposal(
         BUSINESS, uuid.UUID(second["id"]), requests.request, requests.access
     )
-    assert bad["state"] == "failed" and bad["error_code"]
+    assert bad["state"] == "failed" and bad["error_code"] == "proposal_invalid"
+    assert bad["raw_output"] == {"metrics": "nope"} and bad["validation_errors"]
+    assert any(e.startswith("metrics") for e in bad["validation_errors"]) and bad["items"] is None
     # a draft nobody picks up is interrupted once it is stale, and a new one may be requested
     third = requests.call(model_api.propose, BUSINESS, requests.request, requests.access)
     with psycopg.connect(stack.dst, autocommit=True) as c:
@@ -1037,3 +1050,57 @@ def test_a_failing_draft_and_an_interrupted_draft_are_visible(stack: Any) -> Non
         requests.call(model_api.propose, BUSINESS, requests.request, requests.access)["state"]
         == "queued"
     )
+
+
+def test_a_range_is_clipped_to_today_before_comparing() -> None:
+    from agent_platform_api.analytics.model_evaluation import clip_to_today
+
+    this_year = to_process_query(
+        ExpectedSelection.model_validate(
+            {"metrics": ["instance_count"], "time_range": {"relative": "this_year"}}
+        ),
+        TODAY,
+    )
+    whole_year = query(time_range={"start": "2026-01-01", "end": "2026-12-31"})
+    assert selections_equal(this_year, whole_year, TODAY)  # data after today cannot exist
+    assert not selections_equal(this_year, whole_year)  # without the clip they differ
+    assert not selections_equal(
+        this_year, query(time_range={"start": "2026-01-02", "end": "2026-12-31"}), TODAY
+    )  # starts must match
+    last_month = to_process_query(
+        ExpectedSelection.model_validate(
+            {"metrics": ["instance_count"], "time_range": {"relative": "last_month"}}
+        ),
+        TODAY,
+    )
+    assert not selections_equal(
+        last_month, query(time_range={"start": "2026-11-01", "end": "2026-12-31"}), TODAY
+    )  # earlier ends still matter
+    assert clip_to_today(None, TODAY) is None
+    already = TimeRange(start=dt.date(2026, 1, 1), end=TODAY)
+    assert clip_to_today(already, TODAY) == already
+
+
+def test_the_tool_schema_lists_visible_fields_basis_and_ranges() -> None:
+    fields = (("f-amount", "金额"), ("f-name", "姓名"))
+    declared = analytics_tools(((str(BUSINESS), "测试业务", (), fields),))
+    properties = declared[0]["parameters"]["properties"]
+    assert properties["group_by"]["items"]["enum"][-2:] == ["field:f-amount", "field:f-name"]
+    assert (
+        "field:f-amount=金额" in properties["group_by"]["description"]
+        and "department=发起人部门" in properties["group_by"]["description"]
+    )
+    filter_enum = properties["filters"]["items"]["properties"]["field"]["enum"]
+    assert (
+        "field:f-name" in filter_enum and "node" not in filter_enum and "department" in filter_enum
+    )
+    assert (
+        "发起时间" in properties["time_basis"]["description"]
+        and "缺省" in properties["time_basis"]["description"]
+    )
+    for phrase in ("本月", "上月", "近30天", "今年", "去年", "YYYY-MM-DD", "今天"):
+        assert phrase in properties["time_range"]["description"]
+    plain = analytics_tools(((str(BUSINESS), "测试业务"),))
+    assert plain[0]["parameters"]["properties"]["group_by"]["items"] == {
+        "type": "string"
+    }  # no field list, no enum

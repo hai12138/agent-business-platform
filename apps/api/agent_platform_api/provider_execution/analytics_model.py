@@ -19,6 +19,7 @@ from pydantic import JsonValue
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.routing_case_domain import RoutingCaseModel
 from agent_platform_api.analytics.model_output import AnalyticsModelOutput
+from agent_platform_api.analytics.model_schema import DraftProposalItems
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.model_credentials.domain import CredentialError
@@ -83,6 +84,7 @@ def draft_context(dictionary: list[dict[str, Any]]) -> dict[str, JsonValue]:
         "schema": PROMPT_SCHEMA,
         "mode": "draft",
         "task": DRAFT_TASK,
+        "proposal_schema": DraftProposalItems.model_json_schema(),
         "fields": [{key: row[key] for key in allowed if key in row} for row in dictionary],
     }
 

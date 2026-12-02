@@ -151,6 +151,8 @@ def read_proposal(
         "error_code": row["error_code"],
         "items": row["proposal"],
         "note": DRAFT_NOTE if row["proposal"] is not None else None,
+        "raw_output": row["raw_output"],
+        "validation_errors": row["validation_errors"],
     }
 
 

@@ -28,6 +28,11 @@ from .semantic import METRICS
 QUERY_TOOL_NAME = "query_process_metrics"
 CHART_TOOL_NAME = "show_chart"
 ANALYTICS_TOOL_NAMES = (QUERY_TOOL_NAME, CHART_TOOL_NAME)
+RANGE_HELP = (
+    "闭区间，均为 YYYY-MM-DD；不填表示不限时间。相对说法按当前日期换算：本月=本月1日至今天，"
+    "上月=上月1日至上月最后一天，近30天=今天往前29天至今天，今年=1月1日至今天，"
+    "去年=去年1月1日至12月31日；数据不会晚于今天。"
+)
 MAX_CALLS_PER_TURN = 6
 MAX_ROWS_TO_MODEL = 100
 CHART_TYPES = ("bar", "line", "pie")
@@ -42,8 +47,9 @@ ANALYTICS_LINE = (
 def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, Any], ...]:
     """Tool declarations for the businesses this agent has assembled.
 
-    A business entry is (id, name) or (id, name, model_notes) where `model_notes` lists its
-    published business metrics and synonyms as (metric id, label, synonyms text)."""
+    A business entry is (id, name), (id, name, model_notes) or (id, name, model_notes, fields):
+    `model_notes` lists its published business metrics and synonyms as (metric id, label,
+    synonyms text); `fields` lists the fields the caller may use as (field id, 中文名)."""
     names = "；".join(f"{b[1]}（{b[0]}）" for b in businesses)[:700]
     extras: dict[str, str] = {}
     notes: list[str] = []
@@ -58,6 +64,28 @@ def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, 
     if notes:
         metric_help += "；业务指标：" + "；".join(notes)[:600]
     keys = [*STANDARD_DIMENSIONS, "time"]
+    field_names: dict[str, str] = {}
+    for business in businesses:
+        for field_id, label in business[3] if len(business) > 3 else ():
+            field_names[f"field:{field_id}"] = label
+    dimension_labels = "；".join(f"{k}={STANDARD_DIMENSIONS[k][1]}" for k in STANDARD_DIMENSIONS)
+    group_help = (
+        "可选分组：time=时间（按 grain 分段），"
+        + dimension_labels
+        + (
+            "；字段：" + "；".join(f"{key}={name}" for key, name in field_names.items())
+            if field_names
+            else ""
+        )
+    )
+    group_items: dict[str, Any] = {"type": "string"}
+    filter_field: dict[str, Any] = {"type": "string"}
+    if field_names:
+        group_items = {"type": "string", "enum": [*keys, *field_names]}
+        filter_field = {
+            "type": "string",
+            "enum": [*(k for k in STANDARD_DIMENSIONS if k != "node"), *field_names],
+        }
     return (
         {
             "name": QUERY_TOOL_NAME,
@@ -75,14 +103,23 @@ def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, 
                     },
                     "group_by": {
                         "type": "array",
-                        "items": {"type": "string"},
+                        "items": group_items,
                         "maxItems": 4,
-                        "description": "可选：" + "、".join(keys) + "，或 field:<字段ID>",
+                        "description": group_help,
                     },
-                    "grain": {"type": "string", "enum": list(GRAINS)},
-                    "time_basis": {"type": "string", "enum": ["started", "completed"]},
+                    "grain": {
+                        "type": "string",
+                        "enum": list(GRAINS),
+                        "description": "按时间分组时的粒度，缺省按月（month）",
+                    },
+                    "time_basis": {
+                        "type": "string",
+                        "enum": ["started", "completed"],
+                        "description": "统计时间：started=发起时间（缺省），completed=完成时间",
+                    },
                     "time_range": {
                         "type": "object",
+                        "description": RANGE_HELP,
                         "properties": {
                             "start": {"type": "string", "description": "YYYY-MM-DD"},
                             "end": {"type": "string", "description": "YYYY-MM-DD"},
@@ -96,7 +133,7 @@ def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, 
                         "items": {
                             "type": "object",
                             "properties": {
-                                "field": {"type": "string"},
+                                "field": filter_field,
                                 "op": {
                                     "type": "string",
                                     "enum": ["eq", "ne", "gt", "ge", "lt", "le", "in"],
@@ -144,6 +181,10 @@ class AnalyticsTools:
         egress: EgressCheck | None = None,
     ) -> None:
         self._service, self._results, self._egress = service, results, egress
+
+    def field_notes(self, business: UUID, subject: Subject) -> tuple[tuple[str, str], ...]:
+        """(field id, 中文名) of the fields this caller may group or filter by."""
+        return self._service.usable_fields(subject, business)
 
     def model_notes(self, business: UUID) -> tuple[tuple[str, str, str], ...]:
         """Published business metrics with their synonyms, for the tool declaration."""

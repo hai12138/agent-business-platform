@@ -12,9 +12,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from agent_platform_api.agent.session_time import time_line
 from agent_platform_api.authorization.domain import Subject
 
-from .execution import AnalyticsError, ProcessAnalytics, ProcessQuery, PublishedModel, QueryResult
+from .execution import (
+    AnalyticsError,
+    ProcessAnalytics,
+    ProcessQuery,
+    PublishedModel,
+    QueryResult,
+    TimeRange,
+)
 from .isolation import run_outside_transaction
 from .model_schema import (
     DraftProposalItems,
@@ -80,16 +88,26 @@ def _filter_key(item: Any) -> tuple[str, str, str]:
     return (item.field, item.op, text)
 
 
-def selections_equal(expected: ProcessQuery, actual: ProcessQuery) -> bool:
+def clip_to_today(value: TimeRange | None, today: dt.date | None) -> TimeRange | None:
+    """Data after today cannot exist, so a range ending later is the same as one ending today
+    (a full-year choice equals this_year-to-date); start dates must still match."""
+    if value is None or today is None or value.end <= today:
+        return value
+    return TimeRange(start=value.start, end=today)
+
+
+def selections_equal(
+    expected: ProcessQuery, actual: ProcessQuery, today: dt.date | None = None
+) -> bool:
     """Semantic equality: metric, group and filter sets; grain only when time is grouped;
-    the resolved time range."""
+    the time range after both are clipped to end at `today`."""
     grouped_by_time = "time" in expected.group_by
     return (
         set(expected.metrics) == set(actual.metrics)
         and set(expected.group_by) == set(actual.group_by)
         and (not grouped_by_time or (expected.grain or "month") == (actual.grain or "month"))
         and expected.time_basis == actual.time_basis
-        and expected.time_range == actual.time_range
+        and clip_to_today(expected.time_range, today) == clip_to_today(actual.time_range, today)
         and {_filter_key(f) for f in expected.filters} == {_filter_key(f) for f in actual.filters}
     )
 
@@ -172,7 +190,7 @@ def score_case(
     except ValidationError:
         return CaseOutcome(example.id, False, False, None, choice.arguments, "选择参数无效")
     expected = to_process_query(example.expected, today)
-    selection_ok = selections_equal(expected, actual)
+    selection_ok = selections_equal(expected, actual, today)
     if not selection_ok:
         return CaseOutcome(example.id, False, False, None, choice.arguments, "选择与期望不一致")
     try:
@@ -270,14 +288,17 @@ class ModelEvaluator:
         def as_admin(query: ProcessQuery) -> QueryResult:
             return self._analytics.execute(admin, query, published)
 
-        tools = analytics_tools(((str(run.business_id), "本业务", self._notes(content)),))
+        fields = self._analytics.administrator_fields(run.business_id, published)
+        tools = analytics_tools(((str(run.business_id), "本业务", self._notes(content), fields),))
+        moment = dt.datetime.combine(today, dt.time(12, 0), tzinfo=dt.UTC)
+        system = SYSTEM + "\n" + time_line(moment)[0]
         outcomes = [
             score_case(
                 example,
                 self._port.choose(
                     example.question,
                     tools,
-                    SYSTEM,
+                    system,
                     ModelCallContext(actor_id, run.business_id, run.id),
                 ),
                 run.business_id,
