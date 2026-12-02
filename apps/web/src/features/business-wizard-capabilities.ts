@@ -84,9 +84,23 @@ function buildDeclaration(input: {
   };
 }
 
+/** "按默认规则" when the requirement lists neither roles nor subjects. */
+export function requirementSummary(requirement: CapabilityDeclarationV4['authorization_requirement']): string {
+  const roles = requirement.any_of_roles.length;
+  const subjects = requirement.any_of_subjects?.length ?? 0;
+  if (!roles && !subjects) return '按默认规则';
+  return [subjects ? `${subjects} 个人员/部门` : '', roles ? `${roles} 个角色` : ''].filter(Boolean).join('、');
+}
+
 function suggestionSummary(declaration: CapabilityDeclarationV4): string {
   const operation = declaration.authorization_requirement.workflow_operation;
-  return `${displayDefinitionCapabilityKind(declaration.kind)} · ${operation ?? '—'} · ${declaration.authorization_requirement.any_of_roles.length} 个角色`;
+  return `${displayDefinitionCapabilityKind(declaration.kind)} · ${operation ?? '—'} · ${requirementSummary(declaration.authorization_requirement)}`;
+}
+
+/** A blueprint that still carries confirmed business_role bindings keeps the role-based derivation. */
+function hasRoleBindings(blueprint: BusinessBlueprint): boolean {
+  const bound = new Set(blueprint.bindings.map(binding => binding.requirement_id));
+  return blueprint.requirements.some(requirement => requirement.kind === 'business_role' && requirement.confirmed && bound.has(requirement.id));
 }
 
 /**
@@ -100,8 +114,9 @@ export function deriveCapabilitySuggestions(blueprint: BusinessBlueprint, roles:
     return { suggestions: [], skipped: [`当前定义版本（${blueprint.schema_version}）需要手工声明授权引用，暂不支持按流程生成建议`] };
   }
   const businessName = blueprint.metadata.name?.trim() || '业务';
-  const { all, byNode } = boundRoleRefs(blueprint, usableRoleRefs(roles));
-  if (!all.length) {
+  const legacy = hasRoleBindings(blueprint);
+  const { all, byNode } = legacy ? boundRoleRefs(blueprint, usableRoleRefs(roles)) : { all: [], byNode: new Map<string, ResourceReference[]>() };
+  if (legacy && !all.length) {
     return { suggestions: [], skipped: ['尚未绑定可用业务角色，请先在第 3 步完成角色绑定后再生成建议'] };
   }
   const existingNames = new Set(blueprint.capabilities.map(capability => capability.name));
@@ -128,7 +143,7 @@ export function deriveCapabilitySuggestions(blueprint: BusinessBlueprint, roles:
   for (const task of humanTasks) {
     const nodeName = nodeNames.get(task.node_id) ?? task.node_id;
     const nodeRoles = byNode.get(task.node_id) ?? [];
-    if (!nodeRoles.length) {
+    if (legacy && !nodeRoles.length) {
       skipped.push(`步骤「${nodeName}」尚未绑定处理角色，未生成办理建议`);
       continue;
     }
@@ -154,6 +169,6 @@ export function deriveCapabilitySuggestions(blueprint: BusinessBlueprint, roles:
 export function capabilityRowSummary(declaration: CapabilityDeclaration | CapabilityDeclarationV4): string {
   const v4 = declaration as CapabilityDeclarationV4;
   const operation = v4.authorization_requirement?.workflow_operation;
-  const roles = v4.authorization_requirement?.any_of_roles.length ?? 0;
-  return `${displayDefinitionCapabilityKind(declaration.kind)} · ${operation ?? '—'} · ${roles} 个角色 · v${declaration.version}`;
+  const scope = v4.authorization_requirement ? requirementSummary(v4.authorization_requirement) : '0 个角色';
+  return `${displayDefinitionCapabilityKind(declaration.kind)} · ${operation ?? '—'} · ${scope} · v${declaration.version}`;
 }

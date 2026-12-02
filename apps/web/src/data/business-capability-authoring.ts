@@ -33,7 +33,6 @@ export function capabilityInterview(record:RecordModel,input:CapabilityDraftInpu
  if(!input.scope||!Object.hasOwn(capabilityScopeLabels,input.scope))fail('请明确选择权限范围');
  const eligible=usableCapabilityRoles(roles);
  const subjects=input.subjects??[];
- if(!input.roles.length&&!subjects.length)fail('请指定可使用此能力的人员或部门');
  if(new Set(input.roles.map(r=>r.resource_id)).size!==input.roles.length||input.roles.some(ref=>!eligible.some(r=>r.id===ref.resource_id&&r.fields.version===ref.version)))fail('原业务角色引用已不可用，请移除后改为人员或部门');
  const checked=(ids:string[],direction:'input'|'output')=>{const available=capabilityFields(blueprint,operation,input.nodeId,direction);if(new Set(ids).size!==ids.length||ids.some(id=>!available.some(f=>f.id===id)))fail('输入或输出必须选择当前执行绑定支持的已有字段');return [...ids];};
  const name=input.name.trim(),version=input.version.trim(),semantics=input.semantics.trim(),side_effects=input.sideEffects.trim();

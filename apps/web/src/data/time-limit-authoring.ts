@@ -3,7 +3,7 @@ import { canonicalCapabilityValue } from './business-capability-authoring';
 import type { BusinessBlueprint, Interview } from './business-modeling-contract';
 import { DataError, type RecordModel } from './contracts';
 import { nextWorkflowRevision } from './node-notification-authoring';
-import { isTimeLimit, type TimeLimit } from './time-limit';
+import { isTimeLimit, timeLimitText, type TimeLimit } from './time-limit';
 
 type Runtime = NonNullable<BusinessBlueprint['runtime_definition']>;
 type Task = { node_id: string; time_limit?: TimeLimit };
@@ -16,6 +16,16 @@ export function currentTimeLimit(blueprint: BusinessBlueprint, target: TimeLimit
   const runtime = blueprint.runtime_definition;
   if (target.kind === 'process') return runtime?.process_time_limit ?? null;
   return (runtime?.human_tasks as Task[] | undefined)?.find(task => task.node_id === target.nodeId)?.time_limit ?? null;
+}
+
+/** Wizard step-card lines; empty when no limit is set. */
+export function stepTimeLimitLine(blueprint: BusinessBlueprint, nodeId: string): string {
+  const limit = currentTimeLimit(blueprint, { kind: 'node', nodeId });
+  return limit ? '办理时限：' + timeLimitText(limit) : '';
+}
+export function processTimeLimitLine(blueprint: BusinessBlueprint): string {
+  const limit = currentTimeLimit(blueprint, { kind: 'process' });
+  return limit ? '流程整体时限：' + timeLimitText(limit) : '';
 }
 
 /** Same rule as the server definition: an integer 1–9999 and minute / hour / day / week. */

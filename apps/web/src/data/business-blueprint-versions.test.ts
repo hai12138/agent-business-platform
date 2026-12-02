@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { realBlueprint } from './business-api';
+import { decodeBlueprint, realBlueprint } from './business-api';
 import { HttpRepository } from './http';
 
 const businessId='b4100000-0000-4000-8000-000000000001';
@@ -49,7 +49,7 @@ it.each(['legacy requirement','two authorization declarations','unknown scope','
 
 it.each([
  'missing authorization','unknown declaration field','unknown requirement field','wrong resource type',
- 'missing required roles','duplicate required role','invalid role reference','empty role version',
+ 'duplicate required role','invalid role reference','empty role version',
  'explicit scope without resources','implicit scope with resources','invalid resource ID',
  'Query workflow operation','Action without workflow operation','unknown workflow operation','duplicate capability identity',
 ])('rejects the closed v4 declaration violation: %s',async invalid=>{
@@ -60,8 +60,7 @@ it.each([
  if(invalid==='unknown declaration field')Object.assign(capability,{granted:true});
  if(invalid==='unknown requirement field')Object.assign(requirement,{effect:'allow'});
  if(invalid==='wrong resource type')requirement.resource_type='platform_role';
- if(invalid==='missing required roles')requirement.any_of_roles=[];
- if(invalid==='duplicate required role')requirement.any_of_roles=[reference,{...reference,version:'8'}];
+  if(invalid==='duplicate required role')requirement.any_of_roles=[reference,{...reference,version:'8'}];
  if(invalid==='invalid role reference')requirement.any_of_roles=[{resource_id:'external-role-name',version:'7'}];
  if(invalid==='empty role version')requirement.any_of_roles=[{resource_id:roleId,version:''}];
  if(invalid==='explicit scope without resources')requirement.scope='explicit_resources';
@@ -96,4 +95,10 @@ it.each(['legacy reference','explicit resources','Action start'])('preserves the
  const record=await repository.businesses.get(businessId);
  expect(realBlueprint(record)).toEqual(wire.blueprint);
  expect(record.fields.production_approved).toBe(false);
+});
+it('accepts a v4 requirement without roles or subjects as default rules',()=>{
+ const wire=receipt('4'),capability=wire.blueprint.capabilities[0];
+ if(!('authorization_requirement' in capability))throw new Error('Fixture requires an explicit v4 requirement');
+ capability.authorization_requirement.any_of_roles=[];
+ expect(()=>decodeBlueprint(wire.blueprint)).not.toThrow();
 });

@@ -167,3 +167,107 @@ def test_requirement_intersects_live_grant_and_revocation(database: str) -> None
     roles.revoke_assignment(role.id, assignment.id)
     with pytest.raises(AccessDeniedError):
         authority.require(subject, cap, facts, uuid4())
+
+
+def test_a_requirement_without_roles_or_subjects_is_valid_default_rules() -> None:
+    cap = CapabilityDeclarationV4.model_validate(
+        {
+            "id": str(uuid4()),
+            "version": "1",
+            "name": "Start",
+            "kind": "Action",
+            "semantics": "Start",
+            "side_effects": "Writes",
+            "intent": "sync",
+            "authorization_requirement": {
+                "resource_type": "business_capability",
+                "action": "action",
+                "scope": "all",
+                "workflow_operation": "start",
+            },
+        }
+    )
+    requirement = cap.authorization_requirement
+    assert requirement.any_of_roles == () and requirement.any_of_subjects == ()
+    assert CapabilityDeclarationV4.model_validate(cap.model_dump()) == cap
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(DSN is None, reason="isolated DB required")
+def test_default_rules_requirement_admits_a_granted_member_but_listed_roles_still_restrict(
+    database: str,
+) -> None:
+    identities = IdentityService(PostgresIdentityRepository(database))
+    user = identities.create_platform_user()
+    identities.register_identity_provider(name="Default rules", issuer="https://s5.example.test")
+    identities.bind_identity(
+        platform_user_id=user.id, issuer="https://s5.example.test", subject="member"
+    )
+    store = PostgresAccessRepository(database)
+    store.bootstrap(user.id, trusted_issuer="https://s5.example.test")
+    roles = BusinessRoleService(PostgresBusinessRoleRepository(database))
+    role = roles.create_role(code="member", name="Member")
+    roles.assign_user(role.id, user.id)
+
+    def declaration(extra: dict[str, object]) -> CapabilityDeclarationV4:
+        return CapabilityDeclarationV4.model_validate(
+            {
+                "id": str(uuid4()),
+                "version": "1",
+                "name": "Read",
+                "kind": "Query",
+                "semantics": "Read",
+                "side_effects": "None",
+                "intent": "sync",
+                "authorization_requirement": {
+                    "resource_type": "business_capability",
+                    "action": "query",
+                    "scope": "all",
+                    **extra,
+                },
+            }
+        )
+
+    default_rules = declaration({})
+    facts = ResourceFacts(
+        "business_capability",
+        PermissionDomain.BUSINESS,
+        default_rules.id,
+        environment="TEST",
+        business_id=uuid4(),
+        business_version_id=uuid4(),
+    )
+    grant = PermissionPolicy(
+        uuid4(),
+        role.id,
+        PermissionDomain.BUSINESS,
+        "query",
+        "business_capability",
+        DecisionEffect.ALLOW,
+        environment="TEST",
+        business_id=facts.business_id,
+        business_version_id=facts.business_version_id,
+    )
+    store.replace_role_policies(
+        PermissionDomain.BUSINESS,
+        role.id,
+        (grant,),
+        expected_version=store.policy_snapshot().version,
+        actor_id=user.id,
+    )
+    authority = BusinessCapabilityAuthorization(
+        store,
+        PostgresPrincipalDirectory(database),
+        AuthorizationService(CasbinAuthorizationEngine()),
+    )
+    subject = Subject(user.id, SubjectKind.HUMAN)
+    assert authority.require(subject, default_rules, facts, uuid4()).allowed
+    other = roles.create_role(code="other", name="Unassigned")
+    listed = declaration(
+        {"any_of_roles": [{"resource_id": str(other.id), "version": other.updated_at.isoformat()}]}
+    )
+    with pytest.raises(AccessDeniedError):
+        authority.require(subject, listed, facts, uuid4())
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    with pytest.raises(AccessDeniedError):
+        authority.require(stranger, default_rules, facts, uuid4())

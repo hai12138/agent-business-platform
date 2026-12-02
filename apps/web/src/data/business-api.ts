@@ -31,7 +31,7 @@ function capabilityDeclarations(value:unknown,version:unknown):void{
   if(Object.keys(requirement).some(key=>!['resource_type','action','any_of_roles','any_of_subjects','scope','resource_ids','workflow_operation'].includes(key))||requirement.resource_type!=='business_capability'||requirement.action!==(capability.kind==='Query'?'query':capability.kind==='Action'?'action':null)||!['all','organization','organization_unit','organization_subtree','self_owned','explicit_resources'].includes(String(requirement.scope)))throw new DataError('validation','业务能力授权要求无效');
   const subjectCount=Array.isArray(requirement.any_of_subjects)?requirement.any_of_subjects.length:0;
   const roleRefs=requirement.any_of_roles===undefined&&subjectCount?[]:requirement.any_of_roles;
-  if(!Array.isArray(roleRefs)||!(roleRefs.length||subjectCount)||roleRefs.length>100)throw new DataError('validation','业务能力要求明确的已有角色');
+  if(!Array.isArray(roleRefs)||roleRefs.length>100)throw new DataError('validation','业务能力角色要求无效');
   const roles=roleRefs.map(authorizationReference);
   if(new Set(roles).size!==roles.length)throw new DataError('validation','重复业务能力角色要求');
   if(!Array.isArray(requirement.resource_ids)||requirement.resource_ids.length>200)throw new DataError('validation','业务能力资源范围无效');

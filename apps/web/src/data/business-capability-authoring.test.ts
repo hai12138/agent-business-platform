@@ -21,9 +21,10 @@ it('keeps legacy role references only while they are exact and current, and requ
  for(const roles of [[],[{...f.roles[0],status:'disabled'}],[{...f.roles[0],fields:{version:'3',evidence_origin:'authoritative'}}],[{...f.roles[0],source:'mock' as const}]])expect(()=>capabilityInterview(f.record,f.input,roles)).toThrow('不可用');
  expect(()=>capabilityInterview(f.record,{...f.input,roles:[...f.input.roles,...f.input.roles]},f.roles)).toThrow('不可用');
 });
-it('authorizes people or departments without any role and never sends both empty',()=>{
+it('authorizes people or departments without any role, or by default rules when both are empty',()=>{
  const f=fixture(),person={kind:'person' as const,user_ids:[id(40)]};
- expect(()=>capabilityInterview(f.record,{...f.input,roles:[],subjects:[]},f.roles)).toThrow('人员或部门');
+ const open=capabilityInterview(f.record,{...f.input,roles:[],subjects:[]},f.roles).operations[0];if(open.kind!=='set_capabilities')throw Error();
+ expect((open.value[0] as {authorization_requirement:{any_of_roles:unknown[]}}).authorization_requirement.any_of_roles).toEqual([]);
  const op=capabilityInterview(f.record,{...f.input,roles:[],subjects:[person]},[]).operations[0];if(op.kind!=='set_capabilities')throw Error();
  const requirement=(op.value[0] as {authorization_requirement:{any_of_roles:unknown[];any_of_subjects?:unknown[]}}).authorization_requirement;
  expect(requirement.any_of_roles).toEqual([]);expect(requirement.any_of_subjects).toEqual([person]);

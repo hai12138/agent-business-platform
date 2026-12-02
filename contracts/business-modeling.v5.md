@@ -84,3 +84,13 @@ procurement acceptance path can use v4 without a plugin; it must not claim v5 ru
 `runtime_definition.human_tasks[].time_limit` 与 `runtime_definition.process_time_limit` 均可选（缺省不出现、不影响既有蓝图哈希）：
 `{amount, unit}`，`amount` 为 1–9999 的整数，`unit ∈ {minute, hour, day, week}`，按自然时间计算。节点从待办生成计时到办结；转交、委托不重新计时，退回后的新待办重新计时；流程整体时限从发起计时到完成。
 运行时只显示（待办与实例详情中的 `time_limit {amount, unit, due_at, overdue}`），不提醒、不催办、不自动处理。业务没有任何时限时不提供超时类指标（超时数、超时率、超时未办数、流程超时数）。
+
+## Human-approved 2026-12-02 能力授权要求可为“默认规则”
+
+`CapabilityDeclarationV4.authorization_requirement` 的 `any_of_roles` 与 `any_of_subjects` 可以同时为空（此前校验要求至少有其一），含义是“按默认规则”，已有声明不变：
+
+- 发起（`workflow_operation = "start"`）：同租户全体成员默认可发起（C1 默认规则）；业务在发起能力上设置了人员 / 部门范围则只限该范围（`start_scope` 为空即不限）。
+- 办理（任务动作）：跟随该任务的处理人，运行时仍逐项校验任务关系、实例读取规则与动作规则。
+- 查询：按平台权限策略决定，租户比较（B7）、范围（`scope`）与环境检查照常生效。
+- 智能体侧资格：两个列表都为空时视为符合；任一列表非空时行为与此前完全相同（角色交集或人员 / 部门匹配，不符则 `capability_requirement_denied`）。
+- 就绪检查、依赖清单、发布与权限策略解析按列表内容遍历，空列表不产生依赖，也不放宽授予范围。

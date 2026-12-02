@@ -144,9 +144,12 @@ class BusinessCapabilityAuthorization:
                     replace(context, evaluated_at=decision.timestamp), requirement
                 )
                 timed = replace(context, evaluated_at=decision.timestamp)
-                eligible = bool(roles.intersection(principal.business_roles)) or any(
-                    subject_policy_matches(timed, item.model_dump(mode="json"))
-                    for item in requirement.any_of_subjects
+                eligible = (not roles and not requirement.any_of_subjects) or (
+                    bool(roles.intersection(principal.business_roles))
+                    or any(
+                        subject_policy_matches(timed, item.model_dump(mode="json"))
+                        for item in requirement.any_of_subjects
+                    )
                 )
                 if not eligible or scoped is not True:
                     decision = replace(

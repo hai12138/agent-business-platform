@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { decodeBlueprint, realBlueprint } from './business-api';
 import { decodeTimeLimitStatus, isTimeLimit, timeLimitText } from './time-limit';
-import { currentTimeLimit, timeLimitInterview, timeLimitProposal, validateTimeLimit } from './time-limit-authoring';
+import { currentTimeLimit, processTimeLimitLine, stepTimeLimitLine, timeLimitInterview, timeLimitProposal, validateTimeLimit } from './time-limit-authoring';
 import { fixture } from './runtime-role-authoring.fixture';
 import { limitOf } from '../features/TimeLimitEditor';
 import { timeLimitSentence } from '../features/TimeLimitLine';
@@ -72,4 +72,15 @@ it('verifies a proposal only when it changes limits and the workflow revision', 
   const tampered = structuredClone(runtime.value);
   tampered.human_tasks[0].actions[0].actor = 'applicant';
   expect(() => timeLimitProposal(f.record, { ...interview, operations: [{ kind: 'set_runtime_definition', value: tampered }, workflow] }, f.record, 'x')).toThrow();
+});
+
+it('shows the node and process limits on the wizard step cards only when set', () => {
+  const f = fixture();
+  const blueprint = structuredClone(f.blueprint);
+  expect(stepTimeLimitLine(blueprint, 'handle')).toBe('');
+  expect(processTimeLimitLine(blueprint)).toBe('');
+  blueprint.runtime_definition.human_tasks[0].time_limit = { amount: 1, unit: 'minute' };
+  blueprint.runtime_definition.process_time_limit = { amount: 3, unit: 'minute' };
+  expect(stepTimeLimitLine(blueprint, 'handle')).toBe('办理时限：1 分钟');
+  expect(processTimeLimitLine(blueprint)).toBe('流程整体时限：3 分钟');
 });

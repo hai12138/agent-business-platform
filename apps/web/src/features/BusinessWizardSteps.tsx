@@ -1,3 +1,4 @@
+import { processTimeLimitLine, stepTimeLimitLine } from '../data/time-limit-authoring';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { AnalystResolution, AnalystResource } from '../data/analyst-contract';
 import { adaptBusiness, proposalDefinition, realBlueprint } from '../data/business-api';
@@ -105,6 +106,7 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
   }, [before, proposal]);
   const staleBase = !!proposal && proposal.base_revision !== draft.revision;
   const stepRows = (definition.workflow?.nodes ?? []).filter(node => node.kind !== 'start' && node.kind !== 'end');
+  const processLimit = processTimeLimitLine(definition);
   const fieldName = (id: string) => definition.fields.find(field => field.id === id)?.name ?? id.slice(0, 8);
   const roleNameOf = (resourceId: string) => interview.roles.find(role => role.id === resourceId)?.name
     ?? roles.find(role => role.id === resourceId)?.name ?? resourceId.slice(0, 8);
@@ -127,6 +129,7 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
           : <Empty title="尚无流程" description="先在第 1 步描述业务并确认变更。" />}
       </Card>
       <Card title="流程步骤" className="business-wizard-steps-card">
+        {processLimit && <p className="muted">{processLimit}</p>}
         {stepRows.length
           ? <ol className="business-wizard-step-list">
             {stepRows.map(node => {
@@ -137,6 +140,7 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
                 <strong>{node.name}</strong>
                 <span className="muted">处理人：{(blueprint && (() => { const item = blueprint.nodes.find(value => value.id === node.id); return item ? nodeHandlerLabel(item, roleNameOf, laneNames) : undefined; })()) ?? (binding ? roleNameOf(binding.reference.resource_id) : node.role_need?.trim() || '待确认')}</span>
                 <span className="muted">需要的资料：{materials.length ? materials.join('、') : '—'}</span>
+                {stepTimeLimitLine(definition, node.id) && <span className="muted">{stepTimeLimitLine(definition, node.id)}</span>}
                 {!!node.knowledge_needs?.length && <span className="muted">参考资料：{node.knowledge_needs.join('、')}</span>}
               </li>;
             })}

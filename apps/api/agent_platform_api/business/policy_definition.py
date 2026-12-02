@@ -45,6 +45,8 @@ class PolicyDefinition(CapabilityAuthorizationRequirement):
 
     @model_validator(mode="after")
     def policy_constraints(self) -> Self:
+        if not self.any_of_roles and not self.any_of_subjects:
+            raise ValueError("a policy requires a role or a subject")
         if "workflow_operation" in self.model_fields_set and self.workflow_operation is None:
             raise ValueError("policy_operation_null_forbidden")
         if self.workflow_operation is not None and self.workflow_operation not in POLICY_OPERATIONS:

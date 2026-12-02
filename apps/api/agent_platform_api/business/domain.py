@@ -493,8 +493,6 @@ class CapabilityAuthorizationRequirement(Definition):
     def explicit_constraints(self) -> Self:
         if len({role.resource_id for role in self.any_of_roles}) != len(self.any_of_roles):
             raise ValueError("duplicate required role")
-        if not self.any_of_roles and not self.any_of_subjects:
-            raise ValueError("a capability requires a role or a subject")
         _unique_subjects(self.any_of_subjects)
         if len(set(self.resource_ids)) != len(self.resource_ids):
             raise ValueError("duplicate resource constraint")

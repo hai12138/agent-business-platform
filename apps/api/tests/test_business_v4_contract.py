@@ -69,7 +69,6 @@ def requirement_payload() -> dict[str, Any]:
         "both",
         "neither",
         "legacy_version",
-        "no_roles",
         "duplicate_roles",
         "unknown_action",
         "kind_mismatch",
@@ -91,8 +90,6 @@ def test_v4_closed_contract_rejects_ambiguous_requirement(problem: str) -> None:
         del cap["authorization_requirement"]
     elif problem == "legacy_version":
         data["schema_version"] = "3"
-    elif problem == "no_roles":
-        requirement["any_of_roles"] = []
     elif problem == "duplicate_roles":
         requirement["any_of_roles"] *= 2
     elif problem == "unknown_action":
@@ -123,3 +120,10 @@ def test_v4_preserves_existing_capability_workflow_compilation() -> None:
     assert "serviceTask" not in compiled.xml
     declaration = WorkflowCapabilityPlan().declaration(Blueprint.model_validate(payload), "effect")
     assert declaration.node_id == "effect"
+
+
+def test_v4_requirement_without_roles_or_subjects_is_default_rules() -> None:
+    data = requirement_payload()
+    data["capabilities"][0]["authorization_requirement"]["any_of_roles"] = []
+    blueprint = Blueprint.model_validate(data)
+    assert blueprint.capabilities[0].authorization_requirement.any_of_roles == ()  # type: ignore[union-attr]

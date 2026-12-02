@@ -148,3 +148,49 @@ describe('capabilityRowSummary', () => {
     expect(capabilityRowSummary(start.declaration)).toBe('操作 · start · 1 个角色 · v1.0.0');
   });
 });
+
+describe('role-free blueprints', () => {
+  const node = (n: number, name: string, kind: string) => ({ id: id(n), name, kind, role_requirement_id: null, capability_requirement_id: null, permission_policy: null, knowledge_needs: [], role_need: null, capability_need: null });
+  const action = (name: string) => ({ action: name, actor: 'assignee', outcome: null, target_node_id: null, confirmation: true });
+  const roleFree = () => blueprintOf('5', {
+    requirements: [], bindings: [],
+    plugin_runtime: { bindings: [] },
+    workflow: { id: id(1), revision: 1, bpmn_xml: '<definitions/>', nodes: [node(10, '发起申请', 'start'), node(11, '提交', 'human_task'), node(12, '部门审批', 'human_task'), node(13, '结束', 'end')] },
+    runtime_definition: {
+      human_tasks: [
+        { node_id: id(11), assignment: { mode: 'designated', user_ids: [], applicant: true }, actions: [{ ...action('submit'), actor: 'applicant' }], forbid_self_approval: false, editable_field_ids: [id(20)] },
+        { node_id: id(12), assignment: { mode: 'pool', user_ids: [], scope: { organization_unit_ids: [], subjects: [{ kind: 'person', user_ids: [id(70)] }] } }, actions: [action('approve'), action('reject')], forbid_self_approval: false, editable_field_ids: [] },
+      ],
+      status_mappings: [],
+    },
+  });
+
+  it('derives start, query and one declaration per task action with default rules', () => {
+    const result = deriveCapabilitySuggestions(roleFree(), []);
+    expect(result.skipped).toEqual([]);
+    expect(result.suggestions.map(item => item.declaration.name)).toEqual([
+      '发起「费用报销」', '查询「费用报销」进度', '办理「提交」', '办理「部门审批」·批准', '办理「部门审批」·驳回',
+    ]);
+    for (const item of result.suggestions) {
+      expect(auth(item.declaration).any_of_roles).toEqual([]);
+      expect(auth(item.declaration).any_of_subjects ?? []).toEqual([]);
+      expect(item.summary).toContain('按默认规则');
+    }
+    expect(result.suggestions.map(item => auth(item.declaration).workflow_operation)).toEqual(['start', undefined, 'submit', 'approve', 'reject']);
+  });
+
+  it('summarises roles, subjects and default rules', () => {
+    const [start] = deriveCapabilitySuggestions(roleFree(), []).suggestions.map(item => item.declaration);
+    expect(capabilityRowSummary(start)).toContain('按默认规则');
+    const withSubjects = { ...start, authorization_requirement: { ...auth(start), any_of_subjects: [{ kind: 'person' as const, user_ids: [id(70)] }] } };
+    expect(capabilityRowSummary(withSubjects)).toContain('1 个人员/部门');
+    const withRoles = { ...start, authorization_requirement: { ...auth(start), any_of_roles: [{ resource_id: ROLE, version: '1' }] } };
+    expect(capabilityRowSummary(withRoles)).toContain('1 个角色');
+  });
+
+  it('keeps a legacy role-bound blueprint on the role path', () => {
+    const legacy = deriveCapabilitySuggestions(blueprintOf('4'), [roleRecord(ROLE, '2.0.0')]);
+    expect(legacy.suggestions.map(item => auth(item.declaration).any_of_roles.length)).toEqual([1, 1, 1]);
+    expect(legacy.suggestions[0].summary).toContain('1 个角色');
+  });
+});
