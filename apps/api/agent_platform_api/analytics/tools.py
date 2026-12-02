@@ -23,7 +23,7 @@ from .execution import (
     ProcessQuery,
 )
 from .results import ResultStore
-from .semantic import METRICS
+from .semantic import metrics_for
 
 QUERY_TOOL_NAME = "query_process_metrics"
 CHART_TOOL_NAME = "show_chart"
@@ -47,7 +47,9 @@ ANALYTICS_LINE = (
 def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, Any], ...]:
     """Tool declarations for the businesses this agent has assembled.
 
-    A business entry is (id, name), (id, name, model_notes) or (id, name, model_notes, fields):
+    A business entry is (id, name), (id, name, model_notes), (id, name, model_notes, fields) or
+    (id, name, model_notes, fields, limits) where `limits` names the handling time limits the
+    business defines ("node", "process") and adds the overdue metrics for it:
     `model_notes` lists its published business metrics and synonyms as (metric id, label,
     synonyms text); `fields` lists the fields the caller may use as (field id, 中文名)."""
     names = "；".join(f"{b[1]}（{b[0]}）" for b in businesses)[:700]
@@ -60,7 +62,11 @@ def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, 
                 f"{metric_id}={label}（{business[1]}）"
                 + (f"，同义词：{synonyms}" if synonyms else "")
             )
-    metric_help = "；".join(f"{m[0]}={m[1]}" for m in METRICS)
+    limits = {
+        kind for business in businesses for kind in (business[4] if len(business) > 4 else ())
+    }
+    offered = metrics_for("node" in limits, "process" in limits)
+    metric_help = "；".join(f"{m[0]}={m[1]}" for m in offered)
     if notes:
         metric_help += "；业务指标：" + "；".join(notes)[:600]
     keys = [*STANDARD_DIMENSIONS, "time"]
@@ -96,7 +102,7 @@ def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, 
                     "business": {"type": "string", "enum": [b[0] for b in businesses]},
                     "metrics": {
                         "type": "array",
-                        "items": {"type": "string", "enum": [m[0] for m in METRICS] + list(extras)},
+                        "items": {"type": "string", "enum": [m[0] for m in offered] + list(extras)},
                         "minItems": 1,
                         "maxItems": 4,
                         "description": metric_help,
@@ -199,6 +205,10 @@ class AnalyticsTools:
     def field_notes(self, business: UUID, subject: Subject) -> tuple[tuple[str, str], ...]:
         """(field id, 中文名) of the fields this caller may group or filter by."""
         return self._service.usable_fields(subject, business)
+
+    def limit_notes(self, business: UUID) -> tuple[str, ...]:
+        """Which handling time limits the business defines ("node", "process")."""
+        return self._service.time_limits(business)
 
     def model_notes(self, business: UUID) -> tuple[tuple[str, str, str], ...]:
         """Published business metrics with their synonyms, for the tool declaration."""

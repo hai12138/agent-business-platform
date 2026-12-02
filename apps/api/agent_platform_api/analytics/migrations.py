@@ -25,6 +25,7 @@ class AnalyticsMigrationRunner:
     def up(self) -> None:
         self._execute("0001_process_analytics.up.sql")
         self.up_query_results()
+        self.up_time_limits()
 
     def down(self) -> None:
         """Disposable fixture only; retained projected rows block this down."""
@@ -35,6 +36,12 @@ class AnalyticsMigrationRunner:
 
     def down_query_results(self) -> None:
         self._execute("0002_query_results.down.sql", pinned=False)
+
+    def up_time_limits(self) -> None:
+        self._execute("0003_time_limits.up.sql")
+
+    def down_time_limits(self) -> None:
+        self._execute("0003_time_limits.down.sql", pinned=False)
 
     def _execute(self, name: str, *, pinned: bool = True) -> None:
         text = (self._root / name).read_text(encoding="utf-8")

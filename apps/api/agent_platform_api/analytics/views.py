@@ -107,6 +107,34 @@ PARTICIPANT_COLUMNS = (
 )
 
 
+def has_node_limits(blueprints: list[dict[str, Any]]) -> bool:
+    return any(
+        task.get("time_limit")
+        for blueprint in blueprints
+        for task in (blueprint.get("runtime_definition") or {}).get("human_tasks", [])
+    )
+
+
+def has_process_limit(blueprints: list[dict[str, Any]]) -> bool:
+    return any(
+        (blueprint.get("runtime_definition") or {}).get("process_time_limit")
+        for blueprint in blueprints
+    )
+
+
+# Overdue is judged when queried: a finished handling by its actual end, an open one by now.
+NODE_OVERDUE = (
+    "CASE WHEN time_limit_seconds IS NULL OR state = 'cancelled' THEN NULL"
+    " ELSE coalesce(completed_at, now()) > started_at + make_interval(secs => time_limit_seconds)"
+    " END"
+)
+PROCESS_OVERDUE = (
+    "CASE WHEN time_limit_seconds IS NULL OR workflow_state = 'cancelled' THEN NULL"
+    " ELSE coalesce(completed_at, now()) > started_at + make_interval(secs => time_limit_seconds)"
+    " END"
+)
+
+
 def view_name(business_id: UUID, node_id: str | None = None) -> str:
     base = f"p_{business_id.hex}"
     if node_id is None:
@@ -193,18 +221,27 @@ class AnalyticsViews:
                 )
             target.commit()
 
-    def _support_views(self, target: psycopg.Connection[Any], business_id: UUID) -> None:
+    def _support_views(
+        self, target: psycopg.Connection[Any], business_id: UUID, node_limits: bool = False
+    ) -> None:
         for name, table, columns in (
             (node_fact_view(business_id), "node_fact", NODE_FACT_COLUMNS),
             (participant_view(business_id), "participant", PARTICIPANT_COLUMNS),
         ):
+            selected: list[sql.Composable] = [sql.Identifier(c) for c in columns]
+            if table == "node_fact" and node_limits:
+                selected = [
+                    sql.SQL(NODE_OVERDUE + " AS overdue") if c == "overdue" else sql.Identifier(c)
+                    for c in columns
+                ]
+                selected.append(sql.Identifier("time_limit_seconds"))
             target.execute(
                 sql.SQL(
                     "CREATE OR REPLACE VIEW analytics_views.{} AS SELECT {} FROM analytics.{}"
                     " WHERE business_id = {}"
                 ).format(
                     sql.Identifier(name),
-                    sql.SQL(", ").join(sql.Identifier(c) for c in columns),
+                    sql.SQL(", ").join(selected),
                     sql.Identifier(table),
                     sql.Literal(business_id),
                 )
@@ -224,8 +261,17 @@ class AnalyticsViews:
             blueprints = [v[1] or {} for v in versions]
             columns = field_columns(blueprints)
             nodes = node_field_ids(blueprints)
-            self._support_views(target, business_id)
-            self._create(target, business_id, tenant_id, ids, None, columns, None)
+            self._support_views(target, business_id, has_node_limits(blueprints))
+            self._create(
+                target,
+                business_id,
+                tenant_id,
+                ids,
+                None,
+                columns,
+                None,
+                has_process_limit(blueprints),
+            )
             for node_id, editable in sorted(nodes.items()):
                 own = [c for c in columns if c.field_id in editable]
                 self._create(target, business_id, tenant_id, ids, node_id, own, node_id)
@@ -241,14 +287,27 @@ class AnalyticsViews:
         node_id: str | None,
         columns: list[FieldColumn],
         node: str | None,
+        process_limit: bool = False,
     ) -> None:
         name = view_name(business_id, node_id)
-        selected = [sql.Identifier(c) for c in HEADER] + [
-            sql.SQL("{} AS {}").format(
-                cast_expression(f.field_id, f.field_type), sql.Identifier(f.column)
-            )
-            for f in columns
-        ]
+        limit_columns = (
+            [
+                sql.Identifier("time_limit_seconds"),
+                sql.SQL(PROCESS_OVERDUE + " AS overdue"),
+            ]
+            if process_limit and node_id is None
+            else []
+        )
+        selected = (
+            [sql.Identifier(c) for c in HEADER]
+            + limit_columns
+            + [
+                sql.SQL("{} AS {}").format(
+                    cast_expression(f.field_id, f.field_type), sql.Identifier(f.column)
+                )
+                for f in columns
+            ]
+        )
         where = sql.SQL("business_id = {}").format(sql.Literal(business_id))
         if node is not None:
             where = sql.SQL(

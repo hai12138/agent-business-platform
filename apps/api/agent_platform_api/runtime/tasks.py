@@ -9,6 +9,15 @@ from agent_platform_api.business.domain import Definition, TaskActionName
 from .domain import FieldValue
 
 
+class TimeLimitStatus(Definition):
+    """The configured handling limit with its due time and whether it is exceeded (display only)."""
+
+    amount: int
+    unit: Literal["minute", "hour", "day", "week"]
+    due_at: datetime
+    overdue: bool
+
+
 class TaskParticipant(Definition):
     id: UUID
     user_id: UUID
@@ -37,6 +46,7 @@ class HumanTask(Definition):
     error_code: str | None = None
     created_at: datetime
     updated_at: datetime
+    time_limit: TimeLimitStatus | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TaskObservation(Definition):

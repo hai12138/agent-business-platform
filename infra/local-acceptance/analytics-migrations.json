@@ -9,6 +9,10 @@
     {
       "path": "migrations/analytics/0002_query_results.up.sql",
       "sha256": "498a4af77d5077798c666ee681b0b65a0ae9eee255a25113b98c515c2d318fa1"
+    },
+    {
+      "path": "migrations/analytics/0003_time_limits.up.sql",
+      "sha256": "9b664d6b250f784aab06ffeb3b30e2002d218e9d2692a6debba797f9d0b96988"
     }
   ]
 }

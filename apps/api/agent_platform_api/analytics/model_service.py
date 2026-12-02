@@ -474,7 +474,8 @@ class AnalyticsModelService:
         if issues:
             return issues
         try:
-            build_engine(business_id, fields, content)
+            catalog = self.analytics.load_catalog(business_id)
+            build_engine(business_id, fields, content, catalog.node_limits, catalog.process_limit)
         except Exception as error:  # noqa: BLE001 - any manifest problem blocks freezing
             return [f"manifest_invalid:{type(error).__name__}"]
         published = PublishedModel(UUID(int=0), content, content_hash(content))

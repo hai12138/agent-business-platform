@@ -380,9 +380,7 @@ class SubjectUnitLeader(Definition):
     levels: int = Field(default=0, ge=0, le=3, strict=True)
 
 
-Subject = Annotated[
-    SubjectPerson | SubjectOrgUnit | SubjectUnitLeader, Field(discriminator="kind")
-]
+Subject = Annotated[SubjectPerson | SubjectOrgUnit | SubjectUnitLeader, Field(discriminator="kind")]
 
 
 def _unique_subjects(
@@ -600,6 +598,18 @@ class NodeCompletionNotification(Definition):
     recipients: tuple[NotificationRecipient, ...] = Field(min_length=1, max_length=20)
 
 
+TIME_LIMIT_UNIT_SECONDS = {"minute": 60, "hour": 3600, "day": 86400, "week": 604800}
+
+
+class TimeLimit(Definition):
+    amount: int = Field(ge=1, le=9999, strict=True)
+    unit: Literal["minute", "hour", "day", "week"]
+
+    @property
+    def seconds(self) -> int:
+        return self.amount * TIME_LIMIT_UNIT_SECONDS[self.unit]
+
+
 class HumanTaskDefinition(Definition):
     node_id: str = Field(min_length=1, max_length=160)
     assignment: TaskAssignment
@@ -609,6 +619,7 @@ class HumanTaskDefinition(Definition):
     completion_notification: NodeCompletionNotification | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    time_limit: TimeLimit | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def unique_actions(self) -> Self:
@@ -715,6 +726,9 @@ class RuntimeDefinition(Definition):
     )
     capability_actions: tuple[CapabilityActionBinding, ...] | None = Field(
         default=None, max_length=100, exclude_if=lambda value: value is None
+    )
+    process_time_limit: TimeLimit | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
 
 

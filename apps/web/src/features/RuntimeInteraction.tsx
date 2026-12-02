@@ -11,6 +11,7 @@ import {Alert,Button,Card,Checkbox,ErrorState,Field,Input,Modal,Select,Skeleton,
 import {runtimeLabel,runtimeRecoveryLabel} from './runtime-labels';
 import {FileFieldInput} from './FileFieldInput';
 import {TaskKnowledgePanel} from './TaskKnowledgePanel';
+import {TimeLimitLine} from './TimeLimitLine';
 
 export const actionLabels:Record<RuntimeActionName,string>={claim:'认领',release:'释放',complete:'完成',submit:'提交',approve:'批准',reject:'驳回',return:'退回补录',transfer:'转交',delegate:'委派',add_participant:'加签',withdraw:'撤回',cancel:'取消实例'};
 export const runtimeError=(reason:unknown)=>reason instanceof Error?userError(reason.message):'请求未完成，请重新读取';
@@ -159,7 +160,7 @@ export function RuntimeInteraction({taskId,onChanged}:{taskId:string;onChanged?:
  if(state.loading)return <Skeleton/>;
  if(state.error)return <ErrorState message={state.error} onRetry={state.reload}/>;
  const view=state.data;if(!view)return null;
- return <Card title={view.node_name} actions={<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><RuntimeFields fields={view.fields} values={{}}/><TaskKnowledgePanel taskId={view.task.id} revision={view.task.revision}/>
+ return <Card title={view.node_name} actions={<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><TimeLimitLine status={view.task.time_limit}/><RuntimeFields fields={view.fields} values={{}}/><TaskKnowledgePanel taskId={view.task.id} revision={view.task.revision}/>
   <div className="actions spaced">{view.actions.map(option=><Button key={option.action} variant={option.action==='reject'?'danger':'secondary'} disabled={!option?.enabled||!accessToken.isAvailable()} title={option.failure?userError(option.failure.code):undefined} onClick={()=>select({view,action:option.action})}>{actionLabels[option.action]}</Button>)}</div>
   {!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>任务已结束，历史记录保留。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
   <div aria-live="polite">{state.backgroundError&&<Alert tone="amber">{state.backgroundError}</Alert>}</div>

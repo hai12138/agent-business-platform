@@ -12,14 +12,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agent_platform_api.business.version import snapshot_hash
 
 from .execution import NULL_OPERATORS, Filter, ProcessQuery, TimeRange
-from .semantic import METRICS
+from .semantic import LIMIT_METRICS, METRICS
 
 TimeBasis = Literal["started", "completed"]
 MetricType = Literal["count", "count_distinct", "sum", "avg", "max", "min", "ratio"]
 RELATIVE_RANGES = ("this_month", "last_month", "last_30_days", "this_year", "last_year")
 RelativeName = Literal["this_month", "last_month", "last_30_days", "this_year", "last_year"]
 IDENTIFIER = r"^[a-z][a-z0-9_]{1,30}$"
-STANDARD_METRIC_NAMES = frozenset(name for name, _l, _d, _n in METRICS)
+STANDARD_METRIC_NAMES = frozenset(name for name, _l, _d, _n in (*METRICS, *LIMIT_METRICS))
 NUMERIC_TYPES = frozenset({"integer", "decimal"})
 
 

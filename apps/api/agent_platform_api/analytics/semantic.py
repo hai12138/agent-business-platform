@@ -54,8 +54,29 @@ METRICS: tuple[tuple[str, str, str, bool], ...] = (
     ("return_count", "退回次数", "待办被退回的次数", True),
     ("transfer_count", "转交次数", "待办被转交或委托的次数", True),
 )
-NODE_METRICS = frozenset(name for name, _l, _d, node in METRICS if node)
-STANDARD_NAMES = frozenset(name for name, _l, _d, _n in METRICS)
+# Offered only for a business whose versions define handling time limits.
+NODE_LIMIT_METRICS: tuple[tuple[str, str, str, bool], ...] = (
+    ("overdue_count", "超时数", "超时的节点办理次数（仅统计有时限的节点）", True),
+    ("overdue_rate", "超时率", "超时数 / 有时限的节点办理次数", True),
+    ("overdue_open_count", "超时未办数", "已超时且尚未办结的待办数量", True),
+)
+PROCESS_LIMIT_METRICS: tuple[tuple[str, str, str, bool], ...] = (
+    ("process_overdue_count", "流程超时数", "超过流程整体时限的流程实例数", False),
+)
+LIMIT_METRICS = NODE_LIMIT_METRICS + PROCESS_LIMIT_METRICS
+NODE_METRICS = frozenset(name for name, _l, _d, node in (*METRICS, *LIMIT_METRICS) if node)
+STANDARD_NAMES = frozenset(name for name, _l, _d, _n in (*METRICS, *LIMIT_METRICS))
+
+
+def metrics_for(
+    node_limits: bool = False, process_limit: bool = False
+) -> tuple[tuple[str, str, str, bool], ...]:
+    """The standard metrics a business offers; the limit metrics only when it defines limits."""
+    return (
+        METRICS
+        + (NODE_LIMIT_METRICS if node_limits else ())
+        + (PROCESS_LIMIT_METRICS if process_limit else ())
+    )
 
 
 @dataclass(frozen=True)
@@ -187,7 +208,13 @@ def _business_metric_documents(
     return measures, metrics
 
 
-def manifest_yaml(business_id: UUID, fields: list[FieldDef], model: Any = None) -> str:
+def manifest_yaml(
+    business_id: UUID,
+    fields: list[FieldDef],
+    model: Any = None,
+    node_limits: bool = False,
+    process_limit: bool = False,
+) -> str:
     time_types = ("date", "datetime")
     instance_dimensions: list[dict[str, Any]] = [
         {"name": "started_at", "type": "time", "type_params": {"time_granularity": "day"}},
@@ -287,6 +314,35 @@ def manifest_yaml(business_id: UUID, fields: list[FieldDef], model: Any = None) 
             }
         },
     ]
+    if process_limit:
+        documents[1]["semantic_model"]["measures"].append(
+            {
+                "name": "process_overdue_cnt",
+                "expr": "CASE WHEN overdue THEN 1 ELSE 0 END",
+                "agg": "sum",
+            }
+        )
+    if node_limits:
+        documents[2]["semantic_model"]["measures"].extend(
+            [
+                {
+                    "name": "overdue_cnt",
+                    "expr": "CASE WHEN overdue THEN 1 ELSE 0 END",
+                    "agg": "sum",
+                },
+                {
+                    "name": "limited_cnt",
+                    "expr": "CASE WHEN overdue IS NULL THEN 0 ELSE 1 END",
+                    "agg": "sum",
+                },
+                {
+                    "name": "overdue_open_cnt",
+                    "expr": "CASE WHEN overdue AND state NOT IN ('completed', 'cancelled')"
+                    " THEN 1 ELSE 0 END",
+                    "agg": "sum",
+                },
+            ]
+        )
     extra_measures, extra_metrics = (
         _business_metric_documents(model, fields) if model is not None else ([], [])
     )
@@ -305,6 +361,34 @@ def manifest_yaml(business_id: UUID, fields: list[FieldDef], model: Any = None) 
         documents.append(
             {"metric": {"name": name, "type": "simple", "type_params": {"measure": measure}}}
         )
+    for name, measure in (
+        *((("process_overdue_count", "process_overdue_cnt"),) if process_limit else ()),
+        *(
+            (
+                ("overdue_count", "overdue_cnt"),
+                ("limited_node_count", "limited_cnt"),
+                ("overdue_open_count", "overdue_open_cnt"),
+            )
+            if node_limits
+            else ()
+        ),
+    ):
+        documents.append(
+            {"metric": {"name": name, "type": "simple", "type_params": {"measure": measure}}}
+        )
+    if node_limits:
+        documents.append(
+            {
+                "metric": {
+                    "name": "overdue_rate",
+                    "type": "ratio",
+                    "type_params": {
+                        "numerator": {"name": "overdue_count"},
+                        "denominator": {"name": "limited_node_count"},
+                    },
+                }
+            }
+        )
     documents.append(
         {
             "metric": {
@@ -321,9 +405,15 @@ def manifest_yaml(business_id: UUID, fields: list[FieldDef], model: Any = None) 
     return "\n---\n".join(yaml.safe_dump(d, allow_unicode=True, sort_keys=False) for d in documents)
 
 
-def build_engine(business_id: UUID, fields: list[FieldDef], model: Any = None) -> MetricFlowEngine:
+def build_engine(
+    business_id: UUID,
+    fields: list[FieldDef],
+    model: Any = None,
+    node_limits: bool = False,
+    process_limit: bool = False,
+) -> MetricFlowEngine:
     """Parse, transform and validate; any blocking issue refuses the whole manifest."""
-    text = textwrap.dedent(manifest_yaml(business_id, fields, model))
+    text = textwrap.dedent(manifest_yaml(business_id, fields, model, node_limits, process_limit))
     parsed = parse_yaml_files_to_semantic_manifest(
         [YamlConfigFile(filepath="process.yaml", contents=text)]
     )

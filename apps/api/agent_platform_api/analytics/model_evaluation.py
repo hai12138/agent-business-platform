@@ -289,7 +289,18 @@ class ModelEvaluator:
             return self._analytics.execute(admin, query, published)
 
         fields = self._analytics.administrator_fields(run.business_id, published)
-        tools = analytics_tools(((str(run.business_id), "本业务", self._notes(content), fields),))
+        limits = self._analytics.time_limits(run.business_id)
+        tools = analytics_tools(
+            (
+                (
+                    str(run.business_id),
+                    "本业务",
+                    self._notes(content),
+                    fields,
+                    *((limits,) if limits else ()),
+                ),
+            )
+        )
         moment = dt.datetime.combine(today, dt.time(12, 0), tzinfo=dt.UTC)
         system = SYSTEM + "\n" + time_line(moment)[0]
         outcomes = [

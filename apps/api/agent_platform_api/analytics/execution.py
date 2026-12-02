@@ -23,7 +23,15 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 
 from .scope import ProcessScope, ProcessScopeResolver, VersionScope
-from .semantic import METRICS, NODE_METRICS, FieldDef, build_engine, business_metric_name
+from .semantic import (
+    LIMIT_METRICS,
+    METRICS,
+    NODE_METRICS,
+    FieldDef,
+    build_engine,
+    business_metric_name,
+    metrics_for,
+)
 from .views import HEADER, NODE_FACT_COLUMNS, node_fact_view, participant_view, view_name
 
 GRAINS = ("day", "week", "month", "quarter", "year")
@@ -37,7 +45,7 @@ STANDARD_DIMENSIONS: dict[str, tuple[str, str, bool]] = {
     "current_node": ("instance__current_node_name", "当前节点", False),
     "node": ("node_task__node_name", "节点", True),
 }
-_METRIC_LABELS = {name: label for name, label, _d, _n in METRICS}
+_METRIC_LABELS = {name: label for name, label, _d, _n in (*METRICS, *LIMIT_METRICS)}
 GRAIN_LABELS = {"day": "日", "week": "周", "month": "月", "quarter": "季度", "year": "年"}
 
 
@@ -121,6 +129,8 @@ class BusinessCatalog:
     fields: tuple[FieldDef, ...]
     node_fields: dict[str, tuple[str, ...]]  # node id -> field ids editable there
     node_names: dict[str, str]
+    node_limits: bool = False
+    process_limit: bool = False
 
 
 def start_fields(catalog: BusinessCatalog) -> frozenset[str]:
@@ -197,6 +207,8 @@ def process_subquery(scope: ProcessScope, catalog: BusinessCatalog, visible: fro
     wide = [str(v.version_id) for v in scope.versions if v.fields == "all_nodes"]
     columns = list(HEADER)
     selected = [f"p.{c}" for c in columns]
+    if catalog.process_limit:
+        selected += ["p.time_limit_seconds", "p.overdue"]
     owner_nodes = {f: n for n, fields in catalog.node_fields.items() for f in fields}
     starters = start_fields(catalog)
     for item in catalog.fields:
@@ -228,12 +240,16 @@ def process_subquery(scope: ProcessScope, catalog: BusinessCatalog, visible: fro
     )
 
 
-def node_subquery(scope: ProcessScope) -> str:
+def node_subquery(scope: ProcessScope, catalog: BusinessCatalog | None = None) -> str:
     caller = str(scope.subject_id)
     pa = participant_view(scope.business_id)
     wide = [str(v.version_id) for v in scope.versions if v.fields == "all_nodes"]
     versions = ", ".join(f"'{v}'" for v in wide) or "NULL"
-    columns = ", ".join(f"n.{c}" for c in NODE_FACT_COLUMNS)
+    names = [
+        *NODE_FACT_COLUMNS,
+        *(["time_limit_seconds"] if catalog and catalog.node_limits else []),
+    ]
+    columns = ", ".join(f"n.{c}" for c in names)
     predicate = _instance_predicate(scope, "n", pa, caller)
     return (
         f"SELECT {columns} FROM analytics_views.{node_fact_view(scope.business_id)} n"
@@ -278,7 +294,7 @@ def rewrite_sql(
         "time_spine",
     }
     process = process_subquery(scope, catalog, visible)
-    nodes = node_subquery(scope)
+    nodes = node_subquery(scope, catalog)
     for table in list(tree.find_all(exp.Table)):
         schema = table.args.get("db")
         if table.name not in allowed or schema is None or schema.name != "analytics_views":
@@ -304,7 +320,7 @@ class ProcessAnalytics:
     ) -> None:
         self._dsn, self._scopes, self._models = reader_dsn, scopes, models
         self._timezone, self._cap, self._timeout = timezone, row_cap, statement_timeout
-        self._engines: dict[tuple[UUID, tuple[UUID, ...], str, str], MetricFlowEngine] = {}
+        self._engines: dict[tuple[Any, ...], MetricFlowEngine] = {}
 
     def published(self, business_id: UUID) -> PublishedModel | None:
         return self._models(business_id) if self._models is not None else None
@@ -343,7 +359,37 @@ class ProcessAnalytics:
         )
         node_fields = {r[2]: tuple(c["field_id"] for c in r[4]) for r in rows if r[1] == "node"}
         node_names = self._node_names(business_id)
-        return BusinessCatalog(business_id, tuple(process[3]), fields, node_fields, node_names)
+        node_limits, process_limit = self._limit_columns(business_id)
+        return BusinessCatalog(
+            business_id,
+            tuple(process[3]),
+            fields,
+            node_fields,
+            node_names,
+            node_limits,
+            process_limit,
+        )
+
+    def time_limits(self, business_id: UUID) -> tuple[str, ...]:
+        """('node', 'process') as far as the business's versions define handling limits."""
+        try:
+            catalog = self.load_catalog(business_id)
+        except AnalyticsError:
+            return ()
+        return (("node",) if catalog.node_limits else ()) + (
+            ("process",) if catalog.process_limit else ()
+        )
+
+    def _limit_columns(self, business_id: UUID) -> tuple[bool, bool]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT table_name FROM information_schema.columns"
+                " WHERE table_schema = 'analytics_views' AND column_name = 'time_limit_seconds'"
+                " AND table_name IN (%s, %s)",
+                (node_fact_view(business_id), view_name(business_id)),
+            ).fetchall()
+        names = {r[0] for r in rows}
+        return node_fact_view(business_id) in names, view_name(business_id) in names
 
     def _node_names(self, business_id: UUID) -> dict[str, str]:
         with self._connect() as connection:
@@ -401,7 +447,7 @@ class ProcessAnalytics:
             "synonyms": [s.model_dump() for s in content.synonyms] if content else [],
             "metrics": [
                 {"name": n, "label": label, "description": d, "node": node}
-                for n, label, d, node in METRICS
+                for n, label, d, node in metrics_for(catalog.node_limits, catalog.process_limit)
             ]
             + [
                 {"name": m.id, "label": m.name, "description": "业务指标", "node": False}
@@ -532,7 +578,8 @@ class ProcessAnalytics:
         published: PublishedModel | None = None,
     ) -> tuple[MetricFlowQueryRequest, dict[str, str], list[str]]:
         own = {m.id: m.name for m in published.content.metrics} if published else {}
-        if any(m not in _METRIC_LABELS and m not in own for m in query.metrics):
+        offered = {n for n, _l, _d, _n in metrics_for(catalog.node_limits, catalog.process_limit)}
+        if any(m not in offered and m not in own for m in query.metrics):
             raise AnalyticsError("metric_unknown")
         node_metrics = [m for m in query.metrics if m in NODE_METRICS]
         if node_metrics and len(node_metrics) != len(query.metrics):
@@ -656,11 +703,17 @@ class ProcessAnalytics:
             catalog.version_ids,
             ",".join(f.column for f in catalog.fields),
             published.content_hash if published else "",
+            catalog.node_limits,
+            catalog.process_limit,
         )
         engine = self._engines.get(key)
         if engine is None:
             engine = build_engine(
-                catalog.business_id, list(catalog.fields), published.content if published else None
+                catalog.business_id,
+                list(catalog.fields),
+                published.content if published else None,
+                catalog.node_limits,
+                catalog.process_limit,
             )
             self._engines[key] = engine
         return engine

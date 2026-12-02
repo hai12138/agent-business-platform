@@ -32,6 +32,7 @@ from .rules import evaluate_rule
 from .task_action_service import TaskActionService
 from .task_lifecycle import plan_action
 from .tasks import HumanTask, TaskActionRequest
+from .time_limits import instance_status, task_status, utcnow
 
 IntegrationStatus = Literal["pending", "succeeded", "failed", "outcome_unknown"]
 
@@ -139,9 +140,7 @@ class RuntimeQueries:
                 visible: list[HumanTask] = []
                 for task in rows:
                     try:
-                        visible.append(
-                            self._read_task_once(task.id, subject)
-                        )
+                        visible.append(self._read_task_once(task.id, subject))
                     except AccessDeniedError:
                         continue
                     except RuntimeConflict as error:
@@ -158,16 +157,12 @@ class RuntimeQueries:
         with self.human.runtime.transaction(), request_read_memo():
             self.require_human(subject)
             with runtime_decision_batch(self.human.authorization.repository):
-                rows = self.human.runtime.list_instances(
-                    business_id=business_id, after_id=after_id
-                )
+                rows = self.human.runtime.list_instances(business_id=business_id, after_id=after_id)
                 versions: dict[tuple[UUID, UUID], BusinessVersion] = {}
                 visible: list[RuntimeSummary] = []
                 for instance in rows:
                     try:
-                        self.human.authorization.require_instance_read(
-                            subject, instance, uuid4()
-                        )
+                        self.human.authorization.require_instance_read(subject, instance, uuid4())
                     except AccessDeniedError:
                         continue
                     except RuntimeConflict as error:
@@ -176,9 +171,7 @@ class RuntimeQueries:
                         continue
                     version_key = (instance.business_id, instance.version_id)
                     if version_key not in versions:
-                        versions[version_key] = self.human.versions.version(
-                            *version_key
-                        )
+                        versions[version_key] = self.human.versions.version(*version_key)
                     blueprint = versions[version_key].blueprint
                     visible.append(self.summary(instance, blueprint))
                 return InstancePage(
@@ -257,6 +250,7 @@ class RuntimeQueries:
                 instance.business_id, instance.version_id
             ).blueprint
             tasks = self.my_work(subject, instance_id=instance.id)
+            now = utcnow()
             fields = self.fields(blueprint, instance.fields)
             handled = self.own_nodes(instance, subject)
             if handled is not None:
@@ -272,7 +266,10 @@ class RuntimeQueries:
                 )
                 if blueprint.workflow
                 else (),
-                tasks=tasks.items,
+                tasks=tuple(
+                    task.model_copy(update={"time_limit": task_status(task, blueprint, now)})
+                    for task in tasks.items
+                ),
                 next_task_cursor=tasks.next_cursor,
             )
 
@@ -406,7 +403,7 @@ class RuntimeQueries:
                 else frozenset(),
             )
             return TaskInteraction(
-                task=task,
+                task=task.model_copy(update={"time_limit": task_status(task, blueprint, utcnow())}),
                 summary=self.summary(instance, blueprint),
                 node_name=node.name,
                 fields=fields,
@@ -419,6 +416,9 @@ class RuntimeQueries:
             instance, name=blueprint.metadata.name, status_label=label
         )
         summary = summary.model_copy(update=self._header(instance, blueprint))
+        limit = instance_status(instance, blueprint, utcnow())
+        if limit is not None:
+            summary = summary.model_copy(update={"time_limit": limit})
         if (
             self.integration_status is not None
             and blueprint.runtime_definition is not None

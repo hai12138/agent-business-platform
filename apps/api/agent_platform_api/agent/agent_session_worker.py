@@ -613,6 +613,7 @@ class DshAgentSessionWorker:
                 names.get(i, str(i)[:8]),
                 self.analytics.model_notes(i),
                 self.analytics.field_notes(i, subject),
+                *((limits,) if (limits := self.analytics.limit_notes(i)) else ()),
             )
             for i in ids
         )

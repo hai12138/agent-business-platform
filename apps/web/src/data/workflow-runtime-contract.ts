@@ -3,7 +3,7 @@ export type RuntimeValue=string|number|boolean|null;
 export interface RuntimePage<T>{items:T[];next_cursor:string|null}
 export type RuntimeActionName='claim'|'release'|'complete'|'submit'|'approve'|'reject'|'return'|'transfer'|'delegate'|'add_participant'|'withdraw'|'cancel';
 export interface RuntimeFailure{code:string;category:'retryable'|'non_retryable'|'conflict'|'intervention_required'|'reconciliation_needed';recovery:'reread'|'correct_input'|'refresh_and_confirm'|'repair_required'|'reconcile';automatic_write_retry:false}
-export interface RuntimeSummary{id:string;business_id:string;version_id:string;deployment_id:string;business_name:string;business_status_id:string;business_status_label:string;workflow_state:'starting'|'running'|'completed'|'cancelled'|'intervention_required';integration_status:'pending'|'succeeded'|'failed'|'outcome_unknown';applicant_id:string;applicant_name?:string|null;current_node_name?:string|null;revision:number;updated_at:string}
+export interface RuntimeSummary{id:string;business_id:string;version_id:string;deployment_id:string;business_name:string;business_status_id:string;business_status_label:string;workflow_state:'starting'|'running'|'completed'|'cancelled'|'intervention_required';integration_status:'pending'|'succeeded'|'failed'|'outcome_unknown';applicant_id:string;applicant_name?:string|null;current_node_name?:string|null;revision:number;updated_at:string;time_limit?:import('./time-limit').TimeLimitStatus}
 export interface RuntimeField{id:string;label:string;section:string;field_type:'text'|'integer'|'decimal'|'boolean'|'date'|'datetime'|'choice'|'file';required:boolean;readonly:boolean;validation:{minimum:number|null;maximum:number|null;min_length:number|null;max_length:number|null;choices:string[]};value:RuntimeValue}
 export interface RuntimeAction{action:RuntimeActionName;enabled:boolean;confirmation:true;requires_reason:boolean;requires_input:boolean;eligible_target_ids:string[];failure:RuntimeFailure|null}
 export interface TaskInteraction{task:RuntimeTask;summary:RuntimeSummary;node_name:string;fields:RuntimeField[];actions:RuntimeAction[]}
@@ -20,5 +20,5 @@ export interface RuntimeTask {
  id:string;instance_id:string;engine_task_id:string;node_id:string;
  state:'unclaimed'|'assigned'|'in_progress'|'completed'|'cancelled'|'intervention_required';
  participants:{id:string;user_id:string;placement:'original'|'before'|'after'|'parallel';state:'active'|'waiting'|'delegated'|'awaiting_confirmation'|'completed'|'closed';delegate_id:string|null;delegated_outcome:string|null;outcome:string|null;order:number}[];
- candidate_ids:string[];pending_command_id:string|null;revision:number;error_code:string|null;created_at:string;updated_at:string;
+ candidate_ids:string[];pending_command_id:string|null;revision:number;error_code:string|null;created_at:string;updated_at:string;time_limit?:import('./time-limit').TimeLimitStatus;
 }

@@ -131,6 +131,14 @@ class Projection:
                     n["id"]: n.get("name")
                     for n in (blueprint.get("workflow") or {}).get("nodes", [])
                 },
+                "node_limits": {
+                    t["node_id"]: _limit_seconds(t.get("time_limit"))
+                    for t in (blueprint.get("runtime_definition") or {}).get("human_tasks", [])
+                    if t.get("time_limit")
+                },
+                "process_limit": _limit_seconds(
+                    (blueprint.get("runtime_definition") or {}).get("process_time_limit")
+                ),
             }
             self._versions[version_id] = cached
         return cached
@@ -163,8 +171,8 @@ class Projection:
                (instance_id, tenant_id, business_id, version_id, applicant_id, applicant_unit_id,
                 applicant_unit_name, status_id, status_label, workflow_state, current_node_id,
                 current_node_name, source, started_at, completed_at, duration_seconds, fields,
-                source_updated_at, projected_at)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
+                source_updated_at, time_limit_seconds, projected_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
                ON CONFLICT (instance_id) DO UPDATE SET
                  tenant_id=EXCLUDED.tenant_id, version_id=EXCLUDED.version_id,
                  applicant_unit_id=EXCLUDED.applicant_unit_id,
@@ -173,7 +181,8 @@ class Projection:
                  current_node_id=EXCLUDED.current_node_id,
                  current_node_name=EXCLUDED.current_node_name, completed_at=EXCLUDED.completed_at,
                  duration_seconds=EXCLUDED.duration_seconds, fields=EXCLUDED.fields,
-                 source_updated_at=EXCLUDED.source_updated_at, projected_at=now()""",
+                 source_updated_at=EXCLUDED.source_updated_at,
+                 time_limit_seconds=EXCLUDED.time_limit_seconds, projected_at=now()""",
             (
                 instance_id,
                 instance["tenant_id"],
@@ -193,6 +202,7 @@ class Projection:
                 _seconds(started, completed_at),
                 Jsonb(instance["fields"]),
                 instance["updated_at"],
+                version["process_limit"],
             ),
         )
         target.execute("DELETE FROM analytics.node_fact WHERE instance_id = %s", (instance_id,))
@@ -212,8 +222,8 @@ class Projection:
                 """INSERT INTO analytics.node_fact
                    (task_id, instance_id, tenant_id, business_id, version_id, node_id, node_name,
                     state, handler_id, outcome, started_at, completed_at, duration_seconds,
-                    overdue, return_count, transfer_count, source_updated_at)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,%s,%s,%s,NULL,%s,%s,%s)""",
+                    overdue, return_count, transfer_count, source_updated_at, time_limit_seconds)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,%s,%s,%s,NULL,%s,%s,%s,%s)""",
                 (
                     task_id,
                     instance_id,
@@ -230,6 +240,7 @@ class Projection:
                     returns,
                     transfers,
                     updated_at,
+                    version["node_limits"].get(node_id),
                 ),
             )
         task_nodes = {t[0]: t[1] for t in tasks}
@@ -252,6 +263,15 @@ class Projection:
                     sorted(nodes),
                 ),
             )
+
+
+_UNIT_SECONDS = {"minute": 60, "hour": 3600, "day": 86400, "week": 604800}
+
+
+def _limit_seconds(limit: Any) -> int | None:
+    if not isinstance(limit, dict) or limit.get("unit") not in _UNIT_SECONDS:
+        return None
+    return int(limit["amount"]) * _UNIT_SECONDS[limit["unit"]]
 
 
 def _cursor(value: tuple[Any, Any]) -> tuple[datetime, UUID]:

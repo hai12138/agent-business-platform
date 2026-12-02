@@ -6,9 +6,10 @@ it carries no Business fact, user or prompt-only product logic. Version every ch
 
 from typing import Final
 
-ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/8"
+ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/9"
 
-ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
+# Exact /8 rules (Directory handlers), retained so stored /8 contexts stay verifiable.
+ANALYST_GUIDANCE_RULES_V8: tuple[str, ...] = (
     "Operations replace whole sections. When the workflow or its handling changes, send both "
     "set_workflow and set_runtime_definition with every node and every human task, and "
     "increase workflow.revision.",
@@ -86,6 +87,18 @@ ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "Transfer, delegate and add_participant actions must declare an explicit "
     'target_scope {"organization_unit_ids":[],"subjects":[...]} naming the people or '
     "departments that may receive the task (person or org_unit subjects only).",
+)
+
+ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
+    *ANALYST_GUIDANCE_RULES_V8,
+    "Handling time limits are optional and never invented. When the Human states how long a "
+    "human task may take, set that task's time_limit "
+    '{"amount": <integer 1-9999>, "unit": "minute"|"hour"|"day"|"week"}; when the Human states '
+    "a limit for the whole process from start to completion, set "
+    "runtime_definition.process_time_limit the same way. If the workflow has approval or "
+    "handling tasks and the Human has not said whether handling has time limits, ask once in "
+    "questions whether there are time limits (suggest options such as no time limits / set per "
+    "task) and omit time_limit until answered.",
 )
 
 # Exact /7 rules (Business Role handlers), retained so stored /1–/7 contexts stay verifiable.

@@ -43,11 +43,12 @@ export interface CapabilityActionBinding {declaration_id:string;capability:Capab
 export interface HumanScope {role_ids?:string[];organization_unit_ids:string[];subjects?:import('./subjects').SubjectModel[]}
 export type TaskActor='assignee'|'applicant'|'candidate'|'delegate'|'participant';
 export interface RuntimeDefinition {
- human_tasks:{node_id:string;assignment:{mode:'designated'|'rule_based'|'pool'|'multi_person'|'any_one';user_ids:string[];applicant?:true;scope?:HumanScope;selections?:{rule_id:string;user_id:string}[]};actions:{action:import('./workflow-runtime-contract').RuntimeActionName;actor:TaskActor;outcome:string|null;target_node_id:string|null;confirmation:true;additional_actors?:TaskActor[];target_scope?:HumanScope;placement?:'before'|'after'|'parallel';rule_id?:string}[];forbid_self_approval:boolean;editable_field_ids:string[]}[];
+ human_tasks:{node_id:string;assignment:{mode:'designated'|'rule_based'|'pool'|'multi_person'|'any_one';user_ids:string[];applicant?:true;scope?:HumanScope;selections?:{rule_id:string;user_id:string}[]};actions:{action:import('./workflow-runtime-contract').RuntimeActionName;actor:TaskActor;outcome:string|null;target_node_id:string|null;confirmation:true;additional_actors?:TaskActor[];target_scope?:HumanScope;placement?:'before'|'after'|'parallel';rule_id?:string}[];forbid_self_approval:boolean;editable_field_ids:string[];time_limit?:import('./time-limit').TimeLimit}[];
  status_mappings:(Transition&{event:'instance.started'|'task.created'|'task.assigned'|'task.claimed'|'task.action_executed'|'task.completed'|'timer.fired'|'instance.completed'|'instance.failed'|'intervention.required';outcome:string|null})[];
  capability_nodes?:CapabilityNodeDefinition[]|null;
  capability_queries?:CapabilityQueryBinding[]|null;
  capability_actions?:CapabilityActionBinding[]|null;
+ process_time_limit?:import('./time-limit').TimeLimit;
 }
 interface BlueprintFields {metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;permission_policies:ResourceReference[]}
 export type BusinessBlueprint = BlueprintFields & (

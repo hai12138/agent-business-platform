@@ -41,7 +41,7 @@ function withNotification(blueprint: BusinessBlueprint, nodeId: string, config: 
   return value;
 }
 
-function nextWorkflowRevision(record: RecordModel, history: RecordModel[]): number {
+export function nextWorkflowRevision(record: RecordModel, history: RecordModel[]): number {
   const before = realBlueprint(record), workflow = before.workflow;
   if (!workflow || !history.length || history.some(row => row.source !== 'api' || row.module !== 'revisions' || row.fields.target !== record.id)) throw fail('无法核实完整业务修订历史');
   const numbers = history.map(row => decodeBlueprint(JSON.parse(String(row.fields.s2_blueprint)))).filter(item => item.workflow?.id === workflow.id).map(item => item.workflow!.revision);

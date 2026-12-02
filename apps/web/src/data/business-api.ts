@@ -1,3 +1,4 @@
+import {isTimeLimit} from './time-limit';
 import { DataError,type Module,type RecordInput,type RecordModel } from './contracts';
 import { platformId } from './access';
 import {catalogRevision, decodeCatalogCandidates, isCatalogKind} from './business-catalog';
@@ -47,6 +48,7 @@ function runtimeDeclaration(row:Record<string,unknown>):void{
  }
  const runtime=object(row.runtime_definition);
  if(!Array.isArray(runtime.human_tasks)||!Array.isArray(runtime.status_mappings))throw new DataError('validation','运行时定义无效');
+ if(Object.hasOwn(runtime,'process_time_limit')&&!isTimeLimit(runtime.process_time_limit)||runtime.human_tasks.some(task=>Object.hasOwn(object(task),'time_limit')&&!isTimeLimit(object(task).time_limit)))throw new DataError('validation','办理时限无效');
  if(row.schema_version==='2'){
   if(Object.hasOwn(runtime,'capability_nodes'))throw new DataError('validation','v2 不接受能力运行节点扩展');
   return;
