@@ -364,6 +364,42 @@ class PostgresAgentSessionRepository:
                     "offer_state": None,
                 },
             )
+        with platform_connection(self._dsn) as connection:
+            has_steps = connection.execute("SELECT to_regclass('platform_browser.step')").fetchone()
+            steps = (
+                []
+                if not has_steps or has_steps[0] is None
+                else connection.execute(
+                    "SELECT id, tool_name, url, page_title, action, screenshot_id IS NOT NULL,"
+                    " outcome, error_code, created_at FROM platform_browser.step"
+                    " WHERE run_id=%s ORDER BY created_at, id",
+                    (run[0],),
+                ).fetchall()
+            )
+        for step, name, url, title, action, has_shot, outcome, code, created in steps:
+            position = sum(1 for stamp in stamps if stamp <= created)
+            stamps.insert(position, created)
+            items.insert(
+                position,
+                {
+                    "kind": "tool",
+                    "tool_name": name,
+                    "tool_kind": "Query",
+                    "capability_id": None,
+                    "capability_name": "浏览器操作",
+                    "status": "ok" if outcome == "ok" else "error",
+                    "result": {
+                        "step_id": str(step),
+                        "url": url,
+                        "title": title,
+                        "action": action,
+                        "has_screenshot": bool(has_shot),
+                    },
+                    "error_code": code,
+                    "offer_id": None,
+                    "offer_state": None,
+                },
+            )
         return {
             "is_session": True,
             "run_status": run[1] or "running",

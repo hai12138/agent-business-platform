@@ -28,8 +28,13 @@ class Cursor:
 
 
 class Connection:
-    def __init__(self, items: list[tuple[Any, ...]], analytics: list[tuple[Any, ...]]) -> None:
-        self.items, self.analytics = items, analytics
+    def __init__(
+        self,
+        items: list[tuple[Any, ...]],
+        analytics: list[tuple[Any, ...]],
+        browser: list[tuple[Any, ...]] | None = None,
+    ) -> None:
+        self.items, self.analytics, self.browser = items, analytics, browser
 
     def execute(self, query: str, params: object = None) -> Cursor:
         if "session_runs')" in query:
@@ -40,6 +45,10 @@ class Connection:
             return Cursor([(False,)])
         if "to_regclass('platform_conversation.session_attachment_calls')" in query:
             return Cursor([("platform_conversation.session_attachment_calls",)])
+        if "to_regclass('platform_browser.step')" in query:
+            return Cursor([("platform_browser.step",) if self.browser is not None else (None,)])
+        if "platform_browser.step" in query:
+            return Cursor(self.browser or [])
         if "session_attachment_calls" in query:
             return Cursor(self.analytics)
         return Cursor(self.items)
@@ -68,11 +77,14 @@ def tool(seq: int, at: datetime, name: str) -> tuple[Any, ...]:
 
 
 def view(
-    monkeypatch: pytest.MonkeyPatch, items: list[tuple[Any, ...]], analytics: list[tuple[Any, ...]]
+    monkeypatch: pytest.MonkeyPatch,
+    items: list[tuple[Any, ...]],
+    analytics: list[tuple[Any, ...]],
+    browser: list[tuple[Any, ...]] | None = None,
 ) -> list[dict[str, Any]]:
     @contextmanager
     def connect(_dsn: str, **_kw: object) -> Any:
-        yield Connection(items, analytics)
+        yield Connection(items, analytics, browser)
 
     monkeypatch.setattr(module, "platform_connection", connect)
     result = module.PostgresAgentSessionRepository("dsn").view(uuid.uuid4())
@@ -121,3 +133,48 @@ def test_ties_and_edges_keep_existing_order_first(monkeypatch: pytest.MonkeyPatc
         and shown["status"] == "error"
         and shown["error_code"] == "analytics_call_limit"
     )
+
+
+def test_browser_steps_sit_at_their_turn_position_and_carry_no_typed_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    step = uuid.uuid4()
+    items = [text(1, T0, "我来看看"), text(2, T0 + timedelta(seconds=30), "看完了")]
+    browser: list[tuple[Any, ...]] = [
+        (
+            step,
+            "browser_open",
+            "https://example.com/",
+            "示例",
+            "打开网址",
+            True,
+            "ok",
+            None,
+            T0 + timedelta(seconds=10),
+        ),
+        (
+            uuid.uuid4(),
+            "browser_type",
+            "https://example.com/",
+            "示例",
+            "输入文字到元素 3（8 个字符，内容不记录）",
+            False,
+            "error",
+            "element_not_found",
+            T0 + timedelta(seconds=20),
+        ),
+    ]
+    shown = view(monkeypatch, items, [], browser)
+    assert describe(shown) == ["我来看看", "browser_open", "browser_type", "看完了"]
+    assert shown[1]["capability_name"] == "浏览器操作" and shown[1]["result"]["step_id"] == str(
+        step
+    )
+    assert shown[1]["result"]["has_screenshot"] is True and shown[2]["status"] == "error"
+    assert (
+        shown[2]["error_code"] == "element_not_found"
+        and "内容不记录" in shown[2]["result"]["action"]
+    )
+    assert describe(view(monkeypatch, items, [], None)) == [
+        "我来看看",
+        "看完了",
+    ]  # no table, no steps

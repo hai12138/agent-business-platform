@@ -118,6 +118,13 @@ class EnterpriseActionMigrationRunner:
         """Disposable fixture only; the diagnostic columns are dropped."""
         self._execute("0116_analytics_draft_diagnostics.down.sql")
 
+    def up_browser_steps(self) -> None:
+        self._execute("0117_browser_steps.up.sql")
+
+    def down_browser_steps(self) -> None:
+        """Disposable fixture only; retained browser steps block this down."""
+        self._execute("0117_browser_steps.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

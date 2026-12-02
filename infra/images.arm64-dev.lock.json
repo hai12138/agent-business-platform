@@ -20,6 +20,10 @@
     "node": {
       "version": "24.13.0",
       "reference": "docker.io/library/node:24.13.0-bookworm-slim@sha256:39d7b5d7dbd148ee6b48a4755b06fa15338b3b0bbd59695d3980055596bae3c4"
+    },
+    "browser-sandbox-base": {
+      "version": "v1.65.2-noble",
+      "reference": "mcr.microsoft.com/playwright:v1.65.2-noble@sha256:84e34788d938177a099ac64088e9419d3c470800a50c0c2ff1244e67136fb17a"
     }
   }
 }

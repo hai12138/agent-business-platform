@@ -314,3 +314,7 @@ Stage C2b: `draft_request` (durable AI draft requests, one open request per busi
 ## 0116 analytics draft diagnostics
 
 Stage C2b: `draft_request.raw_output` and `validation_errors`, kept when an AI draft fails validation (the reply is generated from the data dictionary only).
+
+## 0117 browser steps
+
+Stage D1: `platform_browser.step` (audit ledger of agent browser steps: tool, url, page title, action summary with typed text redacted to its length, outcome, timing) and `platform_browser.screenshot` (PNG evidence). Both follow the conversation (cascade). The existing content store only keeps immutable text files, so screenshots live here. Down refuses while steps exist.

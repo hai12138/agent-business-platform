@@ -48,6 +48,10 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | six | 1.17.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
 | tabulate | 0.10.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
 | zipp | 4.1.2 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
+| playwright (PyPI) | 1.65.2 | Apache-2.0 | Remote client of the agent browser sandbox (STAGE-D-DESIGN-20261202); CR-D1 evidence |
+| greenlet | 3.5.6 | MIT AND PSF-2.0 | Locked playwright transitive dependency; preserve installed licenses |
+| playwright / playwright-core (npm) | 1.65.2 | Apache-2.0 | Sandbox image server, installed from infra/browser-sandbox/package-lock.json; NOTICE retained |
+| Playwright browser image | v1.65.2-noble | image components under their own licenses | Pinned by digest; Chromium 159.0.8154.6 (BSD-3-Clause and bundled third-party licenses) and Node.js 26.14.0 (MIT); license files in third_party/evidence/d1/licenses/ |
 | pytest | 9.1.1 | MIT | Python tests |
 | Ruff | 0.16.8 | MIT | Python linting |
 | mypy | 2.3.1 | MIT | Python type checking |

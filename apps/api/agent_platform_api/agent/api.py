@@ -19,7 +19,7 @@ catalog_router = APIRouter(prefix="/v1", tags=["agents"])
 
 
 class BaseCapability(Definition):
-    id: Literal["current_time", "attachments", "knowledge_search", "process_analytics"]
+    id: Literal["current_time", "attachments", "knowledge_search", "process_analytics", "browser"]
     name: str
     description: str
     requires: Literal["knowledge", "business"] | None
@@ -52,6 +52,15 @@ BASE_CAPABILITY_CATALOG: tuple[BaseCapability, ...] = (
             "节点积压等），并以表格和图表回答；需先装配至少一个业务能力才会生效。"
         ),
         requires="business",
+    ),
+    BaseCapability(
+        id="browser",
+        name="浏览器操作",
+        description=(
+            "让智能体在隔离的浏览器里打开公网网页、读取内容、跟随链接、滚动和输入文字（只填写、"
+            "不提交）；网页内容一律视为不可信，内网和本机地址不可访问。"
+        ),
+        requires=None,
     ),
 )
 

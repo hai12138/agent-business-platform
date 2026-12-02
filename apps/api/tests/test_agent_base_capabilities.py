@@ -50,8 +50,11 @@ def test_base_capabilities_must_be_known_and_unique() -> None:
     with pytest.raises(ValidationError):
         AgentConfiguration(name="a", base_capabilities=("current_time", "current_time"))
     with pytest.raises(ValidationError):
-        AgentConfiguration(name="a", base_capabilities=("browser",))  # type: ignore[arg-type]
+        AgentConfiguration(name="a", base_capabilities=("teleport",))  # type: ignore[arg-type]
     assert AgentConfiguration(name="a", base_capabilities=()).base_capabilities == ()
+    assert AgentConfiguration(name="a", base_capabilities=("browser",)).base_capabilities == (
+        "browser",
+    )
 
 
 def test_legacy_none_keeps_todays_tool_rules() -> None:
@@ -105,6 +108,7 @@ def test_catalog_lists_the_base_capabilities_with_chinese_names() -> None:
         ("attachments", "读取对话附件", None),
         ("knowledge_search", "检索知识库", "knowledge"),
         ("process_analytics", "流程数据分析", "business"),
+        ("browser", "浏览器操作", None),
     ]
 
 

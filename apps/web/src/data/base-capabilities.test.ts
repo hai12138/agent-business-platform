@@ -32,7 +32,8 @@ describe('base capabilities', () => {
     const raw = { ...base(), base_capabilities: undefined };
     expect('base_capabilities' in decodeAgentConfiguration(raw)).toBe(false);
     expect(decodeAgentConfiguration({ ...raw, base_capabilities: ['current_time'] }).base_capabilities).toEqual(['current_time']);
-    expect(() => decodeAgentConfiguration({ ...raw, base_capabilities: ['browser'] })).toThrow();
+    expect(decodeAgentConfiguration({ ...raw, base_capabilities: ['browser'] }).base_capabilities).toEqual(['browser']);
+    expect(() => decodeAgentConfiguration({ ...raw, base_capabilities: ['teleport'] })).toThrow();
     expect(() => decodeAgentConfiguration({ ...raw, base_capabilities: ['current_time', 'current_time'] })).toThrow();
   });
   it('reads the catalogue and sends the explicit list through the draft update', async () => {

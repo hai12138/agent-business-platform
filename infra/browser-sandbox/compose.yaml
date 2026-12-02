@@ -1,0 +1,30 @@
+# Agent browser sandbox (Stage D1): optional, started only when the profile enables it.
+# Own network (no platform service shares it); published on loopback only; no host volumes.
+name: agent-browser-sandbox
+
+services:
+  browser-sandbox:
+    build:
+      context: .
+    image: agent-browser-sandbox:1.65.2
+    ports:
+      - "127.0.0.1:${BROWSER_SANDBOX_PORT:-19460}:3000"
+    networks:
+      - sandbox
+    extra_hosts:
+      - "host.docker.internal:0.0.0.0"
+      - "gateway.docker.internal:0.0.0.0"
+    tmpfs:
+      - /tmp:size=512m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    ipc: host
+    restart: unless-stopped
+
+networks:
+  sandbox:
+    driver: bridge

@@ -23,6 +23,12 @@ from agent_platform_api.analytics.tools import (
     AnalyticsTools,
 )
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.browser.tools import (
+    BROWSER_LINE,
+    BROWSER_TOOL_NAMES,
+    OPEN_TOOL,
+    BrowserTools,
+)
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.capability.invocation import InvocationSession
@@ -202,8 +208,10 @@ class DshAgentSessionWorker:
         knowledge: AgentKnowledge | None = None,
         analytics: AnalyticsTools | None = None,
         business_names: Callable[[tuple[UUID, ...]], dict[UUID, str]] | None = None,
+        browser: BrowserTools | None = None,
     ) -> None:
         self.analytics, self.business_names = analytics, business_names
+        self.browser = browser
         self.turn_end = turn_end
         self.attachments = attachments
         self.knowledge = knowledge
@@ -323,6 +331,7 @@ class DshAgentSessionWorker:
                             bool(references),
                             getattr(context.layers[1], "base_capabilities", None),
                             offered_analytics,
+                            self.browser is not None,
                         ),
                     ),
                     "trace_id": str(accepted.trace_id),
@@ -340,6 +349,7 @@ class DshAgentSessionWorker:
                 bool(references),
                 getattr(context.layers[1], "base_capabilities", None),
                 offered_analytics,
+                self.browser is not None,
             )
         )
         state: dict[str, Any] = {
@@ -476,6 +486,7 @@ class DshAgentSessionWorker:
             bool(state["knowledge"]),
             state["base"],
             state["analytics"],
+            self.browser is not None,
         )
         start = {
             "session_id": str(run_id),
@@ -489,6 +500,7 @@ class DshAgentSessionWorker:
             + (ATTACHMENT_LINE if "list_attachments" in offered else "")
             + (KNOWLEDGE_LINE if KNOWLEDGE_TOOL_NAME in offered else "")
             + (ANALYTICS_LINE if QUERY_TOOL_NAME in offered else "")
+            + (BROWSER_LINE if OPEN_TOOL in offered else "")
             + context.layers[1].instruction,
             "tools": host_tool_list(tools)
             + list(
@@ -497,6 +509,7 @@ class DshAgentSessionWorker:
                     bool(state["knowledge"]),
                     state["base"],
                     state["analytics"],
+                    self.browser is not None,
                 )
             ),
             "seed": [],
@@ -637,6 +650,17 @@ class DshAgentSessionWorker:
                     state.get("policy"),
                 )
                 kept = ledger
+            elif name in BROWSER_TOOL_NAMES:
+                if self.browser is None:
+                    raise AgentError("session_tool_input_invalid")
+                result = self.browser.run(
+                    name,
+                    args,
+                    conversation_id=conversation_id,
+                    turn_id=turn_id,
+                    run_id=run_id,
+                    owner_id=subject.id,
+                )
             elif name == "list_attachments":
                 if args or self.attachments is None:
                     raise AgentError("session_tool_input_invalid")
@@ -700,6 +724,7 @@ class DshAgentSessionWorker:
             bool(state["knowledge"]),
             state["base"],
             state["analytics"],
+            self.browser is not None,
         ):
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state

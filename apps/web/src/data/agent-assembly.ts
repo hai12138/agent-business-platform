@@ -2,8 +2,8 @@ import { DataError } from './contracts';
 import { platformId } from './access';
 
 export interface AgentResourceReference { resource_id: string; version: string }
-export type BaseCapabilityId = 'current_time' | 'attachments' | 'knowledge_search' | 'process_analytics';
-export const baseCapabilityIds: readonly BaseCapabilityId[] = ['current_time', 'attachments', 'knowledge_search', 'process_analytics'];
+export type BaseCapabilityId = 'current_time' | 'attachments' | 'knowledge_search' | 'process_analytics' | 'browser';
+export const baseCapabilityIds: readonly BaseCapabilityId[] = ['current_time', 'attachments', 'knowledge_search', 'process_analytics', 'browser'];
 export interface BaseCapability { id: BaseCapabilityId; name: string; description: string; requires: 'knowledge' | 'business' | null }
 export interface AgentConfiguration {
   name: string; description: string; instruction: string;

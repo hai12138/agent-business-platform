@@ -49,6 +49,18 @@ in redistributed web bundles. The unchanged exact artifacts are in `apps/api/uv.
 `pnpm-lock.yaml`; the transitive SBOM and OSV query are in `third_party/evidence/c2a/`. No upstream
 code is modified.
 
+STAGE-D-DESIGN-20261202 adds the agent browser sandbox: **playwright 1.65.2** (PyPI client, Apache-2.0) with
+its locked transitive **greenlet 3.5.6** (MIT AND PSF-2.0), and the image
+`mcr.microsoft.com/playwright:v1.65.2-noble` (pinned by digest) extended with the npm packages **playwright**
+and **playwright-core 1.65.2** (Apache-2.0). The Playwright NOTICE ("Playwright, Copyright (c) Microsoft
+Corporation. This software contains code derived from the Puppeteer project, Copyright 2017 Google
+Inc.") must be preserved with any redistributed sandbox image, as must the ThirdPartyNotices files. The image
+bundles Chromium (Google Chrome for Testing 159.0.8154.6; its full third-party license list is
+`third_party/evidence/d1/licenses/image-chromium-headless-shell-LICENSE`, plus the Widevine notice) and Node.js
+26.14.0 (MIT, `image-nodejs-copyright`); distribution of the image must carry these notices. The unchanged exact
+artifacts are in `apps/api/uv.lock`, `infra/browser-sandbox/package-lock.json` and `infra/images.lock`; the
+SBOM and OSV query are in `third_party/evidence/d1/`. No upstream code is modified.
+
 LiteLLM and RAGFlow are recorded only as `candidate_pin`. No version, commit, artifact, license conclusion, or production use is approved by S0.
 
 ## Release procedure

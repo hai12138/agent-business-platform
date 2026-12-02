@@ -1,0 +1,174 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "agent-browser-sandbox",
+      "version": "1.65.2"
+    },
+    "properties": [
+      {
+        "name": "scope",
+        "value": "Stage D1 additions only; not a release-wide audit"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "playwright",
+      "version": "1.65.2",
+      "purl": "pkg:pypi/playwright@1.65.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "artifacts",
+          "value": "apps/api/uv.lock"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "greenlet",
+      "version": "3.5.6",
+      "purl": "pkg:pypi/greenlet@3.5.6",
+      "licenses": [
+        {
+          "expression": "MIT AND PSF-2.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "artifacts",
+          "value": "apps/api/uv.lock"
+        },
+        {
+          "name": "published",
+          "value": "2026-09-14"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "playwright",
+      "version": "1.65.2",
+      "purl": "pkg:npm/playwright@1.65.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "05f83d95f527aa49c5ce35abbf3d8631c925eb9e93598c031e247e4fc3102b557e4a9d43f8e0eec6972c9cc437d41607f8b0622acea45d13089deb2a3bc178d7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "artifacts",
+          "value": "infra/browser-sandbox/package-lock.json"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "playwright-core",
+      "version": "1.65.2",
+      "purl": "pkg:npm/playwright-core@1.65.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "687bbd178e8cc7985af62881f952d931452d7b1dcf070e1a9bd307a6d734217689873fbee985ec1fde9e1324e1c02c0c90852207c4dd65cc17aa76f7c4a0f398"
+        }
+      ],
+      "properties": [
+        {
+          "name": "artifacts",
+          "value": "infra/browser-sandbox/package-lock.json"
+        }
+      ]
+    },
+    {
+      "type": "container",
+      "name": "mcr.microsoft.com/playwright",
+      "version": "v1.65.2-noble",
+      "purl": "pkg:oci/playwright@sha256%3Ad25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5?repository_url=mcr.microsoft.com/playwright",
+      "properties": [
+        {
+          "name": "index-digest",
+          "value": "sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5"
+        },
+        {
+          "name": "linux/amd64",
+          "value": "sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c"
+        },
+        {
+          "name": "linux/arm64",
+          "value": "sha256:84e34788d938177a099ac64088e9419d3c470800a50c0c2ff1244e67136fb17a"
+        },
+        {
+          "name": "base",
+          "value": "Ubuntu 24.04 (noble)"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "name": "Node.js",
+      "version": "26.14.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "location",
+          "value": "image: /usr/bin/node; licence record image-nodejs-copyright"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "name": "Chromium (Google Chrome for Testing)",
+      "version": "159.0.8154.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause and bundled third-party licenses"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "location",
+          "value": "image: /ms-playwright/chromium-1255, chromium_headless_shell-1255"
+        },
+        {
+          "name": "licence record",
+          "value": "image-chromium-headless-shell-LICENSE (full third-party list) and image-chromium-widevine-LICENSE"
+        }
+      ]
+    }
+  ]
+}

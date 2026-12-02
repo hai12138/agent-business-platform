@@ -1168,6 +1168,11 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         _uuid(path.split("/")[3])
         return _Route(None)
     if method == "GET" and (
+        match := re.fullmatch(r"/v1/browser-steps/([^/]+)/screenshot", path)
+    ):
+        _uuid(match[1])
+        return _Route(None)
+    if method == "GET" and (
         match := re.fullmatch(r"/v1/analytics/process/([^/]+)/catalog", path)
     ):
         _uuid(match[1])

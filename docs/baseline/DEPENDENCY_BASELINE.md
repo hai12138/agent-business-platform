@@ -13,6 +13,13 @@ their locked transitive closures. Lock entries, the transitive CycloneDX invento
 and the public OSV query are recorded in `docs/tasks/CR-C2A-DEPENDENCIES-20261201.md` and
 `third_party/evidence/c2a/`.
 
+STAGE-D-DESIGN-20261202 section 10 (user decision 2026-12-02) approves `playwright==1.65.2` (with locked
+greenlet 3.5.6) and the official image `mcr.microsoft.com/playwright:v1.65.2-noble` pinned by digest for the
+agent browser sandbox. The image lacks the playwright npm package, so `infra/browser-sandbox/Dockerfile` derives
+from the pinned digest and installs exactly playwright 1.65.2 and playwright-core 1.65.2 with `npm ci` from a
+committed lockfile with integrity hashes. Evidence is recorded in
+`docs/tasks/CR-D1-DEPENDENCIES-20261202.md` and `third_party/evidence/d1/`.
+
 `THIRD_PARTY_MANIFEST.yaml` is the hand-maintained direct architecture-dependency register.
 `pnpm-lock.yaml`, `apps/api/uv.lock` and immutable container/image records are authoritative for
 resolved artifacts. `LICENSE_INVENTORY.md` and `THIRD_PARTY_NOTICES.md` define current licensing and
