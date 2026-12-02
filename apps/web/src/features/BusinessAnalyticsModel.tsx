@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useCallback, useEffect, useState } from 'react';
 import type { BusinessField } from '../data/business-workspace';
 import {
@@ -113,7 +114,7 @@ export function BusinessAnalyticsModel({ businessId, fields, live }: { businessI
       {draft && draft.coverage_issues.length > 0 && <Alert tone="amber"><ul>{draft.coverage_issues.map(code => <li key={code}>{coverageText(code)}</li>)}</ul></Alert>}
       {versionsState.loading && !versionsState.data ? <Skeleton /> : versions.length ? <Table rows={versions} rowKey={version => version.id} columns={[
         { key: 'number', title: '版本', render: version => <>V{version.number} {version.published && <Badge tone="green">已发布</Badge>}</> },
-        { key: 'created', title: '冻结时间', render: version => version.created_at.slice(0, 16).replace('T', ' ') },
+        { key: 'created', title: '冻结时间', render: version => formatDateTime(version.created_at) },
         { key: 'evidence', title: '测试证据', render: version => version.latest_run ? <>{runSummary(version.latest_run)}{version.latest_run.passed && !version.evidence_valid && <Badge tone="amber">证据已失效，需重测</Badge>}</> : '尚未测试' },
         { key: 'actions', title: '操作', render: version => <>
           <Button variant="secondary" disabled={busy} onClick={() => void evaluate(version)}>准确性测试</Button>

@@ -1,3 +1,4 @@
+import { formatDateTime } from '../ui/datetime';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createSiteAccount, deleteSiteAccount, listSiteAccounts, siteAccountErrors, updateSiteAccount, type SiteAccount } from '../data/site-accounts';
 import { HttpResponseError } from '../data/contracts';
@@ -54,7 +55,7 @@ export function SiteAccountsPage() {
       { key: 'label', title: '名称', render: row => row.label },
       { key: 'site', title: '站点', render: row => row.site },
       { key: 'credentials', title: '账号与密码', render: () => '已保存' },
-      { key: 'updated', title: '更新时间', render: row => row.updatedAt.slice(0, 16).replace('T', ' ') },
+      { key: 'updated', title: '更新时间', render: row => formatDateTime(row.updatedAt) },
       { key: 'actions', title: '操作', render: row => <span><Button variant="secondary" onClick={() => open(row)}>修改</Button> <Button variant="secondary" onClick={() => void remove(row)}>删除</Button></span> },
     ]} />)}
   </div>;
