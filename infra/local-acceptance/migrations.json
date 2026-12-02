@@ -465,6 +465,10 @@
     {
       "path": "migrations/platform/0120_browser_takeover.up.sql",
       "sha256": "0f8c7791d76b54586dcd4ca1a84ada72dfbbdcc40a05294e9754a584f3c76032"
+    },
+    {
+      "path": "migrations/platform/0121_browser_task_grant.up.sql",
+      "sha256": "1d066564b60aec99042cd9a2e6fc2361cfd08d50d2b5b47af0e21163f58c8a04"
     }
   ]
 }

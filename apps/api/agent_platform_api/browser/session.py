@@ -68,7 +68,15 @@ el => {
     id: el.id || '', text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 120),
     href: tag === 'a' ? el.href : '', form_action: form ? form.action : '', form_method: form ? (form.method || 'get') : ''};
   const label = (identity.text || identity.name || identity.id || tag);
-  return {identity, label: tag + ' "' + label + '"', fields,
+  const hints = [el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.getAttribute('title'),
+    ...Array.from(el.labels || []).map(l => l.innerText)];
+  let node = el;
+  for (let i = 0; i < 3 && node; i++, node = node.parentElement) {
+    const before = node.previousElementSibling;
+    const note = before ? (before.innerText || '').trim() : '';
+    if (note && note.length <= 30) hints.push(note);
+  }
+  return {identity, label: tag + ' "' + label + '"', fields, hints: hints.filter(Boolean).join(' ').slice(0, 300),
           fingerprint: {identity, fields}};
 }
 """

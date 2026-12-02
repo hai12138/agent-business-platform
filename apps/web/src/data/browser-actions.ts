@@ -9,7 +9,7 @@ export type PendingState = 'pending' | 'confirmed' | 'answered' | 'cancelled' | 
 export interface FormField { name: string; type: string; value?: string; state?: string }
 export interface PendingBrowserAction {
   id: string; kind: 'act' | 'ask_user'; state: PendingState; reason: string | null; action: string; target: string;
-  prompt: string | null; pageUrl: string | null; fields: FormField[]; hasScreenshot: boolean; hasOutcomeScreenshot: boolean; inputLength: number | null;
+  prompt: string | null; pageUrl: string | null; fields: FormField[]; hasScreenshot: boolean; hasOutcomeScreenshot: boolean; inputLength: number | null; grantId: string | null;
 }
 
 const invalid = () => new DataError('validation', '浏览器待确认操作的响应不符合约定');
@@ -28,6 +28,7 @@ export function decodePending(value: unknown): PendingBrowserAction {
     pageUrl: typeof row.page_url === 'string' ? row.page_url : null, fields,
     hasScreenshot: row.has_screenshot === true, hasOutcomeScreenshot: row.has_outcome_screenshot === true,
     inputLength: typeof row.input_length === 'number' ? row.input_length : null,
+    grantId: typeof row.grant_id === 'string' ? platformId(row.grant_id) : null,
   };
 }
 

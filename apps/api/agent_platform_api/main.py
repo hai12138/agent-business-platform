@@ -63,6 +63,8 @@ from .authorization.machine_api import router as machine_router
 from .browser import site_key
 from .browser.accounts_api import router as browser_accounts_router
 from .browser.api import router as browser_router
+from .browser.grants import TaskGrants
+from .browser.grants_api import router as browser_grants_router
 from .browser.ledger import PostgresBrowserLedger
 from .browser.pending import PendingActions
 from .browser.site_accounts import SiteAccountStore
@@ -371,6 +373,7 @@ def create_app(
     application.include_router(browser_router)
     application.include_router(browser_accounts_router)
     application.include_router(browser_takeover_router)
+    application.include_router(browser_grants_router)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
@@ -470,6 +473,7 @@ def create_app(
             application.state.browser_ledger = PostgresBrowserLedger(database_url)
             application.state.browser_pending = PendingActions(database_url, site_key.discover())
             application.state.browser_takeovers = Takeovers(database_url, site_key.discover())
+            application.state.browser_grants = TaskGrants(database_url)
             discovered_key = site_key.discover()
             if discovered_key is not None:
                 application.state.site_accounts = SiteAccountStore(database_url, discovered_key)

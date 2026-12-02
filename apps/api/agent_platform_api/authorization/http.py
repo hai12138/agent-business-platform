@@ -1177,6 +1177,11 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ) and method == ("POST" if match[2] in ("input", "end") else "GET"):
         _uuid(match[1])
         return _Route(None)
+    if (match := re.fullmatch(r"/v1/browser-plans/([^/]+)(?:/(confirm|decline|end))?", path)) and (
+        method == ("POST" if match[2] else "GET")
+    ):
+        _uuid(match[1])
+        return _Route(None)
     if path == "/v1/me/site-accounts" and method in ("GET", "POST"):
         return _Route(None)
     if method in ("PUT", "DELETE") and (

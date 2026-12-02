@@ -27,6 +27,7 @@ import { prefersReducedMotion, splitPartial, useRevealedText } from './stream-re
 import { PublishedComposer, sentChips as chipsToSend, ThinkingDots, useComposerChips, withoutChips } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
+import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
 import { runtimeLabel } from './runtime-labels';
 
@@ -180,6 +181,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const [deleteBusy, setDeleteBusy] = useState(false), [deleteError, setDeleteError] = useState('');
   const [listReload, setListReload] = useState(0);
   const runningRef = useRef(false);
+  const queued = useRef(new ContinueQueue());
   const previewTextRef = useRef('');
   const scrollRef = useRef<HTMLDivElement>(null), contentRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
@@ -296,9 +298,9 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     } catch (reason) { setError(reason instanceof HttpResponseError && reason.status === 404 ? '暂未找到原会话，保留待核实状态。' : messageOf(reason)); }
     finally { if (live.current) setBusy(false); }
   }
-  async function sendTo(id: string, message: string) {
+  async function sendTo(id: string, message: string, key = keyFor('message')) {
     const current = await runtime.get(id);
-    return runtime.send(id, { expectedRevision: current.revision, idempotencyKey: keyFor('message'), text: message });
+    return runtime.send(id, { expectedRevision: current.revision, idempotencyKey: key, text: message });
   }
   function startPreview(id: string, turnId: string) {
     previewAbort.current?.abort();
@@ -329,17 +331,20 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     navigate(agentPageHref(agent.agentId, channel, { conversation: created.id }));
     return created.id;
   }
-  async function send() {
-    const message = text.trim();
+  const send = () => sendMessage(text.trim(), keyFor('message'), true);
+  const continueIdle = !busy && !running && !activeTurn;
+  const flush = () => { const next = queued.current.take(); if (next) void sendMessage(next.text, next.key, false); };
+  useEffect(() => { if (continueIdle) flush(); }, [continueIdle]);
+  async function sendMessage(message: string, key: string, fromComposer: boolean) {
     if (!message || busy || running) return;
     optimisticTurn.current = undefined;
     pinnedRef.current = true; setPinned(true);
-    const sentChips = chipsToSend(chipState.chips);
-    setBusy(true); setError(''); setOptimistic(message); setText(''); setOptimisticFiles(sentChips.map(chip => chip.name));
+    const draft = text, sentChips = fromComposer ? chipsToSend(chipState.chips) : [];
+    setBusy(true); setError(''); setOptimistic(message); setText(''); if (!fromComposer) setText(draft); setOptimisticFiles(sentChips.map(chip => chip.name));
     try {
       let id = conversationId;
       if (!id) id = (await createConversation(message)).id;
-      const turn = await sendTo(id, message);
+      const turn = await sendTo(id, message, key);
       optimisticTurn.current = turn.id;
       if (!live.current) return;
       chipState.setChips(current => withoutChips(current, sentChips));
@@ -349,7 +354,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
       if (!conversationId) navigate(agentPageHref(agent.agentId, channel, { conversation: id }));
       else setLatest(undefined);
     } catch (reason) {
-      if (live.current) { optimisticTurn.current = undefined; setOptimistic(undefined); setText(message); setOptimisticFiles([]); setError(conversationId ? sendError(reason) : messageOf(reason)); }
+      if (live.current) { optimisticTurn.current = undefined; setOptimistic(undefined); setText(message); if (!fromComposer) setText(draft); setOptimisticFiles([]); setError(conversationId ? sendError(reason) : messageOf(reason)); }
     } finally { if (live.current) setBusy(false); }
   }
   async function handleInChat(item: RuntimeTask) {
@@ -465,7 +470,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
       : <><div className="published-scroller" ref={scrollRef} onScroll={onScroll}><div className="published-column published-column-flow"><div className="published-scroll-content" ref={contentRef}>
         {notices}
         {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setTaskReload(value => value + 1)} />
-          : <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} optimisticFiles={optimisticFiles} preview={preview} finalView={finalView} streaming={streamLive} activeTurnId={activeTurn} onTurns={setTurns} onLatest={setLatest} onCancel={() => void cancel()}
+          : <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} optimisticFiles={optimisticFiles} preview={preview} finalView={finalView} streaming={streamLive} activeTurnId={activeTurn} onTurns={setTurns} onLatest={setLatest} onCancel={() => void cancel()} onContinue={(key, message) => { queued.current.offer(key, message); if (continueIdle) flush(); }}
               onLoaded={list => { const sent = optimisticTurn.current; if (sent && list.some(message => message.turnId === sent)) { optimisticTurn.current = undefined; setOptimistic(undefined); setOptimisticFiles([]); } }} />
         }
       </div>{!pinned && !task && <button type="button" className="published-to-bottom" onClick={() => toBottom(true)}>↓ 回到底部</button>}</div></div>{!task && composer}{!task && navigatorShown && <TurnNavigator turns={turns} scrollRef={scrollRef} />}</>}
@@ -503,7 +508,7 @@ export function FileChips({ names }: { names: string[] }) {
   return <ul className="published-turn-files" aria-label="本条消息的附件">{names.map((name, index) => <li key={index} className="published-turn-file" title={name}>{name}</li>)}</ul>;
 }
 
-function Transcript({ runtime, conversationId, subjectId, reload, optimistic, optimisticFiles, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onLoaded }: { onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimisticFiles: string[]; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (list: RetainedMessage[]) => void }) {
+function Transcript({ runtime, conversationId, subjectId, reload, optimistic, optimisticFiles, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onContinue, onLoaded }: { onContinue: (key: string, text: string) => void; onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimisticFiles: string[]; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (list: RetainedMessage[]) => void }) {
   const [messages, setMessages] = useState<RetainedMessage[]>();
   const [views, setViews] = useState<Record<string, TurnView>>({});
   const [count, setCount] = useState(PAGE_TURNS), [error, setError] = useState('');
@@ -574,7 +579,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, op
       return <article key={message.id} className="published-turn" data-turn-id={message.turnId}>
         <div className="published-user-message">{message.text}</div>
         <FileChips names={filesByTurn[message.turnId] ?? []} />
-        {view?.session ? <SessionTurnCards plain view={view.session} runtime={runtime} busy={false} canCancel={isLast} onCancel={onCancel} onConfirmed={() => undefined} />
+        {view?.session ? <SessionTurnCards plain view={view.session} runtime={runtime} busy={false} canCancel={isLast} onCancel={onCancel} onConfirmed={() => undefined} onContinue={onContinue} />
           : view?.reply ? <div className="published-agent-message"><Markdown text={view.reply} /></div> : view || isLast ? null : <Skeleton />}
         {isLast && !optimistic && previewBlock}
         {!optimistic && !previewBlock && message.turnId === activeTurnId && !view?.reply && !view?.session?.items.some(item => item.kind === 'text') && <ThinkingDots />}

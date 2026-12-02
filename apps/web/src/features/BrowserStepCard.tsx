@@ -4,7 +4,7 @@ import { Alert, Button, Card } from '../ui/components';
 
 const toolTitles: Record<string, string> = {
   browser_open: '打开网页', browser_read: '读取网页', browser_follow_link: '跟随链接', browser_scroll: '滚动网页', browser_type: '输入文字',
-  browser_accounts: '站点账号', browser_login: '登录填写', browser_act: '页面操作', browser_ask_user: '请你输入', browser_handoff: '人工接管',
+  browser_accounts: '站点账号', browser_login: '登录填写', browser_act: '页面操作', browser_ask_user: '请你输入', browser_handoff: '人工接管', browser_plan: '任务计划',
 };
 
 export const isBrowserTool = (toolName: string) => toolName in toolTitles;

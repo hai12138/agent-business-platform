@@ -21,6 +21,7 @@ import { RuntimeEndUserFrame } from './RuntimeEndUserFrame';
 import { ConversationActionPanel } from './ConversationActionPanel';
 import { ConversationQueryResult } from './ConversationQueryResult';
 import { ConversationAttachments } from './ConversationAttachments';
+import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
 import { missingEntryText, openDenialText, reusableConversation } from '../data/agent-deep-link';
 
@@ -188,6 +189,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   const [interactionError, setInteractionError] = useState('');
   const [responseRead, setResponseRead] = useState(0), [receiptRead, setReceiptRead] = useState(0);
   const [responseWaiting, setResponseWaiting] = useState(false), [receiptWaiting, setReceiptWaiting] = useState(false);
+  const queued = useRef(new ContinueQueue());
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const labels = useAccountLabels(subjectId ? [subjectId] : [], !!subjectId);
@@ -306,9 +308,13 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
     void read();
     return () => { valid = false; window.clearTimeout(timer); };
   }, [pendingInvocation, receipt?.state === 'succeeded' || receipt?.state === 'failed' || receipt?.state === 'outcome_unknown', runtime, receiptRead]);
-  async function send(event: { preventDefault(): void }) {
-    event.preventDefault(); if (!conversation || !historyReady || !text.trim() || busy || actionOpen) return; setBusy(true); setError(''); setRecovered([]); ++recoveryGeneration.current;
-    try { const next = await runtime.send(conversation.id, { expectedRevision: conversation.revision, idempotencyKey: keyFor('message'), text: text.trim() }); if (!active.current) return; submission.current?.close(); submission.current = undefined; setSent(current => [...current, text.trim()]); setText(''); setTurn(next); setInteraction(undefined); setView(undefined); setQueryResult(undefined); queryKeys.current.clear(); setOfferView(undefined); setOffer(undefined); setValues({}); setComment(''); setTarget(''); setConfirmationStarted(false); setPendingInvocation(''); setReceipt(undefined); setTimeline(''); const fresh = await runtime.get(conversation.id); if (active.current) setConversation(fresh); }
+  const idle = historyReady && !busy && !actionOpen && !responseWaiting;
+  const flush = () => { const next = queued.current.take(); if (next) void sendMessage(next.text, next.key, false); };
+  useEffect(() => { if (idle) flush(); }, [idle]);
+  const send = (event: { preventDefault(): void }) => { event.preventDefault(); return sendMessage(text.trim(), keyFor('message'), true); };
+  async function sendMessage(message: string, key: string, fromComposer: boolean) {
+    if (!conversation || !historyReady || !message || busy || actionOpen) return; setBusy(true); setError(''); setRecovered([]); ++recoveryGeneration.current;
+    try { const current = fromComposer ? conversation : await runtime.get(conversation.id); const next = await runtime.send(conversation.id, { expectedRevision: current.revision, idempotencyKey: key, text: message }); if (!active.current) return; submission.current?.close(); submission.current = undefined; setSent(current => [...current, message]); if (fromComposer) setText(''); setTurn(next); setInteraction(undefined); setView(undefined); setQueryResult(undefined); queryKeys.current.clear(); setOfferView(undefined); setOffer(undefined); setValues({}); setComment(''); setTarget(''); setConfirmationStarted(false); setPendingInvocation(''); setReceipt(undefined); setTimeline(''); const fresh = await runtime.get(conversation.id); if (active.current) setConversation(fresh); }
     catch (reason) { if (active.current) setError(messageOf(reason)); } finally { if (active.current) setBusy(false); }
   }
   async function select(choice: ConversationInteractionChoice, index: number) {
@@ -358,7 +364,7 @@ function ConversationSession({ conversationId, mobile, client }: { conversationI
   return <RuntimeEndUserFrame mobile={mobile} title="智能体对话" subjectId={subjectId} subjectLabel={subjectLabel} agentId={conversation?.agentId}><header className="user-heading"><div><h1>{conversation?.title || '智能体对话'}</h1><p>业务操作需单独确认。</p></div></header>
     {!conversationId ? <Empty title="请从门户进入"  action={<Link href={mobile ? '/h5' : '/portal'}>返回门户</Link>} /> : !conversation && !error ? <Skeleton /> : <div className="user-content-grid"><Card className="user-conversation" title={conversation?.title || '会话'}>
       <div className="user-message-list">{history.map(item => <div className="user-message from-user" key={item.id}><strong>你</strong><p>{item.text}</p><Button variant="ghost" disabled={busy || actionOpen} onClick={() => void restoreTurn(item.turnId)}>查看本轮记录</Button></div>)}{sent.map((item, index) => <div className="user-message from-user" key={index}><strong>你</strong><p>{item}</p></div>)}
-      {session && turn && <SessionTurnCards view={session} runtime={runtime} busy={busy} canCancel={turnRevision > 0} onCancel={() => void cancelSession()} onConfirmed={id => setPendingInvocation(id)} />}
+      {session && turn && <SessionTurnCards view={session} runtime={runtime} busy={busy} canCancel={turnRevision > 0} onCancel={() => void cancelSession()} onConfirmed={id => setPendingInvocation(id)} onContinue={(key, message) => { queued.current.offer(key, message); if (idle) flush(); }} />}
       {view && <div className="user-message"><strong>智能体</strong><p>{view.response.text}</p>{view.response.clarification && view.response.clarification !== view.response.text && <p>{view.response.clarification}</p>}</div>}</div>
       {view && <div className="user-task-actions">{view.choices.flatMap(choice => choice.projections.map((projection, index) => <Button key={choice.publicationId + ':' + index} variant="secondary" disabled={busy || actionOpen} onClick={() => void select(choice, index)}>{choice.name} · {projection.kind === 'instances' ? '查询记录' : projection.kind === 'instance' ? projection.value.summary.id : projection.kind === 'task' ? projection.value.task.id : projection.value.deployment.id}</Button>))}</div>}
       {queryResult && <ConversationQueryResult projection={queryResult} />}

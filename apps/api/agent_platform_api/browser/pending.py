@@ -48,7 +48,7 @@ def _aad(identity: UUID, owner: UUID, key_id: UUID) -> bytes:
     ).encode()
 
 
-_VIEW = "id, conversation_id, turn_id, run_id, owner_id, kind, action, target, prompt, page_url, form_fields, fingerprint, spec, screenshot_id, outcome_screenshot_id, state, reason, input_length, created_at, decided_at, finished_at"
+_VIEW = "id, conversation_id, turn_id, run_id, owner_id, kind, action, target, prompt, page_url, form_fields, fingerprint, spec, screenshot_id, outcome_screenshot_id, state, reason, input_length, created_at, decided_at, finished_at, grant_id"
 _KEYS = tuple(c.strip() for c in _VIEW.split(","))
 
 
@@ -111,6 +111,70 @@ class PendingActions:
             )
         return identity
 
+    def record_authorized(
+        self,
+        *,
+        conversation_id: UUID,
+        turn_id: UUID,
+        run_id: UUID,
+        owner_id: UUID,
+        grant_id: UUID,
+        action: str,
+        target: str,
+        page_url: str | None,
+        form_fields: list[dict[str, Any]],
+        fingerprint: dict[str, Any],
+        spec: dict[str, Any],
+        screenshot: bytes | None,
+        state: str,
+        reason: str | None = None,
+        outcome: bytes | None = None,
+    ) -> UUID:
+        """An action that ran (or failed) inside a confirmed task plan, with its before/after pictures."""
+        identity = uuid4()
+        with psycopg.connect(self._dsn) as c:
+            shots: list[UUID | None] = []
+            for png in (screenshot, outcome):
+                if not png:
+                    shots.append(None)
+                    continue
+                shot = uuid4()
+                c.execute(
+                    "INSERT INTO platform_browser.screenshot (id, conversation_id, owner_id, png, byte_length, sha256) VALUES (%s,%s,%s,%s,%s,%s)",
+                    (
+                        shot,
+                        conversation_id,
+                        owner_id,
+                        png,
+                        len(png),
+                        hashlib.sha256(png).hexdigest(),
+                    ),
+                )
+                shots.append(shot)
+            c.execute(
+                "INSERT INTO platform_browser.pending_action (id, conversation_id, turn_id, run_id, owner_id, kind, action, target, page_url, form_fields, fingerprint, spec, screenshot_id, outcome_screenshot_id, state, reason, grant_id, decided_at, finished_at)"
+                " VALUES (%s,%s,%s,%s,%s,'act',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now(),now())",
+                (
+                    identity,
+                    conversation_id,
+                    turn_id,
+                    run_id,
+                    owner_id,
+                    action[:500],
+                    target[:500],
+                    page_url and page_url[:4000],
+                    Jsonb(form_fields),
+                    Jsonb(fingerprint),
+                    Jsonb(spec),
+                    shots[0],
+                    shots[1],
+                    state,
+                    reason and reason[:120],
+                    grant_id,
+                ),
+            )
+        return identity
+
     # -- reads -----------------------------------------------------------------------------------
     def get(self, identity: UUID, owner: UUID | None = None) -> dict[str, Any] | None:
         with psycopg.connect(self._dsn) as c:
@@ -126,6 +190,14 @@ class PendingActions:
             rows = c.execute(
                 f"SELECT {_VIEW} FROM platform_browser.pending_action WHERE run_id=%s ORDER BY created_at, id",
                 (run_id,),
+            ).fetchall()
+        return [dict(zip(_KEYS, r, strict=True)) for r in rows]
+
+    def recent_finished(self, conversation_id: UUID, minutes: int = 30) -> list[dict[str, Any]]:
+        with psycopg.connect(self._dsn) as c:
+            rows = c.execute(
+                f"SELECT {_VIEW} FROM platform_browser.pending_action WHERE conversation_id=%s AND finished_at > now() - make_interval(mins => %s) ORDER BY finished_at",
+                (conversation_id, minutes),
             ).fetchall()
         return [dict(zip(_KEYS, r, strict=True)) for r in rows]
 

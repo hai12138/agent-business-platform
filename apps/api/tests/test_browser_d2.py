@@ -186,6 +186,7 @@ def prepare(dsn: str) -> None:
         )
         c.execute(UP17.read_text(encoding="utf-8"))
         c.execute(UP18.read_text(encoding="utf-8"))
+        c.execute("ALTER TABLE platform_browser.pending_action ADD COLUMN grant_id uuid NULL")
 
 
 @pg
@@ -691,6 +692,7 @@ def test_act_and_ask_user_only_create_pending_confirmations() -> None:
         "browser_act",
         "browser_handoff",
         "browser_ask_user",
+        "browser_plan",
     }
 
 

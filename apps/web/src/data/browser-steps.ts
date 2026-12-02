@@ -19,6 +19,8 @@ export const browserErrorLabels: Record<string, string> = {
   browser_site_account_not_found: '找不到该站点账号',
   browser_accounts_unavailable: '站点账号功能尚未配置',
   browser_confirmation_unavailable: '浏览器确认功能尚未配置',
+  browser_plan_recipient_mismatch: '输入的收件人或邮箱地址不在已确认的任务计划内，已拒绝输入',
+  browser_plan_unavailable: '任务计划功能尚未配置',
   browser_page_changed: '页面已变化，请重新读取页面',
   browser_action_failed: '网页操作未能完成',
   session_tool_input_invalid: '浏览器操作的参数不正确',

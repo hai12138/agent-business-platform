@@ -14,6 +14,7 @@ from typing import Any
 
 from . import site_key
 from .actions_worker import BrowserActionWorker
+from .grants import TaskGrants
 from .ledger import PostgresBrowserLedger
 from .pending import PendingActions
 from .session import BrowserSessions
@@ -62,13 +63,17 @@ def browser_session_args(dsn: str, environ: Mapping[str, str] | None = None) -> 
     ledger = PostgresBrowserLedger(dsn)
     uploads = AttachmentFiles(dsn)
     takeovers = Takeovers(dsn, key_path)
+    grants = TaskGrants(dsn)
 
     def reclaimed(conversation: Any) -> None:
         pending.invalidate_conversation(conversation)
         takeovers.end_conversation(conversation)
+        grants.end_conversation(conversation)
 
     sessions = BrowserSessions(endpoint, own_hosts=own, on_close=reclaimed)
     accounts = SiteAccountStore(dsn, key_path) if key_path is not None else None
     BrowserActionWorker(sessions, pending, ledger, uploads).start()
     TakeoverWorker(sessions, takeovers, ledger).start()
-    return {"browser": BrowserTools(sessions, ledger, accounts, pending, uploads, takeovers)}
+    return {
+        "browser": BrowserTools(sessions, ledger, accounts, pending, uploads, takeovers, grants)
+    }

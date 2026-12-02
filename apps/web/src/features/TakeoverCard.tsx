@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { takeoverContinue } from '../data/browser-continue';
 import { endTakeover, gestureFromPointer, loadFrame, loadTakeover, sendInput, takeoverEndLabels, takeoverKeys, wheelInput, type Frame, type PointerSample, type Takeover, type TakeoverInput } from '../data/browser-takeover';
 import { Alert, Button, Card, Input } from '../ui/components';
 
@@ -31,13 +32,15 @@ export function TakeoverView({ takeover, frame, error, text, busy, imageRef, onT
   </Card>;
 }
 
-export function TakeoverCard({ takeoverId }: { takeoverId: string }) {
+export function TakeoverCard({ takeoverId, onContinue }: { takeoverId: string; onContinue?(key: string, text: string): void }) {
   const [takeover, setTakeover] = useState<Takeover>();
   const [frame, setFrame] = useState<Frame>();
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const image = useRef<HTMLImageElement>(null);
+  const keep = useRef(onContinue);
+  keep.current = onContinue;
   const samples = useRef<PointerSample[]>([]);
   const open = takeover?.state === 'open';
   useEffect(() => {
@@ -73,7 +76,7 @@ export function TakeoverCard({ takeoverId }: { takeoverId: string }) {
   return <TakeoverView takeover={takeover} frame={frame} error={error} text={text} busy={busy} imageRef={image} onText={setText}
     onSendText={() => { const value = text; if (!value) return; setText(''); void submit({ kind: 'text', text: value }); }}
     onKey={input => void submit(input)}
-    onEnd={() => { setBusy(true); endTakeover(takeoverId).then(setTakeover, reason => setError(messageOf(reason))).finally(() => setBusy(false)); }}
+    onEnd={() => { setBusy(true); endTakeover(takeoverId).then(next => { setTakeover(next); if (next.state === 'ended') { const message = takeoverContinue(takeoverId); keep.current?.(message.key, message.text); } }, reason => setError(messageOf(reason))).finally(() => setBusy(false)); }}
     onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); samples.current = []; sample(event); }}
     onPointerMove={event => { if (event.buttons === 1 && samples.current.length > 0) sample(event); }}
     onPointerUp={event => { sample(event); const gesture = gestureFromPointer(samples.current, event.currentTarget.getBoundingClientRect(), takeover.viewport); samples.current = []; if (gesture) void submit(gesture); }} />;

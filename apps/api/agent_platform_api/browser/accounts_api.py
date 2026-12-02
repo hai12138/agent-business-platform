@@ -101,6 +101,7 @@ def pending_view(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": str(row["id"]),
         "kind": row["kind"],
+        "grant_id": None if row["grant_id"] is None else str(row["grant_id"]),
         "state": row["state"],
         "reason": row["reason"],
         "action": row["action"],

@@ -53,6 +53,7 @@ UP20, DOWN20 = (
     ROOT / "migrations/platform/0120_browser_takeover.up.sql",
     ROOT / "migrations/platform/0120_browser_takeover.down.sql",
 )
+UP21 = ROOT / "migrations/platform/0121_browser_task_grant.up.sql"
 SECRET = "sms-code-4821"
 
 
@@ -146,6 +147,7 @@ def prepare(dsn: str) -> None:
         c.execute(UP17.read_text(encoding="utf-8"))
         c.execute(UP18.read_text(encoding="utf-8"))
         c.execute(UP20.read_text(encoding="utf-8"))
+        c.execute(UP21.read_text(encoding="utf-8"))
 
 
 @pg

@@ -146,6 +146,13 @@ class EnterpriseActionMigrationRunner:
         """Disposable fixture only; retained takeovers block this down."""
         self._execute("0120_browser_takeover.down.sql")
 
+    def up_browser_task_grant(self) -> None:
+        self._execute("0121_browser_task_grant.up.sql")
+
+    def down_browser_task_grant(self) -> None:
+        """Disposable fixture only; retained task grants block this down."""
+        self._execute("0121_browser_task_grant.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

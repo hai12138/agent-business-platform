@@ -510,6 +510,11 @@ class DshAgentSessionWorker:
             + (KNOWLEDGE_LINE if KNOWLEDGE_TOOL_NAME in offered else "")
             + (ANALYTICS_LINE if QUERY_TOOL_NAME in offered else "")
             + (BROWSER_LINE if OPEN_TOOL in offered else "")
+            + (
+                self.browser.task_note(conversation_id, subject.id)
+                if OPEN_TOOL in offered and self.browser is not None
+                else ""
+            )
             + context.layers[1].instruction,
             "tools": host_tool_list(tools)
             + list(

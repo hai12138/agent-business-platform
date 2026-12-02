@@ -6,7 +6,7 @@ import { PendingBrowserCard, PendingBrowserView, type PendingViewProps } from '.
 import { SessionTurnCards } from './SessionTurnCards';
 
 const id = 'c1000000-0000-4000-8000-000000000001';
-const base: PendingBrowserAction = { id, kind: 'act', state: 'pending', reason: null, action: '提交表单', target: 'button "Send"', prompt: null, pageUrl: 'https://mail.example.com/compose', fields: [{ name: 'to', type: 'text', value: 'bob@example.com' }, { name: 'pw', type: 'password', state: 'filled' }, { name: 'up', type: 'file', state: 'empty' }], hasScreenshot: true, hasOutcomeScreenshot: false, inputLength: null };
+const base: PendingBrowserAction = { id, kind: 'act', state: 'pending', reason: null, action: '提交表单', target: 'button "Send"', prompt: null, pageUrl: 'https://mail.example.com/compose', fields: [{ name: 'to', type: 'text', value: 'bob@example.com' }, { name: 'pw', type: 'password', state: 'filled' }, { name: 'up', type: 'file', state: 'empty' }], hasScreenshot: true, hasOutcomeScreenshot: false, inputLength: null, grantId: null };
 const noop = () => undefined;
 const view = (action: Partial<PendingBrowserAction>, over: Partial<PendingViewProps> = {}) => renderToStaticMarkup(<PendingBrowserView action={{ ...base, ...action }} error="" text="" busy={false} onText={noop} onShow={noop} onConfirm={noop} onCancel={noop} onAnswer={noop} {...over} />);
 

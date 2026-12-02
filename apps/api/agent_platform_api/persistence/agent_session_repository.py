@@ -18,7 +18,7 @@ CAPABILITY_NAME_SQL = (
     "(SELECT x.payload->'declaration'->>'name' FROM platform_publication.candidates x "
     "WHERE x.id=(c.payload->'capability'->>'candidate_id')::uuid) "
 )
-PENDING_TURNS_CORE = (
+PENDING_TURNS_BASE = (
     "SELECT turn.id FROM platform_conversation.turns turn "
     "JOIN platform_conversation.heads conversation ON conversation.id=turn.conversation_id "
     "JOIN platform_conversation.turn_outbox event ON event.turn_id=turn.id AND event.revision=1 "
@@ -34,12 +34,24 @@ PENDING_TURNS_CORE = (
     "AND NOT EXISTS (SELECT 1 FROM platform_agent.routing_evaluation_conversations link "
     "WHERE link.conversation_id=conversation.id)))"
 )
-PENDING_TURNS_SQL = (
-    PENDING_TURNS_CORE + " AND (%s::uuid IS NULL OR event.sequence > ("
+BROWSER_SETTLING_GATE = (
+    " AND NOT EXISTS (SELECT 1 FROM platform_browser.pending_action settling "
+    "WHERE settling.conversation_id=conversation.id "
+    "AND settling.state IN ('confirmed','answered') "
+    "AND settling.decided_at > now() - interval '2 minutes') "
+    "AND NOT EXISTS (SELECT 1 FROM platform_browser.takeover_input waiting "
+    "JOIN platform_browser.takeover takeover ON takeover.id=waiting.takeover_id "
+    "WHERE takeover.conversation_id=conversation.id AND waiting.consumed_at IS NULL "
+    "AND waiting.created_at > now() - interval '2 minutes')"
+)
+PENDING_TURNS_CORE = PENDING_TURNS_BASE + BROWSER_SETTLING_GATE
+PENDING_TURNS_TAIL = (
+    " AND (%s::uuid IS NULL OR event.sequence > ("
     "SELECT cursor.sequence FROM platform_conversation.turn_outbox cursor "
     "WHERE cursor.turn_id=%s AND cursor.revision=1)) "
     "ORDER BY event.sequence LIMIT %s"
 )
+PENDING_TURNS_SQL = PENDING_TURNS_CORE + PENDING_TURNS_TAIL
 ACTION_REPLAY_MESSAGE = "已生成待确认的操作，需用户在页面确认后才会执行。"
 
 
@@ -243,7 +255,14 @@ class PostgresAgentSessionRepository:
         if type(limit) is not int or not 1 <= limit <= 100:
             raise AgentError("invalid_runtime_turn_batch")
         with platform_connection(self._dsn) as connection:
-            rows = connection.execute(PENDING_TURNS_SQL, (after, after, limit)).fetchall()
+            gated = connection.execute(
+                "SELECT to_regclass('platform_browser.pending_action') IS NOT NULL "
+                "AND to_regclass('platform_browser.takeover_input') IS NOT NULL"
+            ).fetchone()
+            statement = (
+                PENDING_TURNS_SQL if gated and gated[0] else PENDING_TURNS_BASE + PENDING_TURNS_TAIL
+            )
+            rows = connection.execute(statement, (after, after, limit)).fetchall()
         return tuple(UUID(str(row[0])) for row in rows)
 
     def view(self, turn_id: UUID) -> dict[str, Any] | None:
@@ -457,6 +476,37 @@ class PostgresAgentSessionRepository:
                     "capability_name": "浏览器操作",
                     "status": "ok",
                     "result": {"pending_id": str(identity), "state": state, "pending": True},
+                    "error_code": None,
+                    "offer_id": None,
+                    "offer_state": None,
+                },
+            )
+        with platform_connection(self._dsn) as connection:
+            has_grant = connection.execute(
+                "SELECT to_regclass('platform_browser.task_grant')"
+            ).fetchone()
+            plans = (
+                []
+                if not has_grant or has_grant[0] is None
+                else connection.execute(
+                    "SELECT id, state, created_at FROM platform_browser.task_grant"
+                    " WHERE run_id=%s ORDER BY created_at, id",
+                    (run[0],),
+                ).fetchall()
+            )
+        for identity, state, created in plans:
+            position = sum(1 for stamp in stamps if stamp <= created)
+            stamps.insert(position, created)
+            items.insert(
+                position,
+                {
+                    "kind": "tool",
+                    "tool_name": "browser_plan",
+                    "tool_kind": "Action",
+                    "capability_id": None,
+                    "capability_name": "浏览器操作",
+                    "status": "ok",
+                    "result": {"plan_id": str(identity), "state": state, "plan": True},
                     "error_code": None,
                     "offer_id": None,
                     "offer_state": None,

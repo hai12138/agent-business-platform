@@ -7,6 +7,7 @@ import { Alert, Button, Card } from '../ui/components';
 import { BrowserStepCard, isBrowserTool } from './BrowserStepCard';
 import { PendingBrowserCard } from './PendingBrowserCard';
 import { TakeoverCard } from './TakeoverCard';
+import { BrowserPlanCard } from './BrowserPlanCard';
 import { ProcessChartCard, ProcessMetricsCard } from './ProcessAnalytics';
 
 export const RECEIPT_POLL_MS = 2000, RECEIPT_POLL_LIMIT_MS = 60000;
@@ -64,22 +65,23 @@ export const SESSION_FAILURE_REASONS: Record<string, string> = {
 };
 
 /** Ordered agent text, query result cards and pending-action cards of one DSH session turn. */
-export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed, plain = false }: {
-  plain?: boolean; view: SessionTurnView; runtime: ConversationRuntimeClient; busy: boolean; canCancel: boolean;
+export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed, onContinue, plain = false }: {
+  onContinue?(key: string, text: string): void; plain?: boolean; view: SessionTurnView; runtime: ConversationRuntimeClient; busy: boolean; canCancel: boolean;
   onCancel(): void; onConfirmed(invocationId: string): void;
 }) {
   return <div className="session-turn">
-    {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} plain={plain} />)}
+    {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} onContinue={onContinue} plain={plain} />)}
     {view.runStatus === 'running' && !plain && <Alert><p>智能体正在处理本轮…</p>{canCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>取消本轮</Button>}</Alert>}
     {view.runStatus === 'cancelled' && <Alert tone="amber">本轮已取消；不撤销已提交的业务事实</Alert>}
     {view.runStatus === 'failed' && <Alert tone="amber">{SESSION_FAILED}{view.errorCode && SESSION_FAILURE_REASONS[view.errorCode] ? '（' + SESSION_FAILURE_REASONS[view.errorCode] + '）' : ''}</Alert>}
   </div>;
 }
 
-function SessionItemCard({ item, runtime, busy, onConfirmed, plain }: { plain: boolean; item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
+function SessionItemCard({ item, runtime, busy, onConfirmed, onContinue, plain }: { onContinue?(key: string, text: string): void; plain: boolean; item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   if (item.kind === 'text') return plain ? <div className="published-agent-message"><Markdown text={item.text} /></div> : <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
-  if (item.toolName === 'browser_handoff' && typeof (item.result as { takeover_id?: unknown } | undefined)?.takeover_id === 'string') return <TakeoverCard takeoverId={(item.result as { takeover_id: string }).takeover_id} />;
-  if ((item.toolName === 'browser_act' || item.toolName === 'browser_ask_user') && typeof (item.result as { pending_id?: unknown } | undefined)?.pending_id === 'string') return <PendingBrowserCard pendingId={(item.result as { pending_id: string }).pending_id} />;
+  if (item.toolName === 'browser_handoff' && typeof (item.result as { takeover_id?: unknown } | undefined)?.takeover_id === 'string') return <TakeoverCard takeoverId={(item.result as { takeover_id: string }).takeover_id} onContinue={onContinue} />;
+  if (item.toolName === 'browser_plan' && typeof (item.result as { plan_id?: unknown } | undefined)?.plan_id === 'string') return <BrowserPlanCard planId={(item.result as { plan_id: string }).plan_id} onContinue={onContinue} />;
+  if ((item.toolName === 'browser_act' || item.toolName === 'browser_ask_user') && typeof (item.result as { pending_id?: unknown } | undefined)?.pending_id === 'string') return <PendingBrowserCard pendingId={(item.result as { pending_id: string }).pending_id} onContinue={onContinue} />;
   if (isBrowserTool(item.toolName)) return <BrowserStepCard toolName={item.toolName} status={item.status} result={item.result} errorCode={item.errorCode} />;
   if (item.toolName === 'query_process_metrics' || item.toolName === 'show_chart') return <Card title={item.toolName === 'show_chart' ? '图表' : '流程数据分析'}>
     {item.status !== 'ok' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '分析未完成：' + (item.errorCode ?? '等待结果')}</Alert>

@@ -145,6 +145,14 @@ class Takeovers:
             ).fetchall()
         return [dict(zip(_KEYS, r, strict=True)) for r in rows]
 
+    def recent_ended(self, conversation_id: UUID, minutes: int = 30) -> list[dict[str, Any]]:
+        with psycopg.connect(self._dsn) as c:
+            rows = c.execute(
+                f"SELECT {_COLUMNS} FROM platform_browser.takeover WHERE conversation_id=%s AND state='ended' AND ended_at > now() - make_interval(mins => %s) ORDER BY ended_at",
+                (conversation_id, minutes),
+            ).fetchall()
+        return [dict(zip(_KEYS, r, strict=True)) for r in rows]
+
     def open_ones(self) -> list[dict[str, Any]]:
         with psycopg.connect(self._dsn) as c:
             rows = c.execute(

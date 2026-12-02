@@ -150,6 +150,7 @@ def test_wiring_is_off_unless_a_sandbox_endpoint_is_configured() -> None:
 
 UP19 = ROOT / "migrations/platform/0119_browser_session_calls.up.sql"
 UP20_TEXT = ROOT / "migrations/platform/0120_browser_takeover.up.sql"
+UP21_TEXT = ROOT / "migrations/platform/0121_browser_task_grant.up.sql"
 DOWN19 = ROOT / "migrations/platform/0119_browser_session_calls.down.sql"
 BROWSER_TOOLS = (
     "browser_open",
@@ -214,13 +215,19 @@ def test_every_browser_tool_is_allowed_by_the_ledger_and_typed_text_is_not_store
     from agent_platform_api.agent.agent_session_worker import _stored_input
 
     allowed = set(
-        (UP19.read_text(encoding="utf-8") + UP20_TEXT.read_text(encoding="utf-8"))
+        (
+            UP19.read_text(encoding="utf-8")
+            + UP20_TEXT.read_text(encoding="utf-8")
+            + UP21_TEXT.read_text(encoding="utf-8")
+        )
         .replace("'", " ")
         .replace(",", " ")
         .split()
     )
-    assert set(BROWSER_TOOLS) | {"browser_handoff"} == set(BROWSER_TOOL_NAMES)
-    assert set(BROWSER_TOOL_NAMES) <= allowed  # 0119 and 0120 together allow every browser tool
+    assert set(BROWSER_TOOLS) | {"browser_handoff", "browser_plan"} == set(BROWSER_TOOL_NAMES)
+    assert (
+        set(BROWSER_TOOL_NAMES) <= allowed
+    )  # 0119, 0120 and 0121 together allow every browser tool
     stored = _stored_input("browser_type", {"ref": 3, "text": "s3cret-password"})
     assert stored == {"ref": 3, "text": None, "text_length": 15} and "s3cret" not in repr(stored)
     assert _stored_input("browser_open", {"url": "https://example.com"}) == {

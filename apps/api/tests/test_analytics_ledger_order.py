@@ -35,9 +35,10 @@ class Connection:
         browser: list[tuple[Any, ...]] | None = None,
         pending: list[tuple[Any, ...]] | None = None,
         takeovers: list[tuple[Any, ...]] | None = None,
+        grants: list[tuple[Any, ...]] | None = None,
     ) -> None:
         self.items, self.analytics, self.browser = items, analytics, browser
-        self.pending, self.takeovers = pending, takeovers
+        self.pending, self.takeovers, self.grants = pending, takeovers, grants
 
     def execute(self, query: str, params: object = None) -> Cursor:
         if "session_runs')" in query:
@@ -48,6 +49,12 @@ class Connection:
             return Cursor([(False,)])
         if "to_regclass('platform_conversation.session_attachment_calls')" in query:
             return Cursor([("platform_conversation.session_attachment_calls",)])
+        if "to_regclass('platform_browser.task_grant')" in query:
+            return Cursor(
+                [("platform_browser.task_grant",) if self.grants is not None else (None,)]
+            )
+        if "platform_browser.task_grant" in query:
+            return Cursor(self.grants or [])
         if "to_regclass('platform_browser.takeover')" in query:
             return Cursor(
                 [("platform_browser.takeover",) if self.takeovers is not None else (None,)]
@@ -98,10 +105,11 @@ def view(
     browser: list[tuple[Any, ...]] | None = None,
     pending: list[tuple[Any, ...]] | None = None,
     takeovers: list[tuple[Any, ...]] | None = None,
+    grants: list[tuple[Any, ...]] | None = None,
 ) -> list[dict[str, Any]]:
     @contextmanager
     def connect(_dsn: str, **_kw: object) -> Any:
-        yield Connection(items, analytics, browser, pending, takeovers)
+        yield Connection(items, analytics, browser, pending, takeovers, grants)
 
     monkeypatch.setattr(module, "platform_connection", connect)
     result = module.PostgresAgentSessionRepository("dsn").view(uuid.uuid4())
@@ -216,3 +224,14 @@ def test_takeovers_sit_at_their_turn_position(monkeypatch: pytest.MonkeyPatch) -
     shown = view(monkeypatch, items, [], None, None, [(ident, "open", T0 + timedelta(seconds=10))])
     assert describe(shown) == ["遇到滑块", "browser_handoff", "等你处理"]
     assert shown[1]["result"] == {"takeover_id": str(ident), "state": "open", "takeover": True}
+
+
+def test_task_plans_sit_at_their_turn_position(monkeypatch: pytest.MonkeyPatch) -> None:
+    ident = uuid.uuid4()
+    items = [text(1, T0, "先定计划"), text(2, T0 + timedelta(seconds=30), "等你确认")]
+    shown = view(
+        monkeypatch, items, [], None, None, None, [(ident, "proposed", T0 + timedelta(seconds=10))]
+    )
+    assert describe(shown) == ["先定计划", "browser_plan", "等你确认"]
+    assert shown[1]["result"] == {"plan_id": str(ident), "state": "proposed", "plan": True}
+    assert shown[1]["tool_kind"] == "Action"
