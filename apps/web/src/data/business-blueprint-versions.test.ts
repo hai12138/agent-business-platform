@@ -102,3 +102,10 @@ it('accepts a v4 requirement without roles or subjects as default rules',()=>{
  capability.authorization_requirement.any_of_roles=[];
  expect(()=>decodeBlueprint(wire.blueprint)).not.toThrow();
 });
+it('accepts a default-rules requirement as the server serializes it, without the empty role list',()=>{
+ const wire=receipt('4'),capability=wire.blueprint.capabilities[0];
+ if(!('authorization_requirement' in capability))throw new Error('Fixture requires an explicit v4 requirement');
+ const requirement=capability.authorization_requirement as unknown as Record<string,unknown>;
+ delete requirement.any_of_roles;delete requirement.any_of_subjects;
+ expect(()=>decodeBlueprint(wire.blueprint)).not.toThrow();
+});
