@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agent_platform_api.business.version import snapshot_hash
 
-from .execution import Filter, ProcessQuery, TimeRange
+from .execution import NULL_OPERATORS, Filter, ProcessQuery, TimeRange
 from .semantic import METRICS
 
 TimeBasis = Literal["started", "completed"]
@@ -28,22 +28,36 @@ class _Strict(BaseModel):
 
 
 class FieldAttribute(_Strict):
-    field_id: str = Field(min_length=1, max_length=80)
+    field_id: str = Field(min_length=1, max_length=80, description="字段 ID（UUID，不加前缀）")
     role: Literal["dimension", "measure", "forbidden"]
     unit: str | None = Field(default=None, max_length=20)
 
 
 class MetricFilter(_Strict):
-    field_id: str = Field(min_length=1, max_length=80)
-    op: Literal["eq", "ne", "gt", "ge", "lt", "le", "in"]
-    value: str | int | float | bool | list[str | int | float]
+    field_id: str = Field(min_length=1, max_length=80, description="字段 ID（UUID，不加前缀）")
+    op: Literal["eq", "ne", "gt", "ge", "lt", "le", "in", "is_null", "is_not_null"]
+    value: str | int | float | bool | list[str | int | float] | None = Field(
+        default=None,
+        description="is_null / is_not_null take no value; every other operator needs one",
+    )
+
+    @model_validator(mode="after")
+    def _value_matches_operator(self) -> MetricFilter:
+        if self.op in NULL_OPERATORS:
+            if self.value is not None:
+                raise ValueError("null_operator_takes_no_value")
+        elif self.value is None:
+            raise ValueError("operator_requires_a_value")
+        return self
 
 
 class BusinessMetric(_Strict):
     id: str = Field(pattern=IDENTIFIER)
     name: str = Field(min_length=1, max_length=40)
     type: MetricType
-    measure_field_id: str | None = Field(default=None, max_length=80)
+    measure_field_id: str | None = Field(
+        default=None, max_length=80, description="字段 ID（UUID，不加前缀）；count 与 ratio 不填"
+    )
     numerator: str | None = Field(default=None, pattern=IDENTIFIER)
     denominator: str | None = Field(default=None, pattern=IDENTIFIER)
     filters: list[MetricFilter] = Field(default_factory=list, max_length=5)
@@ -64,7 +78,14 @@ class BusinessMetric(_Strict):
 class Synonym(_Strict):
     term: str = Field(min_length=1, max_length=20)
     target_kind: Literal["metric", "dimension"]
-    target: str = Field(min_length=1, max_length=80)
+    target: str = Field(
+        min_length=1,
+        max_length=80,
+        description=(
+            "指标 ID；维度写 time、department、applicant、status、current_node、node"
+            " 或 field:<字段ID>"
+        ),
+    )
 
 
 class RelativeRange(_Strict):
@@ -73,7 +94,11 @@ class RelativeRange(_Strict):
 
 class ExpectedSelection(_Strict):
     metrics: list[str] = Field(min_length=1, max_length=4)
-    group_by: list[str] = Field(default_factory=list, max_length=4)
+    group_by: list[str] = Field(
+        default_factory=list,
+        max_length=4,
+        description="time、department、applicant、status、current_node、node 或 field:<字段ID>",
+    )
     grain: Literal["day", "week", "month", "quarter", "year"] | None = None
     time_basis: TimeBasis = "started"
     time_range: Annotated[TimeRange | RelativeRange, Field(union_mode="left_to_right")] | None = (

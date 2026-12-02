@@ -127,7 +127,9 @@ def _metric_filter(metric: Any, by_id: dict[str, FieldDef]) -> str | None:
             if time_like
             else f"{{{{ Dimension('{name}') }}}}"
         )
-        if item.op == "in":
+        if item.op in ("is_null", "is_not_null"):
+            parts.append(f"{template} IS {'NOT ' if item.op == 'is_not_null' else ''}NULL")
+        elif item.op == "in":
             values = item.value if isinstance(item.value, list) else [item.value]
             parts.append(
                 f"{template} IN ({', '.join(literal(v, field.field_type) for v in values)})"

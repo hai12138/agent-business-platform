@@ -104,6 +104,10 @@ describe('analytics model client', () => {
     const failed = await loadProposal(id, id, { request: vi.fn().mockResolvedValue({ id, state: 'failed', error_code: 'interrupted' }) });
     expect(failed.state).toBe('failed');
     expect(failed.proposal).toBeUndefined();
+    const mixed = await loadProposal(id, id, { request: vi.fn().mockResolvedValue({ id, state: 'completed', error_code: null, items: { metrics: [] }, note: 'n', invalid: [{ kind: 'examples', index: 1, errors: ['expected.group_by: unknown_dimension'], item: { id: 'x' } }, 'junk'] }) });
+    expect(mixed.proposal?.invalid).toEqual([{ kind: 'examples', index: 1, errors: ['expected.group_by: unknown_dimension'], item: { id: 'x' } }]);
+    const clean = await loadProposal(id, id, { request: vi.fn().mockResolvedValue({ id, state: 'completed', items: {}, note: '' }) });
+    expect(clean.proposal?.invalid).toEqual([]);
     await expect(loadProposal(id, id, { request: vi.fn().mockResolvedValue({ id, state: 'completed' }) })).rejects.toThrow('分析模型响应');
   });
 

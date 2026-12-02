@@ -199,11 +199,14 @@ function ExamplesCard({ content, metricOptions, onChange }: { content: ModelCont
   </Card>;
 }
 
+const kindLabels: Record<string, string> = { attributes: '字段属性', metrics: '业务指标', synonyms: '同义词', examples: '示例问答' };
+
 function ProposalCard({ proposal, onAdopt, onClose }: { proposal: Proposal; onAdopt(kind: 'attributes' | 'metrics' | 'synonyms' | 'examples', item: unknown): void; onClose(): void }) {
   const [done, setDone] = useState<Set<string>>(new Set());
   const rows = (['attributes', 'metrics', 'synonyms', 'examples'] as const).flatMap(kind => (proposal.items[kind] ?? []).map((item, index) => ({ kind, item: item as unknown as Record<string, unknown>, key: kind + index })));
   const label = (kind: string, item: Record<string, unknown>) => kind === 'attributes' ? '字段属性：' + String(item.field_id) + ' → ' + roleLabels[item.role as FieldRole] : kind === 'metrics' ? '业务指标：' + String(item.name) : kind === 'synonyms' ? '同义词：' + String(item.term) : '示例问答：' + String(item.question);
   return <Card title="AI 起草的提议" description={proposal.note} actions={<Button variant="secondary" onClick={onClose}>关闭</Button>}>
+    {proposal.invalid.length > 0 && <Alert tone="amber" title={'有 ' + proposal.invalid.length + ' 项提议不符合要求，不能采纳'}><ul>{proposal.invalid.map(row => <li key={row.kind + row.index}>{kindLabels[row.kind] ?? row.kind} #{row.index + 1}：{row.errors.join('；')}</li>)}</ul></Alert>}
     {rows.length ? <ul>{rows.map(row => <li key={row.key}>{label(row.kind, row.item)}{' '}
       <Button variant="secondary" disabled={done.has(row.key)} onClick={() => { onAdopt(row.kind, row.item); setDone(new Set(done).add(row.key)); }}>{done.has(row.key) ? '已采纳' : '采纳'}</Button></li>)}</ul> : <Empty title="没有可采纳的提议" />}
   </Card>;

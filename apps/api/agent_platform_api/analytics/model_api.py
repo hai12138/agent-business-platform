@@ -54,6 +54,10 @@ def _evaluator(request: Request) -> ModelEvaluator:
     return ModelEvaluator(service, analytics, port, analytics._scopes)
 
 
+def _offered(proposal: dict[str, Any] | None) -> dict[str, Any] | None:
+    return None if proposal is None else {k: v for k, v in proposal.items() if k != "invalid"}
+
+
 def _fail(error: ModelError) -> HTTPException:
     return HTTPException(error.status, {"code": error.code, "issues": error.issues})
 
@@ -149,7 +153,8 @@ def read_proposal(
         "id": str(row["id"]),
         "state": row["state"],
         "error_code": row["error_code"],
-        "items": row["proposal"],
+        "items": _offered(row["proposal"]),
+        "invalid": (row["proposal"] or {}).get("invalid", []) if row["proposal"] else [],
         "note": DRAFT_NOTE if row["proposal"] is not None else None,
         "raw_output": row["raw_output"],
         "validation_errors": row["validation_errors"],

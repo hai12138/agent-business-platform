@@ -16,7 +16,8 @@ export interface ModelDraft { revision: number; content: ModelContent; published
 export interface EvaluationRun { id: string; version_id: string; state: 'queued' | 'running' | 'completed' | 'failed'; selection_accuracy: number | null; numeric_ok: boolean | null; permission_ok: boolean | null; coverage_ok: boolean | null; passed: boolean | null; error_code: string | null; model_registry_version: string | null; created_at: string; threshold: number }
 export interface EvaluationCase { example_id: string; negative: boolean; selection_ok: boolean; numeric_ok: boolean | null; detail: string }
 export interface ModelVersion { id: string; number: number; content_hash: string; created_at: string; published: boolean; latest_run: EvaluationRun | null; evidence_valid: boolean; coverage_issues: string[]; content: ModelContent }
-export interface Proposal { items: Partial<ModelContent>; note: string }
+export interface InvalidProposalItem { kind: string; index: number; errors: string[]; item: unknown }
+export interface Proposal { items: Partial<ModelContent>; note: string; invalid: InvalidProposalItem[] }
 export interface ProposalStatus { id: string; state: 'queued' | 'running' | 'completed' | 'failed'; error_code: string | null; proposal?: Proposal }
 
 export const emptyContent = (): ModelContent => ({ attributes: [], default_time_basis: 'started', metrics: [], synonyms: [], examples: [] });
@@ -114,7 +115,8 @@ export async function loadProposal(businessId: string, requestId: string, port: 
 export function decodeProposal(body: unknown): ProposalStatus {
   if (!isRecord(body) || typeof body.id !== 'string' || !['queued', 'running', 'completed', 'failed'].includes(String(body.state))) throw invalid();
   const state = body.state as ProposalStatus['state'];
-  const proposal = state === 'completed' && isRecord(body.items) ? { items: body.items as Partial<ModelContent>, note: String(body.note ?? '') } : undefined;
+  const rejected = Array.isArray(body.invalid) ? body.invalid.filter(isRecord).map(row => ({ kind: String(row.kind), index: Number(row.index), errors: Array.isArray(row.errors) ? row.errors.map(String) : [], item: row.item })) : [];
+  const proposal = state === 'completed' && isRecord(body.items) ? { items: body.items as Partial<ModelContent>, note: String(body.note ?? ''), invalid: rejected } : undefined;
   if (state === 'completed' && !proposal) throw invalid();
   return { id: platformId(body.id), state, error_code: typeof body.error_code === 'string' ? body.error_code : null, ...(proposal ? { proposal } : {}) };
 }

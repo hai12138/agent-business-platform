@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 import sqlglot
 from metricflow.engine.metricflow_engine import MetricFlowEngine, MetricFlowQueryRequest
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlglot import exp
 
 from agent_platform_api.authorization.domain import Subject
@@ -27,7 +27,8 @@ from .semantic import METRICS, NODE_METRICS, FieldDef, build_engine, business_me
 from .views import HEADER, NODE_FACT_COLUMNS, node_fact_view, participant_view, view_name
 
 GRAINS = ("day", "week", "month", "quarter", "year")
-OPERATORS = ("eq", "ne", "gt", "ge", "lt", "le", "in")
+NULL_OPERATORS = ("is_null", "is_not_null")
+OPERATORS = ("eq", "ne", "gt", "ge", "lt", "le", "in", *NULL_OPERATORS)
 STANDARD_DIMENSIONS: dict[str, tuple[str, str, bool]] = {
     # key: (metricflow name, label, node metrics only)
     "department": ("instance__applicant_unit_name", "发起人部门", False),
@@ -72,8 +73,20 @@ class AnalyticsError(Exception):
 class Filter(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     field: str = Field(min_length=1, max_length=80)
-    op: Literal["eq", "ne", "gt", "ge", "lt", "le", "in"]
-    value: str | int | float | bool | list[str | int | float] | None
+    op: Literal["eq", "ne", "gt", "ge", "lt", "le", "in", "is_null", "is_not_null"]
+    value: str | int | float | bool | list[str | int | float] | None = Field(
+        default=None,
+        description="is_null / is_not_null take no value; every other operator needs one",
+    )
+
+    @model_validator(mode="after")
+    def _value_matches_operator(self) -> Filter:
+        if self.op in NULL_OPERATORS:
+            if self.value is not None:
+                raise ValueError("null_operator_takes_no_value")
+        elif self.value is None:
+            raise ValueError("operator_requires_a_value")
+        return self
 
 
 class TimeRange(BaseModel):
@@ -606,6 +619,8 @@ class ProcessAnalytics:
             else f"{{{{ Dimension('{name}') }}}}"
         )
         symbol = {"eq": "=", "ne": "<>", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
+        if item.op in NULL_OPERATORS:
+            return f"{template} IS {'NOT ' if item.op == 'is_not_null' else ''}NULL"
         if item.op == "in":
             if not isinstance(item.value, list) or not 1 <= len(item.value) <= 50:
                 raise AnalyticsError("filter_value_invalid")

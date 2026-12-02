@@ -136,11 +136,25 @@ def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, 
                                 "field": filter_field,
                                 "op": {
                                     "type": "string",
-                                    "enum": ["eq", "ne", "gt", "ge", "lt", "le", "in"],
+                                    "enum": [
+                                        "eq",
+                                        "ne",
+                                        "gt",
+                                        "ge",
+                                        "lt",
+                                        "le",
+                                        "in",
+                                        "is_null",
+                                        "is_not_null",
+                                    ],
                                 },
-                                "value": {},
+                                "value": {
+                                    "description": (
+                                        "is_null / is_not_null 不需要 value，其余运算符必填"
+                                    )
+                                },
                             },
-                            "required": ["field", "op", "value"],
+                            "required": ["field", "op"],
                             "additionalProperties": False,
                         },
                     },

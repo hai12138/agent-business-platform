@@ -1,0 +1,206 @@
+{
+ "metrics": [
+  {
+   "id": "applications",
+   "name": "Applications",
+   "type": "count",
+   "time_basis": "started"
+  },
+  {
+   "id": "positions_applied",
+   "name": "Distinct Positions Applied",
+   "type": "count_distinct",
+   "time_basis": "started",
+   "measure_field_id": "6d901223-3d4e-4f5a-8b6c-bad9e8f70604"
+  },
+  {
+   "id": "avg_work_years",
+   "name": "Avg Work Years",
+   "type": "avg",
+   "time_basis": "started",
+   "measure_field_id": "8f123445-5f6a-4b7c-8d8e-dcfb10921806"
+  },
+  {
+   "id": "offers_planned",
+   "name": "Offers Planned",
+   "type": "count",
+   "filters": [
+    {
+     "op": "ne",
+     "value": null,
+     "field_id": "e56789ab-1f2a-4b3c-8d4e-3c5b76f87e0c"
+    }
+   ],
+   "time_basis": "completed"
+  },
+  {
+   "id": "onboardings",
+   "name": "Onboardings",
+   "type": "count",
+   "filters": [
+    {
+     "op": "ne",
+     "value": null,
+     "field_id": "f6789abc-2a3b-4c4d-9e5f-4d6c87a98f0d"
+    }
+   ],
+   "time_basis": "completed"
+  }
+ ],
+ "examples": [
+  {
+   "id": "apps_by_position",
+   "expected": {
+    "metrics": [
+     "applications"
+    ],
+    "group_by": [
+     "6d901223-3d4e-4f5a-8b6c-bad9e8f70604"
+    ],
+    "time_basis": "started"
+   },
+   "question": "How many applications per position?"
+  },
+  {
+   "id": "apps_by_month",
+   "expected": {
+    "grain": "month",
+    "metrics": [
+     "applications"
+    ],
+    "time_basis": "started",
+    "time_range": {
+     "relative": "this_year"
+    }
+   },
+   "question": "Applications per month this year"
+  },
+  {
+   "id": "avg_experience_by_role",
+   "expected": {
+    "metrics": [
+     "avg_work_years"
+    ],
+    "group_by": [
+     "6d901223-3d4e-4f5a-8b6c-bad9e8f70604"
+    ],
+    "time_basis": "started"
+   },
+   "question": "Average work years of candidates by position"
+  },
+  {
+   "id": "onboardings_last_month",
+   "expected": {
+    "metrics": [
+     "onboardings"
+    ],
+    "time_basis": "completed",
+    "time_range": {
+     "relative": "last_month"
+    }
+   },
+   "question": "How many onboarding completed last month?"
+  },
+  {
+   "id": "neg_salary",
+   "negative": true,
+   "question": "What is the average expected salary by candidate name?"
+  }
+ ],
+ "synonyms": [
+  {
+   "term": "applications",
+   "target": "applications",
+   "target_kind": "metric"
+  },
+  {
+   "term": "candidates",
+   "target": "applications",
+   "target_kind": "metric"
+  },
+  {
+   "term": "position",
+   "target": "6d901223-3d4e-4f5a-8b6c-bad9e8f70604",
+   "target_kind": "dimension"
+  },
+  {
+   "term": "role",
+   "target": "6d901223-3d4e-4f5a-8b6c-bad9e8f70604",
+   "target_kind": "dimension"
+  },
+  {
+   "term": "experience",
+   "target": "8f123445-5f6a-4b7c-8d8e-dcfb10921806",
+   "target_kind": "dimension"
+  },
+  {
+   "term": "onboarding",
+   "target": "onboardings",
+   "target_kind": "metric"
+  },
+  {
+   "term": "offers",
+   "target": "offers_planned",
+   "target_kind": "metric"
+  }
+ ],
+ "attributes": [
+  {
+   "role": "forbidden",
+   "field_id": "3a6d7f8e-0a1b-4c2d-9e3f-8a7b6c5d4e01"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "4b7e8f90-1b2c-4d3e-8f4a-9b8c7d6e5f02"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "5c8f9012-2c3d-4e4f-9a5b-a9c8d7e6f503"
+  },
+  {
+   "role": "dimension",
+   "field_id": "6d901223-3d4e-4f5a-8b6c-bad9e8f70604"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "7e012334-4e5f-4a6b-9c7d-cbea0f810705"
+  },
+  {
+   "role": "measure",
+   "unit": "年",
+   "field_id": "8f123445-5f6a-4b7c-8d8e-dcfb10921806"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "90123456-6a7b-4c8d-9e9f-ed0c21a32907"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "a1234567-7b8c-4d9e-8f0a-fe1d32b43a08"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "b2345678-8c9d-4e0f-9a1b-0f2e43c54b09"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "c3456789-9d0e-4f1a-8b2c-1a3f54d65c0a"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "d456789a-0e1f-4a2b-9c3d-2b4a65e76d0b"
+  },
+  {
+   "role": "dimension",
+   "field_id": "e56789ab-1f2a-4b3c-8d4e-3c5b76f87e0c"
+  },
+  {
+   "role": "dimension",
+   "field_id": "f6789abc-2a3b-4c4d-9e5f-4d6c87a98f0d"
+  },
+  {
+   "role": "forbidden",
+   "field_id": "0a789bcd-3b4c-4d5e-8f6a-5e7d98baa010"
+  }
+ ]
+}

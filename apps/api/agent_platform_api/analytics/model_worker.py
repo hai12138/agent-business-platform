@@ -12,11 +12,10 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
-from pydantic import ValidationError
-
 from .isolation import run_outside_transaction
-from .model_evaluation import AnalyticsModelPort, ModelCallContext, ModelEvaluator, proposal_from
+from .model_evaluation import AnalyticsModelPort, ModelCallContext, ModelEvaluator
 from .model_service import HEARTBEAT_SECONDS, AnalyticsModelService
+from .proposal import validate_items
 
 logger = logging.getLogger(__name__)
 
@@ -75,25 +74,24 @@ class AnalyticsModelWorker:
         try:
             if port is None:
                 raise ModelUnavailable()
+            dictionary = self._dictionary(business_id)
             proposal = run_outside_transaction(
-                port.draft,
-                self._dictionary(business_id),
-                ModelCallContext(actor, business_id),
+                port.draft, dictionary, ModelCallContext(actor, business_id)
             )
-            try:
-                checked = proposal_from(proposal)
-            except ValidationError as invalid:
-                repository.fail_draft_request(
-                    identity,
-                    "proposal_invalid",
-                    proposal,
-                    [
-                        ".".join(str(part) for part in item["loc"]) + ": " + item["type"]
-                        for item in invalid.errors()[:30]
-                    ],
-                )
+            checked = validate_items(
+                proposal, frozenset(str(row["field_id"]) for row in dictionary)
+            )
+            offered = sum(len(v) for v in checked["items"].values())
+            if not offered:
+                errors = [
+                    f"{item['kind']}.{item['index']}: " + "; ".join(item["errors"][:3])
+                    for item in checked["invalid"][:30]
+                ]
+                repository.fail_draft_request(identity, "proposal_invalid", proposal, errors)
                 return
-            repository.finish_draft_request(identity, checked.model_dump(mode="json"))
+            repository.finish_draft_request(
+                identity, {**checked["items"], "invalid": checked["invalid"]}
+            )
         except Exception as error:  # noqa: BLE001 - recorded as a failed request
             logger.exception("analytics draft request failed")
             code = getattr(error, "code", None) or (error.args[0] if error.args else None)
