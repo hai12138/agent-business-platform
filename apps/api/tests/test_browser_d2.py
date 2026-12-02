@@ -756,13 +756,12 @@ class World:
         }
 
     def page_value(self, ref: int, script: str = "el => el.value") -> Any:
-        return self.sessions._runner.call(
-            lambda: (
-                self.sessions._sessions[CONVERSATION]
-                .page.locator(f'[data-agent-ref="{ref}"]')
-                .evaluate(script)
-            )
-        )
+        def read() -> Any:
+            session = self.sessions._sessions[CONVERSATION]
+            element, _frame = self.sessions._locate(session, ref)
+            return element.evaluate(script)
+
+        return self.sessions._runner.call(read)
 
     def close(self) -> None:
         self.sessions.shutdown()
@@ -1124,3 +1123,117 @@ def test_login_and_password_form_submission_are_refused_on_plain_http(world: Wor
         ]
         is True
     )
+
+
+FRAMED = """<html><title>Framed</title><body><h1>Mail</h1><a href="https://pages.example.test/x">Top link</a>
+<iframe src="https://login.example.test/frame" width=400 height=300></iframe>
+<iframe src="https://other.test/frame" width=400 height=300></iframe>
+<iframe src="http://login.example.test/plain" width=400 height=100></iframe></body></html>"""
+FRAME_LOGIN = """<html><body><input name=user placeholder=FrameUser><input type=password name=pass placeholder=FramePass><button>FrameGo</button></body></html>"""
+
+
+def frame_world(world: World) -> None:
+    def fulfill(route: Any) -> None:
+        url = route.request.url
+        if url.startswith("https://pages.example.test/framed"):
+            route.fulfill(status=200, content_type="text/html", body=FRAMED)
+        elif "/frame" in url or "/plain" in url:
+            route.fulfill(status=200, content_type="text/html", body=FRAME_LOGIN)
+        else:
+            route.fulfill(status=200, content_type="text/html", body=FORM)
+
+    world.sessions._configure = lambda context: context.route("**/*", fulfill)
+
+
+@pg
+@sandbox
+def test_elements_inside_frames_are_listed_with_one_numbering_and_usable(world: World) -> None:
+    frame_world(world)
+    world.run("browser_open", {"url": "https://pages.example.test/framed"})
+    elements = world.sessions.read(CONVERSATION)["elements"]
+    refs = [e["ref"] for e in elements]
+    assert refs == sorted(set(refs)) and len(refs) == len(set(refs))  # one numbering across frames
+    framed = [e for e in elements if e.get("frame")]
+    assert {e["frame"] for e in framed} >= {"login.example.test", "other.test"}
+    assert any(e["name"] == "Top link" and not e.get("frame") for e in elements)
+    model_view = world.tools._for_model(world.sessions.read(CONVERSATION), False)
+    assert any(e.get("frame") == "login.example.test" for e in model_view["elements"])
+    user = next(
+        e["ref"] for e in framed if e["name"] == "FrameUser" and e["frame"] == "login.example.test"
+    )
+    world.run("browser_type", {"ref": user, "text": "typed in a frame"})
+    assert world.page_value(user) == "typed in a frame"
+    described = world.sessions.describe(CONVERSATION, user)
+    assert described["identity"]["frame_url"] == "https://login.example.test/frame"
+
+
+@pg
+@sandbox
+def test_login_into_a_frame_needs_an_https_frame_on_the_account_site(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    frame_world(world)
+    account = world.accounts.create(OWNER, "框架站", "example.test", USERNAME, PASSWORD)
+    world.run("browser_open", {"url": "https://pages.example.test/framed"})
+    elements = world.sessions.read(CONVERSATION)["elements"]
+
+    def pair(host: str, scheme_hint: str = "") -> tuple[int, int]:
+        mine = [e for e in elements if e.get("frame") == host]
+        return next(e["ref"] for e in mine if e["name"] == "FrameUser"), next(
+            e["ref"] for e in mine if e["name"] == "FramePass"
+        )
+
+    user, password = pair("login.example.test")
+    plain = [e for e in elements if e.get("frame") == "login.example.test"]
+    args = {"account_id": account["id"], "username_ref": user, "password_ref": password}
+    world.run("browser_login", args)  # a cross-origin but same-site https frame is filled
+    assert (
+        world.page_value(user) == USERNAME
+        and world.page_value(password) == PASSWORD
+        and world.server.posts == []
+    )
+    other_user, other_pass = pair("other.test")
+    with pytest.raises(AgentError) as foreign:  # a frame of another site never gets the credentials
+        world.run("browser_login", {**args, "username_ref": other_user, "password_ref": other_pass})
+    assert "login_site_mismatch" in str(foreign.value) and world.page_value(other_user) == ""
+    with pytest.raises(AgentError) as mixed:  # one field in a foreign frame is as bad
+        world.run("browser_login", {**args, "password_ref": other_pass})
+    assert "login_site_mismatch" in str(mixed.value)
+    assert PASSWORD not in repr(world.ledger.rows) + caplog.text and len(plain) >= 3
+
+
+LOGIN_FORM = """<html><title>Login</title><body><form method=post action="https://pages.example.test/submit"><input name=user placeholder=User><input type=password name=pass placeholder=Pass><button type=submit>Go</button></form></body></html>"""
+
+
+@pg
+@sandbox
+def test_a_filled_account_is_shown_as_filled_in_pending_actions(world: World) -> None:
+    def fulfill(route: Any) -> None:
+        route.fulfill(status=200, content_type="text/html", body=LOGIN_FORM)
+
+    world.sessions._configure = lambda context: context.route("**/*", fulfill)
+    account = world.accounts.create(OWNER, "测试站", "example.test", USERNAME, PASSWORD)
+    world.run("browser_open", {"url": "https://pages.example.test/login"})
+    refs = {e["name"]: e["ref"] for e in world.sessions.read(CONVERSATION)["elements"]}
+    world.run(
+        "browser_login",
+        {"account_id": account["id"], "username_ref": refs["User"], "password_ref": refs["Pass"]},
+    )
+    made = world.run("browser_act", {"ref": refs["Go"], "action": "click"})
+    view = world.pending.get(uuid.UUID(made["pending_id"]), OWNER)
+    fields = {f["name"]: f for f in view["form_fields"]}
+    assert (
+        fields["user"] == {"name": "user", "type": "text", "state": "filled"}
+        and fields["pass"]["state"] == "filled"
+    )
+    assert USERNAME not in repr(view) and PASSWORD not in repr(view)
+    world.sessions.type_text(
+        CONVERSATION, refs["User"], "someone-else"
+    )  # a different value is shown as typed
+    again = world.run("browser_act", {"ref": refs["Go"], "action": "click"})
+    shown = {
+        f["name"]: f
+        for f in world.pending.get(uuid.UUID(again["pending_id"]), OWNER)["form_fields"]
+    }
+    assert shown["user"]["value"] == "someone-else"

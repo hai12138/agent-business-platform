@@ -23,28 +23,28 @@ from .site_match import host_matches_site
 
 IDLE_SECONDS = 30 * 60
 VIEWPORT = {"width": 1280, "height": 800}
-MAX_ELEMENTS = 80
+MAX_ELEMENTS = 120
 MAX_TEXT = 4000
 RESTART_MARKERS = ("closed", "disconnected", "connection", "target page", "has been closed")
 
 _COLLECT = """
-() => {
+({offset, cap, textCap}) => {
   const selector = 'a[href], button, input, select, textarea, [role=button], [role=link], [contenteditable=true]';
   const visible = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   document.querySelectorAll('[data-agent-ref]').forEach(el => el.removeAttribute('data-agent-ref'));
-  const out = []; let n = 0;
+  const out = []; let n = offset;
   for (const el of document.querySelectorAll(selector)) {
+    if (n >= cap) break;
     if (!visible(el)) continue; n += 1; el.setAttribute('data-agent-ref', String(n));
     const tag = el.tagName.toLowerCase();
     out.push({ref: n, tag, role: el.getAttribute('role') || tag, type: el.getAttribute('type') || '',
       name: (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '').trim().slice(0, 120),
       href: tag === 'a' ? el.href : ''});
-    if (n >= %d) break;
   }
-  return {elements: out, text: (document.body ? document.body.innerText : '').slice(0, %d)};
+  return {elements: out, text: (document.body ? document.body.innerText : '').slice(0, textCap)};
 }
-""" % (MAX_ELEMENTS, MAX_TEXT)
+"""
 
 
 _DESCRIBE = """
@@ -86,6 +86,8 @@ class _Session:
     page: Any
     last_used: float
     blocked: list[str] = field(default_factory=list)
+    refs: dict[int, Any] = field(default_factory=dict)
+    secrets: set[str] = field(default_factory=set)
 
 
 class _Runner:
@@ -283,9 +285,7 @@ class BrowserSessions:
 
     def follow_link(self, conversation: UUID, ref: int) -> dict[str, Any]:
         def work(session: _Session) -> dict[str, Any]:
-            element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
-            if element.count() != 1:
-                raise BrowserError("element_not_found")
+            element, _frame = self._locate(session, ref)
             info = element.evaluate("el => ({tag: el.tagName.toLowerCase(), href: el.href || ''})")
             if info["tag"] != "a" or urlsplit(info["href"]).scheme not in ("http", "https"):
                 raise BrowserError("not_a_web_link")
@@ -315,9 +315,7 @@ class BrowserSessions:
 
     def type_text(self, conversation: UUID, ref: int, text: str) -> dict[str, Any]:
         def work(session: _Session) -> dict[str, Any]:
-            element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
-            if element.count() != 1:
-                raise BrowserError("element_not_found")
+            element, _frame = self._locate(session, ref)
             if not element.evaluate(
                 "el => ['input','textarea'].includes(el.tagName.toLowerCase()) || el.isContentEditable"
             ):
@@ -331,16 +329,64 @@ class BrowserSessions:
         self, session: _Session, action: str, *, screenshot: bool = True
     ) -> dict[str, Any]:
         page = session.page
-        data = page.evaluate(_COLLECT)
+        try:
+            page.wait_for_load_state("networkidle", timeout=3000)
+        except Exception:  # noqa: BLE001 - a busy page is read as it is
+            pass
+        elements, text, refs = self._collect(page)
+        session.refs = refs
         return {
             "action": action,
             "url": page.url,
             "title": page.title(),
-            "elements": data["elements"],
-            "text": data["text"],
+            "elements": elements,
+            "text": text,
             "blocked_requests": len(session.blocked),
             "screenshot": page.screenshot(type="png") if screenshot else None,
         }
+
+    @staticmethod
+    def _collect(page: Any) -> tuple[list[dict[str, Any]], str, dict[int, Any]]:
+        """Interactive elements of the page and of its frames (login forms are often framed):
+        one numbering across frames, each element tagged with its frame's host."""
+        elements: list[dict[str, Any]] = []
+        refs: dict[int, Any] = {}
+        texts: list[str] = []
+        budget = MAX_TEXT
+        main = page.main_frame
+        for frame in [main, *[f for f in page.frames if f != main]]:
+            if len(elements) >= MAX_ELEMENTS or budget <= 0:
+                break
+            if frame != main and urlsplit(frame.url).scheme not in ("http", "https"):
+                continue
+            try:
+                data = frame.evaluate(
+                    _COLLECT, {"offset": len(elements), "cap": MAX_ELEMENTS, "textCap": budget}
+                )
+            except Exception:  # noqa: BLE001 - a frame that navigated away is skipped
+                continue
+            host = "" if frame == main else (urlsplit(frame.url).hostname or "")
+            for item in data["elements"]:
+                if host:
+                    item["frame"] = host
+                refs[item["ref"]] = frame
+                elements.append(item)
+            part = str(data["text"]).strip()
+            if part:
+                texts.append(part if frame == main else f"[内嵌页面 {host}]\n{part}")
+                budget -= len(part)
+        return elements, "\n".join(texts)[:MAX_TEXT], refs
+
+    @staticmethod
+    def _locate(session: _Session, ref: int) -> tuple[Any, Any]:
+        """The one element carrying this ref and the frame it lives in."""
+        frame = session.refs.get(int(ref))
+        if frame is None:
+            raise BrowserError("element_not_found")
+        element = frame.locator(f'[data-agent-ref="{int(ref)}"]')
+        if element.count() != 1:
+            raise BrowserError("element_not_found")
+        return element, frame
 
     # -- D2: login, described targets, confirmed actions, secure input ----------------------------
     def has_session(self, conversation: UUID) -> bool:
@@ -359,10 +405,17 @@ class BrowserSessions:
 
     @staticmethod
     def _describe(session: _Session, ref: int) -> dict[str, Any]:
-        element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
-        if element.count() != 1:
-            raise BrowserError("element_not_found")
+        element, frame = BrowserSessions._locate(session, ref)
         info = element.evaluate(_DESCRIBE)
+        # values the platform filled from a site account are never recorded or shown as text
+        for entry in info["fields"]:
+            if entry.get("value") in session.secrets:
+                entry.pop("value")
+                entry["state"] = "filled"
+        info["fingerprint"]["fields"] = info["fields"]
+        framed = frame != session.page.main_frame
+        info["identity"]["frame_url"] = frame.url if framed else ""
+        info["fingerprint"]["identity"] = info["identity"]
         return {"url": session.page.url, **info}
 
     def login(
@@ -385,10 +438,15 @@ class BrowserSessions:
                 raise BrowserError("login_site_mismatch")
             if int(username_ref) == int(password_ref):
                 raise BrowserError("login_fields_invalid")
-            user_box = session.page.locator(f'[data-agent-ref="{int(username_ref)}"]')
-            pass_box = session.page.locator(f'[data-agent-ref="{int(password_ref)}"]')
-            if user_box.count() != 1 or pass_box.count() != 1:
-                raise BrowserError("element_not_found")
+            user_box, user_frame = self._locate(session, username_ref)
+            pass_box, pass_frame = self._locate(session, password_ref)
+            for frame in (user_frame, pass_frame):  # a framed form must be https on the same site
+                if frame != session.page.main_frame:
+                    framed = urlsplit(frame.url)
+                    if framed.scheme != "https":
+                        raise BrowserError("login_requires_https")
+                    if not host_matches_site(framed.hostname or "", site):
+                        raise BrowserError("login_site_mismatch")
             if (
                 pass_box.evaluate(
                     "el => el.tagName.toLowerCase() === 'input' && el.type === 'password'"
@@ -404,7 +462,8 @@ class BrowserSessions:
             ):
                 raise BrowserError("not_a_text_field")
             user_box.fill(username)
-            pass_box.fill(password)  # fills only: no Enter, no submit
+            pass_box.fill(password)
+            session.secrets.update({username, password})  # fills only: no Enter, no submit
             return self._snapshot(session, "browser_login")
 
         return self._run(conversation, work)
@@ -424,7 +483,7 @@ class BrowserSessions:
             current = self._describe(session, ref)
             if current.get("fingerprint") != expected:
                 raise BrowserError("page_changed")
-            element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
+            element, _frame = self._locate(session, ref)
             session.blocked.clear()
             if action == "click":
                 element.click(timeout=15000)
@@ -489,7 +548,7 @@ class BrowserSessions:
             current = self._describe(session, ref)
             if current.get("fingerprint") != expected:
                 raise BrowserError("page_changed")
-            element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
+            element, _frame = self._locate(session, ref)
             if (
                 element.evaluate(
                     "el => ['input','textarea'].includes(el.tagName.toLowerCase()) && !['file','checkbox','radio','button','submit'].includes(el.type)"

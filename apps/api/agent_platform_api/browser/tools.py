@@ -261,7 +261,7 @@ class BrowserTools:
             "url": snapshot["url"],
             "title": snapshot["title"],
             "elements": [
-                {k: e[k] for k in ("ref", "role", "name", "type", "href") if e.get(k)}
+                {k: e[k] for k in ("ref", "role", "name", "type", "href", "frame") if e.get(k)}
                 for e in elements
             ],
             "elements_omitted": max(0, len(snapshot["elements"]) - len(elements)),
@@ -412,8 +412,11 @@ class BrowserTools:
         ):
             return
         target = str(described["identity"].get("form_action") or "")
-        if not str(described["url"]).startswith("https://") or (
-            target and not target.startswith("https://")
+        framed = str(described["identity"].get("frame_url") or "")
+        if (
+            not str(described["url"]).startswith("https://")
+            or (target and not target.startswith("https://"))
+            or (framed and not framed.startswith("https://"))
         ):
             raise BrowserError("insecure_password_form")
 
