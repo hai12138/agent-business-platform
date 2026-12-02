@@ -25,6 +25,13 @@ it('renders the table with the 口径 line', () => {
   expect(renderToStaticMarkup(<MetricsTable result={{ ...result, rows: [] }} />)).toContain('没有符合条件的数据');
 });
 
+it('renders time columns as Chinese labels by grain', () => {
+  const timed: AnalyticsResult = { ...result, columns: [{ key: 'metric_time__quarter', label: '时间' }, { key: 'n', label: '流程数量' }], rows: [['2026-10-01T00:00:00+08:00', 5]] };
+  const html = renderToStaticMarkup(<MetricsTable result={timed} />);
+  expect(html).toContain('2026年第4季度');
+  expect(html).not.toContain('T00:00:00');
+});
+
 it('shows the stored query result, an unavailable notice, or nothing to draw', () => {
   state.read = { loading: false, data: result, error: undefined };
   expect(renderToStaticMarkup(<ProcessMetricsCard resultId={result.result_id} />)).toContain('销售部');

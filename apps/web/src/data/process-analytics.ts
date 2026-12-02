@@ -50,6 +50,49 @@ export function decodeChartSpec(value: unknown): ChartSpec | undefined {
   return { result_id: value.result_id, type: value.type, x: value.x, y: value.y as string[], ...(typeof value.series === 'string' ? { series: value.series } : {}) };
 }
 
+export type TimeGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
+
+/** Time columns end in their grain (metric_time__month, instance__completed_at__quarter). */
+export function columnGrain(key: string): TimeGrain | undefined {
+  return /(?:^|__)(day|week|month|quarter|year)$/.exec(key)?.[1] as TimeGrain | undefined;
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+
+/** ISO-8601 week number (weeks start Monday; week 1 holds the year's first Thursday) and its year. */
+function isoWeek(year: number, month: number, day: number): { year: number; week: number } {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - weekday);
+  const first = Date.UTC(date.getUTCFullYear(), 0, 1);
+  return { year: date.getUTCFullYear(), week: Math.ceil(((date.getTime() - first) / 86400000 + 1) / 7) };
+}
+
+/**
+ * Chinese label of a bucket start by grain. The text already carries the platform-zone wall-clock
+ * date (the query ran in that zone), so its date part is read as written, never via the browser zone.
+ * An unrecognised value or missing grain falls back to the date part (or the raw text).
+ */
+export function formatTimeValue(value: unknown, grain: TimeGrain | undefined): string {
+  if (typeof value !== 'string') return value === null || value === undefined ? '—' : String(value);
+  const match = ISO_DATE.exec(value);
+  if (!match) return value;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (grain === 'day') return year + '年' + month + '月' + day + '日';
+  if (grain === 'week') { const iso = isoWeek(year, month, day); return iso.year + '年第' + iso.week + '周'; }
+  if (grain === 'month') return year + '年' + month + '月';
+  if (grain === 'quarter') return year + '年第' + (Math.floor((month - 1) / 3) + 1) + '季度';
+  if (grain === 'year') return year + '年';
+  return match[0];
+}
+
+export const displayCell = (key: string, value: unknown): string => {
+  const grain = columnGrain(key);
+  if (grain) return formatTimeValue(value, grain);
+  if (value === null || value === undefined) return '—';
+  return typeof value === 'number' ? String(Math.round(value * 100) / 100) : String(value);
+};
+
 export interface ChartData { categories: string[]; series: { name: string; values: (number | null)[] }[] }
 
 /** Chart series come from result columns only: the model never supplies numbers. */
@@ -61,11 +104,12 @@ export function chartData(result: AnalyticsResult, spec: ChartSpec): ChartData |
   if (spec.series) {
     const s = index(spec.series);
     if (s < 0) return undefined;
-    const categories = [...new Set(result.rows.map(row => String(row[x] ?? '—')))];
+    const label = (value: unknown) => displayCell(spec.x, value);
+    const categories = [...new Set(result.rows.map(row => label(row[x])))];
     const names = [...new Set(result.rows.map(row => String(row[s] ?? '—')))];
-    return { categories, series: names.map(name => ({ name, values: categories.map(category => number(result.rows.find(row => String(row[x] ?? '—') === category && String(row[s] ?? '—') === name)?.[ys[0]])) })) };
+    return { categories, series: names.map(name => ({ name, values: categories.map(category => number(result.rows.find(row => label(row[x]) === category && String(row[s] ?? '—') === name)?.[ys[0]])) })) };
   }
-  return { categories: result.rows.map(row => String(row[x] ?? '—')), series: ys.map((column, position) => ({ name: result.columns[column].label || spec.y[position], values: result.rows.map(row => number(row[column])) })) };
+  return { categories: result.rows.map(row => displayCell(spec.x, row[x])), series: ys.map((column, position) => ({ name: result.columns[column].label || spec.y[position], values: result.rows.map(row => number(row[column])) })) };
 }
 
 export const projectionLabel = (status: AnalyticsCatalog['projection_status']) => status === 'ok' ? '正常' : status === 'error' ? '同步出错' : '尚未同步';

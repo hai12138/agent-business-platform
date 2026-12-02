@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { chartData, decodeChartSpec, loadCatalog, loadResult, projectionLabel, type AnalyticsResult, type ChartSpec } from '../data/process-analytics';
+import { chartData, displayCell, decodeChartSpec, loadCatalog, loadResult, projectionLabel, type AnalyticsResult, type ChartSpec } from '../data/process-analytics';
 import type { BusinessField } from '../data/business-workspace';
 import { Alert, Card, Empty, Skeleton, Table } from '../ui/components';
 import { useRuntimeRead } from './RuntimeInteraction';
@@ -16,7 +16,7 @@ export function MetricsTable({ result }: { result: AnalyticsResult }) {
   const rows: { cells: unknown[]; index: number }[] = result.rows.map((cells, index) => ({ cells, index }));
   return <div>
     {rows.length ? <Table rows={rows} rowKey={row => String(row.index)} columns={result.columns.map((column, position) => ({
-      key: column.key, title: column.label, render: (row: { cells: unknown[]; index: number }) => { const cell = row.cells[position]; return cell === null || cell === undefined ? '—' : typeof cell === 'number' ? String(Math.round(cell * 100) / 100) : String(cell); },
+      key: column.key, title: column.label, render: (row: { cells: unknown[]; index: number }) => displayCell(column.key, row.cells[position]),
     }))} /> : <Empty title="当前权限范围内没有符合条件的数据" />}
     <p className="muted spaced">口径：{caption(result.caption)}</p>
   </div>;

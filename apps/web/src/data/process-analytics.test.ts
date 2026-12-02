@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chartData, decodeChartSpec, decodeResult, loadCatalog, loadResult, projectionLabel, type AnalyticsResult } from './process-analytics';
+import { chartData, columnGrain, displayCell, formatTimeValue, decodeChartSpec, decodeResult, loadCatalog, loadResult, projectionLabel, type AnalyticsResult } from './process-analytics';
 
 const id = 'a9000000-0000-4000-8000-000000000001';
 const caption = { metrics: ['流程数量'], dimensions: ['发起人部门'], time_range: null, time_basis: '发起时间', grain: null, filters: [], data_as_of: '2026-12-01T08:00:00Z' };
@@ -46,5 +46,40 @@ describe('process analytics client', () => {
     expect(grouped?.series.map(item => [item.name, item.values])).toEqual([['A', [3, 2]], ['B', [1, null]], ['—', [null, null]]]);
     expect(chartData(result, { result_id: id, type: 'bar', x: 'missing', y: ['n'] })).toBeUndefined();
     expect(chartData(result, { result_id: id, type: 'bar', x: 'dept', y: ['missing'] })).toBeUndefined();
+  });
+});
+
+describe('time labels by grain', () => {
+  const at = '2026-11-01T00:00:00+08:00';
+  it('formats every grain in Chinese from the written platform-zone date', () => {
+    expect(formatTimeValue(at, 'day')).toBe('2026年11月1日');
+    expect(formatTimeValue(at, 'month')).toBe('2026年11月');
+    expect(formatTimeValue(at, 'quarter')).toBe('2026年第4季度');
+    expect(formatTimeValue('2026-03-31T00:00:00+08:00', 'quarter')).toBe('2026年第1季度');
+    expect(formatTimeValue(at, 'year')).toBe('2026年');
+    expect(formatTimeValue('2026-11-02T00:00:00+08:00', 'week')).toBe('2026年第45周');
+  });
+
+  it('uses ISO weeks across year boundaries and ignores the browser zone', () => {
+    expect(formatTimeValue('2026-01-01T00:00:00+08:00', 'week')).toBe('2026年第1周');
+    expect(formatTimeValue('2027-01-01T00:00:00+08:00', 'week')).toBe('2026年第53周');
+    expect(formatTimeValue('2024-12-30T00:00:00+08:00', 'week')).toBe('2025年第1周');
+    expect(formatTimeValue('2026-12-01T00:00:00+08:00', 'day')).toBe('2026年12月1日');
+  });
+
+  it('falls back to the date part, the raw text or a dash', () => {
+    expect(formatTimeValue(at, undefined)).toBe('2026-11-01');
+    expect(formatTimeValue('not a date', 'month')).toBe('not a date');
+    expect(formatTimeValue(null, 'month')).toBe('—');
+  });
+
+  it('finds the grain from the column key and applies it to cells and chart axes', () => {
+    expect(columnGrain('metric_time__month')).toBe('month');
+    expect(columnGrain('instance__completed_at__quarter')).toBe('quarter');
+    expect(columnGrain('instance_count')).toBeUndefined();
+    expect(displayCell('metric_time__month', at)).toBe('2026年11月');
+    expect(displayCell('n', 3.456)).toBe('3.46');
+    const timed = decodeResult({ result_id: id, columns: [{ key: 'metric_time__month', label: '时间' }, { key: 'instance_count', label: '流程数量' }], rows: [[at, 170], ['2026-12-01T00:00:00+08:00', 1]], caption });
+    expect(chartData(timed, { result_id: id, type: 'bar', x: 'metric_time__month', y: ['instance_count'] })?.categories).toEqual(['2026年11月', '2026年12月']);
   });
 });
