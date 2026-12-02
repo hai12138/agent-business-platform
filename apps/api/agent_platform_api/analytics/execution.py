@@ -295,8 +295,11 @@ def rewrite_sql(
     }
     process = process_subquery(scope, catalog, visible)
     nodes = node_subquery(scope, catalog)
+    ctes = {cte.alias for cte in tree.find_all(exp.CTE)}  # MetricFlow shares one CTE across metrics
     for table in list(tree.find_all(exp.Table)):
         schema = table.args.get("db")
+        if schema is None and table.args.get("catalog") is None and table.name in ctes:
+            continue
         if table.name not in allowed or schema is None or schema.name != "analytics_views":
             raise AnalyticsError("query_invalid")
         alias = table.alias or table.name

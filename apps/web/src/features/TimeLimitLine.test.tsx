@@ -11,6 +11,9 @@ it('shows the limit and the due time, and the overdue tag only when overdue', ()
   expect(open).not.toContain('已超时');
   expect(renderToStaticMarkup(<TimeLimitLine status={{ ...status, overdue: true }} />)).toContain('已超时');
   expect(renderToStaticMarkup(<TimeLimitLine />)).toBe('');
+  const whole = renderToStaticMarkup(<TimeLimitLine status={{ amount: 3, unit: 'minute', due_at: '2026-12-02T02:00:00Z', overdue: false }} process />);
+  expect(whole).toContain('流程时限：3 分钟，应于 2026-12-02 10:00 前办结');
+  expect(whole).not.toContain('办理时限');
 });
 
 const id = 'a1000000-0000-4000-8000-000000000001';

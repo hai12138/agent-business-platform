@@ -306,3 +306,75 @@ def test_a_cancelled_instance_without_completion_is_not_process_overdue(
         f"SELECT overdue FROM analytics_views.{view_name(BUSINESS)} WHERE workflow_state = 'cancelled'",
     ) == [(None,)]
     assert run(svc, ADMINISTRATOR, metrics=["process_overdue_count"]) == [[1]]
+
+
+def baseline(dsn: str, query: str) -> Any:
+    return scalar(dsn, query)[0][0]
+
+
+def test_a_ratio_metric_can_be_queried_with_simple_metrics_and_other_ratios(
+    open_overdue: SimpleNamespace,
+) -> None:
+    svc = service(open_overdue)
+    node = f"analytics_views.{node_fact_view(BUSINESS)}"
+    process = f"analytics_views.{view_name(BUSINESS)}"
+    overdue = baseline(open_overdue.dst, f"SELECT count(*) FROM {node} WHERE overdue")
+    limited_count = baseline(
+        open_overdue.dst, f"SELECT count(*) FROM {node} WHERE overdue IS NOT NULL"
+    )
+    open_overdue_count = baseline(
+        open_overdue.dst,
+        f"SELECT count(*) FROM {node} WHERE overdue AND state NOT IN ('completed','cancelled')",
+    )
+    instances = baseline(open_overdue.dst, f"SELECT count(*) FROM {process}")
+    completed = baseline(
+        open_overdue.dst, f"SELECT count(*) FROM {process} WHERE workflow_state = 'completed'"
+    )
+    rate = overdue / limited_count
+    assert run(svc, ADMINISTRATOR, metrics=["overdue_count", "overdue_rate"]) == [
+        [overdue, pytest.approx(rate)]
+    ]
+    assert run(svc, ADMINISTRATOR, metrics=["overdue_open_count", "overdue_rate"]) == [
+        [open_overdue_count, pytest.approx(rate)]
+    ]
+    assert run(
+        svc, ADMINISTRATOR, metrics=["overdue_rate", "overdue_open_count", "overdue_count"]
+    ) == [[pytest.approx(rate), open_overdue_count, overdue]]
+    assert run(svc, ADMINISTRATOR, metrics=["instance_count", "completion_rate"]) == [
+        [instances, pytest.approx(completed / instances)]
+    ]
+    assert run(svc, ADMINISTRATOR, metrics=["completed_count", "completion_rate"]) == [
+        [completed, pytest.approx(completed / instances)]
+    ]
+    assert run(
+        svc, ADMINISTRATOR, metrics=["completion_rate", "completed_count", "instance_count"]
+    ) == [[pytest.approx(completed / instances), completed, instances]]
+
+
+def test_a_ratio_metric_with_a_process_metric_and_grouping(limited: SimpleNamespace) -> None:
+    svc = service(limited)
+    node = f"analytics_views.{node_fact_view(BUSINESS)}"
+    with pytest.raises(
+        AnalyticsError, match="metrics_cannot_be_mixed"
+    ):  # node and process metrics, by design
+        run(svc, ADMINISTRATOR, metrics=["overdue_rate", "process_overdue_count"])
+    by_node = run(svc, ADMINISTRATOR, metrics=["overdue_count", "overdue_rate"], group_by=["node"])
+    expected = {
+        r[0]: (r[1], r[2] / r[1])
+        for r in scalar(
+            limited.dst,
+            f"SELECT node_name, count(*) FILTER (WHERE overdue IS NOT NULL), count(*) FILTER (WHERE overdue) FROM {node} GROUP BY node_name",
+        )
+    }
+    got = {r[0]: (r[1], r[2]) for r in by_node}
+    assert set(got) == set(expected)
+    for name, (limited_count, rate) in expected.items():
+        assert got[name][1] == pytest.approx(rate) and got[name][0] == round(rate * limited_count)
+    by_time = run(
+        svc,
+        ADMINISTRATOR,
+        metrics=["instance_count", "completion_rate"],
+        group_by=["time"],
+        grain="month",
+    )
+    assert [row[1:] for row in by_time] == [[2, 0.0]]
