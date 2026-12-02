@@ -326,3 +326,7 @@ Stage D2: `platform_browser.site_credential` (a user's site accounts; username a
 ## 0119 browser session calls
 
 Extends the tool-name check of `platform_conversation.session_attachment_calls` with the nine browser tools. Without it the session ledger rejected the first browser call and failed the turn. Down refuses while browser calls exist.
+
+## 0120 browser takeover
+
+Stage D3: `platform_browser.takeover` (a human takeover of an agent browser context, one open per conversation), `takeover_frame` (the latest live frame) and `takeover_input` (ordered input queue: click, drag with its recorded path, wheel, text, key; typed text encrypted until used). Also adds `browser_handoff` to the tool-name checks of the browser step ledger and the session call ledger. Down refuses while takeovers or handoff calls exist.

@@ -66,6 +66,8 @@ from .browser.api import router as browser_router
 from .browser.ledger import PostgresBrowserLedger
 from .browser.pending import PendingActions
 from .browser.site_accounts import SiteAccountStore
+from .browser.takeover import Takeovers
+from .browser.takeover_api import router as browser_takeover_router
 from .business.api import modeling_error
 from .business.api import router as modeling_router
 from .business.application import ModelingApplication
@@ -368,6 +370,7 @@ def create_app(
     application.include_router(analytics_model_router)
     application.include_router(browser_router)
     application.include_router(browser_accounts_router)
+    application.include_router(browser_takeover_router)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
@@ -466,6 +469,7 @@ def create_app(
             install_process_analytics(application, access_application, database_url)
             application.state.browser_ledger = PostgresBrowserLedger(database_url)
             application.state.browser_pending = PendingActions(database_url, site_key.discover())
+            application.state.browser_takeovers = Takeovers(database_url, site_key.discover())
             discovered_key = site_key.discover()
             if discovered_key is not None:
                 application.state.site_accounts = SiteAccountStore(database_url, discovered_key)

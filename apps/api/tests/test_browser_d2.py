@@ -52,6 +52,21 @@ PASSWORD, USERNAME, CODE = "Tr0ub4dor&3-pw", "alice@example.com", "493817"
 ENDPOINT = "ws://127.0.0.1:19460/"
 
 
+@pytest.fixture(autouse=True)
+def _remove_scratch_tables(request: pytest.FixtureRequest) -> Any:
+    """Scratch tables must not outlive the test: the real session suites own these names."""
+    dst = request.getfixturevalue("databases")[1] if "databases" in request.fixturenames else None
+    yield
+    if dst is not None:
+        with psycopg.connect(dst, autocommit=True) as c:
+            c.execute("DROP SCHEMA IF EXISTS platform_browser CASCADE")
+            c.execute("DROP TABLE IF EXISTS platform_conversation.session_attachment_calls")
+            if c.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema='platform_conversation' AND table_name='heads'"
+            ).fetchone() == (1,):
+                c.execute("DROP TABLE platform_conversation.heads")
+
+
 def _sandbox_up() -> bool:
     try:
         with socket.create_connection(("127.0.0.1", 19460), timeout=1):
@@ -674,6 +689,7 @@ def test_act_and_ask_user_only_create_pending_confirmations() -> None:
         "browser_accounts",
         "browser_login",
         "browser_act",
+        "browser_handoff",
         "browser_ask_user",
     }
 

@@ -413,6 +413,37 @@ class PostgresAgentSessionRepository:
                     (run[0],),
                 ).fetchall()
             )
+        with platform_connection(self._dsn) as connection:
+            has_takeover = connection.execute(
+                "SELECT to_regclass('platform_browser.takeover')"
+            ).fetchone()
+            takeovers = (
+                []
+                if not has_takeover or has_takeover[0] is None
+                else connection.execute(
+                    "SELECT id, state, created_at FROM platform_browser.takeover"
+                    " WHERE run_id=%s ORDER BY created_at, id",
+                    (run[0],),
+                ).fetchall()
+            )
+        for identity, state, created in takeovers:
+            position = sum(1 for stamp in stamps if stamp <= created)
+            stamps.insert(position, created)
+            items.insert(
+                position,
+                {
+                    "kind": "tool",
+                    "tool_name": "browser_handoff",
+                    "tool_kind": "Action",
+                    "capability_id": None,
+                    "capability_name": "浏览器操作",
+                    "status": "ok",
+                    "result": {"takeover_id": str(identity), "state": state, "takeover": True},
+                    "error_code": None,
+                    "offer_id": None,
+                    "offer_state": None,
+                },
+            )
         for identity, kind, state, created in pending:
             position = sum(1 for stamp in stamps if stamp <= created)
             stamps.insert(position, created)

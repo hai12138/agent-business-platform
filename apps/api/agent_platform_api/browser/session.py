@@ -561,6 +561,49 @@ class BrowserSessions:
 
         self._run(conversation, work)
 
+    # -- D3: human takeover (live frame and the user's input) -------------------------------------
+    def capture_frame(self, conversation: UUID) -> tuple[bytes, int, int]:
+        """The live view of the context for a takeover: JPEG of the fixed viewport."""
+
+        def work(session: _Session) -> dict[str, Any]:
+            return {"image": session.page.screenshot(type="jpeg", quality=60)}
+
+        found = self._run(conversation, work)
+        return found["image"], VIEWPORT["width"], VIEWPORT["height"]
+
+    def apply_input(self, conversation: UUID, kind: str, payload: Any) -> None:
+        """Replay one validated user input in the page. The network guard stays in force: a
+        navigation the user's click starts goes through the same routes as any other."""
+
+        def work(session: _Session) -> dict[str, Any]:
+            page = session.page
+            if kind == "click":
+                page.mouse.click(payload["x"], payload["y"])
+            elif kind == "wheel":
+                page.mouse.move(payload["x"], payload["y"])
+                page.mouse.wheel(payload["dx"], payload["dy"])
+            elif kind == "key":
+                page.keyboard.press(payload["key"])
+            elif kind == "text":
+                page.keyboard.type(str(payload), delay=15)
+            elif kind == "drag":
+                points = payload["points"]
+                first = points[0]
+                page.mouse.move(first["x"], first["y"])
+                page.mouse.down()
+                started = time.monotonic()
+                for point in points[1:]:
+                    wait = point["t"] / 1000 - (time.monotonic() - started)
+                    if wait > 0:
+                        page.wait_for_timeout(wait * 1000)  # replay at the user's own speed
+                    page.mouse.move(point["x"], point["y"])
+                page.mouse.up()
+            else:
+                raise BrowserError("takeover_input_invalid")
+            return {}
+
+        self._run(conversation, work)
+
     # -- lifecycle ---------------------------------------------------------------------------
     def end(self, conversation: UUID) -> None:
         self._runner.call(lambda: self._close(conversation))

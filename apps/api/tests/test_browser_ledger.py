@@ -27,6 +27,21 @@ DOWN = ROOT / "migrations/platform/0117_browser_steps.down.sql"
 CONVERSATION, OWNER, OTHER = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 
 
+@pytest.fixture(autouse=True)
+def _remove_scratch_tables(request: pytest.FixtureRequest) -> Any:
+    """Scratch tables must not outlive the test: the real session suites own these names."""
+    dst = request.getfixturevalue("databases")[1] if "databases" in request.fixturenames else None
+    yield
+    if dst is not None:
+        with psycopg.connect(dst, autocommit=True) as c:
+            c.execute("DROP SCHEMA IF EXISTS platform_browser CASCADE")
+            c.execute("DROP TABLE IF EXISTS platform_conversation.session_attachment_calls")
+            if c.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema='platform_conversation' AND table_name='heads'"
+            ).fetchone() == (1,):
+                c.execute("DROP TABLE platform_conversation.heads")
+
+
 def prepare(dsn: str) -> None:
     with psycopg.connect(dsn, autocommit=True) as c:
         c.execute("DROP SCHEMA IF EXISTS platform_browser CASCADE")
@@ -134,6 +149,7 @@ def test_wiring_is_off_unless_a_sandbox_endpoint_is_configured() -> None:
 
 
 UP19 = ROOT / "migrations/platform/0119_browser_session_calls.up.sql"
+UP20_TEXT = ROOT / "migrations/platform/0120_browser_takeover.up.sql"
 DOWN19 = ROOT / "migrations/platform/0119_browser_session_calls.down.sql"
 BROWSER_TOOLS = (
     "browser_open",
@@ -197,9 +213,14 @@ def test_migration_0119_lets_the_session_ledger_keep_browser_calls(
 def test_every_browser_tool_is_allowed_by_the_ledger_and_typed_text_is_not_stored() -> None:
     from agent_platform_api.agent.agent_session_worker import _stored_input
 
-    assert set(BROWSER_TOOLS) == set(BROWSER_TOOL_NAMES) and set(BROWSER_TOOLS) <= set(
-        UP19.read_text(encoding="utf-8").replace("'", " ").replace(",", " ").split()
+    allowed = set(
+        (UP19.read_text(encoding="utf-8") + UP20_TEXT.read_text(encoding="utf-8"))
+        .replace("'", " ")
+        .replace(",", " ")
+        .split()
     )
+    assert set(BROWSER_TOOLS) | {"browser_handoff"} == set(BROWSER_TOOL_NAMES)
+    assert set(BROWSER_TOOL_NAMES) <= allowed  # 0119 and 0120 together allow every browser tool
     stored = _stored_input("browser_type", {"ref": 3, "text": "s3cret-password"})
     assert stored == {"ref": 3, "text": None, "text_length": 15} and "s3cret" not in repr(stored)
     assert _stored_input("browser_open", {"url": "https://example.com"}) == {
