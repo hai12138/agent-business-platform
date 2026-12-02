@@ -318,3 +318,7 @@ Stage C2b: `draft_request.raw_output` and `validation_errors`, kept when an AI d
 ## 0117 browser steps
 
 Stage D1: `platform_browser.step` (audit ledger of agent browser steps: tool, url, page title, action summary with typed text redacted to its length, outcome, timing) and `platform_browser.screenshot` (PNG evidence). Both follow the conversation (cascade). The existing content store only keeps immutable text files, so screenshots live here. Down refuses while steps exist.
+
+## 0118 browser site accounts and pending actions
+
+Stage D2: `platform_browser.site_credential` (a user's site accounts; username and password in one AES-256-GCM ciphertext under a separate master key, never returned by an API; soft deleted) and `platform_browser.pending_action` (browser actions awaiting the user's confirmation or secure input, with the page fingerprint verified before execution and the encrypted input erased after typing). Down refuses while rows exist.

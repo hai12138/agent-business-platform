@@ -400,6 +400,37 @@ class PostgresAgentSessionRepository:
                     "offer_state": None,
                 },
             )
+        with platform_connection(self._dsn) as connection:
+            has_pending = connection.execute(
+                "SELECT to_regclass('platform_browser.pending_action')"
+            ).fetchone()
+            pending = (
+                []
+                if not has_pending or has_pending[0] is None
+                else connection.execute(
+                    "SELECT id, kind, state, created_at FROM platform_browser.pending_action"
+                    " WHERE run_id=%s ORDER BY created_at, id",
+                    (run[0],),
+                ).fetchall()
+            )
+        for identity, kind, state, created in pending:
+            position = sum(1 for stamp in stamps if stamp <= created)
+            stamps.insert(position, created)
+            items.insert(
+                position,
+                {
+                    "kind": "tool",
+                    "tool_name": "browser_act" if kind == "act" else "browser_ask_user",
+                    "tool_kind": "Action",
+                    "capability_id": None,
+                    "capability_name": "浏览器操作",
+                    "status": "ok",
+                    "result": {"pending_id": str(identity), "state": state, "pending": True},
+                    "error_code": None,
+                    "offer_id": None,
+                    "offer_state": None,
+                },
+            )
         return {
             "is_session": True,
             "run_status": run[1] or "running",

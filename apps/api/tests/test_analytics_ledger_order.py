@@ -33,8 +33,10 @@ class Connection:
         items: list[tuple[Any, ...]],
         analytics: list[tuple[Any, ...]],
         browser: list[tuple[Any, ...]] | None = None,
+        pending: list[tuple[Any, ...]] | None = None,
     ) -> None:
         self.items, self.analytics, self.browser = items, analytics, browser
+        self.pending = pending
 
     def execute(self, query: str, params: object = None) -> Cursor:
         if "session_runs')" in query:
@@ -45,6 +47,12 @@ class Connection:
             return Cursor([(False,)])
         if "to_regclass('platform_conversation.session_attachment_calls')" in query:
             return Cursor([("platform_conversation.session_attachment_calls",)])
+        if "to_regclass('platform_browser.pending_action')" in query:
+            return Cursor(
+                [("platform_browser.pending_action",) if self.pending is not None else (None,)]
+            )
+        if "platform_browser.pending_action" in query:
+            return Cursor(self.pending or [])
         if "to_regclass('platform_browser.step')" in query:
             return Cursor([("platform_browser.step",) if self.browser is not None else (None,)])
         if "platform_browser.step" in query:
@@ -81,10 +89,11 @@ def view(
     items: list[tuple[Any, ...]],
     analytics: list[tuple[Any, ...]],
     browser: list[tuple[Any, ...]] | None = None,
+    pending: list[tuple[Any, ...]] | None = None,
 ) -> list[dict[str, Any]]:
     @contextmanager
     def connect(_dsn: str, **_kw: object) -> Any:
-        yield Connection(items, analytics, browser)
+        yield Connection(items, analytics, browser, pending)
 
     monkeypatch.setattr(module, "platform_connection", connect)
     result = module.PostgresAgentSessionRepository("dsn").view(uuid.uuid4())
@@ -178,3 +187,16 @@ def test_browser_steps_sit_at_their_turn_position_and_carry_no_typed_text(
         "我来看看",
         "看完了",
     ]  # no table, no steps
+
+
+def test_pending_browser_actions_sit_at_their_turn_position(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ident = uuid.uuid4()
+    items = [text(1, T0, "要提交了"), text(2, T0 + timedelta(seconds=30), "等你确认")]
+    pending: list[tuple[Any, ...]] = [(ident, "act", "pending", T0 + timedelta(seconds=10))]
+    shown = view(monkeypatch, items, [], None, pending)
+    assert describe(shown) == ["要提交了", "browser_act", "等你确认"]
+    assert shown[1]["result"] == {"pending_id": str(ident), "state": "pending", "pending": True}
+    asked = view(monkeypatch, [], [], None, [(ident, "ask_user", "answered", T0)])
+    assert asked[0]["tool_name"] == "browser_ask_user" and asked[0]["result"]["state"] == "answered"

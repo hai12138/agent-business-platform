@@ -1172,6 +1172,18 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[1])
         return _Route(None)
+    if path == "/v1/me/site-accounts" and method in ("GET", "POST"):
+        return _Route(None)
+    if method in ("PUT", "DELETE") and (
+        match := re.fullmatch(r"/v1/me/site-accounts/([^/]+)", path)
+    ):
+        _uuid(match[1])
+        return _Route(None)
+    if (
+        match := re.fullmatch(r"/v1/browser-actions/([^/]+)(?:/(screenshot|confirm|cancel|answer))?", path)
+    ) and method == ("GET" if match[2] in (None, "screenshot") else "POST"):
+        _uuid(match[1])
+        return _Route(None)
     if method == "GET" and (
         match := re.fullmatch(r"/v1/analytics/process/([^/]+)/catalog", path)
     ):

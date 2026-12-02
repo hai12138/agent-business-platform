@@ -453,6 +453,10 @@
     {
       "path": "migrations/platform/0117_browser_steps.up.sql",
       "sha256": "2c6829e9ea171e2d7e5f2299f50b29d7d56740bf22b119e9d17d7337f9b296de"
+    },
+    {
+      "path": "migrations/platform/0118_browser_site_accounts_actions.up.sql",
+      "sha256": "7a6218079cd775aca4eff27a7f1937a3c2e52b6b04fc837f599d6d99ab209d67"
     }
   ]
 }

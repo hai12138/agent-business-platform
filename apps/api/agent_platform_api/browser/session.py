@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from .guard import Decision, Resolver, check_url, system_resolver
+from .site_match import host_matches_site
 
 IDLE_SECONDS = 30 * 60
 VIEWPORT = {"width": 1280, "height": 800}
@@ -44,6 +45,33 @@ _COLLECT = """
   return {elements: out, text: (document.body ? document.body.innerText : '').slice(0, %d)};
 }
 """ % (MAX_ELEMENTS, MAX_TEXT)
+
+
+_DESCRIBE = """
+el => {
+  const tag = el.tagName.toLowerCase();
+  const form = el.form || el.closest('form');
+  const fields = [];
+  if (form) {
+    for (const f of form.elements) {
+      if (!f.name || ['submit','button','reset','image'].includes(f.type)) continue;
+      const kind = f.type || f.tagName.toLowerCase();
+      const entry = {name: f.name, type: kind};
+      if (kind === 'password') entry.state = f.value ? 'filled' : 'empty';
+      else if (kind === 'file') entry.state = f.files && f.files.length ? 'filled' : 'empty';
+      else if (kind === 'checkbox' || kind === 'radio') entry.value = f.checked ? 'checked' : 'unchecked';
+      else entry.value = String(f.value || '').slice(0, 200);
+      fields.push(entry);
+    }
+  }
+  const identity = {tag, type: el.getAttribute('type') || '', name: el.getAttribute('name') || '',
+    id: el.id || '', text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 120),
+    href: tag === 'a' ? el.href : '', form_action: form ? form.action : '', form_method: form ? (form.method || 'get') : ''};
+  const label = (identity.text || identity.name || identity.id || tag);
+  return {identity, label: tag + ' "' + label + '"', fields,
+          fingerprint: {identity, fields}};
+}
+"""
 
 
 class BrowserError(Exception):
@@ -108,7 +136,9 @@ class BrowserSessions:
         idle_seconds: float = IDLE_SECONDS,
         tick_seconds: float = 1.0,
         configure: Callable[[Any], None] | None = None,
+        on_close: Callable[[UUID], object] | None = None,
     ) -> None:
+        self._on_close = on_close
         self._endpoint, self._own, self._resolver = endpoint, tuple(own_hosts), resolver
         self._clock, self._idle = clock, idle_seconds
         self._factory = playwright_factory
@@ -195,6 +225,11 @@ class BrowserSessions:
 
     def _close(self, conversation: UUID) -> None:
         session = self._sessions.pop(conversation, None)
+        if session is not None and self._on_close is not None:
+            try:
+                self._on_close(conversation)  # pending actions of a vanished page are invalid
+            except Exception:  # noqa: BLE001 - invalidation is retried by the action worker
+                pass
         if session is not None:
             try:
                 session.context.close()
@@ -306,6 +341,166 @@ class BrowserSessions:
             "blocked_requests": len(session.blocked),
             "screenshot": page.screenshot(type="png") if screenshot else None,
         }
+
+    # -- D2: login, described targets, confirmed actions, secure input ----------------------------
+    def has_session(self, conversation: UUID) -> bool:
+        return bool(self._runner.call(lambda: conversation in self._sessions))
+
+    def describe(self, conversation: UUID, ref: int) -> dict[str, Any]:
+        """Identity of the target element, the form it would submit and a screenshot."""
+
+        def work(session: _Session) -> dict[str, Any]:
+            return {
+                **self._describe(session, ref),
+                "screenshot": session.page.screenshot(type="png"),
+            }
+
+        return self._run(conversation, work)
+
+    @staticmethod
+    def _describe(session: _Session, ref: int) -> dict[str, Any]:
+        element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
+        if element.count() != 1:
+            raise BrowserError("element_not_found")
+        info = element.evaluate(_DESCRIBE)
+        return {"url": session.page.url, **info}
+
+    def login(
+        self,
+        conversation: UUID,
+        username_ref: int,
+        password_ref: int,
+        site: str,
+        username: str,
+        password: str,
+    ) -> dict[str, Any]:
+        """Fill the saved account into the page: only on its site, only a password-type field."""
+
+        def work(session: _Session) -> dict[str, Any]:
+            page_url = urlsplit(session.page.url)
+            if page_url.scheme != "https":
+                raise BrowserError("login_requires_https")
+            host = page_url.hostname or ""
+            if not host_matches_site(host, site):
+                raise BrowserError("login_site_mismatch")
+            if int(username_ref) == int(password_ref):
+                raise BrowserError("login_fields_invalid")
+            user_box = session.page.locator(f'[data-agent-ref="{int(username_ref)}"]')
+            pass_box = session.page.locator(f'[data-agent-ref="{int(password_ref)}"]')
+            if user_box.count() != 1 or pass_box.count() != 1:
+                raise BrowserError("element_not_found")
+            if (
+                pass_box.evaluate(
+                    "el => el.tagName.toLowerCase() === 'input' && el.type === 'password'"
+                )
+                is not True
+            ):
+                raise BrowserError("not_a_password_field")
+            if (
+                user_box.evaluate(
+                    "el => el.tagName.toLowerCase() === 'input' && !['password','file','checkbox','radio','button','submit','hidden'].includes(el.type)"
+                )
+                is not True
+            ):
+                raise BrowserError("not_a_text_field")
+            user_box.fill(username)
+            pass_box.fill(password)  # fills only: no Enter, no submit
+            return self._snapshot(session, "browser_login")
+
+        return self._run(conversation, work)
+
+    def act(
+        self,
+        conversation: UUID,
+        ref: int,
+        action: str,
+        expected: dict[str, Any],
+        value: str | None = None,
+        file: tuple[str, str, bytes] | None = None,
+    ) -> dict[str, Any]:
+        """Run a confirmed action once the page and target are verified unchanged."""
+
+        def work(session: _Session) -> dict[str, Any]:
+            current = self._describe(session, ref)
+            if current.get("fingerprint") != expected:
+                raise BrowserError("page_changed")
+            element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
+            session.blocked.clear()
+            if action == "click":
+                element.click(timeout=15000)
+            elif action == "press_enter":
+                element.press("Enter", timeout=15000)
+            elif action == "submit":
+                if (
+                    element.evaluate(
+                        "el => { const f = el.form || el.closest('form'); if (!f) return false; f.requestSubmit(); return true }"
+                    )
+                    is not True
+                ):
+                    raise BrowserError("no_form_to_submit")
+            elif action == "select":
+                if value is None:
+                    raise BrowserError("select_value_missing")
+                element.select_option(value, timeout=15000)
+            elif action == "upload":
+                if file is None:
+                    raise BrowserError("upload_file_missing")
+                element.set_input_files(
+                    {"name": file[0], "mimeType": file[1], "buffer": file[2]}, timeout=15000
+                )
+            else:
+                raise BrowserError("action_unknown")
+            return self._settled_snapshot(session, "browser_act")
+
+        return self._run(conversation, work)
+
+    def _settled_snapshot(self, session: _Session, action: str) -> dict[str, Any]:
+        """A snapshot after an action that may have navigated: wait, retry on a replaced page,
+        and fall back to the bare page state; the action itself already happened."""
+        for _ in range(3):
+            try:
+                session.page.wait_for_load_state("domcontentloaded", timeout=10000)
+            except Exception:  # noqa: BLE001 - nothing navigated
+                pass
+            try:
+                return self._snapshot(session, action)
+            except Exception:  # noqa: BLE001 - the context was replaced by a navigation
+                session.page.wait_for_timeout(200)
+        try:
+            shot = session.page.screenshot(type="png")
+        except Exception:  # noqa: BLE001
+            shot = None
+        return {
+            "action": action,
+            "url": session.page.url,
+            "title": "",
+            "elements": [],
+            "text": "",
+            "blocked_requests": len(session.blocked),
+            "screenshot": shot,
+        }
+
+    def fill_secret(
+        self, conversation: UUID, ref: int, expected: dict[str, Any], text: str
+    ) -> None:
+        """Type the user's secure input into the target (fill only); no snapshot is taken."""
+
+        def work(session: _Session) -> dict[str, Any]:
+            current = self._describe(session, ref)
+            if current.get("fingerprint") != expected:
+                raise BrowserError("page_changed")
+            element = session.page.locator(f'[data-agent-ref="{int(ref)}"]')
+            if (
+                element.evaluate(
+                    "el => ['input','textarea'].includes(el.tagName.toLowerCase()) && !['file','checkbox','radio','button','submit'].includes(el.type)"
+                )
+                is not True
+            ):
+                raise BrowserError("not_a_text_field")
+            element.fill(text)
+            return {}
+
+        self._run(conversation, work)
 
     # -- lifecycle ---------------------------------------------------------------------------
     def end(self, conversation: UUID) -> None:

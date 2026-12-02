@@ -17,6 +17,7 @@ export const productRoutePatterns = [
   '/security/identity-providers', '/security/identity-bindings', '/security/audit',
   '/settings/models', '/settings/models/:id', '/settings/policy',
   '/settings/integration-identities',
+  '/me/site-accounts',
   '/conversation/:agentId', '/my-work/instances/:id', '/h5/instances/:id',
 ] as const;
 export const productPrimaryNavigation = [

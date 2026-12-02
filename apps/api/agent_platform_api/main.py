@@ -60,8 +60,12 @@ from .authorization.errors import CrossTenantReferenceError, TenantSelectionRequ
 from .authorization.http import AccessMiddleware
 from .authorization.machine import MachineAdministration
 from .authorization.machine_api import router as machine_router
+from .browser import site_key
+from .browser.accounts_api import router as browser_accounts_router
 from .browser.api import router as browser_router
 from .browser.ledger import PostgresBrowserLedger
+from .browser.pending import PendingActions
+from .browser.site_accounts import SiteAccountStore
 from .business.api import modeling_error
 from .business.api import router as modeling_router
 from .business.application import ModelingApplication
@@ -363,6 +367,7 @@ def create_app(
     application.include_router(analytics_router)
     application.include_router(analytics_model_router)
     application.include_router(browser_router)
+    application.include_router(browser_accounts_router)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
@@ -460,6 +465,10 @@ def create_app(
         if database_url:
             install_process_analytics(application, access_application, database_url)
             application.state.browser_ledger = PostgresBrowserLedger(database_url)
+            application.state.browser_pending = PendingActions(database_url, site_key.discover())
+            discovered_key = site_key.discover()
+            if discovered_key is not None:
+                application.state.site_accounts = SiteAccountStore(database_url, discovered_key)
         same_database = bool(
             database_url
             and getattr(access_application.repository, "_dsn", None) == database_url

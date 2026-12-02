@@ -19,7 +19,27 @@ READ_TOOL = "browser_read"
 FOLLOW_TOOL = "browser_follow_link"
 SCROLL_TOOL = "browser_scroll"
 TYPE_TOOL = "browser_type"
-BROWSER_TOOL_NAMES = (OPEN_TOOL, READ_TOOL, FOLLOW_TOOL, SCROLL_TOOL, TYPE_TOOL)
+ACCOUNTS_TOOL = "browser_accounts"
+LOGIN_TOOL = "browser_login"
+ACT_TOOL = "browser_act"
+ASK_TOOL = "browser_ask_user"
+D2_TOOL_NAMES = (ACCOUNTS_TOOL, LOGIN_TOOL, ACT_TOOL, ASK_TOOL)
+BROWSER_TOOL_NAMES = (OPEN_TOOL, READ_TOOL, FOLLOW_TOOL, SCROLL_TOOL, TYPE_TOOL, *D2_TOOL_NAMES)
+ACT_ACTIONS = ("click", "press_enter", "submit", "select", "upload")
+ACT_LABELS = {
+    "click": "点击",
+    "press_enter": "按回车",
+    "submit": "提交表单",
+    "select": "选择下拉项",
+    "upload": "上传文件",
+}
+PENDING_MESSAGE = (
+    "已生成待确认操作，需用户在对话中确认后由平台执行；本轮请停止操作，并告诉用户需要在对话中确认。"
+)
+ASK_MESSAGE = (
+    "已请用户在对话中输入；输入内容由平台直接填入页面，不会提供给你。"
+    "本轮请停止操作，等用户输入后再继续。"
+)
 MAX_TEXT_TO_MODEL = 3000
 MAX_ELEMENTS_TO_MODEL = 60
 MAX_TYPED = 2000
@@ -81,6 +101,41 @@ def browser_tools() -> tuple[dict[str, Any], ...]:
             {"ref": ref, "text": {"type": "string", "maxLength": MAX_TYPED}},
             ["ref", "text"],
         ),
+        tool(
+            ACCOUNTS_TOOL,
+            "列出用户已保存的站点账号（只有编号、名称和站点，没有账号和密码）。",
+            {},
+            [],
+        ),
+        tool(
+            LOGIN_TOOL,
+            "用已保存的站点账号登录当前页面：平台把账号和密码填入指定输入框（密码框必须是密码类型），"
+            "只填写不提交；当前网址须属于该账号的站点。",
+            {
+                "account_id": {"type": "string", "maxLength": 64},
+                "username_ref": ref,
+                "password_ref": ref,
+            },
+            ["account_id", "username_ref", "password_ref"],
+        ),
+        tool(
+            ACT_TOOL,
+            "需要用户确认的页面操作：点击、按回车、提交表单、选择下拉项、上传本对话的附件。"
+            "只生成待确认操作，用户确认后才执行。",
+            {
+                "ref": ref,
+                "action": {"type": "string", "enum": list(ACT_ACTIONS)},
+                "value": {"type": "string", "maxLength": 500},
+                "attachment_id": {"type": "string", "maxLength": 64},
+            },
+            ["ref", "action"],
+        ),
+        tool(
+            ASK_TOOL,
+            "请用户输入验证码、短信码等内容：用户在对话卡片中输入，平台直接填入指定输入框，内容不会提供给你。",
+            {"ref": ref, "prompt": {"type": "string", "maxLength": 200}},
+            ["ref", "prompt"],
+        ),
     )
 
 
@@ -89,8 +144,16 @@ class BrowserLedger(Protocol):
 
 
 class BrowserTools:
-    def __init__(self, sessions: BrowserSessions, ledger: BrowserLedger) -> None:
+    def __init__(
+        self,
+        sessions: BrowserSessions,
+        ledger: BrowserLedger,
+        accounts: Any = None,
+        pending: Any = None,
+        uploads: Any = None,
+    ) -> None:
         self._sessions, self._ledger = sessions, ledger
+        self._accounts, self._pending, self._uploads = accounts, pending, uploads
 
     def end(self, conversation_id: UUID) -> None:
         self._sessions.end(conversation_id)
@@ -107,6 +170,8 @@ class BrowserTools:
     ) -> dict[str, Any]:
         """The result for the model; the audit row is written whatever the outcome."""
         started = time.monotonic()
+        if name in D2_TOOL_NAMES:
+            return self._run_d2(name, args, started, conversation_id, turn_id, run_id, owner_id)
         step: dict[str, Any] = {
             "conversation_id": conversation_id,
             "turn_id": turn_id,
@@ -205,4 +270,210 @@ class BrowserTools:
             "blocked_requests": snapshot["blocked_requests"],
             "screenshot_stored": snapshot["screenshot"] is not None or screenshot,
             "max_elements": MAX_ELEMENTS,
+        }
+
+    def _run_d2(
+        self,
+        name: str,
+        args: dict[str, Any],
+        started: float,
+        conversation_id: UUID,
+        turn_id: UUID,
+        run_id: UUID,
+        owner_id: UUID,
+    ) -> dict[str, Any]:
+        step: dict[str, Any] = {
+            "conversation_id": conversation_id,
+            "turn_id": turn_id,
+            "run_id": run_id,
+            "owner_id": owner_id,
+            "tool_name": name,
+            "url": None,
+            "page_title": None,
+            "action": "",
+            "screenshot": None,
+            "outcome": "ok",
+            "error_code": None,
+        }
+
+        def done(**changes: Any) -> None:
+            step.update(changes)
+            step["duration_ms"] = int((time.monotonic() - started) * 1000)
+            self._ledger.record(step)
+
+        try:
+            result = self._d2(name, args, step, conversation_id, turn_id, run_id, owner_id)
+        except BrowserError as error:
+            done(outcome="error", error_code=error.code[:120], action=step["action"] or name)
+            raise AgentError("browser_" + error.code.split(":")[0]) from error
+        except AgentError as error:
+            done(outcome="error", error_code=str(error)[:120], action=step["action"] or name)
+            raise
+        except (KeyError, TypeError, ValueError) as error:
+            done(outcome="error", error_code="input_invalid", action=step["action"] or name)
+            raise AgentError("session_tool_input_invalid") from error
+        done()
+        return result
+
+    def _d2(
+        self,
+        name: str,
+        args: dict[str, Any],
+        step: dict[str, Any],
+        conversation: UUID,
+        turn: UUID,
+        run: UUID,
+        owner: UUID,
+    ) -> dict[str, Any]:
+        if name == ACCOUNTS_TOOL:
+            self._only(args, set())
+            if self._accounts is None:
+                raise AgentError("browser_accounts_unavailable")
+            step["action"] = "列出站点账号"
+            listed = self._accounts.list(owner)
+            return {"accounts": [{k: a[k] for k in ("id", "label", "site")} for a in listed]}
+        if name == LOGIN_TOOL:
+            self._only(args, {"account_id", "username_ref", "password_ref"})
+            if self._accounts is None:
+                raise AgentError("browser_accounts_unavailable")
+            try:
+                account = self._accounts.reveal(owner, UUID(str(args["account_id"])))
+            except ValueError as error:
+                raise AgentError("browser_site_account_not_found") from error
+            except Exception as error:  # noqa: BLE001 - only the stable code leaves
+                code = str(getattr(error, "code", "site_account_unavailable"))
+                raise AgentError("browser_" + code) from None
+            step["action"] = f"填入账号「{account.label}」（站点 {account.site}）"
+            snapshot = self._sessions.login(
+                conversation,
+                self._ref(args["username_ref"]),
+                self._ref(args["password_ref"]),
+                account.site,
+                account.username,
+                account.password,
+            )
+            step.update(
+                url=snapshot["url"], page_title=snapshot["title"], screenshot=snapshot["screenshot"]
+            )
+            return {
+                **self._for_model(snapshot, False),
+                "login_fields_filled": True,
+                "account": account.label,
+                "submitted": False,
+            }
+        if self._pending is None:
+            raise AgentError("browser_confirmation_unavailable")
+        if name == ACT_TOOL:
+            return self._act(args, step, conversation, turn, run, owner)
+        self._only(args, {"ref", "prompt"})
+        prompt = args["prompt"]
+        if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 200:
+            raise ValueError("prompt")
+        described = self._sessions.describe(conversation, self._ref(args["ref"]))
+        identity = described["identity"]
+        if identity["tag"] not in ("input", "textarea") or identity["type"] in (
+            "file",
+            "checkbox",
+            "radio",
+            "button",
+            "submit",
+            "hidden",
+        ):
+            raise BrowserError("not_a_text_field")
+        pending = self._pending.create(
+            conversation_id=conversation,
+            turn_id=turn,
+            run_id=run,
+            owner_id=owner,
+            kind="ask_user",
+            action="请你输入",
+            target=described["label"],
+            prompt=prompt.strip(),
+            page_url=described["url"],
+            form_fields=[],
+            fingerprint=described["fingerprint"],
+            spec={"ref": args["ref"]},
+            screenshot=described["screenshot"],
+        )
+        step.update(
+            url=described["url"],
+            action=f"请用户输入：{described['label']}",
+            screenshot=described["screenshot"],
+        )
+        return {"pending_input": True, "pending_id": str(pending), "message": ASK_MESSAGE}
+
+    @staticmethod
+    def _require_secure_password_form(action: str, described: dict[str, Any]) -> None:
+        """A form holding a filled password is never submitted over plain http."""
+        if action not in ("click", "press_enter", "submit"):
+            return
+        if not any(
+            f.get("type") == "password" and f.get("state") == "filled" for f in described["fields"]
+        ):
+            return
+        target = str(described["identity"].get("form_action") or "")
+        if not str(described["url"]).startswith("https://") or (
+            target and not target.startswith("https://")
+        ):
+            raise BrowserError("insecure_password_form")
+
+    def _act(
+        self,
+        args: dict[str, Any],
+        step: dict[str, Any],
+        conversation: UUID,
+        turn: UUID,
+        run: UUID,
+        owner: UUID,
+    ) -> dict[str, Any]:
+        self._only(args, {"ref", "action", "value", "attachment_id"})
+        action = args["action"]
+        if action not in ACT_ACTIONS:
+            raise ValueError("action")
+        value, attachment = args.get("value"), args.get("attachment_id")
+        if action == "select" and not isinstance(value, str):
+            raise ValueError("value")
+        if action != "select" and value is not None:
+            raise ValueError("value")
+        if action == "upload":
+            if (
+                self._uploads is None
+                or not isinstance(attachment, str)
+                or not self._uploads.exists(conversation, owner, attachment)
+            ):
+                raise AgentError("browser_attachment_not_found")
+        elif attachment is not None:
+            raise ValueError("attachment_id")
+        described = self._sessions.describe(conversation, self._ref(args["ref"]))
+        self._require_secure_password_form(action, described)
+        text = ACT_LABELS[action] + (f"「{value}」" if action == "select" else "")
+        pending = self._pending.create(
+            conversation_id=conversation,
+            turn_id=turn,
+            run_id=run,
+            owner_id=owner,
+            kind="act",
+            action=text,
+            target=described["label"],
+            prompt=None,
+            page_url=described["url"],
+            form_fields=described["fields"],
+            fingerprint=described["fingerprint"],
+            spec={
+                "ref": args["ref"],
+                "action": action,
+                "value": value,
+                "attachment_id": attachment,
+            },
+            screenshot=described["screenshot"],
+        )
+        step.update(
+            url=described["url"],
+            action=f"生成待确认操作：{text} {described['label']}",
+            screenshot=described["screenshot"],
+        )
+        return {
+            "pending_confirmation": True,
+            "pending_id": str(pending),
+            "message": PENDING_MESSAGE,
         }

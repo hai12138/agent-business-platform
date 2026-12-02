@@ -5,6 +5,7 @@ import type { ConversationRuntimeClient, SessionItem, SessionOffer, SessionTurnV
 import { HttpResponseError } from '../data/contracts';
 import { Alert, Button, Card } from '../ui/components';
 import { BrowserStepCard, isBrowserTool } from './BrowserStepCard';
+import { PendingBrowserCard } from './PendingBrowserCard';
 import { ProcessChartCard, ProcessMetricsCard } from './ProcessAnalytics';
 
 export const RECEIPT_POLL_MS = 2000, RECEIPT_POLL_LIMIT_MS = 60000;
@@ -76,6 +77,7 @@ export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onC
 
 function SessionItemCard({ item, runtime, busy, onConfirmed, plain }: { plain: boolean; item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   if (item.kind === 'text') return plain ? <div className="published-agent-message"><Markdown text={item.text} /></div> : <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
+  if ((item.toolName === 'browser_act' || item.toolName === 'browser_ask_user') && typeof (item.result as { pending_id?: unknown } | undefined)?.pending_id === 'string') return <PendingBrowserCard pendingId={(item.result as { pending_id: string }).pending_id} />;
   if (isBrowserTool(item.toolName)) return <BrowserStepCard toolName={item.toolName} status={item.status} result={item.result} errorCode={item.errorCode} />;
   if (item.toolName === 'query_process_metrics' || item.toolName === 'show_chart') return <Card title={item.toolName === 'show_chart' ? '图表' : '流程数据分析'}>
     {item.status !== 'ok' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '分析未完成：' + (item.errorCode ?? '等待结果')}</Alert>

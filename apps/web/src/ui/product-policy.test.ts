@@ -64,7 +64,7 @@ describe('frozen product observation contract', () => {
     expect(auditProductObservation(observation({ navigation: links.slice(1) })).map(item => item.rule)).toContain('NAV');
   });
   it('accepts formal destinations and rejects unknown tabs, resources and encoded path escapes', () => {
-    for (const path of ['/businesses/new', '/businesses/biz1/designer', '/agents/agent1/builder', '/resources/requirements/requirement1', '/releases/channels', '/security/identity-bindings', '/my-work/instances/instance1', '/settings/integration-identities']) expect(isProductRoute(path), path).toBe(true);
+    for (const path of ['/businesses/new', '/businesses/biz1/designer', '/agents/agent1/builder', '/resources/requirements/requirement1', '/releases/channels', '/security/identity-bindings', '/my-work/instances/instance1', '/settings/integration-identities', '/me/site-accounts']) expect(isProductRoute(path), path).toBe(true);
     for (const path of ['/business-templates', '/releases/not-a-page', '/businesses/biz1/not-a-tab', '/agents/agent1/not-a-tab', '/resources/users/u1', '/settings/models/id/extra', '/agents/%2F', '/agents/%2e%2e', '/agents/%ZZ']) expect(isProductRoute(path), path).toBe(false);
   });
   it('rejects manual requirement creation without banning legitimate knowledge asset creation', () => {
