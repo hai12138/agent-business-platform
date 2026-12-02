@@ -39,9 +39,24 @@ ANALYTICS_LINE = (
 )
 
 
-def analytics_tools(businesses: tuple[tuple[str, str], ...]) -> tuple[dict[str, Any], ...]:
-    """Tool declarations for the businesses this agent has assembled."""
-    names = "；".join(f"{name}（{identity}）" for identity, name in businesses)[:700]
+def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, Any], ...]:
+    """Tool declarations for the businesses this agent has assembled.
+
+    A business entry is (id, name) or (id, name, model_notes) where `model_notes` lists its
+    published business metrics and synonyms as (metric id, label, synonyms text)."""
+    names = "；".join(f"{b[1]}（{b[0]}）" for b in businesses)[:700]
+    extras: dict[str, str] = {}
+    notes: list[str] = []
+    for business in businesses:
+        for metric_id, label, synonyms in business[2] if len(business) > 2 else ():
+            extras[metric_id] = label
+            notes.append(
+                f"{metric_id}={label}（{business[1]}）"
+                + (f"，同义词：{synonyms}" if synonyms else "")
+            )
+    metric_help = "；".join(f"{m[0]}={m[1]}" for m in METRICS)
+    if notes:
+        metric_help += "；业务指标：" + "；".join(notes)[:600]
     keys = [*STANDARD_DIMENSIONS, "time"]
     return (
         {
@@ -53,10 +68,10 @@ def analytics_tools(businesses: tuple[tuple[str, str], ...]) -> tuple[dict[str, 
                     "business": {"type": "string", "enum": [b[0] for b in businesses]},
                     "metrics": {
                         "type": "array",
-                        "items": {"type": "string", "enum": [m[0] for m in METRICS]},
+                        "items": {"type": "string", "enum": [m[0] for m in METRICS] + list(extras)},
                         "minItems": 1,
                         "maxItems": 4,
-                        "description": "；".join(f"{m[0]}={m[1]}" for m in METRICS),
+                        "description": metric_help,
                     },
                     "group_by": {
                         "type": "array",
@@ -130,6 +145,21 @@ class AnalyticsTools:
     ) -> None:
         self._service, self._results, self._egress = service, results, egress
 
+    def model_notes(self, business: UUID) -> tuple[tuple[str, str, str], ...]:
+        """Published business metrics with their synonyms, for the tool declaration."""
+        published = self._service.published(business)
+        if published is None:
+            return ()
+        content = published.content
+        return tuple(
+            (
+                m.id,
+                m.name,
+                "、".join(s.term for s in content.synonyms if s.target == m.id),
+            )
+            for m in content.metrics
+        )
+
     def run(
         self,
         name: str,
@@ -185,6 +215,7 @@ class AnalyticsTools:
             "rows": len(result.rows),
             "columns": [c["key"] for c in result.columns],
             "caption": result.caption,
+            "model_version_id": result.model_version_id,
         }
         return (
             {

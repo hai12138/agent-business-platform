@@ -329,7 +329,7 @@ def fixed_tools(
     with_attachments: bool,
     with_knowledge: bool = False,
     base_capabilities: tuple[str, ...] | None = None,
-    analytics: tuple[tuple[str, str], ...] = (),
+    analytics: tuple[tuple[Any, ...], ...] = (),
 ) -> tuple[dict[str, JsonValue], ...]:
     """Fixed tools. Legacy (None): the clock always, attachment/knowledge tools when configured.
 
@@ -360,7 +360,7 @@ def offered_fixed_tool_names(
     with_attachments: bool,
     with_knowledge: bool,
     base_capabilities: tuple[str, ...] | None,
-    analytics: tuple[tuple[str, str], ...] = (),
+    analytics: tuple[tuple[Any, ...], ...] = (),
 ) -> frozenset[str]:
     return frozenset(
         str(tool["name"])

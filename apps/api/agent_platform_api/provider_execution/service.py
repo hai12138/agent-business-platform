@@ -12,6 +12,7 @@ from agent_platform_api.agent.instruction_repair_domain import InstructionRepair
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import ProviderAnalystOutcome
+from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import (
     AuthorizationContext,
@@ -43,6 +44,7 @@ from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     AGENT_SESSION_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
+    ANALYTICS_MODEL_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
@@ -132,12 +134,16 @@ class ProviderExecutionService:
         diagnosis_profile = (
             admission.configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE
         )
+        analytics_profile = (
+            admission.configuration.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE
+        )
         if (
             analyst_profile
             or agent_profile
             or routing_profile
             or repair_profile
             or diagnosis_profile
+            or analytics_profile
         ) and (connection_test):
             raise ExecutionError("provider_workload_mismatch")
         if (
@@ -305,6 +311,7 @@ class ProviderExecutionService:
             "routing_case_generation",
             "agent_instruction_repair",
             "routing_failure_diagnosis",
+            "process_analytics_model",
             "agent_session_step",
         ],
         business: UUID | None,
@@ -318,6 +325,8 @@ class ProviderExecutionService:
             != (admission.configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE)
             or (source == "routing_failure_diagnosis")
             != (admission.configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE)
+            or (source == "process_analytics_model")
+            != (admission.configuration.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE)
             or (source == "agent_session_step")
             != (admission.configuration.execution_profile == AGENT_SESSION_EXECUTION_PROFILE)
         ):
@@ -348,6 +357,7 @@ class ProviderExecutionService:
             "routing_case_generation",
             "agent_instruction_repair",
             "routing_failure_diagnosis",
+            "process_analytics_model",
             "agent_session_step",
         ):
             # Agent intent and routing-case content is limited to platform-scope Public TEST egress.
@@ -379,6 +389,7 @@ class ProviderExecutionService:
             "routing_case_generation",
             "agent_instruction_repair",
             "routing_failure_diagnosis",
+            "process_analytics_model",
             "agent_session_step",
         ],
         source_id: UUID,
@@ -517,6 +528,7 @@ class ProviderExecutionService:
                 "routing_case_generation",
                 "agent_instruction_repair",
                 "routing_failure_diagnosis",
+                "process_analytics_model",
                 "agent_session_step",
             ):
                 validated: ProviderAnalystOutcome = TypeAdapter(
@@ -540,6 +552,8 @@ class ProviderExecutionService:
                 output = InstructionRepairOutput.model_validate(result.output).model_dump(
                     mode="json"
                 )
+            elif result.content_kind == "analytics_model" and source == "process_analytics_model":
+                output = AnalyticsModelOutput.model_validate(result.output).model_dump(mode="json")
             elif (
                 result.content_kind == "failure_diagnosis" and source == "routing_failure_diagnosis"
             ):

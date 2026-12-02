@@ -433,6 +433,14 @@
     {
       "path": "migrations/platform/0112_session_analytics_calls.up.sql",
       "sha256": "82764875e00c53b55b3954bd3560b40b8953ece3edef46dc21600c205155e518"
+    },
+    {
+      "path": "migrations/platform/0113_process_analytics_models.up.sql",
+      "sha256": "88cd65fa8116310ada8820cba316fec5b296d974ea367bd4b917bb3b40f2db6f"
+    },
+    {
+      "path": "migrations/platform/0114_analytics_model_execution.up.sql",
+      "sha256": "8c159a04e3cc63b33ba9675fbdadd9aaced6cc8eb3ce117fdabc5aa5996f3799"
     }
   ]
 }

@@ -571,14 +571,14 @@ class DshAgentSessionWorker:
         if outcome["end"].get("aborted") or cancelled():
             raise AgentError("turn_cancelled")
 
-    def _analytics_offer(self, context: LayeredContext) -> tuple[tuple[str, str], ...]:
+    def _analytics_offer(self, context: LayeredContext) -> tuple[tuple[Any, ...], ...]:
         """Businesses whose publications this agent assembled, when analytics is enabled."""
         listed = getattr(context.layers[1], "base_capabilities", None)
         if self.analytics is None or listed is None or "process_analytics" not in listed:
             return ()
         ids = tuple(dict.fromkeys(item.reference.business_id for item in context.layers[2].items))
         names = self.business_names(ids) if self.business_names is not None else {}
-        return tuple((str(i), names.get(i, str(i)[:8])) for i in ids)
+        return tuple((str(i), names.get(i, str(i)[:8]), self.analytics.model_notes(i)) for i in ids)
 
     def _attachment_tool(
         self,

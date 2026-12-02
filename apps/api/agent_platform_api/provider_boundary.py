@@ -29,6 +29,11 @@ INSTRUCTION_REPAIR_TIMEOUT_SECONDS = 300
 INSTRUCTION_REPAIR_MAX_INPUT_BYTES = 131072
 INSTRUCTION_REPAIR_MAX_OUTPUT_BYTES = 65536
 INSTRUCTION_REPAIR_MAX_TOKENS = 8192
+# Stage C2b: analytics model tool choice and drafting (business_modeling, JSON reply).
+ANALYTICS_MODEL_EXECUTION_PROFILE = "analytics-model/1"
+ANALYTICS_MODEL_TIMEOUT_SECONDS = 300
+ANALYTICS_MODEL_MAX_INPUT_BYTES = 131072
+ANALYTICS_MODEL_MAX_OUTPUT_BYTES = 65536
 # CR-PLATFORM-SIMPLIFY-001 5g: one bounded TEST routing failure diagnosis (business_modeling).
 AGENT_SESSION_EXECUTION_PROFILE = "agent-session/1"
 AGENT_SESSION_TIMEOUT_SECONDS = 300
@@ -279,6 +284,7 @@ class ProviderOperatorConfiguration(Definition):
             "agent-intent-classification/1",
             "routing-case-generation/1",
             "agent-instruction-repair/1",
+            "analytics-model/1",
             "routing-failure-diagnosis/1",
             "agent-session/1",
         ]
@@ -297,6 +303,7 @@ class ProviderOperatorConfiguration(Definition):
         "embedding-probe/1",
         "routing-case-context/1",
         "instruction-repair-context/1",
+        "analytics-model-context/1",
         "failure-diagnosis-context/1",
         "agent-session-context/1",
     ]
@@ -356,6 +363,18 @@ class ProviderOperatorConfiguration(Definition):
                 or chat is None
             ):
                 raise ValueError("instruction_repair_execution_profile_invalid")
+        elif self.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE:
+            if (
+                self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
+                or self.evidence.pool != "platform_ai"
+                or self.evidence.task != "business_modeling"
+                or self.allowed_context != "analytics-model-context/1"
+                or self.timeout_seconds > ANALYTICS_MODEL_TIMEOUT_SECONDS
+                or self.max_input_bytes != ANALYTICS_MODEL_MAX_INPUT_BYTES
+                or self.max_output_bytes != ANALYTICS_MODEL_MAX_OUTPUT_BYTES
+                or chat is None
+            ):
+                raise ValueError("analytics_model_execution_profile_invalid")
         elif self.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE:
             if (
                 self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
@@ -442,6 +461,8 @@ class ProviderOperatorConfiguration(Definition):
             expected = "routing-case-context/1"
         elif self.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE:
             expected = "instruction-repair-context/1"
+        elif self.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE:
+            expected = "analytics-model-context/1"
         elif self.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE:
             expected = "failure-diagnosis-context/1"
         elif self.execution_profile == AGENT_SESSION_EXECUTION_PROFILE:

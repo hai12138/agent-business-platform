@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { chartData, displayCell, decodeChartSpec, loadCatalog, loadResult, projectionLabel, type AnalyticsResult, type ChartSpec } from '../data/process-analytics';
+import { chartData, displayCell, formatAsOf, formatDay, decodeChartSpec, loadCatalog, loadResult, projectionLabel, type AnalyticsResult, type ChartSpec } from '../data/process-analytics';
 import type { BusinessField } from '../data/business-workspace';
 import { Alert, Card, Empty, Skeleton, Table } from '../ui/components';
 import { useRuntimeRead } from './RuntimeInteraction';
@@ -7,9 +7,9 @@ import { useRuntimeRead } from './RuntimeInteraction';
 export const caption = (value: AnalyticsResult['caption']) => [
   '指标：' + value.metrics.join('、'),
   value.dimensions.length ? '分组：' + value.dimensions.join('、') : '',
-  value.time_range ? '时间范围：' + value.time_range[0] + ' 至 ' + value.time_range[1] + '（按' + value.time_basis + '）' : '',
+  value.time_range ? '时间范围：' + formatDay(value.time_range[0]) + ' 至 ' + formatDay(value.time_range[1]) + '（按' + value.time_basis + '）' : '',
   value.filters.length ? '条件：' + value.filters.join('；') : '',
-  '数据截至：' + (value.data_as_of ?? '尚无同步记录'),
+  '数据截至：' + (value.data_as_of_text ?? formatAsOf(value.data_as_of) ?? '尚无同步记录'),
 ].filter(Boolean).join(' · ');
 
 export function MetricsTable({ result }: { result: AnalyticsResult }) {
@@ -68,7 +68,7 @@ export function BusinessProcessData({ businessId, fields, live }: { businessId: 
       {!live ? <Alert>仅真实业务提供流程数据分析。</Alert>
         : state.loading ? <Skeleton />
         : !catalog ? <Alert tone="amber">暂时无法读取流程数据状态</Alert>
-        : <p>数据截至：{catalog.data_as_of ?? '尚无同步记录'} · 同步状态：{projectionLabel(catalog.projection_status)}{catalog.ready ? '' : ' · 分析视图尚未生成'}</p>}
+        : <p>数据截至：{formatAsOf(catalog.data_as_of) ?? '尚无同步记录'} · 同步状态：{projectionLabel(catalog.projection_status)}{catalog.ready ? '' : ' · 分析视图尚未生成'}</p>}
     </Card>
     <Card title="数据字典">
       {fields.length ? <Table rows={fields} rowKey={field => field.id} columns={[

@@ -90,6 +90,20 @@ class EnterpriseActionMigrationRunner:
         """Disposable fixture only; retained process-analytics calls block this down."""
         self._execute("0112_session_analytics_calls.down.sql")
 
+    def up_process_analytics_models(self) -> None:
+        self._execute("0113_process_analytics_models.up.sql")
+
+    def down_process_analytics_models(self) -> None:
+        """Disposable fixture only; retained analytics models block this down."""
+        self._execute("0113_process_analytics_models.down.sql")
+
+    def up_analytics_model_execution(self) -> None:
+        self._execute("0114_analytics_model_execution.up.sql")
+
+    def down_analytics_model_execution(self) -> None:
+        """Disposable fixture only; retained analytics model calls block this down."""
+        self._execute("0114_analytics_model_execution.down.sql")
+
     def is_applied(self) -> bool:
         with psycopg.connect(self._dsn) as connection:
             row = connection.execute(

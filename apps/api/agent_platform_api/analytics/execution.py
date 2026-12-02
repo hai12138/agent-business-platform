@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg
 import sqlglot
@@ -21,8 +22,8 @@ from sqlglot import exp
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 
-from .scope import ProcessScope, ProcessScopeResolver
-from .semantic import METRICS, NODE_METRICS, FieldDef, build_engine
+from .scope import ProcessScope, ProcessScopeResolver, VersionScope
+from .semantic import METRICS, NODE_METRICS, FieldDef, build_engine, business_metric_name
 from .views import HEADER, NODE_FACT_COLUMNS, node_fact_view, participant_view, view_name
 
 GRAINS = ("day", "week", "month", "quarter", "year")
@@ -36,6 +37,29 @@ STANDARD_DIMENSIONS: dict[str, tuple[str, str, bool]] = {
     "node": ("node_task__node_name", "节点", True),
 }
 _METRIC_LABELS = {name: label for name, label, _d, _n in METRICS}
+GRAIN_LABELS = {"day": "日", "week": "周", "month": "月", "quarter": "季度", "year": "年"}
+
+
+@dataclass(frozen=True)
+class PublishedModel:
+    """The latest published analytics model version of a Business."""
+
+    version_id: UUID
+    content: Any  # ModelContent; typed loosely to keep this module import-cycle free
+    content_hash: str
+
+
+ModelProvider = Callable[[UUID], PublishedModel | None]
+
+
+def caption_time(value: dt.datetime | None, zone: str) -> str | None:
+    """2026年12月2日 09:44 in the platform zone."""
+    if value is None:
+        return None
+    local = value.astimezone(ZoneInfo(zone))
+    return f"{local.year}年{local.month}月{local.day}日 {local:%H:%M}"
+
+
 _FORBIDDEN_TEXT = re.compile(r"[{}\\\x00-\x1f\x7f]")
 
 
@@ -74,6 +98,7 @@ class QueryResult:
     rows: list[list[Any]]
     caption: dict[str, Any]
     field_columns: dict[str, str] = field(default_factory=dict)  # column key -> field id
+    model_version_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -262,10 +287,28 @@ class ProcessAnalytics:
         timezone: str = "Asia/Shanghai",
         row_cap: int = 1000,
         statement_timeout: str = "15s",
+        models: ModelProvider | None = None,
     ) -> None:
-        self._dsn, self._scopes = reader_dsn, scopes
+        self._dsn, self._scopes, self._models = reader_dsn, scopes, models
         self._timezone, self._cap, self._timeout = timezone, row_cap, statement_timeout
-        self._engines: dict[tuple[UUID, tuple[UUID, ...], str], MetricFlowEngine] = {}
+        self._engines: dict[tuple[UUID, tuple[UUID, ...], str, str], MetricFlowEngine] = {}
+
+    def published(self, business_id: UUID) -> PublishedModel | None:
+        return self._models(business_id) if self._models is not None else None
+
+    def _visible(
+        self,
+        scope: ProcessScope,
+        catalog: BusinessCatalog,
+        published: PublishedModel | None,
+    ) -> frozenset[str]:
+        handled, applicant = self._handled(scope)
+        visible = visible_fields(scope, catalog, handled, applicant)
+        if published is None:
+            return visible
+        return visible - frozenset(
+            a.field_id for a in published.content.attributes if a.role == "forbidden"
+        )
 
     # -- reads -------------------------------------------------------------------------------
     def _connect(self) -> psycopg.Connection[Any]:
@@ -336,13 +379,20 @@ class ProcessAnalytics:
                 "data_as_of": as_of,
                 "projection_status": "error" if error else "pending",
             }
-        handled, applicant = self._handled(scope)
-        visible = visible_fields(scope, catalog, handled, applicant)
+        published = self.published(business_id)
+        visible = self._visible(scope, catalog, published)
+        content = published.content if published is not None else None
         return {
             "ready": True,
+            "model_version_id": str(published.version_id) if published else None,
+            "synonyms": [s.model_dump() for s in content.synonyms] if content else [],
             "metrics": [
                 {"name": n, "label": label, "description": d, "node": node}
                 for n, label, d, node in METRICS
+            ]
+            + [
+                {"name": m.id, "label": m.name, "description": "业务指标", "node": False}
+                for m in (content.metrics if content else [])
             ],
             "dimensions": [
                 {"key": k, "label": label, "node_metrics_only": node}
@@ -361,6 +411,7 @@ class ProcessAnalytics:
                 if f.field_id in visible
             ],
             "data_as_of": as_of,
+            "data_as_of_text": caption_time(as_of, self._timezone),
             "projection_status": "error" if error else "ok",
         }
 
@@ -368,12 +419,46 @@ class ProcessAnalytics:
         scope = self._scopes.resolve(subject, business_id)
         if not scope.sees_any:
             raise AccessDeniedError()
+        return self.execute(scope, query, self.published(business_id))
+
+    def administrator_scope(
+        self, business_id: UUID, subject_id: UUID | None = None
+    ) -> ProcessScope:
+        """Everything of the Business, as an all-tenant administrator would see it."""
         catalog = self.load_catalog(business_id)
-        handled, applicant = self._handled(scope)
-        visible = visible_fields(scope, catalog, handled, applicant)
-        request, labels, dimension_labels = self._request(query, catalog, visible)
+        return ProcessScope(
+            business_id,
+            UUID(int=0),
+            subject_id or UUID(int=0),
+            True,
+            tuple(VersionScope(v, "all", "all_nodes") for v in catalog.version_ids),
+        )
+
+    def sample_applicant(self, business_id: UUID) -> UUID | None:
+        """The applicant with the most instances: a stand-in participant for permission tests."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT applicant_id FROM analytics_views."
+                + view_name(business_id)
+                + " GROUP BY applicant_id ORDER BY count(*) DESC, applicant_id LIMIT 1"
+            ).fetchone()
+        return None if row is None else UUID(str(row[0]))
+
+    def hidden_field(self, scope: ProcessScope, published: PublishedModel | None) -> str | None:
+        """A Business field this scope may not use, if there is one."""
+        catalog = self.load_catalog(scope.business_id)
+        visible = self._visible(scope, catalog, published)
+        return next((f.field_id for f in catalog.fields if f.field_id not in visible), None)
+
+    def execute(
+        self, scope: ProcessScope, query: ProcessQuery, published: PublishedModel | None
+    ) -> QueryResult:
+        """Run one structured query under an already resolved scope and model."""
+        catalog = self.load_catalog(scope.business_id)
+        visible = self._visible(scope, catalog, published)
+        request, labels, dimension_labels = self._request(query, catalog, visible, published)
         by_column = {f"instance__{f.column}": f.field_id for f in catalog.fields}
-        sql = self._compile(catalog, request)
+        sql = self._compile(catalog, request, published)
         scoped = rewrite_sql(sql, scope, catalog, visible)
         columns, rows = self._run(scoped)
         as_of, _error = self.data_as_of()
@@ -382,31 +467,45 @@ class ProcessAnalytics:
             columns=[{"key": c, "label": names.get(c, c)} for c in columns],
             field_columns={c: by_column[c] for c in columns if c in by_column},
             rows=rows,
+            model_version_id=str(published.version_id) if published else None,
             caption={
-                "metrics": [_METRIC_LABELS[m] for m in query.metrics],
+                "metrics": [labels[self._metric_name(m, published)] for m in query.metrics],
                 "dimensions": dimension_labels,
                 "time_range": None
                 if query.time_range is None
                 else [query.time_range.start.isoformat(), query.time_range.end.isoformat()],
                 "time_basis": "发起时间" if query.time_basis == "started" else "完成时间",
                 "grain": query.grain,
+                "grain_label": "按" + GRAIN_LABELS[query.grain] if query.grain else None,
                 "filters": [f"{f.field} {f.op} {f.value}" for f in query.filters],
                 "data_as_of": as_of.isoformat() if as_of else None,
+                "data_as_of_text": caption_time(as_of, self._timezone),
             },
         )
 
     # -- internals ---------------------------------------------------------------------------
+    @staticmethod
+    def _metric_name(metric: str, published: PublishedModel | None) -> str:
+        own = {m.id for m in published.content.metrics} if published else set()
+        return business_metric_name(metric) if metric in own else metric
+
     def _request(
-        self, query: ProcessQuery, catalog: BusinessCatalog, visible: frozenset[str]
+        self,
+        query: ProcessQuery,
+        catalog: BusinessCatalog,
+        visible: frozenset[str],
+        published: PublishedModel | None = None,
     ) -> tuple[MetricFlowQueryRequest, dict[str, str], list[str]]:
-        known = {name for name in _METRIC_LABELS}
-        if any(m not in known for m in query.metrics):
+        own = {m.id: m.name for m in published.content.metrics} if published else {}
+        if any(m not in _METRIC_LABELS and m not in own for m in query.metrics):
             raise AnalyticsError("metric_unknown")
         node_metrics = [m for m in query.metrics if m in NODE_METRICS]
         if node_metrics and len(node_metrics) != len(query.metrics):
             raise AnalyticsError("metrics_cannot_be_mixed")
         by_field = {f.field_id: f for f in catalog.fields}
-        labels = {m: _METRIC_LABELS[m] for m in query.metrics}
+        labels = {
+            self._metric_name(m, published): own.get(m) or _METRIC_LABELS[m] for m in query.metrics
+        }
         groups: list[str] = []
         dimension_labels: list[str] = []
         for key in query.group_by:
@@ -420,7 +519,7 @@ class ProcessAnalytics:
                     name = f"metric_time__{grain}"
                 groups.append(name)
                 labels[name] = "时间"
-                dimension_labels.append(f"时间（按{grain}）")
+                dimension_labels.append(f"时间（按{GRAIN_LABELS[grain]}）")
             elif key in STANDARD_DIMENSIONS:
                 name, label, node_only = STANDARD_DIMENSIONS[key]
                 if node_only and not node_metrics:
@@ -448,7 +547,7 @@ class ProcessAnalytics:
             start = dt.datetime.combine(query.time_range.start, dt.time.min)
             end = dt.datetime.combine(query.time_range.end, dt.time.min)
         request = MetricFlowQueryRequest.create(
-            metric_names=list(query.metrics),
+            metric_names=[self._metric_name(m, published) for m in query.metrics],
             group_by_names=groups,
             where_constraints=wheres or None,
             time_constraint_start=start,
@@ -500,18 +599,32 @@ class ProcessAnalytics:
             raise AnalyticsError("filter_value_invalid")
         return f"{template} {symbol[item.op]} {literal(item.value, kind)}"
 
-    def _compile(self, catalog: BusinessCatalog, request: MetricFlowQueryRequest) -> str:
-        engine = self._engine(catalog)
+    def _compile(
+        self,
+        catalog: BusinessCatalog,
+        request: MetricFlowQueryRequest,
+        published: PublishedModel | None = None,
+    ) -> str:
+        engine = self._engine(catalog, published)
         try:
             return str(engine.explain(request).sql_statement.sql)
         except Exception as error:  # noqa: BLE001 - MetricFlow reports bad combinations by raising
             raise AnalyticsError("query_invalid") from error
 
-    def _engine(self, catalog: BusinessCatalog) -> MetricFlowEngine:
-        key = (catalog.business_id, catalog.version_ids, ",".join(f.column for f in catalog.fields))
+    def _engine(
+        self, catalog: BusinessCatalog, published: PublishedModel | None = None
+    ) -> MetricFlowEngine:
+        key = (
+            catalog.business_id,
+            catalog.version_ids,
+            ",".join(f.column for f in catalog.fields),
+            published.content_hash if published else "",
+        )
         engine = self._engines.get(key)
         if engine is None:
-            engine = build_engine(catalog.business_id, list(catalog.fields))
+            engine = build_engine(
+                catalog.business_id, list(catalog.fields), published.content if published else None
+            )
             self._engines[key] = engine
         return engine
 

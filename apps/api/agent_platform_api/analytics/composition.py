@@ -53,6 +53,36 @@ def install_process_analytics(
     service = ProcessAnalytics(
         dsn, ProcessScopeResolver(access, versions, tenant), timezone=zone_name()
     )
+    from .model_service import AnalyticsModelService, ModelRepository
+
+    models = AnalyticsModelService(ModelRepository(database_url), service)
+    models.repository.interrupt_stale_runs()
+    service._models = models.published
+    application.state.analytics_model_service = models
+
+    def dictionary(business_id: UUID) -> list[dict[str, object]]:
+        """The data dictionary only: names, types, options, source nodes and classification."""
+        versions = application.state.modeling_service.versions(business_id)
+        blueprint = versions[-1].blueprint
+        runtime = blueprint.runtime_definition
+        owner = {
+            str(field_id): task.node_id
+            for task in (runtime.human_tasks if runtime else ())
+            for field_id in task.editable_field_ids
+        }
+        return [
+            {
+                "field_id": str(item.id),
+                "name": item.name,
+                "type": item.field_type,
+                "options": list(item.validation.choices),
+                "source_node": owner.get(str(item.id), "发起时填写"),
+                "classification": item.classification,
+            }
+            for item in blueprint.fields
+        ]
+
+    application.state.analytics_dictionary = dictionary
     application.state.process_analytics = service
     writer = writer_dsn()
     application.state.analytics_results = (

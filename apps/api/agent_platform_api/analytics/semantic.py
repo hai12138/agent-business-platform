@@ -55,6 +55,7 @@ METRICS: tuple[tuple[str, str, str, bool], ...] = (
     ("transfer_count", "转交次数", "待办被转交或委托的次数", True),
 )
 NODE_METRICS = frozenset(name for name, _l, _d, node in METRICS if node)
+STANDARD_NAMES = frozenset(name for name, _l, _d, _n in METRICS)
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,92 @@ class _PlanOnlyClient(SqlClient):
         return f"%({key})s"
 
 
-def manifest_yaml(business_id: UUID, fields: list[FieldDef]) -> str:
+def business_metric_name(identity: str) -> str:
+    return "bm_" + identity
+
+
+_AGGREGATES = {
+    "sum": "sum",
+    "avg": "average",
+    "max": "max",
+    "min": "min",
+    "count_distinct": "count_distinct",
+}
+
+
+def _metric_filter(metric: Any, by_id: dict[str, FieldDef]) -> str | None:
+    from .execution import literal
+
+    symbols = {"eq": "=", "ne": "<>", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
+    parts = []
+    for item in metric.filters:
+        field = by_id[item.field_id]
+        name = f"instance__{field.column}"
+        time_like = field.field_type in ("date", "datetime")
+        template = (
+            f"{{{{ TimeDimension('{name}', 'day') }}}}"
+            if time_like
+            else f"{{{{ Dimension('{name}') }}}}"
+        )
+        if item.op == "in":
+            values = item.value if isinstance(item.value, list) else [item.value]
+            parts.append(
+                f"{template} IN ({', '.join(literal(v, field.field_type) for v in values)})"
+            )
+        else:
+            parts.append(f"{template} {symbols[item.op]} {literal(item.value, field.field_type)}")
+    return " AND ".join(parts) or None
+
+
+def _business_metric_documents(
+    model: Any, fields: list[FieldDef]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Measures (on the instance model) and metrics for a published analytics model."""
+    by_id = {f.field_id: f for f in fields}
+    measures: list[dict[str, Any]] = []
+    metrics: list[dict[str, Any]] = []
+    for item in model.metrics:
+        name = business_metric_name(item.id)
+        if item.type == "ratio":
+
+            def ref(part: str) -> str:
+                return part if part in STANDARD_NAMES else business_metric_name(part)
+
+            metrics.append(
+                {
+                    "name": name,
+                    "type": "ratio",
+                    "label": item.name,
+                    "type_params": {
+                        "numerator": {"name": ref(item.numerator)},
+                        "denominator": {"name": ref(item.denominator)},
+                    },
+                }
+            )
+            continue
+        column = by_id[item.measure_field_id].column if item.measure_field_id else None
+        measure: dict[str, Any] = {
+            "name": name + "_m",
+            "expr": "1" if item.type == "count" else column,
+            "agg": "sum" if item.type == "count" else _AGGREGATES[item.type],
+        }
+        if item.time_basis == "completed":
+            measure["agg_time_dimension"] = "completed_at"
+        measures.append(measure)
+        document: dict[str, Any] = {
+            "name": name,
+            "type": "simple",
+            "label": item.name,
+            "type_params": {"measure": name + "_m"},
+        }
+        where = _metric_filter(item, by_id)
+        if where:
+            document["filter"] = where
+        metrics.append(document)
+    return measures, metrics
+
+
+def manifest_yaml(business_id: UUID, fields: list[FieldDef], model: Any = None) -> str:
     time_types = ("date", "datetime")
     instance_dimensions: list[dict[str, Any]] = [
         {"name": "started_at", "type": "time", "type_params": {"time_granularity": "day"}},
@@ -199,6 +285,10 @@ def manifest_yaml(business_id: UUID, fields: list[FieldDef]) -> str:
             }
         },
     ]
+    extra_measures, extra_metrics = (
+        _business_metric_documents(model, fields) if model is not None else ([], [])
+    )
+    documents[1]["semantic_model"]["measures"].extend(extra_measures)
     for name, measure in (
         ("instance_count", "instance_cnt"),
         ("completed_count", "completed_cnt"),
@@ -225,12 +315,13 @@ def manifest_yaml(business_id: UUID, fields: list[FieldDef]) -> str:
             }
         }
     )
+    documents.extend({"metric": item} for item in extra_metrics)
     return "\n---\n".join(yaml.safe_dump(d, allow_unicode=True, sort_keys=False) for d in documents)
 
 
-def build_engine(business_id: UUID, fields: list[FieldDef]) -> MetricFlowEngine:
+def build_engine(business_id: UUID, fields: list[FieldDef], model: Any = None) -> MetricFlowEngine:
     """Parse, transform and validate; any blocking issue refuses the whole manifest."""
-    text = textwrap.dedent(manifest_yaml(business_id, fields))
+    text = textwrap.dedent(manifest_yaml(business_id, fields, model))
     parsed = parse_yaml_files_to_semantic_manifest(
         [YamlConfigFile(filepath="process.yaml", contents=text)]
     )

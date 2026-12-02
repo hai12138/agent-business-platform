@@ -46,6 +46,7 @@ from .analyst.api import router as analyst_router
 from .analyst.application import AnalystApplication
 from .analytics.api import router as analytics_router
 from .analytics.composition import install_process_analytics
+from .analytics.model_api import router as analytics_model_router
 from .authorization.api import router as access_router
 from .authorization.application import AccessApplication
 from .authorization.configuration import (
@@ -358,6 +359,7 @@ def create_app(
     application.include_router(tenancy_router)
     application.include_router(data_access_router)
     application.include_router(analytics_router)
+    application.include_router(analytics_model_router)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)

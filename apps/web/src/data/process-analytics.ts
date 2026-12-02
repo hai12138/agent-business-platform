@@ -3,7 +3,7 @@ import { DataError } from './contracts';
 import { HttpRepository } from './http';
 
 export interface AnalyticsColumn { key: string; label: string }
-export interface AnalyticsCaption { metrics: string[]; dimensions: string[]; time_range: string[] | null; time_basis: string; grain: string | null; filters: string[]; data_as_of: string | null }
+export interface AnalyticsCaption { metrics: string[]; dimensions: string[]; time_range: string[] | null; time_basis: string; grain: string | null; grain_label?: string | null; filters: string[]; data_as_of: string | null; data_as_of_text?: string | null }
 export interface AnalyticsResult { result_id: string; columns: AnalyticsColumn[]; rows: unknown[][]; caption: AnalyticsCaption }
 export interface ChartSpec { result_id: string; type: 'bar' | 'line' | 'pie'; x: string; y: string[]; series?: string }
 export interface AnalyticsMetric { name: string; label: string; description: string; node: boolean }
@@ -85,6 +85,14 @@ export function formatTimeValue(value: unknown, grain: TimeGrain | undefined): s
   if (grain === 'year') return year + '年';
   return match[0];
 }
+
+/** 2026年12月2日 09:44 from a timestamp's written platform-zone wall clock (never the browser zone). */
+export function formatAsOf(value: string | null | undefined): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(value ?? '');
+  return match ? Number(match[1]) + '年' + Number(match[2]) + '月' + Number(match[3]) + '日 ' + match[4] + ':' + match[5] : null;
+}
+
+export const formatDay = (value: string): string => formatTimeValue(value, 'day');
 
 export const displayCell = (key: string, value: unknown): string => {
   const grain = columnGrain(key);

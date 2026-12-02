@@ -298,3 +298,11 @@ Stage B7b: drops the single-tenant default of `tenant_id` on the nine roots, so 
 ## 0112 session analytics calls
 
 Stage C2a-2: the fixed-tool call ledger `session_attachment_calls` also retains `query_process_metrics` and `show_chart` calls (inputs and result summaries only, never field values). Down refuses while such calls exist.
+
+## 0113 process analytics models
+
+Stage C2b: schema `platform_process_analytics` with the per-business analytics model draft (optimistic revision), immutable versions (content hash), the published pointer and accuracy-test runs with per-case results. Tenancy is inherited through the business foreign key. Down refuses while drafts or versions exist.
+
+## 0114 analytics model execution
+
+Stage C2b: the `analytics-model/1` provider execution profile. Adds `model_call` and `model_call_result` (one request row per bounded model call, the workload authority for the `process_analytics_model` claim source), `evaluation_run.heartbeat_at`, the claim-source constraint value and the provider source-guard branches (profile admission, workload match, workload existence, allowed context). Down refuses while calls or claims of this source exist.

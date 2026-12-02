@@ -18,11 +18,13 @@ from agent_platform_api.agent.instruction_repair_domain import InstructionRepair
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
+from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.deepseek_protocol import parse_response_with_usage, prepare_request
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
+    ANALYTICS_MODEL_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
@@ -57,6 +59,7 @@ class ProviderUsageResult:
         "agent_intent",
         "routing_case_generation",
         "instruction_repair",
+        "analytics_model",
         "failure_diagnosis",
         "agent_session_step",
     ] = "analyst"
@@ -345,6 +348,7 @@ class ProviderHttpClient:
             failure_diagnosis = (
                 configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE
             )
+            analytics_model = configuration.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE
             try:
                 if evidence.task == "intent_classification":
                     IntentClassification.model_validate(output)
@@ -352,6 +356,8 @@ class ProviderHttpClient:
                     RoutingCaseOutput.model_validate(output)
                 elif instruction_repair:
                     InstructionRepairOutput.model_validate(output)
+                elif analytics_model:
+                    AnalyticsModelOutput.model_validate(output)
                 elif failure_diagnosis:
                     FailureDiagnosisOutput.model_validate(output)
                 else:
@@ -372,6 +378,8 @@ class ProviderHttpClient:
                 if routing_cases
                 else "instruction_repair"
                 if instruction_repair
+                else "analytics_model"
+                if analytics_model
                 else "failure_diagnosis"
                 if failure_diagnosis
                 else "analyst",

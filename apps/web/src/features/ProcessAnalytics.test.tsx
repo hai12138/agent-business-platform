@@ -21,7 +21,7 @@ it('renders the table with the 口径 line', () => {
   expect(html).toContain('3.46');
   expect(html).toContain('—');
   expect(html).toContain('口径：');
-  expect(caption(result.caption)).toBe('指标：流程数量 · 分组：发起人部门 · 时间范围：2026-11-01 至 2026-11-30（按发起时间） · 条件：status eq 处理中 · 数据截至：2026-12-01T08:00:00Z');
+  expect(caption(result.caption)).toBe('指标：流程数量 · 分组：发起人部门 · 时间范围：2026年11月1日 至 2026年11月30日（按发起时间） · 条件：status eq 处理中 · 数据截至：2026年12月1日 08:00');
   expect(renderToStaticMarkup(<MetricsTable result={{ ...result, rows: [] }} />)).toContain('没有符合条件的数据');
 });
 
@@ -30,6 +30,11 @@ it('renders time columns as Chinese labels by grain', () => {
   const html = renderToStaticMarkup(<MetricsTable result={timed} />);
   expect(html).toContain('2026年第4季度');
   expect(html).not.toContain('T00:00:00');
+});
+
+it('prefers the backend caption text for the data time', () => {
+  expect(caption({ ...result.caption, data_as_of_text: '2026年12月2日 09:44', time_range: null, filters: [] })).toContain('数据截至：2026年12月2日 09:44');
+  expect(caption({ ...result.caption, data_as_of: null, data_as_of_text: null, time_range: null, filters: [] })).toContain('尚无同步记录');
 });
 
 it('shows the stored query result, an unavailable notice, or nothing to draw', () => {
@@ -56,7 +61,7 @@ it('shows the data dictionary, projection status and standard metrics on the 数
     { id: 'f2', name: '薪资', code: 'pay', type: 'decimal', required: false, sensitive: true, nodes: ['offer'], validation: '' },
   ];
   const html = renderToStaticMarkup(<BusinessProcessData businessId="a9000000-0000-4000-8000-000000000001" fields={fields} live />);
-  expect(html).toContain('数据截至：2026-12-01T08:00:00Z');
+  expect(html).toContain('数据截至：2026年12月1日 08:00');
   expect(html).toContain('同步状态：正常');
   expect(html).toContain('数据字典');
   expect(html).toContain('发起时填写');

@@ -11,8 +11,10 @@ from agent_platform_api.agent.instruction_repair_domain import InstructionRepair
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
+from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.provider_boundary import (
+    ANALYTICS_MODEL_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
@@ -88,6 +90,8 @@ def prepare_request(configuration: ProviderOperatorConfiguration, context: JsonV
         if configuration.execution_profile == ROUTING_CASE_EXECUTION_PROFILE
         else InstructionRepairOutput.model_json_schema()
         if configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE
+        else AnalyticsModelOutput.model_json_schema()
+        if configuration.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE
         else FailureDiagnosisOutput.model_json_schema()
         if configuration.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE
         else TypeAdapter(AnalystResponse).json_schema()

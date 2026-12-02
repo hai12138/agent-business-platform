@@ -240,6 +240,14 @@ class ProviderExecutionRepository:
                     "WHERE r.diagnosis_id=g.id)",
                     (claim.source_id, claim.requested_by),
                 ).fetchone()
+            elif claim.source == "process_analytics_model":
+                row = connection.execute(
+                    "SELECT 1 FROM platform_process_analytics.model_call g "
+                    "WHERE g.id=%s AND g.actor_id=%s AND NOT EXISTS ("
+                    "SELECT 1 FROM platform_process_analytics.model_call_result r "
+                    "WHERE r.call_id=g.id)",
+                    (claim.source_id, claim.requested_by),
+                ).fetchone()
             elif claim.source == "agent_instruction_repair":
                 row = connection.execute(
                     "SELECT 1 FROM platform_agent.instruction_repairs g "

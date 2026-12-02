@@ -1,0 +1,245 @@
+"""HTTP surface of the process analytics model. Routes authorize per business themselves."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from agent_platform_api.authorization.api import AccessDependency
+from agent_platform_api.authorization.application import Operation
+
+from .model_evaluation import (
+    ACCURACY_THRESHOLD,
+    ModelCallContext,
+    ModelEvaluator,
+    proposal_from,
+)
+from .model_schema import ModelContent, coverage_issues
+from .model_service import AnalyticsModelService, ModelError, Run, Version
+
+router = APIRouter(prefix="/v1/businesses", tags=["process-analytics-model"])
+
+
+class DraftBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(ge=0)
+    content: dict[str, Any]
+
+
+class FreezeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(ge=1)
+
+
+class EvaluationBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    restricted_user_id: UUID | None = None
+
+
+def _service(request: Request) -> AnalyticsModelService:
+    service = getattr(request.app.state, "analytics_model_service", None)
+    if not isinstance(service, AnalyticsModelService):
+        raise HTTPException(503, "analytics_model_unavailable")
+    return service
+
+
+def _evaluator(request: Request) -> ModelEvaluator:
+    """Built per request: the port is attached to the app by the launcher after start."""
+    state = request.app.state
+    port = getattr(state, "analytics_model_port", None)
+    service = getattr(state, "analytics_model_service", None)
+    analytics = getattr(state, "process_analytics", None)
+    if port is None or service is None or analytics is None:
+        raise HTTPException(503, "analytics_model_port_unavailable")
+    service._registry = port.registry
+    return ModelEvaluator(service, analytics, port, analytics._scopes)
+
+
+def _fail(error: ModelError) -> HTTPException:
+    return HTTPException(error.status, {"code": error.code, "issues": error.issues})
+
+
+def _run_view(run: Run, version: Version | None = None) -> dict[str, Any]:
+    return {
+        "id": str(run.id),
+        "version_id": str(run.version_id),
+        "state": run.state,
+        "selection_accuracy": run.selection_accuracy,
+        "numeric_ok": run.numeric_ok,
+        "permission_ok": run.permission_ok,
+        "coverage_ok": run.coverage_ok,
+        "passed": run.passed,
+        "error_code": run.error_code,
+        "model_registry_id": str(run.model_registry_id) if run.model_registry_id else None,
+        "model_registry_version": run.model_registry_version,
+        "content_hash": run.content_hash,
+        "created_at": run.created_at.isoformat(),
+        "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+        "threshold": ACCURACY_THRESHOLD,
+    }
+
+
+def _content(raw: dict[str, Any]) -> ModelContent:
+    try:
+        return ModelContent.model_validate(raw)
+    except ValidationError as error:
+        raise HTTPException(
+            422,
+            {
+                "code": "model_content_invalid",
+                "issues": [
+                    ".".join(str(p) for p in e["loc"]) + ":" + e["type"]
+                    for e in error.errors()[:20]
+                ],
+            },
+        ) from error
+
+
+@router.get("/{business_id}/analytics-model")
+def read_model(business_id: UUID, request: Request, access: AccessDependency) -> dict[str, Any]:
+    access.require(Operation("read", "business_definition", business_id))
+    service = _service(request)
+    draft = service.repository.draft(business_id)
+    return {
+        "revision": draft.revision,
+        "content": draft.content.model_dump(mode="json"),
+        "published_version_id": str(pid)
+        if (pid := service.repository.published_id(business_id))
+        else None,
+        "coverage_issues": coverage_issues(draft.content),
+    }
+
+
+@router.put("/{business_id}/analytics-model")
+def save_model(
+    business_id: UUID, body: DraftBody, request: Request, access: AccessDependency
+) -> dict[str, Any]:
+    access.require(Operation("update", "business_definition", business_id))
+    content = _content(body.content)
+    try:
+        draft = _service(request).save_draft(
+            business_id, body.expected_revision, content, access.current_subject().id
+        )
+    except ModelError as error:
+        raise _fail(error) from error
+    return {"revision": draft.revision, "content": draft.content.model_dump(mode="json")}
+
+
+@router.post("/{business_id}/analytics-model/proposals")
+def propose(business_id: UUID, request: Request, access: AccessDependency) -> dict[str, Any]:
+    """Draft proposals from the data dictionary only; nothing is saved."""
+    access.require(Operation("update", "business_definition", business_id))
+    port = getattr(request.app.state, "analytics_model_port", None)
+    dictionary = getattr(request.app.state, "analytics_dictionary", None)
+    if port is None or dictionary is None:
+        raise HTTPException(503, "analytics_model_port_unavailable")
+    try:
+        items = proposal_from(
+            port.draft(
+                dictionary(business_id),
+                ModelCallContext(access.current_subject().id, business_id),
+            )
+        )
+    except (ValidationError, ValueError) as error:
+        raise HTTPException(422, {"code": "proposal_invalid", "issues": []}) from error
+    return {
+        "items": items.model_dump(mode="json"),
+        "note": (
+            "起草只使用字段名称、类型、选项、来源节点和分级，不含任何流程数据；"
+            "每一项需你确认后才写入草稿。"
+        ),
+    }
+
+
+@router.post("/{business_id}/analytics-model/versions", status_code=201)
+def freeze_model(
+    business_id: UUID, body: FreezeBody, request: Request, access: AccessDependency
+) -> dict[str, Any]:
+    access.require(Operation("update", "business_definition", business_id))
+    try:
+        version = _service(request).freeze(
+            business_id, body.expected_revision, access.current_subject().id
+        )
+    except ModelError as error:
+        raise _fail(error) from error
+    return {"id": str(version.id), "number": version.number, "content_hash": version.content_hash}
+
+
+@router.get("/{business_id}/analytics-model/versions")
+def list_versions(
+    business_id: UUID, request: Request, access: AccessDependency
+) -> list[dict[str, Any]]:
+    access.require(Operation("read", "business_definition", business_id))
+    service = _service(request)
+    published = service.repository.published_id(business_id)
+    rows = []
+    for version in service.repository.versions(business_id):
+        runs = service.repository.runs(business_id, version.id)
+        rows.append(
+            {
+                "id": str(version.id),
+                "number": version.number,
+                "content_hash": version.content_hash,
+                "created_at": version.created_at.isoformat(),
+                "published": version.id == published,
+                "latest_run": _run_view(runs[0]) if runs else None,
+                "evidence_valid": service.passing_run(version) is not None,
+                "coverage_issues": coverage_issues(version.content),
+                "content": version.content.model_dump(mode="json"),
+            }
+        )
+    return rows
+
+
+@router.post("/{business_id}/analytics-model/versions/{version_id}/evaluations", status_code=202)
+def start_evaluation(
+    business_id: UUID,
+    version_id: UUID,
+    body: EvaluationBody,
+    request: Request,
+    tasks: BackgroundTasks,
+    access: AccessDependency,
+) -> dict[str, Any]:
+    access.require(Operation("update", "business_definition", business_id))
+    evaluator = _evaluator(request)
+    try:
+        run = evaluator.request(business_id, version_id, access.current_subject().id)
+    except ModelError as error:
+        raise _fail(error) from error
+    tasks.add_task(evaluator.run, run.id, body.restricted_user_id, access.current_subject().id)
+    return _run_view(run)
+
+
+@router.get("/{business_id}/analytics-model/versions/{version_id}/evaluations")
+def list_evaluations(
+    business_id: UUID, version_id: UUID, request: Request, access: AccessDependency
+) -> list[dict[str, Any]]:
+    access.require(Operation("read", "business_definition", business_id))
+    return [_run_view(r) for r in _service(request).repository.runs(business_id, version_id)]
+
+
+@router.get("/{business_id}/analytics-model/evaluations/{run_id}")
+def read_evaluation(
+    business_id: UUID, run_id: UUID, request: Request, access: AccessDependency
+) -> dict[str, Any]:
+    access.require(Operation("read", "business_definition", business_id))
+    repository = _service(request).repository
+    run = repository.run(run_id)
+    if run is None or run.business_id != business_id:
+        raise HTTPException(404, "evaluation_not_found")
+    return {**_run_view(run), "cases": repository.cases(run_id)}
+
+
+@router.post("/{business_id}/analytics-model/versions/{version_id}/publish")
+def publish_version(
+    business_id: UUID, version_id: UUID, request: Request, access: AccessDependency
+) -> dict[str, Any]:
+    access.require(Operation("update", "business_definition", business_id))
+    try:
+        _service(request).publish(business_id, version_id, access.current_subject().id)
+    except ModelError as error:
+        raise _fail(error) from error
+    return {"published_version_id": str(version_id)}

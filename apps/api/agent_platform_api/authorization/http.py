@@ -1160,6 +1160,13 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[1])
         return _Route(None)
+    if re.fullmatch(r"/v1/businesses/[^/]+/analytics-model(?:/.+)?", path) and method in (
+        "GET",
+        "PUT",
+        "POST",
+    ):
+        _uuid(path.split("/")[3])
+        return _Route(None)
     if method == "GET" and (
         match := re.fullmatch(r"/v1/analytics/process/([^/]+)/catalog", path)
     ):
