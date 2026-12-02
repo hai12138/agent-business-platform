@@ -24,7 +24,7 @@ export interface Configuration {
 interface CapabilityDeclarationFields {id:string;version:string;name:string;kind:'Query'|'Action';input_fields:string[];output_fields:string[];semantics:string;side_effects:string;intent:'sync'|'async';capability_requirement_ids:string[]}
 export interface CapabilityDeclaration extends CapabilityDeclarationFields {authorization:ResourceReference;authorization_requirement?:never}
 /** Immutable definition requirements do not confer an S1 execution grant. */
-export interface CapabilityAuthorizationRequirement {resource_type:'business_capability';action:'query'|'action';any_of_roles:ResourceReference[];any_of_subjects?:import('./subjects').SubjectModel[];scope:import('./access').DataScope;resource_ids:string[];workflow_operation?:'start'|import('./workflow-runtime-contract').RuntimeActionName}
+export interface CapabilityAuthorizationRequirement {resource_type:'business_capability';action:'query'|'action';any_of_roles?:ResourceReference[];any_of_subjects?:import('./subjects').SubjectModel[];scope:import('./access').DataScope;resource_ids:string[];workflow_operation?:'start'|import('./workflow-runtime-contract').RuntimeActionName}
 export interface CapabilityDeclarationV4 extends CapabilityDeclarationFields {authorization?:never;authorization_requirement:CapabilityAuthorizationRequirement}
 export interface CapabilityReference {capability_id:string;version:number}
 export interface ProviderReference {source_id:string;binding_id:string;revision:number}

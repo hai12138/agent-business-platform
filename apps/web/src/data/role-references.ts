@@ -21,7 +21,7 @@ export function roleUses(blueprint: BusinessBlueprint, roleId: string): string[]
     for (const action of task.actions) if (action.target_scope?.role_ids?.includes(roleId)) uses.add(nodeName(task.node_id) + ' · 操作接收角色');
   }
   for (const capability of blueprint.capabilities) {
-    if (capability.authorization_requirement?.any_of_roles.some(role => role.resource_id === roleId)) uses.add(capability.name + ' · 能力角色');
+    if (capability.authorization_requirement?.any_of_roles?.some(role => role.resource_id === roleId)) uses.add(capability.name + ' · 能力角色');
   }
   return [...uses];
 }

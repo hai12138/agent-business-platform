@@ -190,7 +190,14 @@ describe('role-free blueprints', () => {
 
   it('keeps a legacy role-bound blueprint on the role path', () => {
     const legacy = deriveCapabilitySuggestions(blueprintOf('4'), [roleRecord(ROLE, '2.0.0')]);
-    expect(legacy.suggestions.map(item => auth(item.declaration).any_of_roles.length)).toEqual([1, 1, 1]);
+    expect(legacy.suggestions.map(item => auth(item.declaration).any_of_roles?.length)).toEqual([1, 1, 1]);
     expect(legacy.suggestions[0].summary).toContain('1 个角色');
+  });
+});
+
+describe('default-rule requirements as the server serializes them', () => {
+  it('summarizes a requirement whose empty role and subject lists were omitted', () => {
+    const declaration = { kind: 'Action', version: '1.0.0', authorization_requirement: { resource_type: 'business_capability', action: 'action', scope: 'all', resource_ids: [], workflow_operation: 'start' } } as unknown as CapabilityDeclarationV4;
+    expect(capabilityRowSummary(declaration)).toContain('按默认规则');
   });
 });

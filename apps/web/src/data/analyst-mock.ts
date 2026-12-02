@@ -35,7 +35,7 @@ function dependencies(blueprint:BusinessBlueprint):Dependency[]{
  for(const plugin of blueprint.configuration.plugins){add('plugin',plugin.plugin,'configuration/plugins');if(plugin.credential)add('credential',plugin.credential,'configuration/credentials');}
  for(const sla of blueprint.configuration.sla)if(sla.calendar)add('plugin',sla.calendar,'configuration/sla/'+sla.node_id);
  for(const notification of blueprint.configuration.notifications)add('channel',notification.channel,'configuration/notifications');
- for(const capability of blueprint.capabilities){if(capability.authorization_requirement)for(const role of capability.authorization_requirement.any_of_roles)add('business_role',role,'capabilities/'+capability.id+'/roles/'+role.resource_id);else add('business_permission_policy',capability.authorization,'capabilities/'+capability.id+'/permission');}
+ for(const capability of blueprint.capabilities){if(capability.authorization_requirement)for(const role of capability.authorization_requirement.any_of_roles??[])add('business_role',role,'capabilities/'+capability.id+'/roles/'+role.resource_id);else add('business_permission_policy',capability.authorization,'capabilities/'+capability.id+'/permission');}
  return result;
 }
 function resourceKind(value:string):ResourceKind{const known:readonly ResourceKind[]=['business_role','data_source','enterprise_capability','model','credential','service_identity','knowledge_asset','plugin','channel','business_permission_policy','data_egress_policy'];for(const kind of known)if(kind===value)return kind;throw new DataError('validation','资源类型无效');}

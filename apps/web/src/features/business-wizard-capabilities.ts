@@ -86,7 +86,7 @@ function buildDeclaration(input: {
 
 /** "按默认规则" when the requirement lists neither roles nor subjects. */
 export function requirementSummary(requirement: CapabilityDeclarationV4['authorization_requirement']): string {
-  const roles = requirement.any_of_roles.length;
+  const roles = requirement.any_of_roles?.length ?? 0;
   const subjects = requirement.any_of_subjects?.length ?? 0;
   if (!roles && !subjects) return '按默认规则';
   return [subjects ? `${subjects} 个人员/部门` : '', roles ? `${roles} 个角色` : ''].filter(Boolean).join('、');
