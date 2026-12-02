@@ -17,6 +17,7 @@ export interface EvaluationRun { id: string; version_id: string; state: 'queued'
 export interface EvaluationCase { example_id: string; negative: boolean; selection_ok: boolean; numeric_ok: boolean | null; detail: string }
 export interface ModelVersion { id: string; number: number; content_hash: string; created_at: string; published: boolean; latest_run: EvaluationRun | null; evidence_valid: boolean; coverage_issues: string[]; content: ModelContent }
 export interface Proposal { items: Partial<ModelContent>; note: string }
+export interface ProposalStatus { id: string; state: 'queued' | 'running' | 'completed' | 'failed'; error_code: string | null; proposal?: Proposal }
 
 export const emptyContent = (): ModelContent => ({ attributes: [], default_time_basis: 'started', metrics: [], synonyms: [], examples: [] });
 export const ACCURACY_THRESHOLD = 0.9;
@@ -103,11 +104,21 @@ export async function saveModel(businessId: string, revision: number, content: M
   if (!isRecord(body) || typeof body.revision !== 'number') throw invalid();
   return body.revision;
 }
-export async function proposeModel(businessId: string, port: Port = http): Promise<Proposal> {
-  const body = await port.request(base(businessId) + '/proposals', 'POST');
-  if (!isRecord(body) || !isRecord(body.items)) throw invalid();
-  return { items: body.items as Partial<ModelContent>, note: String(body.note ?? '') };
+/** Queues an AI draft; a worker runs it, so the result is read by polling. */
+export async function startProposal(businessId: string, port: Port = http): Promise<ProposalStatus> {
+  return decodeProposal(await port.request(base(businessId) + '/proposals', 'POST', {}));
 }
+export async function loadProposal(businessId: string, requestId: string, port: Port = http): Promise<ProposalStatus> {
+  return decodeProposal(await port.request(base(businessId) + '/proposals/' + platformId(requestId)));
+}
+export function decodeProposal(body: unknown): ProposalStatus {
+  if (!isRecord(body) || typeof body.id !== 'string' || !['queued', 'running', 'completed', 'failed'].includes(String(body.state))) throw invalid();
+  const state = body.state as ProposalStatus['state'];
+  const proposal = state === 'completed' && isRecord(body.items) ? { items: body.items as Partial<ModelContent>, note: String(body.note ?? '') } : undefined;
+  if (state === 'completed' && !proposal) throw invalid();
+  return { id: platformId(body.id), state, error_code: typeof body.error_code === 'string' ? body.error_code : null, ...(proposal ? { proposal } : {}) };
+}
+export const proposalFailure = (code: string | null) => code === 'interrupted' ? 'AI 起草被中断，请重试' : 'AI 起草失败' + (code ? '（' + code + '）' : '') + '，请稍后重试';
 export async function freezeModel(businessId: string, revision: number, port: Port = http): Promise<void> {
   await port.request(base(businessId) + '/versions', 'POST', { expected_revision: revision });
 }

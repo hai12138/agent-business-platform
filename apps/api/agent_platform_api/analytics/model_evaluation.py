@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from agent_platform_api.authorization.domain import Subject
 
 from .execution import AnalyticsError, ProcessAnalytics, ProcessQuery, PublishedModel, QueryResult
+from .isolation import run_outside_transaction
 from .model_schema import (
     DraftProposalItems,
     Example,
@@ -209,20 +210,34 @@ class ModelEvaluator:
         self._scopes = scopes
         self._today = today or (lambda: dt.datetime.now(dt.UTC).date())
 
-    def request(self, business_id: UUID, version_id: UUID, actor: UUID) -> Run:
+    def request(
+        self,
+        business_id: UUID,
+        version_id: UUID,
+        actor: UUID,
+        restricted_user: UUID | None = None,
+    ) -> Run:
+        """Only queues the run; a worker executes it outside any request."""
         version = self._service.repository.version(business_id, version_id)
         if version is None:
             raise ModelError("model_version_not_found", 404)
-        return self._service.repository.create_run(version, actor, self._port.registry())
+        return self._service.repository.create_run(
+            version, actor, self._port.registry(), restricted_user
+        )
 
     def run(
         self, run_id: UUID, restricted_user: UUID | None = None, actor_id: UUID | None = None
     ) -> None:
+        """Executed outside any ambient transaction: provider dispatch needs a clean context."""
+        run_outside_transaction(self._run, run_id, restricted_user, actor_id)
+
+    def _run(
+        self, run_id: UUID, restricted_user: UUID | None = None, actor_id: UUID | None = None
+    ) -> None:
         repository = self._service.repository
         run = repository.run(run_id)
-        if run is None:
+        if run is None or not repository.start_run(run_id):
             return
-        repository.start_run(run_id)
         stop = threading.Event()
         beat = threading.Thread(target=self._heartbeat, args=(run_id, stop), daemon=True)
         beat.start()

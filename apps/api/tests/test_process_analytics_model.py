@@ -1,3 +1,4 @@
+# mypy: disable-error-code="arg-type,unused-ignore,assignment,attr-defined"
 # ruff: noqa: E501, F811
 """Process analytics model: schema, scoring, gates, lifecycle and runtime (scratch databases)."""
 
@@ -73,6 +74,7 @@ UP = (
 )
 DOWN = UP.with_name("0113_process_analytics_models.down.sql")
 EXECUTION = UP.with_name("0114_analytics_model_execution.up.sql")
+REQUESTS = UP.with_name("0115_analytics_model_draft_requests.up.sql")
 
 
 def execution_tables_sql() -> str:
@@ -459,6 +461,7 @@ class Lifecycle:
             c.execute("DROP SCHEMA IF EXISTS platform_process_analytics CASCADE")
             c.execute(UP.read_text(encoding="utf-8"))
             c.execute(execution_tables_sql())
+            c.execute(REQUESTS.read_text(encoding="utf-8"))
         self.port = port
         self.analytics = ProcessAnalytics(stack.reader, resolver(), row_cap=1000)
         self.service = AnalyticsModelService(
@@ -762,3 +765,275 @@ def test_a_new_request_clears_a_stale_run_and_the_running_task_beats(stack: Any)
     slow.evaluator.run(fresh.id)
     seen = [b for b in beats if b is not None]
     assert len(seen) >= 3 and len(set(seen)) >= 2  # the beat moved while the model was answering
+
+
+def test_count_distinct_may_use_a_dimension_field_but_never_a_forbidden_one() -> None:
+    data = content_dict()
+    data["attributes"].append({"field_id": "dim", "role": "dimension"})
+    data["metrics"].append(
+        {"id": "kinds", "name": "种类数", "type": "count_distinct", "measure_field_id": "dim"}
+    )
+    data["examples"].append(example("kinds_q", "几种", metrics=["kinds"]))
+    types = {**TYPES, "dim": "text"}
+    assert structural_issues(ModelContent.model_validate(data), types) == []
+    summed = content_dict()
+    summed["attributes"].append({"field_id": "num", "role": "dimension"})
+    summed["metrics"].append(
+        {"id": "sum_dim", "name": "和", "type": "sum", "measure_field_id": "num"}
+    )
+    assert "metric_measure_not_marked:sum_dim" in structural_issues(
+        ModelContent.model_validate(summed), {**TYPES, "num": "integer"}
+    )
+    forbidden = content_dict()
+    forbidden["metrics"].append(
+        {"id": "bad", "name": "坏", "type": "count_distinct", "measure_field_id": F_NOTE}
+    )
+    assert "forbidden_field_used:bad" in structural_issues(
+        ModelContent.model_validate(forbidden), TYPES
+    )
+
+
+@pg
+def test_an_evaluation_run_dispatches_outside_the_ambient_transaction(stack: Any) -> None:
+    from test_routing_case_unit import approved, default_row, runtime_with
+
+    from agent_platform_api.analytics.model_output import AnalyticsModelOutput
+    from agent_platform_api.analytics.model_port import ProviderAnalyticsModelPort
+    from agent_platform_api.provider_execution import analytics_model, routing_cases
+
+    fake = FakePort()
+    guarded = pytest.MonkeyPatch()
+    try:
+        guarded.setattr(routing_cases, "ModelExecutionPolicy", __import__("types").SimpleNamespace)
+        runtime = runtime_with([default_row()], approved())
+        provider = analytics_model.RealAnalyticsModelProvider(lambda: runtime, "dsn")  # type: ignore[arg-type,return-value]
+        provider._record_call = lambda *args: None  # type: ignore[method-assign]
+        provider._record_result = lambda call_id, error: None  # type: ignore[method-assign]
+        provider.registry = fake.registry  # type: ignore[method-assign]
+
+        def execute(
+            call_id: Any, trace: Any, actor: Any, model: Any, context: dict[str, Any]
+        ) -> AnalyticsModelOutput:
+            choice = fake.choose(context["question"], tuple(context["tools"]), "无法回答", None)
+            return AnalyticsModelOutput(
+                tool_name=choice.tool_name, arguments=choice.arguments, text=choice.text
+            )  # type: ignore[arg-type]
+
+        provider._execute = execute  # type: ignore[method-assign]
+        life = Lifecycle(stack, ProviderAnalyticsModelPort(provider))  # type: ignore[arg-type]
+        version = life.freeze()
+        run = life.evaluator.request(BUSINESS, version.id, life.actor)
+        life.evaluator.run(run.id, None, life.actor)  # the real complete() guard is crossed
+        finished = life.service.repository.run(run.id)
+        assert finished is not None and finished.state == "completed" and finished.passed is True
+    finally:
+        guarded.undo()
+
+
+# -- the worker runs queued drafts and evaluation runs; requests only queue ----------------------
+class Requests:
+    """The routes as the platform calls them: inside an open request transaction."""
+
+    def __init__(self, life: Any) -> None:
+        from types import SimpleNamespace
+
+        self.life = life
+        state = SimpleNamespace(
+            analytics_model_service=life.service,
+            analytics_model_port=life.port,
+            process_analytics=life.analytics,
+        )
+        self.request = SimpleNamespace(app=SimpleNamespace(state=state))
+        self.access = SimpleNamespace(
+            require=lambda _op: None, current_subject=lambda: SimpleNamespace(id=life.actor)
+        )
+
+    def call(self, function: Any, *args: Any) -> Any:
+        from agent_platform_api.persistence import connection as platform_connection
+
+        token = platform_connection._active.set(("dsn", object(), "exclusive"))
+        try:
+            return function(*args)
+        finally:
+            platform_connection._active.reset(token)
+
+
+def make_worker(life: Any) -> Any:
+    from agent_platform_api.analytics.model_worker import AnalyticsModelWorker
+
+    return AnalyticsModelWorker(
+        life.service,
+        lambda: life.evaluator,
+        lambda: life.port,
+        lambda _b: [
+            {
+                "field_id": "f",
+                "name": "金额",
+                "type": "decimal",
+                "options": [],
+                "source_node": "提交",
+                "classification": "Internal",
+            }
+        ],
+        heartbeat_seconds=0.05,
+    )
+
+
+@pg
+def test_evaluation_is_queued_by_the_route_and_executed_by_the_worker(stack: Any) -> None:
+    from agent_platform_api.analytics import model_api
+
+    port = FakePort()
+    life = Lifecycle(stack, port)
+    version = life.freeze()
+    requests = Requests(life)
+    queued = requests.call(
+        model_api.start_evaluation,
+        BUSINESS,
+        version.id,
+        model_api.EvaluationBody(restricted_user_id=None),
+        requests.request,
+        requests.access,
+    )
+    assert queued["state"] == "queued" and port.asked == []  # nothing dispatched inside the request
+    with pytest.raises(Exception) as busy:  # one open run per version
+        requests.call(
+            model_api.start_evaluation,
+            BUSINESS,
+            version.id,
+            model_api.EvaluationBody(),
+            requests.request,
+            requests.access,
+        )
+    assert (
+        getattr(busy.value, "status_code", None) == 409
+        and busy.value.detail["code"] == "evaluation_in_progress"
+    )  # type: ignore[attr-defined]
+    worker = make_worker(life)
+    assert worker.run_once(1) == 1
+    run = life.service.repository.run(uuid.UUID(queued["id"]))
+    assert (
+        run is not None
+        and run.state == "completed"
+        and run.passed is True
+        and len(port.asked) == 11
+    )
+    assert worker.run_once(1) == 0  # nothing left to do
+    finished = life.service.repository.cases(run.id)
+    assert len(finished) == 11
+    # the chosen restricted user is remembered for the worker
+    other = life.freeze(content_dict([example("extra", "再问一次", metrics=["transfer_count"])]))
+    chosen = requests.call(
+        model_api.start_evaluation,
+        BUSINESS,
+        other.id,
+        model_api.EvaluationBody(restricted_user_id=APPLICANT),
+        requests.request,
+        requests.access,
+    )
+    assert life.service.repository.queued_runs()[0][2] == APPLICANT and chosen["state"] == "queued"
+
+
+@pg
+def test_draft_is_queued_by_the_route_and_executed_by_the_worker(stack: Any) -> None:
+    from agent_platform_api.analytics import model_api
+
+    drafted: list[Any] = []
+
+    class DraftingPort(FakePort):
+        def draft(self, dictionary: list[dict[str, Any]], context: Any = None) -> dict[str, Any]:
+            drafted.append(dictionary)
+            return {
+                "metrics": [
+                    {"id": "avg_amount", "name": "平均金额", "type": "avg", "measure_field_id": "f"}
+                ]
+            }
+
+    life = Lifecycle(stack, DraftingPort())
+    requests = Requests(life)
+    queued = requests.call(model_api.propose, BUSINESS, requests.request, requests.access)
+    assert queued["state"] == "queued" and drafted == []  # no model call inside the request
+    with pytest.raises(Exception) as busy:
+        requests.call(model_api.propose, BUSINESS, requests.request, requests.access)
+    assert (
+        getattr(busy.value, "status_code", None) == 409
+        and busy.value.detail["code"] == "draft_in_progress"
+    )  # type: ignore[attr-defined]
+    waiting = model_api.read_proposal(
+        BUSINESS, uuid.UUID(queued["id"]), requests.request, requests.access
+    )
+    assert waiting["state"] == "queued" and waiting["items"] is None
+    assert make_worker(life).run_once(1) == 1
+    done = model_api.read_proposal(
+        BUSINESS, uuid.UUID(queued["id"]), requests.request, requests.access
+    )
+    assert (
+        done["state"] == "completed"
+        and done["items"]["metrics"][0]["id"] == "avg_amount"
+        and "流程数据" in done["note"]
+    )
+    assert len(drafted) == 1 and set(drafted[0][0]) == {
+        "field_id",
+        "name",
+        "type",
+        "options",
+        "source_node",
+        "classification",
+    }  # dictionary only
+    with pytest.raises(Exception) as foreign:
+        model_api.read_proposal(
+            uuid.uuid4(), uuid.UUID(queued["id"]), requests.request, requests.access
+        )
+    assert getattr(foreign.value, "status_code", None) == 404  # type: ignore[attr-defined]
+
+
+@pg
+def test_a_failing_draft_and_an_interrupted_draft_are_visible(stack: Any) -> None:
+    from agent_platform_api.agent.errors import AgentError
+    from agent_platform_api.analytics import model_api
+
+    class FailingPort(FakePort):
+        def draft(self, dictionary: list[dict[str, Any]], context: Any = None) -> dict[str, Any]:
+            raise AgentError("provider_timeout")
+
+    life = Lifecycle(stack, FailingPort())
+    requests = Requests(life)
+    first = requests.call(model_api.propose, BUSINESS, requests.request, requests.access)
+    make_worker(life).run_once(1)
+    failed = model_api.read_proposal(
+        BUSINESS, uuid.UUID(first["id"]), requests.request, requests.access
+    )
+    assert (
+        failed["state"] == "failed"
+        and failed["error_code"] == "provider_timeout"
+        and failed["items"] is None
+    )
+
+    # a proposal that does not fit the schema fails with a stable code too
+    class BadPort(FakePort):
+        def draft(self, dictionary: list[dict[str, Any]], context: Any = None) -> dict[str, Any]:
+            return {"metrics": "nope"}
+
+    life.port = BadPort()
+    second = requests.call(model_api.propose, BUSINESS, requests.request, requests.access)
+    make_worker(life).run_once(1)
+    bad = model_api.read_proposal(
+        BUSINESS, uuid.UUID(second["id"]), requests.request, requests.access
+    )
+    assert bad["state"] == "failed" and bad["error_code"]
+    # a draft nobody picks up is interrupted once it is stale, and a new one may be requested
+    third = requests.call(model_api.propose, BUSINESS, requests.request, requests.access)
+    with psycopg.connect(stack.dst, autocommit=True) as c:
+        c.execute(
+            "UPDATE platform_process_analytics.draft_request SET created_at = now() - interval '300 seconds' WHERE id = %s",
+            (third["id"],),
+        )
+    assert life.service.repository.interrupt_stale_runs() == 1
+    gone = model_api.read_proposal(
+        BUSINESS, uuid.UUID(third["id"]), requests.request, requests.access
+    )
+    assert gone["state"] == "failed" and gone["error_code"] == "interrupted"
+    assert (
+        requests.call(model_api.propose, BUSINESS, requests.request, requests.access)["state"]
+        == "queued"
+    )

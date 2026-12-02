@@ -5,20 +5,16 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_platform_api.authorization.api import AccessDependency
 from agent_platform_api.authorization.application import Operation
 
-from .model_evaluation import (
-    ACCURACY_THRESHOLD,
-    ModelCallContext,
-    ModelEvaluator,
-    proposal_from,
-)
+from .model_evaluation import ACCURACY_THRESHOLD, ModelEvaluator
 from .model_schema import ModelContent, coverage_issues
 from .model_service import AnalyticsModelService, ModelError, Run, Version
+from .model_worker import DRAFT_NOTE
 
 router = APIRouter(prefix="/v1/businesses", tags=["process-analytics-model"])
 
@@ -128,29 +124,33 @@ def save_model(
     return {"revision": draft.revision, "content": draft.content.model_dump(mode="json")}
 
 
-@router.post("/{business_id}/analytics-model/proposals")
+@router.post("/{business_id}/analytics-model/proposals", status_code=202)
 def propose(business_id: UUID, request: Request, access: AccessDependency) -> dict[str, Any]:
-    """Draft proposals from the data dictionary only; nothing is saved."""
+    """Queue an AI draft from the data dictionary only; a worker runs it and stores the result."""
     access.require(Operation("update", "business_definition", business_id))
-    port = getattr(request.app.state, "analytics_model_port", None)
-    dictionary = getattr(request.app.state, "analytics_dictionary", None)
-    if port is None or dictionary is None:
-        raise HTTPException(503, "analytics_model_port_unavailable")
     try:
-        items = proposal_from(
-            port.draft(
-                dictionary(business_id),
-                ModelCallContext(access.current_subject().id, business_id),
-            )
+        identity = _service(request).repository.create_draft_request(
+            business_id, access.current_subject().id
         )
-    except (ValidationError, ValueError) as error:
-        raise HTTPException(422, {"code": "proposal_invalid", "issues": []}) from error
+    except ModelError as error:
+        raise _fail(error) from error
+    return {"id": str(identity), "state": "queued"}
+
+
+@router.get("/{business_id}/analytics-model/proposals/{request_id}")
+def read_proposal(
+    business_id: UUID, request_id: UUID, request: Request, access: AccessDependency
+) -> dict[str, Any]:
+    access.require(Operation("read", "business_definition", business_id))
+    row = _service(request).repository.draft_request(request_id)
+    if row is None or row["business_id"] != business_id:
+        raise HTTPException(404, "proposal_not_found")
     return {
-        "items": items.model_dump(mode="json"),
-        "note": (
-            "起草只使用字段名称、类型、选项、来源节点和分级，不含任何流程数据；"
-            "每一项需你确认后才写入草稿。"
-        ),
+        "id": str(row["id"]),
+        "state": row["state"],
+        "error_code": row["error_code"],
+        "items": row["proposal"],
+        "note": DRAFT_NOTE if row["proposal"] is not None else None,
     }
 
 
@@ -200,16 +200,17 @@ def start_evaluation(
     version_id: UUID,
     body: EvaluationBody,
     request: Request,
-    tasks: BackgroundTasks,
     access: AccessDependency,
 ) -> dict[str, Any]:
+    """Queues the run; the worker executes it outside any request."""
     access.require(Operation("update", "business_definition", business_id))
     evaluator = _evaluator(request)
     try:
-        run = evaluator.request(business_id, version_id, access.current_subject().id)
+        run = evaluator.request(
+            business_id, version_id, access.current_subject().id, body.restricted_user_id
+        )
     except ModelError as error:
         raise _fail(error) from error
-    tasks.add_task(evaluator.run, run.id, body.restricted_user_id, access.current_subject().id)
     return _run_view(run)
 
 

@@ -441,6 +441,10 @@
     {
       "path": "migrations/platform/0114_analytics_model_execution.up.sql",
       "sha256": "8c159a04e3cc63b33ba9675fbdadd9aaced6cc8eb3ce117fdabc5aa5996f3799"
+    },
+    {
+      "path": "migrations/platform/0115_analytics_model_draft_requests.up.sql",
+      "sha256": "8d2c2802620a93da53713ed1be73d78f27e0d00ae60a26dc2d2c0497469ab5c1"
     }
   ]
 }

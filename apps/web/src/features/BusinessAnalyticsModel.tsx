@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { BusinessField } from '../data/business-workspace';
 import {
   ACCURACY_THRESHOLD, MIN_EXAMPLES, adoptProposal, basisLabels, canPublish, conflictMessage, coverageText, describeExpected,
-  emptyContent, freezeModel, loadEvaluation, loadModel, loadVersions, metricTypeLabels, proposeModel, publishVersion, relativeLabels,
-  removeAt, roleLabels, runSummary, saveModel, setAttribute, startEvaluation,
+  emptyContent, freezeModel, loadEvaluation, loadModel, loadProposal, loadVersions, metricTypeLabels, proposalFailure, publishVersion, relativeLabels,
+  removeAt, roleLabels, runSummary, saveModel, setAttribute, startEvaluation, startProposal,
   type EvaluationCase, type EvaluationRun, type Example, type FieldRole, type MetricType, type ModelContent, type ModelVersion, type Proposal, type RelativeRange, type TimeBasis,
 } from '../data/analytics-model';
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Select, Skeleton, Table } from '../ui/components';
@@ -27,6 +27,7 @@ export function BusinessAnalyticsModel({ businessId, fields, live }: { businessI
   const [proposal, setProposal] = useState<Proposal>();
   const [run, setRun] = useState<{ detail: EvaluationRun & { cases: EvaluationCase[] } }>();
   const [runId, setRunId] = useState<string>();
+  const [proposalId, setProposalId] = useState<string>();
   const draft = draftState.data;
   useEffect(() => { if (draft) { setContent(draft.content); setRevision(draft.revision); setDirty(false); } }, [draft]);
 
@@ -47,6 +48,22 @@ export function BusinessAnalyticsModel({ businessId, fields, live }: { businessI
     return () => { active = false; if (timer) clearTimeout(timer); };
   }, [businessId, runId]);
 
+  useEffect(() => {
+    if (!proposalId) return undefined;
+    let active = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const status = await loadProposal(businessId, proposalId);
+        if (!active) return;
+        if (status.state === 'completed' && status.proposal) { setProposal(status.proposal); setProposalId(undefined); setMessage({ tone: 'green', text: '已生成提议，请逐项确认' }); }
+        else if (status.state === 'failed') { setProposalId(undefined); setMessage({ tone: 'red', text: proposalFailure(status.error_code) }); }
+        else timer = setTimeout(() => void tick(), 2000);
+      } catch (error) { if (active) { setProposalId(undefined); setMessage({ tone: 'red', text: conflictMessage(error) }); } }
+    };
+    void tick();
+    return () => { active = false; if (timer) clearTimeout(timer); };
+  }, [businessId, proposalId]);
+
   if (!live) return <Alert>仅真实业务提供数据分析模型。</Alert>;
   if (draftState.loading && !draft) return <Skeleton />;
   if (draftState.error && !draft) return <Alert tone="amber">暂时无法读取数据分析模型</Alert>;
@@ -58,7 +75,7 @@ export function BusinessAnalyticsModel({ businessId, fields, live }: { businessI
   };
   const save = () => act(async () => { setRevision(await saveModel(businessId, revision, content)); setDirty(false); draftState.reload(); }, '草稿已保存');
   const freeze = () => act(async () => { await freezeModel(businessId, revision); versionsState.reload(); draftState.reload(); }, '已冻结为新版本');
-  const propose = () => act(async () => { setProposal(await proposeModel(businessId)); }, '已生成提议，请逐项确认');
+  const propose = () => act(async () => { setProposal(undefined); setProposalId((await startProposal(businessId)).id); }, 'AI 起草已开始，完成后会显示提议');
   const evaluate = (version: ModelVersion) => act(async () => { const started = await startEvaluation(businessId, version.id); setRunId(started.id); }, '准确性测试已开始');
   const publish = (version: ModelVersion) => act(async () => { await publishVersion(businessId, version.id); versionsState.reload(); draftState.reload(); }, '已发布，智能体将使用该版本的业务指标与同义词');
 
@@ -69,7 +86,7 @@ export function BusinessAnalyticsModel({ businessId, fields, live }: { businessI
   return <div className="stack">
     {message && <Alert tone={message.tone}>{message.text}</Alert>}
     <Card title="数据分析模型草稿" description="按字段 ID 引用业务字段，跨流程版本生效；修改分析模型不需要重新发布业务流程。" actions={<>
-      <Button variant="secondary" disabled={busy} onClick={() => void propose()}>AI 起草</Button>
+      <Button variant="secondary" disabled={busy || !!proposalId} onClick={() => void propose()}>{proposalId ? 'AI 起草中…' : 'AI 起草'}</Button>
       <Button variant="secondary" disabled={busy || !dirty} onClick={() => void save()}>保存草稿</Button>
       <Button disabled={busy || dirty || revision === 0} onClick={() => void freeze()}>冻结版本</Button></>}>
       <p className="muted">草稿修订 {revision}{dirty ? ' · 有未保存的修改' : ''}；标准指标始终可用，业务指标发布后才对智能体生效。</p>

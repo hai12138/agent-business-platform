@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { HttpResponseError } from './contracts';
 import {
   ACCURACY_THRESHOLD, adoptProposal, canPublish, conflictMessage, coverageText, decodeContent, describeExpected, emptyContent, freezeModel, loadEvaluation,
-  loadModel, loadVersions, proposeModel, publishVersion, removeAt, runSummary, saveModel, setAttribute, startEvaluation, type EvaluationRun, type ModelVersion,
+  loadModel, loadProposal, loadVersions, proposalFailure, publishVersion, startProposal, removeAt, runSummary, saveModel, setAttribute, startEvaluation, type EvaluationRun, type ModelVersion,
 } from './analytics-model';
 
 const id = 'a9000000-0000-4000-8000-000000000001';
@@ -67,7 +67,8 @@ describe('analytics model client', () => {
     const request = vi.fn()
       .mockResolvedValueOnce({ revision: 3, content: { metrics: [{ id: 'm' }] }, published_version_id: id, coverage_issues: ['no_negative_example'] })
       .mockResolvedValueOnce({ revision: 4, content: {} })
-      .mockResolvedValueOnce({ items: { metrics: [] }, note: '不含任何流程数据' })
+      .mockResolvedValueOnce({ id, state: 'queued', error_code: null })
+      .mockResolvedValueOnce({ id, state: 'completed', error_code: null, items: { metrics: [] }, note: '不含任何流程数据' })
       .mockResolvedValueOnce({ id })
       .mockResolvedValueOnce([{ id, number: 2, content_hash: 'h', created_at: 'c', published: true, latest_run: null, evidence_valid: false, coverage_issues: [], content: {} }])
       .mockResolvedValueOnce(run({ state: 'queued', passed: null }))
@@ -82,7 +83,11 @@ describe('analytics model client', () => {
     expect(request).toHaveBeenLastCalledWith('/businesses/' + id + '/analytics-model');
     expect(await saveModel(id, 3, emptyContent(), port)).toBe(4);
     expect(request).toHaveBeenLastCalledWith('/businesses/' + id + '/analytics-model', 'PUT', { expected_revision: 3, content: emptyContent() });
-    expect((await proposeModel(id, port)).note).toContain('不含任何流程数据');
+    expect((await startProposal(id, port)).state).toBe('queued');
+    expect(request).toHaveBeenLastCalledWith('/businesses/' + id + '/analytics-model/proposals', 'POST', {});
+    const done = await loadProposal(id, id, port);
+    expect(done.proposal?.note).toContain('不含任何流程数据');
+    expect(request).toHaveBeenLastCalledWith('/businesses/' + id + '/analytics-model/proposals/' + id);
     await freezeModel(id, 4, port);
     expect(request).toHaveBeenLastCalledWith('/businesses/' + id + '/analytics-model/versions', 'POST', { expected_revision: 4 });
     expect((await loadVersions(id, port))[0].published).toBe(true);
@@ -91,6 +96,15 @@ describe('analytics model client', () => {
     expect((await loadEvaluation(id, id, port)).cases).toEqual([]);
     await publishVersion(id, id, port);
     expect(request).toHaveBeenLastCalledWith('/businesses/' + id + '/analytics-model/versions/' + id + '/publish', 'POST', {});
+  });
+
+  it('shows failed and interrupted drafts in plain words', async () => {
+    expect(proposalFailure('interrupted')).toBe('AI 起草被中断，请重试');
+    expect(proposalFailure('provider_timeout')).toBe('AI 起草失败（provider_timeout），请稍后重试');
+    const failed = await loadProposal(id, id, { request: vi.fn().mockResolvedValue({ id, state: 'failed', error_code: 'interrupted' }) });
+    expect(failed.state).toBe('failed');
+    expect(failed.proposal).toBeUndefined();
+    await expect(loadProposal(id, id, { request: vi.fn().mockResolvedValue({ id, state: 'completed' }) })).rejects.toThrow('分析模型响应');
   });
 
   it('refuses malformed responses', async () => {

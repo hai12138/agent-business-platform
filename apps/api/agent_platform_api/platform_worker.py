@@ -19,6 +19,7 @@ from agent_platform_api.analyst.domain import (
 from agent_platform_api.analyst.model import AnalystModelPort
 from agent_platform_api.analyst.worker import AnalystGenerationWorker
 from agent_platform_api.analytics.config import build_projection_loop
+from agent_platform_api.analytics.model_worker import build_model_worker
 from agent_platform_api.batch_isolation import IsolatedBatch
 from agent_platform_api.events.delivery import Delivery
 from agent_platform_api.main import create_production_app
@@ -63,9 +64,11 @@ class PlatformWorker:
         analyst: AnalystGenerationWorker,
         delivery: DeliveryLoop | None = None,
         analytics: AnalyticsLoop | None = None,
+        analytics_model: AnalyticsLoop | None = None,
     ) -> None:
         self.conversation, self.analyst, self.delivery = conversation, analyst, delivery
         self.analytics = analytics
+        self.analytics_model = analytics_model
         self.deliveries: tuple[Delivery, ...] = ()
 
     def run_once(self, limit: int = 100) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
@@ -76,6 +79,8 @@ class PlatformWorker:
             self.deliveries = tuple(self.delivery.run_once(limit))
         if self.analytics is not None:
             self.analytics.run_once(limit)
+        if self.analytics_model is not None:
+            self.analytics_model.run_once(1)
         return conversation, analyst
 
 
@@ -108,6 +113,7 @@ def build_worker(application: FastAPI, delivery: DeliveryLoop | None = None) -> 
         ),
         delivery,
         build_projection_loop(),
+        build_model_worker(application),
     )
 
 

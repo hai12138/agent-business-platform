@@ -1,4 +1,4 @@
-# mypy: disable-error-code="arg-type,return-value,unused-ignore,var-annotated,assignment,method-assign,attr-defined"
+# mypy: disable-error-code="arg-type,return-value,unused-ignore,var-annotated,assignment,method-assign,attr-defined,func-returns-value,index"
 # ruff: noqa: E501
 """analytics-model/1: profile bounds, request shape, reply parsing and the call ledger."""
 
@@ -275,3 +275,50 @@ def test_no_tool_reply_and_draft_mapping(monkeypatch: pytest.MonkeyPatch) -> Non
         ModelCallContext(ACTOR, BUSINESS),
     )
     assert proposal == {"metrics": [{"id": "a"}]} and "value" not in json.dumps(sent[0])
+
+
+# -- dispatch never runs inside a request's platform transaction --------------------------------
+import contextlib  # noqa: E402
+
+from agent_platform_api.analytics.isolation import run_outside_transaction  # noqa: E402
+from agent_platform_api.persistence import connection as platform_connection  # noqa: E402
+
+
+@contextlib.contextmanager
+def ambient_transaction() -> Any:
+    token = platform_connection._active.set(("dsn", object(), "exclusive"))
+    try:
+        yield
+    finally:
+        platform_connection._active.reset(token)
+
+
+def real_entry_provider(monkeypatch: pytest.MonkeyPatch) -> RealAnalyticsModelProvider:
+    """The real `complete()` entry with its dispatch guard; only the transport side is stubbed."""
+    monkeypatch.setattr(routing_cases, "ModelExecutionPolicy", SimpleNamespace)
+    runtime = runtime_with([default_row()], approved())
+    provider = RealAnalyticsModelProvider(lambda: runtime, "dsn")
+    provider._record_call = lambda *args: None
+    provider._record_result = lambda call_id, error: None
+    provider._execute = lambda *args: AnalyticsModelOutput.model_validate(
+        {"proposal": {"metrics": []}}
+    )
+    return provider
+
+
+def test_the_guard_refuses_an_ambient_transaction_instead_of_hanging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.analytics.isolation import DispatchInsideTransactionError
+
+    provider = real_entry_provider(monkeypatch)
+    arguments = dict(kind="draft", actor_id=ACTOR, business_id=BUSINESS, run_id=None, context={})
+    with ambient_transaction():
+        with pytest.raises(RuntimeError, match="standalone transaction boundary"):
+            provider.complete(**arguments)
+        # a fresh thread would wait on the security latch the request holds: refused up front
+        with pytest.raises(DispatchInsideTransactionError):
+            run_outside_transaction(lambda: provider.complete(**arguments))
+    assert run_outside_transaction(lambda: provider.complete(**arguments)).proposal == {
+        "metrics": []
+    }

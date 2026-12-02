@@ -181,12 +181,16 @@ class ModelRepository:
             )
 
     def create_run(
-        self, version: Version, actor: UUID, registry: tuple[UUID | None, str | None]
+        self,
+        version: Version,
+        actor: UUID,
+        registry: tuple[UUID | None, str | None],
+        restricted_user: UUID | None = None,
     ) -> Run:
         identity = uuid4()
         self.interrupt_stale_runs()
         try:
-            row = self._insert_run(identity, version, actor, registry)
+            row = self._insert_run(identity, version, actor, registry, restricted_user)
         except psycopg.errors.UniqueViolation as error:
             raise ModelError("evaluation_in_progress", 409) from error
         assert row is not None
@@ -198,35 +202,141 @@ class ModelRepository:
         version: Version,
         actor: UUID,
         registry: tuple[UUID | None, str | None],
+        restricted_user: UUID | None,
     ) -> tuple[Any, ...] | None:
         with self._connect() as c:
             return c.execute(
                 f"INSERT INTO {SCHEMA}.evaluation_run (id, business_id, version_id, content_hash,"
-                " model_registry_id, model_registry_version, state, requested_by)"
-                f" VALUES (%s,%s,%s,%s,%s,%s,'queued',%s) RETURNING {_RUN}",
-                (identity, version.business_id, version.id, version.content_hash, *registry, actor),
+                " model_registry_id, model_registry_version, state, requested_by,"
+                " restricted_user_id)"
+                f" VALUES (%s,%s,%s,%s,%s,%s,'queued',%s,%s) RETURNING {_RUN}",
+                (
+                    identity,
+                    version.business_id,
+                    version.id,
+                    version.content_hash,
+                    *registry,
+                    actor,
+                    restricted_user,
+                ),
             ).fetchone()
+
+    def queued_runs(self, limit: int = 5) -> list[tuple[UUID, UUID, UUID | None]]:
+        """(run id, requester, restricted user) of runs waiting for a worker, oldest first."""
+        with self._connect() as c:
+            rows = c.execute(
+                f"SELECT id, requested_by, restricted_user_id FROM {SCHEMA}.evaluation_run"
+                " WHERE state = 'queued' ORDER BY created_at LIMIT %s",
+                (limit,),
+            ).fetchall()
+        return [(r[0], r[1], r[2]) for r in rows]
+
+    # -- draft requests ------------------------------------------------------------------------
+    def create_draft_request(self, business_id: UUID, actor: UUID) -> UUID:
+        identity = uuid4()
+        self.interrupt_stale_runs()
+        try:
+            with self._connect() as c:
+                c.execute(
+                    f"INSERT INTO {SCHEMA}.draft_request (id, business_id, requested_by, state)"
+                    " VALUES (%s,%s,%s,'queued')",
+                    (identity, business_id, actor),
+                )
+        except psycopg.errors.UniqueViolation as error:
+            raise ModelError("draft_in_progress", 409) from error
+        return identity
+
+    def draft_request(self, identity: UUID) -> dict[str, Any] | None:
+        with self._connect() as c:
+            row = c.execute(
+                "SELECT id, business_id, requested_by, state, proposal, error_code, created_at,"
+                f" finished_at FROM {SCHEMA}.draft_request WHERE id = %s",
+                (identity,),
+            ).fetchone()
+        if row is None:
+            return None
+        keys = (
+            "id",
+            "business_id",
+            "requested_by",
+            "state",
+            "proposal",
+            "error_code",
+            "created_at",
+            "finished_at",
+        )
+        return dict(zip(keys, row, strict=True))
+
+    def queued_draft_requests(self, limit: int = 5) -> list[tuple[UUID, UUID, UUID]]:
+        with self._connect() as c:
+            rows = c.execute(
+                f"SELECT id, business_id, requested_by FROM {SCHEMA}.draft_request"
+                " WHERE state = 'queued' ORDER BY created_at LIMIT %s",
+                (limit,),
+            ).fetchall()
+        return [(r[0], r[1], r[2]) for r in rows]
+
+    def start_draft_request(self, identity: UUID) -> bool:
+        with self._connect() as c:
+            return bool(
+                c.execute(
+                    f"UPDATE {SCHEMA}.draft_request SET state = 'running', heartbeat_at = now()"
+                    " WHERE id = %s AND state = 'queued'",
+                    (identity,),
+                ).rowcount
+            )
+
+    def beat_draft_request(self, identity: UUID) -> None:
+        with self._connect() as c:
+            c.execute(
+                f"UPDATE {SCHEMA}.draft_request SET heartbeat_at = now()"
+                " WHERE id = %s AND state IN ('queued', 'running')",
+                (identity,),
+            )
+
+    def finish_draft_request(self, identity: UUID, proposal: dict[str, Any]) -> None:
+        with self._connect() as c:
+            c.execute(
+                f"UPDATE {SCHEMA}.draft_request SET state = 'completed', proposal = %s,"
+                " finished_at = now() WHERE id = %s",
+                (Jsonb(proposal), identity),
+            )
+
+    def fail_draft_request(self, identity: UUID, code: str) -> None:
+        with self._connect() as c:
+            c.execute(
+                f"UPDATE {SCHEMA}.draft_request SET state = 'failed', error_code = %s,"
+                " finished_at = now() WHERE id = %s",
+                (code[:80], identity),
+            )
 
     def interrupt_stale_runs(self, max_age_seconds: int = HEARTBEAT_STALE_SECONDS) -> int:
         """Open runs whose heartbeat stopped (or that never started beating) cannot finish."""
-        try:
-            with self._connect() as c:
-                return c.execute(
-                    f"UPDATE {SCHEMA}.evaluation_run SET state = 'failed',"
-                    " error_code = 'interrupted', finished_at = now()"
-                    " WHERE state IN ('queued', 'running')"
-                    " AND coalesce(heartbeat_at, created_at) < now() - %s * interval '1 second'",
-                    (max_age_seconds,),
-                ).rowcount
-        except psycopg.errors.UndefinedTable:
-            return 0
+        total = 0
+        for table in ("evaluation_run", "draft_request"):
+            try:
+                with self._connect() as c:
+                    total += c.execute(
+                        f"UPDATE {SCHEMA}.{table} SET state = 'failed',"
+                        " error_code = 'interrupted', finished_at = now()"
+                        " WHERE state IN ('queued', 'running')"
+                        " AND coalesce(heartbeat_at, created_at)"
+                        " < now() - %s * interval '1 second'",
+                        (max_age_seconds,),
+                    ).rowcount
+            except psycopg.errors.UndefinedTable:
+                continue
+        return total
 
-    def start_run(self, run_id: UUID) -> None:
+    def start_run(self, run_id: UUID) -> bool:
+        """Claim a queued run; False when another worker already did."""
         with self._connect() as c:
-            c.execute(
-                f"UPDATE {SCHEMA}.evaluation_run SET state = 'running', heartbeat_at = now()"
-                " WHERE id = %s AND state = 'queued'",
-                (run_id,),
+            return bool(
+                c.execute(
+                    f"UPDATE {SCHEMA}.evaluation_run SET state = 'running', heartbeat_at = now()"
+                    " WHERE id = %s AND state = 'queued'",
+                    (run_id,),
+                ).rowcount
             )
 
     def beat(self, run_id: UUID) -> None:

@@ -306,3 +306,7 @@ Stage C2b: schema `platform_process_analytics` with the per-business analytics m
 ## 0114 analytics model execution
 
 Stage C2b: the `analytics-model/1` provider execution profile. Adds `model_call` and `model_call_result` (one request row per bounded model call, the workload authority for the `process_analytics_model` claim source), `evaluation_run.heartbeat_at`, the claim-source constraint value and the provider source-guard branches (profile admission, workload match, workload existence, allowed context). Down refuses while calls or claims of this source exist.
+
+## 0115 analytics model draft requests
+
+Stage C2b: `draft_request` (durable AI draft requests, one open request per business, state queued/running/completed/failed with heartbeat) and `evaluation_run.restricted_user_id`, so a worker can execute queued drafts and evaluation runs outside any request. Down refuses while draft requests exist.

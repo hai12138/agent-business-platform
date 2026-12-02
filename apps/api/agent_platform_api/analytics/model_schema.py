@@ -147,7 +147,11 @@ def structural_issues(content: ModelContent, field_types: dict[str, str]) -> lis
                 field_types.get(metric.measure_field_id) not in NUMERIC_TYPES
             ):
                 issues.append(f"metric_measure_not_numeric:{metric.id}")
-            if measures and metric.measure_field_id not in measures:
+            if (
+                measures
+                and metric.type in ("sum", "avg", "max", "min")
+                and metric.measure_field_id not in measures
+            ):
                 issues.append(f"metric_measure_not_marked:{metric.id}")
         for identity in used:
             if identity not in field_types:
