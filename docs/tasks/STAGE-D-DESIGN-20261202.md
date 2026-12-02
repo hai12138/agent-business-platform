@@ -157,3 +157,11 @@
 ### 15.5 迁移 0121
 
 新表 `platform_browser.task_grant`；`pending_action.grant_id`；两处工具名检查（`platform_browser.step`、`platform_conversation.session_attachment_calls`）加入 `browser_plan`。执行前完整备份平台库，事务内执行。
+
+### 15.6 执行记录（2026-12-02）
+
+- 提交：`3c97f44`（设计与用户决定）、`043ac16`（实现，迁移 0121）。
+- 实现要点：`browser_plan` 工具与“任务计划”卡片（`/v1/browser-plans`，仅本人）；授权内 `browser_act` 本轮直接执行并记录为带 `grant_id` 的已执行操作（前后截图）；计划外站点、动作、附件、高风险词退回待确认并告诉智能体原因；授权期间 `browser_type` 的收件人检查；每轮系统提示带计划（内容原文全文）与 30 分钟内的浏览器进展；轮次排队在 2 分钟内有已确认未执行操作或未回放接管输入时等待（`PENDING_TURNS_CORE`，表不存在时退回原查询）；三个对话页面自动继续（按卡片编号幂等，本轮未结束时排队，发送前读取最新会话修订）。
+- 验证：后端浏览器相关 187 项通过（含新增 `test_browser_plan.py`、路由映射）；会话 Postgres 套件 20 项既有失败与干净基线一致；ruff / format / mypy 通过；前端 5137 项通过（干净基线 5122），tsc、eslint、构建通过。
+- 部署：备份 `.local/stage-d/platform-before-0121.dump`；0121 在事务内执行；28 个文件载入候选目录与前端运行目录（原文件与仓库旧版一致，备份与清单在 `.local/stage-d/load-d4/`）；重启后沙箱启用、轮次排队查询无错误。`serve_agent.py` 未改。
+- 未做：真实对话与 163 发信端到端（待用户在场）；卡片自动继续的页面级行为只有纯函数测试（测试环境无 DOM）；收件人输入框识别未在 163 真实页面验证。
