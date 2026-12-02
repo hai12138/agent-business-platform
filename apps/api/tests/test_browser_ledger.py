@@ -131,3 +131,81 @@ def test_the_catalog_lists_the_browser_capability_and_the_tools_follow_it() -> N
 def test_wiring_is_off_unless_a_sandbox_endpoint_is_configured() -> None:
     assert browser_session_args("dsn", {}) == {}
     assert browser_session_args("dsn", {"BROWSER_SANDBOX_ENDPOINT": "  "}) == {}
+
+
+UP19 = ROOT / "migrations/platform/0119_browser_session_calls.up.sql"
+DOWN19 = ROOT / "migrations/platform/0119_browser_session_calls.down.sql"
+BROWSER_TOOLS = (
+    "browser_open",
+    "browser_read",
+    "browser_follow_link",
+    "browser_scroll",
+    "browser_type",
+    "browser_accounts",
+    "browser_login",
+    "browser_act",
+    "browser_ask_user",
+)
+
+
+@pg
+def test_migration_0119_lets_the_session_ledger_keep_browser_calls(
+    databases: tuple[str, str],  # noqa: F811
+) -> None:  # noqa: F811
+    _src, dst = databases
+    with psycopg.connect(dst, autocommit=True) as c:
+        c.execute("CREATE SCHEMA IF NOT EXISTS platform_conversation")
+        c.execute("DROP TABLE IF EXISTS platform_conversation.session_attachment_calls")
+        c.execute(
+            "CREATE TABLE platform_conversation.session_attachment_calls (id uuid PRIMARY KEY, tool_name text NOT NULL,"
+            " CONSTRAINT session_attachment_calls_tool_name_check CHECK (tool_name IN ('list_attachments','read_attachment',"
+            "'current_time','search_knowledge','query_process_metrics','show_chart')))"
+        )
+        with pytest.raises(
+            psycopg.errors.CheckViolation
+        ):  # the defect: the first browser call failed the turn
+            c.execute(
+                "INSERT INTO platform_conversation.session_attachment_calls VALUES (%s, 'browser_accounts')",
+                (uuid.uuid4(),),
+            )
+        c.execute(UP19.read_text(encoding="utf-8"))
+        for tool in (*BROWSER_TOOLS, "show_chart", "current_time"):
+            c.execute(
+                "INSERT INTO platform_conversation.session_attachment_calls VALUES (%s, %s)",
+                (uuid.uuid4(), tool),
+            )
+        with pytest.raises(psycopg.errors.CheckViolation):
+            c.execute(
+                "INSERT INTO platform_conversation.session_attachment_calls VALUES (%s, 'browser_drag')",
+                (uuid.uuid4(),),
+            )
+        with pytest.raises(psycopg.errors.Error):
+            c.execute(DOWN19.read_text(encoding="utf-8"))  # retained calls block the down
+        c.execute(
+            "DELETE FROM platform_conversation.session_attachment_calls WHERE tool_name LIKE 'browser\\_%'"
+        )
+        c.execute(DOWN19.read_text(encoding="utf-8"))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            c.execute(
+                "INSERT INTO platform_conversation.session_attachment_calls VALUES (%s, 'browser_open')",
+                (uuid.uuid4(),),
+            )
+        c.execute(UP19.read_text(encoding="utf-8"))
+        c.execute("DROP TABLE platform_conversation.session_attachment_calls")
+
+
+def test_every_browser_tool_is_allowed_by_the_ledger_and_typed_text_is_not_stored() -> None:
+    from agent_platform_api.agent.agent_session_worker import _stored_input
+
+    assert set(BROWSER_TOOLS) == set(BROWSER_TOOL_NAMES) and set(BROWSER_TOOLS) <= set(
+        UP19.read_text(encoding="utf-8").replace("'", " ").replace(",", " ").split()
+    )
+    stored = _stored_input("browser_type", {"ref": 3, "text": "s3cret-password"})
+    assert stored == {"ref": 3, "text": None, "text_length": 15} and "s3cret" not in repr(stored)
+    assert _stored_input("browser_open", {"url": "https://example.com"}) == {
+        "url": "https://example.com"
+    }
+    assert _stored_input(
+        "browser_login", {"account_id": "a", "username_ref": 1, "password_ref": 2}
+    ) == {"account_id": "a", "username_ref": 1, "password_ref": 2}
+    assert _stored_input("browser_type", "not a dict") == {}

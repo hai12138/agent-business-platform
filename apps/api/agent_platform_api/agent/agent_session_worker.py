@@ -185,6 +185,15 @@ def next_seq(state: dict[str, Any]) -> int:
     return int(state["seq"])
 
 
+def _stored_input(name: str, args: Any) -> dict[str, Any]:
+    """Tool arguments as kept in the session ledger; text typed into a page is never stored."""
+    stored = dict(args) if isinstance(args, dict) else {}
+    if name == "browser_type" and "text" in stored:
+        stored["text"] = None
+        stored["text_length"] = len(args["text"]) if isinstance(args.get("text"), str) else 0
+    return stored
+
+
 class DshAgentSessionWorker:
     def __init__(
         self,
@@ -697,7 +706,7 @@ class DshAgentSessionWorker:
                 "conversation_id": str(conversation_id),
                 "owner_id": str(subject.id),
                 "tool_name": name,
-                "input": dict(args) if isinstance(args, dict) else {},
+                "input": _stored_input(name, args),
                 "status": status,
                 "result": kept if kept is not None else result,
                 "error_code": code,

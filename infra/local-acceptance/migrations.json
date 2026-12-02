@@ -457,6 +457,10 @@
     {
       "path": "migrations/platform/0118_browser_site_accounts_actions.up.sql",
       "sha256": "7a6218079cd775aca4eff27a7f1937a3c2e52b6b04fc837f599d6d99ab209d67"
+    },
+    {
+      "path": "migrations/platform/0119_browser_session_calls.up.sql",
+      "sha256": "39cd4cb8a1ff5721c72e9ea8b23e4fa5631ba1aa0db6ac24e190a48bb131fa47"
     }
   ]
 }
