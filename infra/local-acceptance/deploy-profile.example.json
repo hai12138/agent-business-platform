@@ -1,0 +1,21 @@
+{
+  "api_root": ".local/launcher-dir/api-release-example/candidate",
+  "web_root": "tmp/web-release-example",
+  "database": {
+    "container": "example-platform-db-1",
+    "user": "example_platform_user",
+    "platform": "example_platform_db",
+    "analytics": "platform_analytics"
+  },
+  "backup_dir": ".local/deploy",
+  "restart": {
+    "command": ["./start-platform.sh"],
+    "events_file": ".local/launcher-dir/worker-events.jsonl",
+    "expect_events": [
+      ["browser_sandbox", "enabled"],
+      ["analytics_projection", "enabled"],
+      ["analytics_model_worker", "enabled"]
+    ],
+    "settle_seconds": 20
+  }
+}

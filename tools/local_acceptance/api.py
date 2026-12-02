@@ -33,8 +33,6 @@ API_KEYS = frozenset(
         "PLATFORM_AUTHORIZATION_ENVIRONMENT",
         "PLATFORM_ANALYTICS_WRITER_DSN_FILE",
         "PLATFORM_ANALYTICS_READER_DSN_FILE",
-        "BROWSER_SANDBOX_ENDPOINT",
-        "BROWSER_OWN_HOSTS",
         "KEYCLOAK_ISSUER",
         "KEYCLOAK_AUDIENCE",
         "KEYCLOAK_INTROSPECTION_CLIENT_ID",
@@ -64,8 +62,7 @@ def local_state_environment(
             "KEYCLOAK_INTROSPECTION_CLIENT_ID": configuration["client_id"],
             "KEYCLOAK_INTROSPECTION_CLIENT_SECRET": configuration["client_secret"],
         }
-        | analytics_environment()
-        | browser_environment(source),
+        | analytics_environment(),
     )
 
 
@@ -80,15 +77,6 @@ def analytics_environment() -> dict[str, str]:
                 "PLATFORM_ANALYTICS_READER_DSN_FILE": str(reader),
             }
     return {}
-
-
-def browser_environment(source: dict[str, str]) -> dict[str, str]:
-    """The browser sandbox endpoint, offered only when the profile configures one (optional)."""
-    return {
-        key: source[key]
-        for key in ("BROWSER_SANDBOX_ENDPOINT", "BROWSER_OWN_HOSTS")
-        if source.get(key)
-    }
 
 
 def api_environment(profile: dict[str, Any], source: dict[str, str]) -> dict[str, str]:

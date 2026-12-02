@@ -469,6 +469,10 @@
     {
       "path": "migrations/platform/0121_browser_task_grant.up.sql",
       "sha256": "1d066564b60aec99042cd9a2e6fc2361cfd08d50d2b5b47af0e21163f58c8a04"
+    },
+    {
+      "path": "migrations/platform/0122_deploy_migration_ledger.up.sql",
+      "sha256": "a20f16652fd7b9584405138f88cf3230ed1d2d66ae969e816f133fe6a7863a52"
     }
   ]
 }
