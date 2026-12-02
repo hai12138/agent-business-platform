@@ -61,3 +61,13 @@
 1. 迁移执行记录采用 A：平台库记录表（迁移 0122）。
 2. 本次只做 6a、6b；6c 以后单独立项。
 3. 只允许部署已提交的 HEAD。
+
+## 6. 执行记录（2026-12-02）
+
+- 提交：`c7c80d6`（`tools/local_deploy.py`、迁移 0122、`agent_platform_api/launcher_extras.py`、删除 `api.py` 中无效的浏览器变量读取）。
+- 验证：新增 21 项测试通过（含临时库上的 0122 与补记、迁移失败不留记录）；工具相关既有测试 355 通过、10 失败、3 跳过，与干净基线一致。
+- 本机配置：`.local/deploy-profile.json`（0600，含重启检查）；`.local/deploy-profile-norestart.json`（不重启）。
+- 运行库：执行前核对清单中迁移建立的 235 张表全部存在；`ledger-init --platform-through 121 --analytics-through 2`（备份 `.local/deploy/20261202T102648Z/`）补记平台 117 条、分析 2 条，0122 记为 deploy。
+- 部署：`apply`（不重启）同步 85 个文件（4 个仅格式不同的旧文件、旧版 `pyproject.toml` / `uv.lock` / 前端 `package.json`、缺失的 0078–0110 迁移文件与 0122、`launcher_extras.py`），清单 `.local/deploy/20261202T102710Z/`。
+- 6b：`serve_agent.py` 四处手工代码换成调用 `launcher_extras`（改前备份 `.local/deploy/serve-agent-6b/`），更新 `prepared.json` 中的哈希；随后 `apply` 重启并检查通过：沙箱、分析投影、分析模型工作线程均启用，无会话分发错误，健康检查 200。
+- 发现未改：全新安装 `tools/local_acceptance/migrate.py` 固定只认 75 条迁移，与现有 118 条的清单不符，全新安装当前不可用（属 6c）。
