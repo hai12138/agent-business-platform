@@ -254,6 +254,14 @@ class PostgresSyncRepository:
             raise DatasetError("sync_run_not_found", 404)
         return row
 
+    def latest_completed_run(self, dataset_id: UUID) -> dict[str, Any] | None:
+        with self._connect() as c:
+            return c.execute(
+                f"SELECT {RUN} FROM {S}.sync_runs WHERE dataset_id = %s AND state = 'completed'"
+                " ORDER BY created_at DESC, id LIMIT 1",
+                (dataset_id,),
+            ).fetchone()
+
     def runs(self, dataset_id: UUID, limit: int = 20, offset: int = 0) -> list[dict[str, Any]]:
         with self._connect() as c:
             return c.execute(

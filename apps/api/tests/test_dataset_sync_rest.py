@@ -207,7 +207,11 @@ def test_rest_full_refresh_swaps_and_weekly_reconcile_soft_deletes(
     rest_config(r, weekly_reconcile=True)
     first = run(r)
     assert first["state"] == "completed" and (first["rows_read"], first["rows_written"]) == (7, 7)
-    assert first["schema_check"] == {"new_fields": [], "checked_columns": 4} and target(r) == 7
+    assert (
+        first["schema_check"]
+        == {"new_fields": [], "checked_columns": 4, "key_check": {"duplicates": 0}}
+        and target(r) == 7
+    )
     assert target(r, "c_meta_v", " WHERE c_id = 7") == 7
     api.items = [i for i in api.items if i["id"] not in (1, 2)]
     assert run(r)["rows_written"] == 5 and target(r) == 5  # a full refresh reflects deletes

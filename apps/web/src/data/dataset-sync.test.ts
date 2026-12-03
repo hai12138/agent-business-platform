@@ -66,6 +66,11 @@ describe('status and history formatting', () => {
     expect(schemaNote({ reconcile: { marked_deleted: 3, restored: 1 } })).toContain('标记删除 3 行');
     expect(schemaNote({ new_fields: [] })).toBe('无变化');
   });
+  it('labels duplicate keys', () => {
+    expect(codeLabel('duplicate_key')).toBe('主键重复（已拒收）');
+    expect(rejectedText({ duplicate_key: 5 })).toBe('主键重复（已拒收） 5');
+    expect(schemaNote({ duplicate_keys: 2, warnings: ['duplicate_keys'] })).toBe('主键重复 2 个（相关行已拒收）');
+  });
   it('labels every code and keeps unknown ones visible', () => {
     for (const code of ['storage_consent_required', 'schema_type_changed', 'schema_field_missing', 'repeated_failure', 'consent_revoked', 'row_limit', 'time_limit', 'interrupted', 'source_rate_limited', 'page_limit']) expect(codeLabel(code)).not.toBe(code);
     expect(codeLabel('mystery')).toBe('mystery');

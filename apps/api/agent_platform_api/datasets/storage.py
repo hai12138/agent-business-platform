@@ -16,6 +16,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from .domain import DatasetDefinition, DatasetError
+from .key_integrity import duplicate_keys
 
 SQL_TYPES = {
     "text": "text", "enum": "text", "integer": "bigint", "decimal": "numeric",
@@ -279,17 +280,38 @@ class ExternalStorage:
         with self._connect() as c:
             c.execute(sql.SQL("TRUNCATE {}").format(main))
             if key:
-                keys = [info.columns[k]["column"] for k in key]
-                c.execute(
-                    sql.SQL("INSERT INTO {} SELECT DISTINCT ON ({}) * FROM {}").format(
-                        main, sql.SQL(", ").join(sql.Identifier(k) for k in keys), stage
-                    )
-                )
-            else:
-                c.execute(sql.SQL("INSERT INTO {} SELECT * FROM {}").format(main, stage))
+                pass
+            c.execute(sql.SQL("INSERT INTO {} SELECT * FROM {}").format(main, stage))
             count = c.execute(sql.SQL("SELECT count(*) FROM {}").format(main)).fetchone()
             c.execute(sql.SQL("DROP TABLE {}").format(stage))
         return int(count[0]) if count else 0
+
+    def reject_duplicates(
+        self, info: TableInfo, staging: str, key: Sequence[str]
+    ) -> tuple[int, int]:
+        """Delete every staged row whose key occurs more than once; returns (rows, keys)."""
+        if not key:
+            return 0, 0
+        columns = [info.columns[k]["column"] for k in key]
+        stage = sql.Identifier(info.schema, staging)
+        listed = sql.SQL(", ").join(sql.Identifier(c) for c in columns)
+        match = sql.SQL(" AND ").join(
+            sql.SQL("s.{c} = dup.{c}").format(c=sql.Identifier(c)) for c in columns
+        )
+        statement = sql.SQL(
+            "WITH dup AS (SELECT {cols} FROM {stage} GROUP BY {cols} HAVING count(*) > 1),"
+            " gone AS (DELETE FROM {stage} s USING dup WHERE {match} RETURNING 1)"
+            " SELECT (SELECT count(*) FROM gone), (SELECT count(*) FROM dup)"
+        ).format(cols=listed, stage=stage, match=match)
+        with self._connect() as c:
+            row = c.execute(statement).fetchone()
+        return (int(row[0]), int(row[1])) if row else (0, 0)
+
+    def key_duplicates(self, info: TableInfo, key: Sequence[str]) -> int:
+        with self._connect() as c:
+            return duplicate_keys(
+                c, info.schema, info.table, [info.columns[k]["column"] for k in key]
+            )
 
     def drop_staging(self, info: TableInfo, staging: str) -> None:
         with self._connect() as c:

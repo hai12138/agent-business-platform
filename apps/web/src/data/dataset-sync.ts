@@ -13,7 +13,7 @@ export interface SyncConfig {
 }
 export interface SyncRun {
   id: string; kind: 'scheduled' | 'manual' | 'reconcile'; state: 'queued' | 'running' | 'completed' | 'failed' | 'aborted'; created_at: string; started_at: string | null; finished_at: string | null;
-  rows_read: number; rows_written: number; rows_rejected: number; rejected_reasons: Record<string, number>; data_as_of: string | null; schema_check: { new_fields?: string[]; reconcile?: { marked_deleted: number; restored: number } } | null; error_code: string | null;
+  rows_read: number; rows_written: number; rows_rejected: number; rejected_reasons: Record<string, number>; data_as_of: string | null; schema_check: { new_fields?: string[]; duplicate_keys?: number; warnings?: string[]; key_check?: { duplicates: number }; reconcile?: { marked_deleted: number; restored: number } } | null; error_code: string | null;
 }
 export interface SyncOverview { config: SyncConfig | null; runs: SyncRun[] }
 export interface SyncForm {
@@ -37,7 +37,7 @@ export const codeLabels: Record<string, string> = {
   page_limit: '超过单次页数上限，已中止', interrupted: '运行被中断', source_read_failed: '读取源端失败', source_unavailable: '源端无法连接', source_rate_limited: '源端限流，重试后仍失败',
   source_http_rejected: '源端拒绝了请求', source_response_invalid: '源端返回的内容无法解析', source_response_too_large: '源端响应过大', credential_unavailable: '凭据不可用',
   destination_not_approved: '出网目的地未获批准', catalog_unavailable: '无法读取源端目录', type_integer: '整数类型不符', type_decimal: '小数类型不符', type_boolean: '布尔类型不符',
-  type_date: '日期格式不符', type_datetime: '时间格式不符', null_primary_key: '主键为空',
+  type_date: '日期格式不符', type_datetime: '时间格式不符', null_primary_key: '主键为空', duplicate_key: '主键重复（已拒收）', duplicate_keys: '主键重复（已拒收）',
 };
 export const codeLabel = (code: string | null | undefined) => (code ? codeLabels[code] ?? code : '');
 
@@ -123,6 +123,7 @@ export function schemaNote(check: SyncRun['schema_check']): string {
   if (!check) return '—';
   const notes: string[] = [];
   if (check.new_fields?.length) notes.push('源端新增字段：' + check.new_fields.join('、'));
+  if (check.duplicate_keys) notes.push('主键重复 ' + check.duplicate_keys + ' 个（相关行已拒收）');
   if (check.reconcile) notes.push('标记删除 ' + check.reconcile.marked_deleted + ' 行，恢复 ' + check.reconcile.restored + ' 行');
   return notes.length ? notes.join('；') : '无变化';
 }

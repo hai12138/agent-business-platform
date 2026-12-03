@@ -148,6 +148,7 @@ class RestSync:
                 good = e._validated(batch, definition, definition.primary_key, outcome)
                 e._storage.append(info, staging, names, good, run_id)
                 e._sync.beat(run_id, outcome["rows_read"])
+            e._reject_duplicates(info, staging, definition.primary_key, outcome)
             outcome["rows_written"] = e._storage.swap(info, staging, definition.primary_key)
         except BaseException:
             e._storage.drop_staging(info, staging)
@@ -173,11 +174,13 @@ class RestSync:
             (plan["time_to"], datetime.now().astimezone().isoformat()) if plan["time_to"] else None,
         )
         cursor = stored
+        unique: dict[str, Any] = {}
         try:
             for batch in self._pages(reader, dataset, definition, config, window):
                 outcome["rows_read"] += len(batch)
                 e._guard(outcome["rows_read"], started)
                 good = e._validated(batch, definition, definition.primary_key, outcome)
+                good = e._unique(good, definition, unique, outcome)
                 outcome["rows_written"] += e._storage.upsert(
                     info, names, definition.primary_key, good, run_id
                 )

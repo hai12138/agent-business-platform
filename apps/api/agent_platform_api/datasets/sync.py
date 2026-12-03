@@ -175,6 +175,7 @@ class SyncEngine:
                 )
                 outcome["cursor_after"] = encode_cursor(cursor)
                 outcome["data_as_of"] = cursor if isinstance(cursor, datetime) else now
+            self._finish_checks(info, definition, outcome)
             self._complete(run, config, outcome, "completed", None)
         except SyncAborted as stop:
             self._complete(run, config, outcome, "aborted", stop.code)
@@ -236,6 +237,66 @@ class SyncEngine:
         if self._clock() - started > self._max_seconds:
             raise SyncAborted("time_limit")
 
+    def _reject_duplicates(
+        self, info: TableInfo, staging: str, key: tuple[str, ...], outcome: dict[str, Any]
+    ) -> None:
+        rows, keys = self._storage.reject_duplicates(info, staging, key)
+        self._note_duplicates(outcome, rows, keys)
+
+    @staticmethod
+    def _note_duplicates(outcome: dict[str, Any], rows: int, keys: int) -> None:
+        if not rows:
+            return
+        reasons = dict(outcome["rejected_reasons"])
+        reasons["duplicate_key"] = reasons.get("duplicate_key", 0) + rows
+        outcome["rejected_reasons"] = reasons
+        outcome["rows_rejected"] += rows
+        outcome["duplicate_keys"] = outcome.get("duplicate_keys", 0) + keys
+
+    def _unique(
+        self,
+        rows: list[tuple[Any, ...]],
+        definition: DatasetDefinition,
+        state: dict[str, Any],
+        outcome: dict[str, Any],
+    ) -> list[tuple[Any, ...]]:
+        """Rows of a key seen more than once in this run are rejected, never picked."""
+        names = [f.source_name for f in definition.fields]
+        positions = [names.index(k) for k in definition.primary_key]
+        if not positions:
+            return rows
+        seen: set[tuple[Any, ...]] = state.setdefault("seen", set())
+        duplicated: set[tuple[Any, ...]] = state.setdefault("duplicated", set())
+        counts: Counter[tuple[Any, ...]] = Counter(tuple(r[i] for i in positions) for r in rows)
+        kept: list[tuple[Any, ...]] = []
+        rejected = 0
+        new_keys: set[tuple[Any, ...]] = set()
+        for row in rows:
+            key = tuple(row[i] for i in positions)
+            if counts[key] > 1 or key in seen or key in duplicated:
+                rejected += 1
+                if key not in duplicated:
+                    duplicated.add(key)
+                    new_keys.add(key)
+                continue
+            kept.append(row)
+        seen.update(counts)
+        self._note_duplicates(outcome, rejected, len(new_keys))
+        return kept
+
+    def _finish_checks(
+        self, info: TableInfo, definition: DatasetDefinition, outcome: dict[str, Any]
+    ) -> None:
+        check: dict[str, Any] = dict(outcome.get("schema_check") or {})
+        if outcome.get("duplicate_keys"):
+            check["duplicate_keys"] = outcome["duplicate_keys"]
+            check["warnings"] = [*check.get("warnings", []), "duplicate_keys"]
+        if definition.primary_key:
+            check["key_check"] = {
+                "duplicates": self._storage.key_duplicates(info, definition.primary_key)
+            }
+        outcome["schema_check"] = check
+
     @staticmethod
     def _validated(
         rows: Iterable[tuple[Any, ...]],
@@ -290,6 +351,7 @@ class SyncEngine:
                 good = self._validated(batch, definition, definition.primary_key, outcome)
                 self._storage.append(info, staging, names, good, run_id)
                 self._sync.beat(run_id, outcome["rows_read"])
+            self._reject_duplicates(info, staging, definition.primary_key, outcome)
             outcome["rows_written"] = self._storage.swap(info, staging, definition.primary_key)
         except BaseException:
             self._storage.drop_staging(info, staging)
@@ -318,6 +380,7 @@ class SyncEngine:
         ):
             after = stored - timedelta(seconds=config["lookback_seconds"])
         cursor = stored
+        unique: dict[str, Any] = {}
         try:
             for batch in reader.read_incremental(
                 str(dataset.locator["schema"]),
@@ -332,6 +395,7 @@ class SyncEngine:
                 self._guard(outcome["rows_read"], started)
                 last_raw = batch[-1][position]
                 good = self._validated(batch, definition, definition.primary_key, outcome)
+                good = self._unique(good, definition, unique, outcome)
                 outcome["rows_written"] += self._storage.upsert(
                     info, names, definition.primary_key, good, run_id
                 )
