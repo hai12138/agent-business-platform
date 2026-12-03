@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accuracyText, caseLabel, decodeDraft, decodeEvaluation, describeItem, draftFailure, draftKeys, gateBlockers, mergeDraftItems, selectionText, type DraftItems,
+  accuracyText, publishGateState, caseLabel, decodeDraft, decodeEvaluation, describeItem, draftFailure, draftKeys, gateBlockers, mergeDraftItems, selectionText, type DraftItems,
   aliasFor, candidateMetricsOf, captionText, decodeContent, decodePublication, decodeVersions, publishCandidates, publishVersion, decodeModel, decodeResult, dimensionReference, emptyContent, exampleGate, formatCell, metricNameFor, parseValues, qaStatus, queryDimensions,
   reachableAliases, reachableFields, readinessText, relationCodeText, removeDataset, ruleFields, runQuery, toInstant, validAlias, type QaContent, type QaMetric,
 } from './data-qa';
@@ -222,5 +222,21 @@ describe('AI draft and accuracy test', () => {
     expect(gateBlockers(undefined)).toEqual(['尚未读取发布门槛']);
     expect(gateBlockers({ passed: false, facts: [{ key: 'accuracy', ok: false, detail: '选择正确率 50%（需 ≥ 90%）' }, { key: 'negative', ok: true, detail: '' }] })).toEqual(['选择正确率：选择正确率 50%（需 ≥ 90%）']);
     expect(gateBlockers({ passed: true, facts: [] })).toEqual([]);
+  });
+});
+
+describe('publish dialog gate state', () => {
+  const passed = { passed: true, facts: [] };
+  const failed = { passed: false, facts: [{ key: 'evidence', ok: false, detail: '该版本还没有完成的准确性测试' }] };
+  it('enables 发布 only for a selected version whose gate passed', () => {
+    expect(publishGateState({ loading: false, error: '', gate: passed }, 'v1')).toEqual({ canPublish: true, message: '' });
+    expect(publishGateState({ loading: false, error: '', gate: failed }, 'v1')).toEqual({ canPublish: false, message: '该版本还没有通过发布门槛，请先到“准确性测试”页完成测试：准确性测试：该版本还没有完成的准确性测试' });
+  });
+  it('words loading, error, unread and empty states in Chinese and never enables 发布', () => {
+    expect(publishGateState({ loading: true, error: '', gate: undefined }, 'v1')).toEqual({ canPublish: false, message: '正在读取发布门槛…' });
+    expect(publishGateState({ loading: false, error: '服务不可用', gate: undefined }, 'v1')).toEqual({ canPublish: false, message: '读取发布门槛失败：服务不可用' });
+    expect(publishGateState({ loading: false, error: '', gate: undefined }, 'v1').canPublish).toBe(false);
+    expect(publishGateState({ loading: false, error: '', gate: passed }, '')).toEqual({ canPublish: false, message: '没有可发布的已冻结版本' });
+    expect(publishGateState({ loading: true, error: '', gate: passed }, 'v1').canPublish).toBe(false);
   });
 });

@@ -254,3 +254,14 @@ export const selectionText = (selection: Record<string, unknown> | null | undefi
   const groups = list<string>(selection.group_by).map(g => labels[g] ?? g).join('、');
   return [metrics, groups ? '按 ' + groups : ''].filter(Boolean).join(' ');
 };
+
+export interface PublishGateState { loading: boolean; error: string; gate: Gate | undefined }
+/** What the publish dialog shows and whether 发布 is enabled for the selected version. */
+export function publishGateState(state: PublishGateState, selected: string): { canPublish: boolean; message: string } {
+  if (!selected) return { canPublish: false, message: '没有可发布的已冻结版本' };
+  if (state.loading) return { canPublish: false, message: '正在读取发布门槛…' };
+  if (state.error) return { canPublish: false, message: '读取发布门槛失败：' + state.error };
+  if (!state.gate) return { canPublish: false, message: '尚未读取发布门槛' };
+  if (state.gate.passed) return { canPublish: true, message: '' };
+  return { canPublish: false, message: '该版本还没有通过发布门槛，请先到“准确性测试”页完成测试：' + gateBlockers(state.gate).join('；') };
+}

@@ -43,15 +43,15 @@ export function AiDraftCard({ modelId, content, onMerge, disabled }: { modelId: 
 }
 
 /** 准确性测试 of one frozen version and its publish gate. */
-export function AccuracyCard({ modelId, versions, onGate }: { modelId: string; versions: QaVersion[]; onGate: (gate: Gate | undefined, versionId: string) => void }) {
+export function AccuracyCard({ modelId, versions }: { modelId: string; versions: QaVersion[] }) {
   const [versionId, setVersionId] = useState(versions[versions.length - 1]?.id ?? '');
   const [run, setRun] = useState<EvalRun>();
   const [gate, setGate] = useState<Gate>();
   const [error, setError] = useState('');
   const refresh = useCallback(() => {
     if (!versionId) return;
-    void Promise.all([loadEvaluation(modelId, versionId), loadGate(modelId, versionId)]).then(([latest, facts]) => { setRun(latest); setGate(facts); onGate(facts, versionId); }).catch(reason => setError(message(reason)));
-  }, [modelId, versionId, onGate]);
+    void Promise.all([loadEvaluation(modelId, versionId), loadGate(modelId, versionId)]).then(([latest, facts]) => { setRun(latest); setGate(facts); }).catch(reason => setError(message(reason)));
+  }, [modelId, versionId]);
   useEffect(refresh, [refresh]);
   usePolling(run?.state === 'queued' || run?.state === 'running', refresh);
   if (!versions.length) return <Empty title="还没有冻结的版本" description="先冻结一个版本，再做准确性测试。" />;

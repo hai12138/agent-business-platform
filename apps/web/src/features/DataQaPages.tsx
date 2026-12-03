@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  createModel, emptyContent, freezeModel, gateBlockers, listModels, loadModel, loadPublication, loadReadiness, loadVersions, publishCandidates, publishVersion, qaStatus, readinessText, saveModel,
+  createModel, emptyContent, freezeModel, listModels, loadModel, loadPublication, loadReadiness, loadVersions, publishCandidates, publishVersion, qaStatus, readinessText, saveModel,
   type QaContent, type QaModel, type QaPublication, type QaReadiness, type QaVersion,
 } from '../data/data-qa';
 import { personName } from '../data/dataset-sync';
@@ -8,9 +8,10 @@ import { loadRevisions } from '../data/datasets';
 import { useAccountLabels } from '../ui/use-account-labels';
 import { formatDateTime } from '../ui/datetime';
 import { useTenantColumn } from '../ui/use-tenant-column';
-import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Table, Tabs, Textarea } from '../ui/components';
+import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Skeleton, Table, Tabs, Textarea } from '../ui/components';
 import { Link, navigate } from '../ui/router';
 import { AccuracyCard, AiDraftCard } from './DataQaAi';
+import { PublishDialog } from './DataQaPublish';
 import { BusinessDataAccess } from './BusinessDataAccess';
 import { DatasetsTab, DimensionsTab, ExamplesTab, MetricsTab, QueryTab, RelationsTab, RowRulesTab, type Definitions } from './DataQaTabs';
 import { useRuntimeRead } from './RuntimeInteraction';
@@ -66,7 +67,6 @@ export function DataQaDetail({ id }: { id: string }) {
   const [publishing, setPublishing] = useState(false);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
-  const [gates, setGates] = useState<Record<string, import('../data/data-qa').Gate | undefined>>({});
   const data = state.data;
   useEffect(() => { if (data && !dirty) { setContent(data.model.content); setExpected(data.model.revision); } }, [data, dirty]);
   const datasetKey = JSON.stringify(content.datasets);
@@ -113,14 +113,10 @@ export function DataQaDetail({ id }: { id: string }) {
     {tab === 'dimensions' && <DimensionsTab {...props} />}
     {tab === 'examples' && <><AiDraftCard modelId={id} content={content} onMerge={change} disabled={!content.datasets.length} /><ExamplesTab {...props} /></>}
     {tab === 'rules' && <RowRulesTab {...props} />}
-    {tab === 'accuracy' && <AccuracyCard modelId={id} versions={versions} onGate={(gate, versionId) => setGates(current => ({ ...current, [versionId]: gate }))} />}
+    {tab === 'accuracy' && <AccuracyCard modelId={id} versions={versions} />}
     {tab === 'access' && <><Alert>这里配置谁可以使用这个问数模型；使用时还要满足行级规则。</Alert><BusinessDataAccess businessId={id} /></>}
     {tab === 'query' && <QueryTab {...props} published={!!publication} />}
-    <Modal open={publishing} title="发布问数模型" onClose={() => setPublishing(false)} footer={<><Button variant="secondary" onClick={() => setPublishing(false)}>取消</Button><Button busy={busy} disabled={!gates[pickedId]?.passed} onClick={() => { setPublishing(false); void run(() => publishVersion(id, pickedId || undefined), '已发布'); }}>发布</Button></>}>
-      <Field label="选择已冻结的版本"><Select value={pick} onChange={event => setPick(event.target.value)}>{candidates.map(v => <option key={v.id} value={v.id}>版本 {v.revision}（{formatDateTime(v.frozen_at)}）</option>)}</Select></Field>
-      {!gates[pickedId]?.passed && <Alert tone="amber">该版本还没有通过发布门槛，请先到“准确性测试”页完成测试：{gateBlockers(gates[pickedId]).join('；')}</Alert>}
-      <p className="muted">发布会生成该版本的查询视图，之后智能体和用户按该版本提问；发布新版本会取代当前发布版本。</p>
-    </Modal>
+    <PublishDialog open={publishing} modelId={id} candidates={candidates} pick={pickedId} busy={busy} onPick={setPick} onClose={() => setPublishing(false)} onPublish={() => { setPublishing(false); void run(() => publishVersion(id, pickedId || undefined), '已发布'); }} />
   </>;
 }
 
