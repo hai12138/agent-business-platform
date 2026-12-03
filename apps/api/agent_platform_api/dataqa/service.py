@@ -20,7 +20,7 @@ from pydantic import (
 
 from agent_platform_api.analytics.execution import caption_time
 from agent_platform_api.authorization.application import AccessApplication
-from agent_platform_api.authorization.domain import PrincipalFacts
+from agent_platform_api.authorization.domain import PrincipalFacts, Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.application import ModelingApplication
 from agent_platform_api.business.domain import (
@@ -301,8 +301,10 @@ class DataQaApplication:
         )
 
     # -- queries ------------------------------------------------------------------------------
-    def _caller(self, business_id: UUID, version_id: UUID | None) -> tuple[PrincipalFacts, bool]:
-        subject = self.access.current_subject()
+    def _caller(
+        self, business_id: UUID, version_id: UUID | None, subject: Subject | None = None
+    ) -> tuple[PrincipalFacts, bool]:
+        subject = subject or self.access.current_subject()
         principal, everything = self.access.tenant_principal(subject)
         tenant = self.modeling.service.repository.business_tenant(business_id)
         if tenant is None or (not everything and tenant not in principal.tenant_ids):
@@ -321,21 +323,31 @@ class DataQaApplication:
                 return principal, False
         raise AccessDeniedError()
 
-    def query(self, business_id: UUID, selection: QueryInput, *, preview: bool) -> dict[str, Any]:
+    def query(
+        self,
+        business_id: UUID,
+        selection: QueryInput,
+        *,
+        preview: bool,
+        subject: Subject | None = None,
+        session: UUID | None = None,
+    ) -> dict[str, Any]:
         version_id: UUID | None = None
         if preview:
             business = self.modeling.perform(
                 "read", business_id, lambda _a, _t: self.modeling.service.get(business_id)
             )
             model = self._model_of(business)
-            principal, everything = self.access.tenant_principal(self.access.current_subject())
+            principal, everything = self.access.tenant_principal(
+                subject or self.access.current_subject()
+            )
             key = uuid.uuid5(PREVIEW_NAMESPACE, str(business_id))
         else:
             published = self.publications.active(business_id)
             if published is None:
                 raise QaError("not_published", "问数模型还没有发布")
             version_id = published["version_id"]
-            principal, everything = self._caller(business_id, version_id)
+            principal, everything = self._caller(business_id, version_id, subject)
             version = self.modeling.service.version(business_id, version_id)
             if version.blueprint.data_qa is None:
                 raise QaError("not_a_data_qa_model", "这不是问数模型的版本")
@@ -387,6 +399,7 @@ class DataQaApplication:
                 data_as_of,
                 row_rules_applied,
                 error.code,
+                session,
             )
             raise
         self._ledger(
@@ -400,6 +413,7 @@ class DataQaApplication:
             data_as_of,
             row_rules_applied,
             None,
+            session,
         )
         return {
             "columns": self._columns(model, facts, selection),
@@ -410,6 +424,7 @@ class DataQaApplication:
                 "data_as_of": data_as_of,
                 "data_as_of_text": caption_time(data_as_of, "Asia/Shanghai"),
                 "preview": preview,
+                "model_version_id": None if version_id is None else str(version_id),
             },
         }
 
@@ -501,13 +516,14 @@ class DataQaApplication:
     def _ledger(
         self, business_id: UUID, version_id: UUID | None, preview: bool, caller: UUID,
         selection: QueryInput, rows: int, duration: int, data_as_of: datetime | None,
-        rules: bool, error: str | None,
+        rules: bool, error: str | None, session: UUID | None = None,
     ) -> None:  # fmt: skip
         self.ledger.record(
             business_id=business_id, version_id=version_id, preview=preview, caller=caller,
             metrics=list(selection.metrics), group_by=[column_of(g) for g in selection.group_by],
             filter_fields=[column_of(f.field) for f in selection.filters], row_count=rows,
             duration_ms=duration, data_as_of=data_as_of, row_rules_applied=rules, error_code=error,
+            conversation_id=session,
         )  # fmt: skip
 
 

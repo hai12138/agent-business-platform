@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accuracyText, publishGateState, caseLabel, decodeDraft, decodeEvaluation, describeItem, draftFailure, draftKeys, gateBlockers, mergeDraftItems, selectionText, type DraftItems,
+  accuracyText, assemblableModels, dataQaToolError, isDataQaTool, toggleAssembled, publishGateState, caseLabel, decodeDraft, decodeEvaluation, describeItem, draftFailure, draftKeys, gateBlockers, mergeDraftItems, selectionText, type DraftItems,
   aliasFor, candidateMetricsOf, captionText, decodeContent, decodePublication, decodeVersions, publishCandidates, publishVersion, decodeModel, decodeResult, dimensionReference, emptyContent, exampleGate, formatCell, metricNameFor, parseValues, qaStatus, queryDimensions,
   reachableAliases, reachableFields, readinessText, relationCodeText, removeDataset, ruleFields, runQuery, toInstant, validAlias, type QaContent, type QaMetric,
 } from './data-qa';
@@ -238,5 +238,38 @@ describe('publish dialog gate state', () => {
     expect(publishGateState({ loading: false, error: '', gate: undefined }, 'v1').canPublish).toBe(false);
     expect(publishGateState({ loading: false, error: '', gate: passed }, '')).toEqual({ canPublish: false, message: '没有可发布的已冻结版本' });
     expect(publishGateState({ loading: true, error: '', gate: passed }, 'v1').canPublish).toBe(false);
+  });
+});
+
+describe('agent assembly helpers', () => {
+  const model = (id: string, name: string, metrics: number) => ({ id, revision: 1, name, purpose: '', updated_at: '', content: { ...emptyContent(), metrics: Array.from({ length: metrics }, (_, i) => metric({ name: 'm' + i })) } });
+  const version = (id: string, revision: number) => ({ id, revision, frozen_at: '' });
+  const publication = (versionId: string) => ({ id: 'p', business_id: null, version_id: versionId, kind: 'data_qa_capability', published_by: null, published_at: '', retired_at: null });
+  it('offers only published models with their current version and metric count, by name', () => {
+    const rows = [
+      { model: model('b', '设备问数', 3), versions: [version('v1', 2), version('v2', 4)], publication: publication('v2') },
+      { model: model('a', '订单问数', 1), versions: [version('v9', 1)], publication: publication('v9') },
+      { model: model('c', '草稿模型', 2), versions: [version('v3', 1)], publication: undefined },
+      { model: model('d', '孤立发布', 1), versions: [], publication: publication('gone') },
+    ];
+    expect(assemblableModels(rows)).toEqual([
+      { id: 'a', name: '订单问数', versionRevision: 1, metricCount: 1 },
+      { id: 'd', name: '孤立发布', versionRevision: null, metricCount: 1 },
+      { id: 'b', name: '设备问数', versionRevision: 4, metricCount: 3 },
+    ]);
+    expect(assemblableModels([])).toEqual([]);
+  });
+  it('toggles assembled models without duplicates', () => {
+    expect(toggleAssembled(['a'], 'b', true)).toEqual(['a', 'b']);
+    expect(toggleAssembled(['a', 'b'], 'b', true)).toEqual(['a', 'b']);
+    expect(toggleAssembled(['a', 'b'], 'a', false)).toEqual(['b']);
+  });
+  it('recognises agent 问数 tools and words their errors in Chinese', () => {
+    expect(isDataQaTool('query_data_aab41fe3')).toBe(true);
+    for (const name of ['query_process_metrics', 'query_data_AAB41FE3', 'query_data_aab41fe', 'show_chart']) expect(isDataQaTool(name)).toBe(false);
+    expect(dataQaToolError('dataqa_access_denied：你没有使用这个问数模型的权限')).toBe('你没有使用这个问数模型的权限');
+    expect(dataQaToolError('dataqa_invalid_selection：选择了无效的过滤字段 r.read_at__year')).toBe('选择了无效的过滤字段 r.read_at__year');
+    expect(dataQaToolError('analytics_call_limit')).toBe('analytics_call_limit');
+    expect(dataQaToolError(null)).toBe('问数查询未完成');
   });
 });

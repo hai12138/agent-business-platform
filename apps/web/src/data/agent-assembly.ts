@@ -13,6 +13,8 @@ export interface AgentConfiguration {
   router: { mode: 'authorized_intent'; ambiguous: 'clarify'; no_match: 'clarify' };
   /** Absent = legacy behaviour; a list = exactly these base tools (subject to their preconditions). */
   base_capabilities?: BaseCapabilityId[];
+  /** Assembled 问数 models (business ids); the agent follows each model's latest published version. */
+  data_qa_models?: string[];
   /** A registered Chat model chosen directly; legacy drafts keep only `model_policy`. */
   model?: AgentResourceReference;
 }
@@ -91,10 +93,12 @@ export function decodeAgentConfiguration(value: unknown): AgentConfiguration {
     return value as BaseCapabilityId;
   }, 10);
   if (base && new Set(base).size !== base.length) throw invalid();
+  const dataQa = row.data_qa_models === undefined ? [] : array(row.data_qa_models, platformId, 20);
+  if (new Set(dataQa).size !== dataQa.length) throw invalid();
   return { name: text(row.name, 160, true), description: text(row.description, 4000),
     instruction: text(row.instruction, 16000), model_policy: row.model_policy === null ? null : reference(row.model_policy),
     publication_ids: publications, extra_knowledge: knowledge, channel_intent: channels,
-    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, ...(base ? { base_capabilities: base } : {}), ...(row.model === undefined || row.model === null ? {} : { model: reference(row.model) }) };
+    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, ...(base ? { base_capabilities: base } : {}), ...(dataQa.length ? { data_qa_models: dataQa } : {}), ...(row.model === undefined || row.model === null ? {} : { model: reference(row.model) }) };
 }
 function decodeDraft(value: unknown): AgentDraft {
   const row = object(value);

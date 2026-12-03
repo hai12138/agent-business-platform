@@ -1,4 +1,5 @@
 import { Markdown } from '../ui/markdown';
+import { dataQaToolError, isDataQaTool } from '../data/data-qa';
 import { useEffect, useState } from 'react';
 import { userError } from '../data/user-display';
 import type { ConversationRuntimeClient, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
@@ -83,6 +84,9 @@ function SessionItemCard({ item, runtime, busy, onConfirmed, onContinue, plain }
   if (item.toolName === 'browser_plan' && typeof (item.result as { plan_id?: unknown } | undefined)?.plan_id === 'string') return <BrowserPlanCard planId={(item.result as { plan_id: string }).plan_id} onContinue={onContinue} />;
   if ((item.toolName === 'browser_act' || item.toolName === 'browser_ask_user') && typeof (item.result as { pending_id?: unknown } | undefined)?.pending_id === 'string') return <PendingBrowserCard pendingId={(item.result as { pending_id: string }).pending_id} onContinue={onContinue} />;
   if (isBrowserTool(item.toolName)) return <BrowserStepCard toolName={item.toolName} status={item.status} result={item.result} errorCode={item.errorCode} />;
+  if (isDataQaTool(item.toolName)) return <Card title="问数">
+    {item.status !== 'ok' ? <Alert tone="amber">{dataQaToolError(item.errorCode)}</Alert> : <ProcessMetricsCard resultId={(item.result as { result_id?: unknown } | undefined)?.result_id} />}
+  </Card>;
   if (item.toolName === 'query_process_metrics' || item.toolName === 'show_chart') return <Card title={item.toolName === 'show_chart' ? '图表' : '流程数据分析'}>
     {item.status !== 'ok' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '分析未完成：' + (item.errorCode ?? '等待结果')}</Alert>
       : item.toolName === 'show_chart' ? <ProcessChartCard spec={item.result} /> : <ProcessMetricsCard resultId={(item.result as { result_id?: unknown } | undefined)?.result_id} />}

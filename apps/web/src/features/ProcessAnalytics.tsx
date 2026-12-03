@@ -5,6 +5,7 @@ import { Alert, Card, Empty, Skeleton, Table } from '../ui/components';
 import { useRuntimeRead } from './RuntimeInteraction';
 
 export const caption = (value: AnalyticsResult['caption']) => [
+  value.model ? '问数模型：' + value.model : '',
   '指标：' + value.metrics.join('、'),
   value.dimensions.length ? '分组：' + value.dimensions.join('、') : '',
   value.time_range ? '时间范围：' + formatDay(value.time_range[0]) + ' 至 ' + formatDay(value.time_range[1]) + '（按' + value.time_basis + '）' : '',

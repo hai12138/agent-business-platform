@@ -721,6 +721,10 @@ def create_app(
                 knowledge=application.state.agent_knowledge,
                 direct_models=DirectModelPolicies(PostgresModelGovernanceRepository(database_url)),
                 references=Guard(PostgresReferenceTenants(database_url)),
+                data_qa_published=lambda model: (
+                    getattr(application.state, "dataqa_publications", None) is not None
+                    and application.state.dataqa_publications.active(model) is not None
+                ),
             )
             application.state.agent_runtime_administration = AgentRuntimeAdministration(
                 PostgresAgentEntryRepository(database_url),

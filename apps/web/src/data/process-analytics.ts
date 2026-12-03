@@ -3,7 +3,7 @@ import { DataError } from './contracts';
 import { HttpRepository } from './http';
 
 export interface AnalyticsColumn { key: string; label: string }
-export interface AnalyticsCaption { metrics: string[]; dimensions: string[]; time_range: string[] | null; time_basis: string; grain: string | null; grain_label?: string | null; filters: string[]; data_as_of: string | null; data_as_of_text?: string | null }
+export interface AnalyticsCaption { model?: string; metrics: string[]; dimensions: string[]; time_range: string[] | null; time_basis: string; grain: string | null; grain_label?: string | null; filters: string[]; data_as_of: string | null; data_as_of_text?: string | null }
 export interface AnalyticsResult { result_id: string; columns: AnalyticsColumn[]; rows: unknown[][]; caption: AnalyticsCaption }
 export interface ChartSpec { result_id: string; type: 'bar' | 'line' | 'pie'; x: string; y: string[]; series?: string }
 export interface AnalyticsMetric { name: string; label: string; description: string; node: boolean }

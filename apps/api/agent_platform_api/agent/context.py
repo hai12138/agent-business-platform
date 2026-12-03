@@ -91,6 +91,7 @@ class AgentInstructionLayer(_Layer):
     base_capabilities: tuple[str, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    data_qa_models: tuple[UUID, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class CapabilityLayer(_Layer):
@@ -232,6 +233,7 @@ class ContextBuilder:
                     model_policy=agent_policy_reference(agent.configuration),
                     extra_knowledge=agent.configuration.extra_knowledge,
                     base_capabilities=agent.configuration.base_capabilities,
+                    data_qa_models=agent.configuration.data_qa_models,
                 ),
                 CapabilityLayer(items=capabilities),
                 RuntimeLayer(items=runtime),

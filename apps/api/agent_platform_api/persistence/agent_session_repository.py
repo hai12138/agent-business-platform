@@ -359,7 +359,8 @@ class PostgresAgentSessionRepository:
                 else connection.execute(
                     "SELECT tool_name, status, result, error_code, created_at"
                     " FROM platform_conversation.session_attachment_calls"
-                    " WHERE run_id=%s AND tool_name IN ('query_process_metrics','show_chart')"
+                    " WHERE run_id=%s AND (tool_name IN ('query_process_metrics','show_chart')"
+                    " OR tool_name ~ '^query_data_[0-9a-f]{8}$')"
                     " ORDER BY created_at, id",
                     (run[0],),
                 ).fetchall()
@@ -375,7 +376,7 @@ class PostgresAgentSessionRepository:
                     "tool_name": name,
                     "tool_kind": "Query",
                     "capability_id": None,
-                    "capability_name": "流程数据分析",
+                    "capability_name": "问数" if name.startswith("query_data_") else "流程数据分析",
                     "status": status or "pending",
                     "result": result,
                     "error_code": code,

@@ -135,6 +135,7 @@ def lab(syncing: SimpleNamespace) -> SimpleNamespace:  # noqa: F811
         )
         c.execute(UP127)
         c.execute(UP128)
+        c.execute("ALTER TABLE platform_dataqa.query_ledger ADD COLUMN conversation_id uuid NULL")
     config(syncing)
     assert run(syncing)["state"] == "completed"
     body = content()

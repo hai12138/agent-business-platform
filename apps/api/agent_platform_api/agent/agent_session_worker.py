@@ -32,6 +32,7 @@ from agent_platform_api.browser.tools import (
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.capability.invocation import InvocationSession
+from agent_platform_api.dataqa.agent_tools import DataQaTools, is_data_qa_tool, tool_name_of
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.agent_session_repository import PostgresAgentSessionRepository
 from agent_platform_api.persistence.connection import (
@@ -195,6 +196,8 @@ def _stored_input(name: str, args: Any) -> dict[str, Any]:
 
 
 class DshAgentSessionWorker:
+    data_qa: DataQaTools | None = None
+
     def __init__(
         self,
         *,
@@ -218,7 +221,9 @@ class DshAgentSessionWorker:
         analytics: AnalyticsTools | None = None,
         business_names: Callable[[tuple[UUID, ...]], dict[UUID, str]] | None = None,
         browser: BrowserTools | None = None,
+        data_qa: DataQaTools | None = None,
     ) -> None:
+        self.data_qa = data_qa
         self.analytics, self.business_names = analytics, business_names
         self.browser = browser
         self.turn_end = turn_end
@@ -309,6 +314,7 @@ class DshAgentSessionWorker:
                 raise AgentError("agent_knowledge_policy_unresolved")
             tools = build_tools(context)
             offered_analytics = self._analytics_offer(context, subject)
+            offered_data_qa = self._data_qa_offer(context)
             references = (
                 tuple(context.layers[1].extra_knowledge) if self.knowledge is not None else ()
             )
@@ -341,6 +347,7 @@ class DshAgentSessionWorker:
                             getattr(context.layers[1], "base_capabilities", None),
                             offered_analytics,
                             self.browser is not None,
+                            offered_data_qa[1],
                         ),
                     ),
                     "trace_id": str(accepted.trace_id),
@@ -359,6 +366,7 @@ class DshAgentSessionWorker:
                 getattr(context.layers[1], "base_capabilities", None),
                 offered_analytics,
                 self.browser is not None,
+                offered_data_qa[1],
             )
         )
         state: dict[str, Any] = {
@@ -373,6 +381,8 @@ class DshAgentSessionWorker:
             "knowledge": references,
             "base": getattr(context.layers[1], "base_capabilities", None),
             "analytics": offered_analytics,
+            "data_qa": offered_data_qa[1],
+            "data_qa_map": offered_data_qa[0],
             "evidence": bool(self.evidence_link and self.evidence_link(conversation.id)),
         }
         status, error = "completed", None
@@ -496,6 +506,7 @@ class DshAgentSessionWorker:
             state["base"],
             state["analytics"],
             self.browser is not None,
+            state["data_qa"],
         )
         start = {
             "session_id": str(run_id),
@@ -524,6 +535,7 @@ class DshAgentSessionWorker:
                     state["base"],
                     state["analytics"],
                     self.browser is not None,
+                    state["data_qa"],
                 )
             ),
             "seed": [],
@@ -598,6 +610,17 @@ class DshAgentSessionWorker:
         if outcome["end"].get("aborted") or cancelled():
             raise AgentError("turn_cancelled")
 
+    def _data_qa_offer(
+        self, context: LayeredContext
+    ) -> tuple[dict[str, UUID], tuple[dict[str, Any], ...]]:
+        """The assembled 问数 models published now: tool name -> model id, and declarations."""
+        models = tuple(getattr(context.layers[1], "data_qa_models", ()) or ())
+        if self.data_qa is None or not models:
+            return {}, ()
+        declared = self.data_qa.offer(models)
+        by_name = {tool_name_of(m): m for m in models}
+        return {str(t["name"]): by_name[str(t["name"])] for t in declared}, declared
+
     def _analytics_offer(
         self, context: LayeredContext, subject: Subject
     ) -> tuple[tuple[Any, ...], ...]:
@@ -652,6 +675,23 @@ class DshAgentSessionWorker:
                     else {"hits": [], "note": "未找到相关原文"}
                     | ({"omitted": found.omitted} if found.omitted else {})
                 )
+            elif self.data_qa is not None and (
+                is_data_qa_tool(name) or (name == "show_chart" and self.analytics is None)
+            ):
+                state["analytics_calls"] = state.get("analytics_calls", 0) + 1
+                if name == "show_chart":
+                    result, ledger = self.data_qa.chart(args, subject)
+                else:
+                    result, ledger = self.data_qa.run(
+                        name,
+                        args,
+                        subject,
+                        state["data_qa_map"],
+                        state["analytics_calls"] - 1,
+                        state.get("policy"),
+                        conversation_id,
+                    )
+                kept = ledger
             elif name in ANALYTICS_TOOL_NAMES:
                 if self.analytics is None:
                     raise AgentError("session_tool_input_invalid")
@@ -740,6 +780,7 @@ class DshAgentSessionWorker:
             state["base"],
             state["analytics"],
             self.browser is not None,
+            state["data_qa"],
         ):
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state

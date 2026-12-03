@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -35,7 +36,9 @@ class AgentAssemblyService:
         knowledge: AgentKnowledge | None = None,
         direct_models: DirectModelPolicies | None = None,
         references: Guard | None = None,
+        data_qa_published: Callable[[UUID], bool] | None = None,
     ) -> None:
+        self.data_qa_published = data_qa_published
         self.direct_models = direct_models
         self.references = references
         self.repository, self.publications = repository, publications
@@ -50,6 +53,16 @@ class AgentAssemblyService:
         self.references.check(
             owner, "knowledge_asset", {item.resource_id for item in config.extra_knowledge}
         )
+        self.references.check(owner, "business", set(config.data_qa_models))
+
+    def _require_published_models(self, config: AgentConfiguration) -> None:
+        """Every assembled 问数 model needs an active publication."""
+        if not config.data_qa_models:
+            return
+        if self.data_qa_published is None:
+            raise AgentError("data_qa_unavailable")
+        if any(not self.data_qa_published(model) for model in config.data_qa_models):
+            raise AgentError("data_qa_model_not_published")
 
     def create(self, config: AgentConfiguration, *, subject: Subject, trace_id: UUID) -> Agent:
         with (
@@ -163,8 +176,9 @@ class AgentAssemblyService:
             if current.revision != expected:
                 raise AgentError("agent_revision_conflict")
             config = current.configuration
-            if not config.publication_ids:
+            if not config.publication_ids and not config.data_qa_models:
                 raise AgentError("published_capability_required")
+            self._require_published_models(config)
             if resolve_agent_model(config) is None or config.model_policy is None:
                 raise AgentError("model_policy_reference_required")
             if not config.channel_intent:

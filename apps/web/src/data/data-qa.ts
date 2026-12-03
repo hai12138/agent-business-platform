@@ -265,3 +265,20 @@ export function publishGateState(state: PublishGateState, selected: string): { c
   if (state.gate.passed) return { canPublish: true, message: '' };
   return { canPublish: false, message: '该版本还没有通过发布门槛，请先到“准确性测试”页完成测试：' + gateBlockers(state.gate).join('；') };
 }
+
+export interface AssemblableModel { id: string; name: string; versionRevision: number | null; metricCount: number }
+/** Published 问数 models of the tenant view that an agent can assemble (name, current version, metrics). */
+export function assemblableModels(rows: readonly { model: QaModel; versions: readonly QaVersion[]; publication: QaPublication | undefined }[]): AssemblableModel[] {
+  return rows.filter(row => !!row.publication).map(row => ({
+    id: row.model.id, name: row.model.name, metricCount: row.model.content.metrics.length,
+    versionRevision: row.versions.find(version => version.id === row.publication?.version_id)?.revision ?? null,
+  })).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+}
+export const toggleAssembled = (selected: readonly string[], id: string, on: boolean): string[] => (on ? [...new Set([...selected, id])] : selected.filter(item => item !== id));
+export const isDataQaTool = (toolName: string): boolean => /^query_data_[0-9a-f]{8}$/.test(toolName);
+/** The Chinese text of an agent 问数 tool error (`dataqa_<code>：<说明>`); other codes pass through. */
+export const dataQaToolError = (code: string | null | undefined): string => {
+  if (!code) return '问数查询未完成';
+  const at = code.indexOf('：');
+  return code.startsWith('dataqa_') && at > 0 ? code.slice(at + 1) : code;
+};

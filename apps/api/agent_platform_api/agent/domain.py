@@ -34,6 +34,9 @@ class AgentConfiguration(Definition):
     base_capabilities: tuple[BaseCapabilityId, ...] | None = Field(
         default=None, max_length=10, exclude_if=lambda value: value is None
     )
+    data_qa_models: tuple[UUID, ...] = Field(
+        default=(), max_length=20, exclude_if=lambda value: not value
+    )
 
     @model_validator(mode="after")
     def unique_references(self) -> Self:
@@ -47,6 +50,7 @@ class AgentConfiguration(Definition):
         if (
             len(set(self.publication_ids)) != len(self.publication_ids)
             or len(set(self.base_capabilities or ())) != len(self.base_capabilities or ())
+            or len(set(self.data_qa_models)) != len(self.data_qa_models)
             or len(set(self.channel_intent)) != len(self.channel_intent)
             or len({(r.resource_id, r.version) for r in self.extra_knowledge})
             != len(self.extra_knowledge)

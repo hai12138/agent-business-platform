@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AgentDataQa } from './AgentDataQa';
 import { accessToken } from '../data/access';
 import { AgentAssemblyClient, agentFreezePrerequisites, type AgentBusinessGroup, type AgentDraft, type BaseCapability } from '../data/agent-assembly';
 import { agentWriteUncertain } from '../data/agent-runtime-test';
@@ -147,6 +148,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
         <div className="actions spaced"><Button variant="secondary" onClick={() => navigate('/agents/' + id + '/capabilities')}>预览权限矩阵</Button></div>
       </Card>
       <div className="agent-side">
+      <Card title="问数能力"><AgentDataQa selected={draft.configuration.data_qa_models ?? []} disabled={busy || uncertain} onChange={next => void saveConfiguration({ data_qa_models: next }, '')} /></Card>
       {baseCatalogue.length > 0 && <Card title="基础能力"><AgentBaseCapabilities configuration={draft.configuration} catalogue={baseCatalogue} disabled={busy || uncertain} onChange={next => void saveConfiguration({ base_capabilities: next }, '')} /></Card>}
       <Card title="知识与模型">
         <div className="agent-config-row"><strong>交互指令</strong><p className={draft.configuration.instruction ? 'agent-config-text' : 'muted'}>{draft.configuration.instruction || '尚未填写'}</p><Button variant="secondary" disabled={busy || uncertain} onClick={() => setDialog('configuration')}>编辑</Button></div>

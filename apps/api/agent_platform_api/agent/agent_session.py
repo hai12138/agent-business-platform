@@ -326,12 +326,17 @@ SEARCH_KNOWLEDGE_TOOL: dict[str, JsonValue] = {
 KNOWLEDGE_TOOL_NAME = "search_knowledge"
 
 
+def _chart_tool() -> dict[str, Any]:
+    return next(t for t in analytics_tools(()) if t["name"] == "show_chart")
+
+
 def fixed_tools(
     with_attachments: bool,
     with_knowledge: bool = False,
     base_capabilities: tuple[str, ...] | None = None,
     analytics: tuple[tuple[Any, ...], ...] = (),
     browser: bool = False,
+    data_qa: tuple[dict[str, Any], ...] = (),
 ) -> tuple[dict[str, JsonValue], ...]:
     """Fixed tools. Legacy (None): the clock always, attachment/knowledge tools when configured.
 
@@ -356,6 +361,12 @@ def fixed_tools(
             else ()
         ),
         *(browser_tools() if browser and listed is not None and "browser" in listed else ()),
+        *data_qa,
+        *(
+            (_chart_tool(),)
+            if data_qa and not (analytics and listed is not None and "process_analytics" in listed)
+            else ()
+        ),
     )
 
 
@@ -365,11 +376,12 @@ def offered_fixed_tool_names(
     base_capabilities: tuple[str, ...] | None,
     analytics: tuple[tuple[Any, ...], ...] = (),
     browser: bool = False,
+    data_qa: tuple[dict[str, Any], ...] = (),
 ) -> frozenset[str]:
     return frozenset(
         str(tool["name"])
         for tool in fixed_tools(
-            with_attachments, with_knowledge, base_capabilities, analytics, browser
+            with_attachments, with_knowledge, base_capabilities, analytics, browser, data_qa
         )
     )
 
