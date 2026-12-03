@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  analysisLabel, analysisReminder, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
+  analysisLabel, analysisReminder, attributeLabel, datasetChangeText, datasetKeyLabel, fieldChangeText, metricText, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
   kindLabels, listDatasets, listRelations, loadDataset, loadJob, loadRevisions, loadSnapshot, mergeProposal, parseEnumValues, parseJson, proposalKeys, readStructure, relationsOf, roleLabels,
   saveDraft, startAnalysis, statusText, timeSemanticsLabels, toWire, typeLabels,
   type Classification, type DatasetDefinition, type DatasetField, type DatasetJob, type DatasetKind, type DatasetRecord, type DatasetRevision, type FieldRole, type FieldType, type Proposal, type Relation, type Snapshot,
@@ -209,19 +209,18 @@ export function DatasetDetail({ id }: { id: string }) {
 function ProposalReview({ proposal, definition, accepted, onToggle, onApply, onClose }: { proposal: Proposal; definition: DatasetDefinition; accepted: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void; onApply: (keys: ReadonlySet<string>) => void; onClose: () => void }) {
   const keys = proposalKeys(proposal);
   const current = (name: unknown) => definition.fields.find(field => field.source_name === name);
-  const summary = (before: unknown, after: unknown) => (before === undefined || before === after ? String(after) : String(before) + ' → ' + String(after));
   return <Card title="AI 提议" actions={<div className="actions"><Button disabled={!keys.length} onClick={() => onApply(new Set(keys))}>全部接受</Button><Button variant="secondary" disabled={!accepted.size} onClick={() => onApply(accepted)}>合并已选项</Button><Button variant="secondary" onClick={onClose}>忽略</Button></div>}>
     <p className="muted">本次发送了取值统计的字段：{proposal.analyzed_fields.length ? proposal.analyzed_fields.join('、') : '无'}。提议只是建议，合并后还需保存草稿才生效。</p>
     {proposal.items.fields.map((change, index) => {
       const key = 'field:' + index + ':' + String(change.source_name);
       const existing = current(change.source_name);
-      return <div key={key} className="proposal-item"><Checkbox label={String(change.source_name)} checked={accepted.has(key)} onChange={event => onToggle(key, event.target.checked)} />
-        <ul>{Object.entries(change).filter(([name]) => name !== 'source_name').map(([name, value]) => <li key={name}>{name}：{summary(existing ? (existing as unknown as Record<string, unknown>)[name] : undefined, Array.isArray(value) ? value.join('、') : value)}</li>)}
-          {droppedFor(proposal, change.source_name).map(item => <li key={'drop-' + item.attribute} className="muted">已忽略 {item.attribute}：{reasonText(item.error ?? item.errors[0] ?? '')}</li>)}</ul></div>;
+      return <div key={key} className="proposal-item"><Checkbox label={existing ? existing.label + '（' + existing.source_name + '）' : String(change.source_name)} checked={accepted.has(key)} onChange={event => onToggle(key, event.target.checked)} />
+        <ul>{Object.entries(change).filter(([name]) => name !== 'source_name').map(([name, value]) => <li key={name}>{fieldChangeText(name, existing ? (existing as unknown as Record<string, unknown>)[name] : undefined, !!existing, value)}</li>)}
+          {droppedFor(proposal, change.source_name).map(item => <li key={'drop-' + item.attribute} className="muted">已忽略 {attributeLabel(item.attribute ?? '')}：{reasonText(item.error ?? item.errors[0] ?? '')}</li>)}</ul></div>;
     })}
-    {Object.entries(proposal.items.dataset).map(([name, value]) => <div key={name}><Checkbox label={'数据集：' + name + ' → ' + (Array.isArray(value) ? value.join('、') : String(value))} checked={accepted.has('dataset:' + name)} onChange={event => onToggle('dataset:' + name, event.target.checked)} /></div>)}
-    {!!proposal.items.candidate_metrics.length && <><h4>候选指标（只读，供后续问数模型使用）</h4><ul>{proposal.items.candidate_metrics.map((metric, index) => <li key={index}>{metric.name}（{metric.kind}{metric.field ? ' · ' + metric.field : ''}）{metric.description ? ' ' + metric.description : ''}</li>)}</ul></>}
-    {!!droppedDataset(proposal).length && <Alert tone="amber" title="数据集建议中已忽略的项">{droppedDataset(proposal).map(item => <div key={item.key}>{item.key}：{reasonText(item.error ?? item.errors[0] ?? '')}</div>)}</Alert>}
+    {Object.entries(proposal.items.dataset).map(([name, value]) => <div key={name}><Checkbox label={'数据集 · ' + datasetChangeText(name, value, definition)} checked={accepted.has('dataset:' + name)} onChange={event => onToggle('dataset:' + name, event.target.checked)} /></div>)}
+    {!!proposal.items.candidate_metrics.length && <><h4>候选指标（只读，供后续问数模型使用）</h4><ul>{proposal.items.candidate_metrics.map((metric, index) => <li key={index}>{metricText(metric, definition)}</li>)}</ul></>}
+    {!!droppedDataset(proposal).length && <Alert tone="amber" title="数据集建议中已忽略的项">{droppedDataset(proposal).map(item => <div key={item.key}>{datasetKeyLabel(item.key ?? '')}：{reasonText(item.error ?? item.errors[0] ?? '')}</div>)}</Alert>}
     {!!generalIssues(proposal).length && <Alert tone="amber" title="校验未通过的项">{generalIssues(proposal).map((item, index) => <div key={index}>{item.kind}{item.index !== undefined ? ' #' + item.index : ''}{item.source_name ? ' ' + item.source_name : ''}{item.key ? ' ' + item.key : ''}：{item.errors.map(reasonText).join('，')}</div>)}</Alert>}
   </Card>;
 }

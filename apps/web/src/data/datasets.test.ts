@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analysisLabel, analysisReminder, bindingChoices, latestAnalysis, decodeDataset, droppedDataset, droppedFor, generalIssues, reasonText, decodeJob, decodeProposal, decodeRevision, definitionProblems, jobFailure, mergeProposal, parseEnumValues, proposalKeys,
+  analysisLabel, analysisReminder, attributeLabel, datasetChangeText, datasetKeyLabel, datasetValueText, fieldChangeText, fieldValueText, metricText, bindingChoices, latestAnalysis, decodeDataset, droppedDataset, droppedFor, generalIssues, reasonText, decodeJob, decodeProposal, decodeRevision, definitionProblems, jobFailure, mergeProposal, parseEnumValues, proposalKeys,
   relationsOf, statusText, toWire, type DatasetDefinition, type DatasetField, type Proposal,
 } from './datasets';
 
@@ -149,5 +149,38 @@ describe('latest analysis on load', () => {
   it('labels the analysis with its time', () => {
     expect(analysisLabel(done(), () => '2026-12-03 18:01:00')).toBe('最近一次 AI 分析：2026-12-03 18:01');
     expect(decodeDataset({ id: id(1), tenant_id: id(2), name: 'n', source_id: id(3), binding_id: id(4), binding_revision: 1, kind: 'rest_endpoint', locator: {}, current_revision: 0, updated_at: 'u' }).updated_at).toBe('u');
+  });
+});
+
+describe('Chinese proposal formatting', () => {
+  const def = definition();
+  def.fields = [field('id', { label: '编号', type: 'integer' }), field('region', { label: '区域' }), field('created', { label: '创建时间', type: 'datetime' })];
+  it('formats field attributes with the table labels and never shows null', () => {
+    expect(fieldChangeText('role', 'none', true, 'dimension')).toBe('维度或度量：无 → 维度');
+    expect(fieldChangeText('classification', 'Public', true, 'Restricted')).toBe('分级：公开 → 受限');
+    expect(fieldChangeText('classification', 'Public', true, 'Public')).toBe('分级：公开');
+    expect(fieldChangeText('type', 'text', true, 'enum')).toBe('类型：文本 → 枚举');
+    expect(fieldChangeText('unit', null, true, '元')).toBe('单位：未设置 → 元');
+    expect(fieldChangeText('enum_values', [], true, ['华北', '西南'])).toBe('枚举值：未设置 → 华北、西南');
+    expect(fieldChangeText('row_permission', false, true, true)).toBe('行级权限字段：否 → 是');
+    expect(fieldChangeText('label', undefined, false, '销售区域')).toBe('业务名称：销售区域');
+    for (const attribute of ['unit', 'enum_values', 'label']) expect(fieldValueText(attribute, null)).toBe('未设置');
+    expect(attributeLabel('mystery')).toBe('mystery');
+  });
+  it('formats dataset suggestions with business names', () => {
+    expect(datasetChangeText('fetch_mode', 'live', def)).toBe('取数方式：同步 → 实时');
+    expect(datasetChangeText('time_semantics', 'event', def)).toBe('时间含义：维度 → 事件');
+    expect(datasetChangeText('time_field', 'created', def)).toBe('时间字段：未设置 → 创建时间');
+    expect(datasetChangeText('grain', 'hour', def)).toBe('时间粒度：未设置 → 小时');
+    expect(datasetChangeText('primary_key', ['id', 'region'], def)).toBe('主键：编号 → 编号、区域');
+    expect(datasetChangeText('primary_key', ['ghost'], def)).toBe('主键：编号 → ghost');
+    expect(datasetKeyLabel('grain')).toBe('时间粒度');
+    expect(datasetValueText('grain', null, def)).toBe('未设置');
+  });
+  it('formats candidate metrics', () => {
+    expect(metricText({ name: '总额', kind: 'sum', field: 'id', description: '订单总额' }, def)).toBe('总额（求和 · 编号） 订单总额');
+    expect(metricText({ name: '订单数', kind: 'count' }, def)).toBe('订单数（计数）');
+    expect(metricText({ name: 'x', kind: 'count_distinct', field: 'nope' }, def)).toBe('x（去重计数 · nope）');
+    expect(['avg', 'max', 'min', 'ratio'].map(kind => metricText({ name: 'm', kind }, def))).toEqual(['m（平均）', 'm（最大）', 'm（最小）', 'm（比率）']);
   });
 });

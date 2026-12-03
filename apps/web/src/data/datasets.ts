@@ -180,3 +180,56 @@ export function latestAnalysis(job: DatasetJob | undefined, dataset: Pick<Datase
   return { state: 'none', job, stale: false };
 }
 export const analysisLabel = (job: DatasetJob, format: (value: string) => string) => '最近一次 AI 分析：' + format(job.finished_at ?? job.created_at).slice(0, 16);
+
+export const attributeLabels: Record<string, string> = { label: '业务名称', type: '类型', unit: '单位', enum_values: '枚举值', classification: '分级', role: '维度或度量', row_permission: '行级权限字段' };
+export const datasetKeyLabels: Record<string, string> = { fetch_mode: '取数方式', time_semantics: '时间含义', time_field: '时间字段', grain: '时间粒度', primary_key: '主键' };
+export const shortTimeSemantics = { event: '事件', snapshot: '快照', cumulative: '累计', static: '维度' } as const;
+export const metricKindLabels: Record<string, string> = { count: '计数', count_distinct: '去重计数', sum: '求和', avg: '平均', max: '最大', min: '最小', ratio: '比率' };
+export const UNSET = '未设置';
+
+const nameOf = (definition: Pick<DatasetDefinition, 'fields'>, source: unknown) => {
+  const field = definition.fields.find(item => item.source_name === source);
+  return field ? field.label : String(source);
+};
+const empty = (value: unknown) => value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+const lookup = (labels: Record<string, string>, value: unknown) => labels[String(value)] ?? String(value);
+
+/** One proposed field attribute value in Chinese; empty values read "未设置", never "null". */
+export function fieldValueText(attribute: string, value: unknown): string {
+  if (empty(value)) return UNSET;
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (Array.isArray(value)) return value.map(String).join('、');
+  if (attribute === 'type') return lookup(typeLabels, value);
+  if (attribute === 'classification') return lookup(classificationLabels, value);
+  if (attribute === 'role') return lookup(roleLabels, value);
+  return String(value);
+}
+export const attributeLabel = (attribute: string) => attributeLabels[attribute] ?? attribute;
+export const datasetKeyLabel = (key: string) => datasetKeyLabels[key] ?? key;
+
+/** "分级：公开 → 受限" — the before value only when it differs. */
+export function fieldChangeText(attribute: string, before: unknown, hasBefore: boolean, after: unknown): string {
+  const next = fieldValueText(attribute, after);
+  const previous = fieldValueText(attribute, before);
+  return attributeLabel(attribute) + '：' + (hasBefore && previous !== next ? previous + ' → ' : '') + next;
+}
+
+export function datasetValueText(key: string, value: unknown, definition: Pick<DatasetDefinition, 'fields'>): string {
+  if (empty(value)) return UNSET;
+  if (key === 'fetch_mode') return lookup(fetchModeLabels, value);
+  if (key === 'time_semantics') return lookup(shortTimeSemantics, value);
+  if (key === 'grain') return lookup(grainLabels, value);
+  if (key === 'time_field') return nameOf(definition, value);
+  if (key === 'primary_key') return (Array.isArray(value) ? value : [value]).map(item => nameOf(definition, item)).join('、');
+  return String(value);
+}
+export function datasetChangeText(key: string, value: unknown, definition: DatasetDefinition): string {
+  const current = (definition as unknown as Record<string, unknown>)[key];
+  const before = datasetValueText(key, current, definition);
+  const after = datasetValueText(key, value, definition);
+  return datasetKeyLabel(key) + '：' + (before !== after ? before + ' → ' : '') + after;
+}
+export function metricText(metric: { name: string; kind: string; field?: string; description?: string }, definition: Pick<DatasetDefinition, 'fields'>): string {
+  const detail = [lookup(metricKindLabels, metric.kind), ...(metric.field ? [nameOf(definition, metric.field)] : [])].join(' · ');
+  return metric.name + '（' + detail + '）' + (metric.description ? ' ' + metric.description : '');
+}
