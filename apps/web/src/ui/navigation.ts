@@ -5,7 +5,7 @@ export interface NavigationItem { label: string; path: string; icon: string; are
 export const navigation: NavigationItem[] = [
   { label: '工作台', path: '/dashboard', icon: 'home', children: [] },
   { label: '业务中心', path: '/businesses', icon: 'grid', areaTabs: false, children: [{ label: '业务列表', path: '/businesses' }, { label: '创建业务', path: '/businesses/new' }] },
-  { label: '问数', path: '/data-qa/datasets', icon: 'db', children: [{ label: '数据集', path: '/data-qa/datasets' }] },
+  { label: '问数', path: '/data-qa/datasets', icon: 'db', children: [{ label: '数据集', path: '/data-qa/datasets' }, { label: '问数模型', path: '/data-qa/models' }] },
   { label: '智能体中心', path: '/agents', icon: 'agent', children: [{ label: '智能体列表', path: '/agents' }] },
   { label: '资源中心', path: '/resources/knowledge', icon: 'db', children: [
     { label: '知识库', path: '/resources/knowledge', sub: [{ label: '知识库', path: '/resources/knowledge' }, { label: '检索测试', path: '/resources/retrieval' }, { label: '知识需求', path: '/resources/requirements' }] },

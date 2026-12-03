@@ -325,7 +325,7 @@ class DataQaApplication:
             None,
         )
         return {
-            "columns": outcome.columns,
+            "columns": self._columns(model, facts, selection),
             "rows": [list(r) for r in outcome.rows],
             "masked_columns": outcome.masked_columns,
             "row_count": len(outcome.rows),
@@ -348,6 +348,47 @@ class DataQaApplication:
             )
             self._engines[(str(key), signature)] = cached
         return cached
+
+    @staticmethod
+    def _columns(model: DataQaModel, facts: Any, selection: QueryInput) -> Any:
+        """`{key, label, kind, unit}` per result column, in result order (Chinese labels)."""
+        grains = {"day": "日", "week": "周", "month": "月", "quarter": "季", "year": "年"}
+
+        def field_of(reference: str) -> Any:
+            alias, _, name = reference.partition("__")[0].partition(".")
+            item = facts.get(alias)
+            return (
+                next((f for f in item.definition.fields if f.source_name == name), None)
+                if item
+                else None
+            )
+
+        columns: Any = []
+        for reference in selection.group_by:
+            field = field_of(reference)
+            grain = reference.partition("__")[2]
+            label = field.label if field else reference.partition("__")[0]
+            columns.append(
+                {
+                    "key": canonical(reference),
+                    "label": label + ("（按" + grains[grain] + "）" if grain in grains else ""),
+                    "kind": "dimension",
+                    "unit": None,
+                }
+            )
+        by_name = {m.name: m for m in model.metrics}
+        for name in selection.metrics:
+            metric = by_name.get(name)
+            field = field_of(metric.field) if metric is not None and metric.field else None
+            columns.append(
+                {
+                    "key": name,
+                    "label": metric.label if metric is not None else name,
+                    "kind": "metric",
+                    "unit": (field.unit if field is not None else None) or None,
+                }
+            )
+        return columns
 
     @staticmethod
     def _classifications(model: DataQaModel, facts: Any, selection: QueryInput) -> dict[str, str]:

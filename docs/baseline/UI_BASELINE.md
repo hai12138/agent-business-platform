@@ -141,7 +141,8 @@ center are not navigation entries; their routes remain directly reachable and co
 
 CR-PLATFORM-RESHAPE-001 R1 (approved 2026-11-24) retains a “问数” (Data Q&A) menu; Stage E1 user
 decision 4 (2026-12-02, `docs/tasks/STAGE-E1-DESIGN-20261202.md`) places it as a primary entry between
-业务中心 and 智能体中心, with the second-level entry 数据集 (`/data-qa/datasets`). Primary navigation
+业务中心 and 智能体中心, with the second-level entries 数据集 (`/data-qa/datasets`) and 问数模型
+(`/data-qa/models`, Stage E3, `docs/tasks/STAGE-E3-DESIGN-20261203.md`). Primary navigation
 therefore has nine destinations in that order.
 
 - Every visible primary CTA, tab, menu item and submenu maps to a formal board/spec or an approved

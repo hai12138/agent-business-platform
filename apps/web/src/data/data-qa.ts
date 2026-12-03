@@ -1,0 +1,179 @@
+import { platformId } from './access';
+import { DataError } from './contracts';
+import type { DatasetDefinition, DatasetField } from './datasets';
+import { platform } from './service';
+
+interface Port { request(path: string, method?: string, body?: unknown): Promise<unknown> }
+export type MetricKind = 'count' | 'count_distinct' | 'sum' | 'avg' | 'max' | 'min' | 'ratio';
+export type FilterOp = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'in';
+export interface QaDataset { alias: string; dataset_id: string; revision: number }
+export interface QaRelation { from_alias: string; from_fields: string[]; to_alias: string }
+export interface QaFilter { field: string; op: FilterOp; value: string | number | boolean | (string | number)[] }
+export interface QaMetric { name: string; label: string; kind: MetricKind; dataset: string; field: string | null; numerator: string | null; denominator: string | null; filters: QaFilter[]; time_field: string | null; description: string }
+export interface QaSynonym { term: string; target_kind: 'metric' | 'dimension'; target: string }
+export interface QaExample { question: string; negative: boolean }
+export interface QaRowRule { subject: { kind: 'person' | 'org_unit' | 'unit_leader'; id: string; include_descendants: boolean }; field: string; values: (string | number)[] }
+export interface QaContent { datasets: QaDataset[]; relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: QaExample[]; row_rules: QaRowRule[] }
+export interface QaModel { id: string; revision: number; name: string; purpose: string; content: QaContent; updated_at: string }
+export interface QaVersion { id: string; revision: number; frozen_at: string }
+export interface QaPublication { id: string; version_id: string; published_at: string; retired_at: string | null }
+export interface ReadinessFact { key: string; state: string; detail: string; mandatory: boolean }
+export interface QaReadiness { facts: ReadinessFact[]; design_ready: boolean; test_ready: boolean }
+export interface QaColumn { key: string; label: string; kind: 'dimension' | 'metric'; unit: string | null }
+export interface QaResult { columns: QaColumn[]; rows: unknown[][]; masked_columns: string[]; row_count: number; caption: { data_as_of_text: string | null; preview: boolean } }
+export interface QaSelection { metrics: string[]; group_by: string[]; filters: QaFilter[]; start?: string; end?: string; limit?: number }
+export interface RelationSuggestions { suggestions: QaRelation[]; problems: { from_alias: string; to_alias: string; codes: string[] }[] }
+
+const invalid = () => new DataError('validation', '问数模型响应不符合公开合同，请重新读取核实');
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const lazy = (): Port => platform.http;
+const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+export const metricKindLabels: Record<MetricKind, string> = { count: '计数', count_distinct: '去重计数', sum: '求和', avg: '平均', max: '最大', min: '最小', ratio: '比率' };
+export const opLabels: Record<FilterOp, string> = { eq: '等于', ne: '不等于', lt: '小于', lte: '小于等于', gt: '大于', gte: '大于等于', in: '属于' };
+export const grainLabels = { day: '日', week: '周', month: '月', quarter: '季', year: '年' } as const;
+export const relationCodeLabels: Record<string, string> = {
+  target_without_primary_key: '目标数据集没有主键', target_key_mismatch: '引用字段与目标数据集的主键不匹配（个数或类型）',
+  target_keys_not_unique: '目标数据集最近一次同步的键不唯一', target_not_synced: '目标数据集还没有完成同步',
+};
+export const relationCodeText = (code: string) => relationCodeLabels[code] ?? code;
+export const readinessLabels: Record<string, string> = {
+  'data_qa/datasets': '引用的数据集有已确认的指定修订，且为同步型', 'data_qa/sync': '引用的数据集都已完成同步', 'data_qa/keys': '最近一次同步的主键均唯一',
+  'data_qa/metrics': '至少有一个指标', 'data_qa/relations': '引用关系有效', 'data_qa/accuracy_evidence': '准确性证据（后续阶段产生，暂不阻止冻结）',
+};
+export const readinessText = (fact: ReadinessFact) => ({ label: readinessLabels[fact.key] ?? fact.key, met: fact.state === 'Confirmed', blocking: fact.mandatory });
+
+export function decodeContent(value: unknown): QaContent {
+  const body = isRecord(value) ? value : {};
+  return {
+    datasets: list<QaDataset>(body.datasets), relations: list<QaRelation>(body.relations),
+    metrics: list<Record<string, unknown>>(body.metrics).map(m => ({ ...(m as unknown as QaMetric), field: (m.field as string | null) ?? null, numerator: (m.numerator as string | null) ?? null, denominator: (m.denominator as string | null) ?? null, time_field: (m.time_field as string | null) ?? null, filters: list<QaFilter>(m.filters), description: String(m.description ?? '') })),
+    synonyms: list<QaSynonym>(body.synonyms), examples: list<QaExample>(body.examples), row_rules: list<QaRowRule>(body.row_rules),
+  };
+}
+export function decodeModel(value: unknown): QaModel {
+  if (!isRecord(value) || typeof value.revision !== 'number' || !isRecord(value.blueprint) || !isRecord(value.blueprint.metadata)) throw invalid();
+  const meta = value.blueprint.metadata;
+  return { id: platformId(value.id), revision: value.revision, name: String(meta.name ?? ''), purpose: String(meta.purpose ?? ''), content: decodeContent(value.blueprint.data_qa), updated_at: String(value.updated_at ?? '') };
+}
+export function decodeResult(value: unknown): QaResult {
+  if (!isRecord(value) || !Array.isArray(value.columns) || !Array.isArray(value.rows)) throw invalid();
+  const caption = isRecord(value.caption) ? value.caption : {};
+  return {
+    columns: value.columns.filter(isRecord).map(c => ({ key: String(c.key), label: String(c.label ?? c.key), kind: c.kind === 'metric' ? 'metric' as const : 'dimension' as const, unit: typeof c.unit === 'string' && c.unit ? c.unit : null })),
+    rows: value.rows.filter(Array.isArray) as unknown[][], masked_columns: list<string>(value.masked_columns), row_count: Number(value.row_count ?? value.rows.length),
+    caption: { data_as_of_text: typeof caption.data_as_of_text === 'string' ? caption.data_as_of_text : null, preview: caption.preview === true },
+  };
+}
+
+export const listModels = async (port: Port = lazy()) => { const rows = await port.request('/data-qa/models'); if (!Array.isArray(rows)) throw invalid(); return rows.map(decodeModel); };
+export const createModel = async (name: string, purpose: string, port: Port = lazy()) => decodeModel(await port.request('/data-qa/models', 'POST', { name, purpose }));
+export const loadModel = async (id: string, port: Port = lazy()) => decodeModel(await port.request('/data-qa/models/' + platformId(id)));
+export const saveModel = async (id: string, expected: number, content: QaContent, name?: string, port: Port = lazy()) => decodeModel(await port.request('/data-qa/models/' + platformId(id) + '/draft', 'PUT', { expected_revision: expected, content, ...(name ? { name } : {}) }));
+export const loadReadiness = async (id: string, port: Port = lazy()): Promise<QaReadiness> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/readiness'); if (!isRecord(body)) throw invalid(); return { facts: list<ReadinessFact>(body.facts), design_ready: body.design_ready === true, test_ready: body.test_ready === true }; };
+export const loadSuggestions = async (id: string, port: Port = lazy()): Promise<RelationSuggestions> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/suggested-relations'); if (!isRecord(body)) throw invalid(); return { suggestions: list<QaRelation>(body.suggestions), problems: list(body.problems) }; };
+export const freezeModel = async (id: string, expected: number, port: Port = lazy()) => port.request('/data-qa/models/' + platformId(id) + '/versions', 'POST', { expected_revision: expected });
+export const loadVersions = async (id: string, port: Port = lazy()): Promise<QaVersion[]> => list<Record<string, unknown>>(await port.request('/data-qa/models/' + platformId(id) + '/versions')).map(v => ({ id: platformId(v.id), revision: Number(v.revision), frozen_at: String(v.frozen_at) }));
+export const publishVersion = async (id: string, versionId: string, port: Port = lazy()) => port.request('/data-qa/models/' + platformId(id) + '/publish', 'POST', { version_id: platformId(versionId) });
+export const loadPublication = async (id: string, port: Port = lazy()): Promise<QaPublication | undefined> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/publication'); return isRecord(body) ? { id: String(body.id), version_id: String(body.version_id), published_at: String(body.published_at), retired_at: null } : undefined; };
+/** A `datetime-local` value (browser local time) as an instant for the API. */
+export const toInstant = (local: string | undefined): string | undefined => { if (!local) return undefined; const date = new Date(local); return Number.isFinite(date.getTime()) ? date.toISOString() : undefined; };
+export const runQuery = async (id: string, selection: QaSelection, published: boolean, port: Port = lazy()) => {
+  const { start, end, ...rest } = selection;
+  const body = { ...rest, ...(toInstant(start) ? { start: toInstant(start) } : {}), ...(toInstant(end) ? { end: toInstant(end) } : {}) };
+  return decodeResult(await port.request('/data-qa/models/' + platformId(id) + (published ? '/query' : '/draft-query'), 'POST', body));
+};
+
+/** 草稿 / 已冻结 修订 N / 已发布 版本 N. */
+export function qaStatus(model: Pick<QaModel, 'revision'>, versions: QaVersion[], publication: QaPublication | undefined): string {
+  const published = publication ? versions.find(v => v.id === publication.version_id) : undefined;
+  if (published) return '已发布 版本 ' + published.revision;
+  return versions.some(v => v.revision === model.revision) ? '已冻结 修订 ' + model.revision : '草稿 修订 ' + model.revision;
+}
+
+const ALIAS = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+export const validAlias = (value: string) => value.length <= 30 && ALIAS.test(value);
+/** An auto alias from a dataset name (ASCII words only), unique among `taken`; Chinese names get `ds`. */
+export function aliasFor(name: string, taken: readonly string[]): string {
+  const words = name.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  let base = words.join('_').slice(0, 24).replace(/_+$/, '') || 'ds';
+  if (!/^[a-z]/.test(base)) base = 'd' + base;
+  let candidate = base, n = 1;
+  while (taken.includes(candidate)) { n += 1; candidate = base + '_' + n; }
+  return candidate;
+}
+export const metricNameFor = (label: string, taken: readonly string[]): string => {
+  const base = aliasFor(label.replace(/[^\x20-\x7e]/g, ' '), []);
+  let candidate = base.length >= 2 ? base : base + '_m', n = 1;
+  while (taken.includes(candidate)) { n += 1; candidate = base + '_' + n; }
+  return candidate;
+};
+
+/** Aliases reachable from `alias` along the relations (itself first). */
+export function reachableAliases(content: Pick<QaContent, 'relations'>, alias: string): string[] {
+  const found = [alias];
+  for (let i = 0; i < found.length; i += 1) for (const r of content.relations) if (r.from_alias === found[i] && !found.includes(r.to_alias)) found.push(r.to_alias);
+  return found;
+}
+export interface FieldOption { reference: string; label: string; type: DatasetField['type']; alias: string; field: DatasetField }
+/** Fields a metric of `alias` may use: its dataset and the datasets it references (transitively). */
+export function reachableFields(content: QaContent, definitions: Record<string, DatasetDefinition | undefined>, alias: string): FieldOption[] {
+  return reachableAliases(content, alias).flatMap(a => (definitions[a]?.fields ?? []).map(field => ({ reference: a + '.' + field.source_name, label: a + ' · ' + field.label, type: field.type, alias: a, field })));
+}
+export interface DimensionOption { reference: string; label: string; kind: 'category' | 'time'; grains: string[] }
+export function queryDimensions(content: QaContent, definitions: Record<string, DatasetDefinition | undefined>, metrics: readonly string[]): DimensionOption[] {
+  const aliases = metrics.map(name => content.metrics.find(m => m.name === name)?.dataset).filter((a): a is string => !!a);
+  if (!aliases.length) return [];
+  const sets = aliases.map(a => reachableFields(content, definitions, a));
+  return sets[0].filter(option => sets.every(set => set.some(other => other.reference === option.reference)) && (option.type === 'date' || option.type === 'datetime' || option.field.role === 'dimension'))
+    .map(option => (option.type === 'date' || option.type === 'datetime') ? { reference: option.reference, label: option.label, kind: 'time' as const, grains: Object.keys(grainLabels) } : { reference: option.reference, label: option.label, kind: 'category' as const, grains: [] });
+}
+export const dimensionReference = (option: DimensionOption, grain?: string) => option.reference + (option.kind === 'time' && grain ? '__' + grain : '');
+
+/** Row-rule fields: row-permission fields of the referenced datasets. */
+export function ruleFields(content: QaContent, definitions: Record<string, DatasetDefinition | undefined>): FieldOption[] {
+  return content.datasets.flatMap(d => (definitions[d.alias]?.fields ?? []).filter(f => f.row_permission).map(field => ({ reference: d.alias + '.' + field.source_name, label: d.alias + ' · ' + field.label, type: field.type, alias: d.alias, field })));
+}
+/** Typed value list: integers / decimals become numbers, everything else stays text. */
+export function parseValues(text: string, type: DatasetField['type']): (string | number)[] {
+  const parts = [...new Set(text.split(/[,，\n]/).map(part => part.trim()).filter(Boolean))];
+  if (type === 'integer' || type === 'decimal') return parts.map(Number).filter(n => Number.isFinite(n) && (type === 'decimal' || Number.isInteger(n)));
+  return parts;
+}
+export const valuesText = (values: readonly (string | number)[]) => values.join('、');
+export const ruleKindLabels = { person: '人员', org_unit: '部门', unit_leader: '部门负责人' } as const;
+
+export function formatCell(value: unknown, column: Pick<QaColumn, 'unit' | 'kind'>, masked: boolean): string {
+  if (masked) return '已屏蔽';
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'number') return (Number.isInteger(value) ? String(value) : value.toFixed(2)) + (column.unit ? ' ' + column.unit : '');
+  if (typeof value === 'string' && column.kind === 'metric' && /^-?\d+(\.\d+)?$/.test(value)) return Number(value).toFixed(2).replace(/\.00$/, '') + (column.unit ? ' ' + column.unit : '');
+  return String(value);
+}
+export function captionText(result: QaResult): string {
+  const parts = ['共 ' + result.row_count + ' 行'];
+  if (result.caption.data_as_of_text) parts.push('数据截至 ' + result.caption.data_as_of_text);
+  if (result.caption.preview) parts.push('草稿试查询');
+  if (result.masked_columns.length) parts.push('已屏蔽敏感列：' + result.masked_columns.length + ' 个');
+  return parts.join(' · ');
+}
+export const exampleGate = (content: QaContent) => ({
+  total: { have: content.examples.length, need: 10 },
+  negative: { have: content.examples.filter(e => e.negative).length, need: 1 },
+  uncovered: content.metrics.filter(m => !content.examples.some(e => e.question.includes(m.label) || e.question.includes(m.name))).map(m => m.label),
+});
+export const emptyContent = (): QaContent => ({ datasets: [], relations: [], metrics: [], synonyms: [], examples: [], row_rules: [] });
+export const newMetric = (dataset: string, taken: readonly string[]): QaMetric => ({ name: metricNameFor('metric', taken), label: '新指标', kind: 'count', dataset, field: null, numerator: null, denominator: null, filters: [], time_field: null, description: '' });
+export const removeDataset = (content: QaContent, alias: string): QaContent => ({
+  ...content, datasets: content.datasets.filter(d => d.alias !== alias), relations: content.relations.filter(r => r.from_alias !== alias && r.to_alias !== alias),
+  metrics: content.metrics.filter(m => m.dataset !== alias), row_rules: content.row_rules.filter(r => !r.field.startsWith(alias + '.')),
+});
+export const candidateMetricsOf = (candidates: { name: string; kind: string; field?: string; description?: string }[], alias: string, existing: readonly string[]): QaMetric[] => {
+  const taken = [...existing]; const made: QaMetric[] = [];
+  for (const item of candidates) {
+    if (!['count', 'count_distinct', 'sum', 'avg', 'max', 'min'].includes(item.kind)) continue;
+    const name = metricNameFor(item.name, taken); taken.push(name);
+    made.push({ name, label: item.name.slice(0, 80), kind: item.kind as MetricKind, dataset: alias, field: item.kind === 'count' || !item.field ? null : alias + '.' + item.field, numerator: null, denominator: null, filters: [], time_field: null, description: (item.description ?? '').slice(0, 200) });
+  }
+  return made;
+};

@@ -543,3 +543,48 @@ def test_save_time_validation_rejects_unknown_fields_in_chinese(lab: SimpleNames
         DataQaModel.model_validate(
             {**lab.body, "metrics": [{**lab.body["metrics"][0], "field": "amount"}]}
         )
+
+
+def test_result_columns_carry_key_label_kind_and_unit(lab: SimpleNamespace) -> None:
+    lab.publications.publish(BUSINESS, VERSION, uuid.uuid4())
+    user = uuid.uuid4()
+    app, _ = application(
+        lab,
+        FakeAccess(
+            principal(user), rows=[reader_rule({"kind": "person", "user_ids": [str(user)]})]
+        ),
+    )
+    result = app.query(
+        BUSINESS,
+        QueryInput(
+            metrics=["total", "rows"], group_by=["orders.region", "orders.created_at__month"]
+        ),
+        preview=False,
+    )
+    assert [c["key"] for c in result["columns"]] == [
+        "qa__orders_region",
+        "qa__orders_created_at__month",
+        "total",
+        "rows",
+    ]
+    assert [c["kind"] for c in result["columns"]] == ["dimension", "dimension", "metric", "metric"]
+    assert [c["label"] for c in result["columns"]] == [
+        "区域",
+        "创建时间（按月）",
+        "合计",
+        "行数",
+    ]
+    assert all("unit" in c for c in result["columns"]) and len(result["columns"]) == len(
+        result["rows"][0]
+    )
+    empty, _ = application(
+        lab,
+        FakeAccess(
+            principal(user), rows=[reader_rule({"kind": "person", "user_ids": [str(user)]})]
+        ),
+        blueprint_with(lab, [rule("person", uuid.uuid4(), "x")]),
+    )
+    assert [c["key"] for c in empty.query(BUSINESS, BY_REGION, preview=False)["columns"]] == [
+        "qa__orders_region",
+        "total",
+    ]
