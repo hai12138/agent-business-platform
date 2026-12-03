@@ -27,6 +27,7 @@ class AnalyticsMigrationRunner:
         self.up_query_results()
         self.up_time_limits()
         self.up_external_storage()
+        self.up_qa_views()
 
     def down(self) -> None:
         """Disposable fixture only; retained projected rows block this down."""
@@ -43,6 +44,12 @@ class AnalyticsMigrationRunner:
 
     def up_external_storage(self) -> None:
         self._execute("0004_external_storage.up.sql")
+
+    def up_qa_views(self) -> None:
+        self._execute("0005_qa_views.up.sql")
+
+    def down_qa_views(self) -> None:
+        self._execute("0005_qa_views.down.sql", pinned=False)
 
     def down_external_storage(self) -> None:
         self._execute("0004_external_storage.down.sql", pinned=False)

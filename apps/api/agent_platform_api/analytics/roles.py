@@ -82,3 +82,11 @@ def apply_roles(
                     "GRANT EXECUTE ON FUNCTION analytics.create_ext_schema(text) TO {w}"
                 ).format(w=w)
             )
+        if connection.execute(
+            "SELECT to_regprocedure('analytics.create_qa_schema(text,text)')"
+        ).fetchone()[0]:  # type: ignore[index]
+            connection.execute(
+                sql.SQL(
+                    "GRANT EXECUTE ON FUNCTION analytics.create_qa_schema(text, text) TO {w}"
+                ).format(w=w)
+            )

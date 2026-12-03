@@ -17,6 +17,10 @@
     {
       "path": "migrations/analytics/0004_external_storage.up.sql",
       "sha256": "a72578efe4c011e48037ec23b432c390fd66a43ead109a2512c8eff165329823"
+    },
+    {
+      "path": "migrations/analytics/0005_qa_views.up.sql",
+      "sha256": "4f419074e9b068c30724566ab28c34dca592ffdd445018d50a79109a3be537a3"
     }
   ]
 }
