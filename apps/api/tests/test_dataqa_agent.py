@@ -412,3 +412,61 @@ def test_values_of_sensitive_columns_never_reach_the_model_and_cells_are_json_sa
     payload = repr(result) + repr(ledger)
     assert "绝密" not in payload.replace("withheld", "")
     assert ledger["caption"]["data_as_of"] == "2026-12-03T00:00:00+00:00"
+
+
+def test_an_agent_with_only_published_data_qa_models_freezes_and_builds_its_context() -> None:
+    from contextlib import nullcontext
+
+    from agent_platform_api.agent.context import ContextBuilder
+    from agent_platform_api.agent.domain import Agent
+    from agent_platform_api.business.domain import ResourceReference
+
+    policy = ResourceReference.model_validate({"resource_id": str(uuid.uuid4()), "version": "1"})
+    configuration = config(
+        data_qa_models=[str(MODEL_A)], model_policy=policy.model_dump(mode="json")
+    )
+    stored: list[Any] = []
+    now = datetime.now(UTC)
+    agent = Agent(
+        id=uuid.uuid4(),
+        revision=4,
+        configuration=configuration,
+        created_by=uuid.uuid4(),
+        created_at=now,
+        updated_at=now,
+    )
+    service = AgentAssemblyService.__new__(AgentAssemblyService)
+    service.repository = SimpleNamespace(
+        transaction=lambda: nullcontext(),
+        get=lambda _id: agent,
+        versions=lambda _id: [],
+        store_version=stored.append,
+    )
+    service.authority = SimpleNamespace(require_platform=lambda *a, **k: None)  # type: ignore[assignment]
+    service.knowledge = None
+    service.publications = SimpleNamespace(
+        resolve_available=lambda _id: pytest.fail("no business capability is resolved")
+    )  # type: ignore[assignment]
+    service.data_qa_published = lambda model: model == MODEL_A
+    version = service.freeze(agent.id, 4, subject=user_subject(uuid.uuid4()), trace_id=uuid.uuid4())
+    assert (
+        version.capabilities == ()
+        and version.configuration.data_qa_models == (MODEL_A,)
+        and stored == [version]
+    )
+    layered = ContextBuilder().build(agent=version, capabilities=(), user_input="各类别设备数")
+    assert layered.layers[1].data_qa_models == (MODEL_A,) and layered.layers[2].items == ()
+    service.data_qa_published = lambda model: False  # the model was unpublished before freezing
+    with pytest.raises(AgentError, match="data_qa_model_not_published"):
+        service.freeze(agent.id, 4, subject=user_subject(uuid.uuid4()), trace_id=uuid.uuid4())
+    nothing = Agent(
+        id=agent.id,
+        revision=4,
+        configuration=config(model_policy=policy.model_dump(mode="json")),
+        created_by=agent.created_by,
+        created_at=now,
+        updated_at=now,
+    )
+    service.repository.get = lambda _id: nothing
+    with pytest.raises(AgentError, match="published_capability_required"):
+        service.freeze(agent.id, 4, subject=user_subject(uuid.uuid4()), trace_id=uuid.uuid4())

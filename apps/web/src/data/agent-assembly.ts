@@ -249,7 +249,7 @@ export class AgentAssemblyClient {
 /** Local prerequisites are guidance; the authoritative freeze re-resolves every dependency. */
 export function agentFreezePrerequisites(configuration: AgentConfiguration): string[] {
   const issues: string[] = [];
-  if (!configuration.publication_ids.length) issues.push('请选择至少一个已发布业务能力');
+  if (!configuration.publication_ids.length && !configuration.data_qa_models?.length) issues.push('请选择至少一个已发布业务能力或问数能力');
   if (!configuration.model_policy) issues.push('请保存精确模型策略引用');
   if (!configuration.channel_intent.length) issues.push('请选择至少一个网页或移动网页渠道意图');
   return issues;

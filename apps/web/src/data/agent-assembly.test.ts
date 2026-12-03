@@ -144,7 +144,7 @@ it.each([
 it('reports missing freeze prerequisites without claiming dependency or runtime readiness', () => {
   const incomplete={ ...configuration, publication_ids: [], channel_intent: [] },before=structuredClone(incomplete);
   expect(agentFreezePrerequisites(incomplete)).toHaveLength(3);
-  expect(agentFreezePrerequisites(incomplete)).toEqual(['请选择至少一个已发布业务能力','请保存精确模型策略引用','请选择至少一个网页或移动网页渠道意图']);
+  expect(agentFreezePrerequisites(incomplete)).toEqual(['请选择至少一个已发布业务能力或问数能力','请保存精确模型策略引用','请选择至少一个网页或移动网页渠道意图']);
   expect(incomplete).toEqual(before);
   expect(agentFreezePrerequisites({ ...configuration, model_policy: { resource_id: id, version: '1' } })).toEqual([]);
 });
@@ -215,4 +215,11 @@ it('reads the published knowledge options with the server-resolved version', asy
   const client = new AgentAssemblyClient(new HttpRepository('/api', async input => { urls.push(String(input)); return Response.json([{ asset_id: asset, name: '设备报修', description: '说明', published_version: '3' }]); }));
   expect(await client.knowledgeOptions()).toEqual([{ assetId: asset, name: '设备报修', description: '说明', publishedVersion: '3' }]);
   expect(urls).toEqual(['/api/v1/agents/knowledge-options']);
+});
+
+it('treats an assembled 问数 model as a published capability for the freeze check', () => {
+  const dataQaOnly = { ...configuration, publication_ids: [], data_qa_models: [id], model_policy: { resource_id: id, version: '1' } };
+  expect(agentFreezePrerequisites(dataQaOnly)).toEqual([]);
+  expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: [] })).toEqual(['请选择至少一个已发布业务能力或问数能力']);
+  expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: undefined })).toEqual(['请选择至少一个已发布业务能力或问数能力']);
 });

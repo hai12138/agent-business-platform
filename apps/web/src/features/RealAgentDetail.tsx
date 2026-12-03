@@ -50,7 +50,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
   return <div className="formal-workspace">
     <PageHeader title={view==='capabilities'?'业务权限矩阵':configuration.name} description="查看装配与冻结版本。" actions={<><Link className="button button-secondary" href={test}>进入测试环境</Link><Link className="button button-primary" href={base+'/builder'}>编辑智能体装配</Link></>}/>
     <AgentTabs id={draft.id} view={view}/>
-    <Alert title={configuration.name+' · 草稿修订 '+draft.revision}>{configuration.publication_ids.length} 个已发布业务能力引用 · {versions.length} 个已冻结智能体版本</Alert>
+    <Alert title={configuration.name+' · 草稿修订 '+draft.revision}>{configuration.publication_ids.length} 个已发布业务能力引用 · {configuration.data_qa_models?.length ?? 0} 个问数模型 · {versions.length} 个已冻结智能体版本</Alert>
     {view==='overview'?<div className="formal-overview">
       <Card title="智能体定义"><p>{configuration.description||'尚未填写用途说明'}</p><p>智能体 ID：{draft.id}</p><p>当前草稿修订：{draft.revision}</p><p>创建人：<strong>{accountName(draft.created_by,labels)}</strong> <small>{draft.created_by}</small></p><p>更新：{formatDateTime(draft.updated_at)}</p>
         <h3 className="spaced">交互与路由</h3><p>渠道意图：{configuration.channel_intent.length?configuration.channel_intent.map(displayAgentChannel).join(' / '):'尚未配置'}</p>
@@ -68,7 +68,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
           {key:'scope',title:'数据范围',render:()=> '执行时按当前授权核查'},
           {key:'condition',title:'条件 / 结果',render:()=> '运行时核查；未作许可判定'},
         ]}/>
-        {!configuration.publication_ids.length&&<Empty title="草稿尚未选择发布能力"/>}
+        {!configuration.publication_ids.length&&!configuration.data_qa_models?.length&&<Empty title="草稿尚未选择发布能力"/>}
         <Link className="button button-secondary spaced" href={base+'/builder'}>返回智能体装配</Link>
       </Card>
       <Card title="权限与来源证据">
