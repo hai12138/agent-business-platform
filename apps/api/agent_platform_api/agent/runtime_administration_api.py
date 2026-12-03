@@ -1,9 +1,12 @@
 """Additive administration transport; never runs workers or accepts caller success evidence."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from agent_platform_api.authorization.api import get_access
 
@@ -130,6 +133,45 @@ def list_tests(
         readback.read(claim.id, subject=actor, trace_id=trace)
         for claim in services.testing.latest(identifier, limit, subject=actor, trace_id=trace)
     )
+
+
+class DataQaTestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_configuration_revision: int = Field(ge=1)
+    channel: Literal["web", "h5"]
+
+
+def _dataqa_testing(request: Request) -> Any:
+    testing = getattr(request.app.state, "agent_dataqa_testing", None)
+    if testing is None:
+        raise HTTPException(503, "dataqa agent testing is not configured")
+    return testing
+
+
+@router.post("/v1/agent-runtime-configurations/{identifier}/dataqa-tests", status_code=201)
+def request_dataqa_test(
+    identifier: UUID, body: DataQaTestRequest, services: Services, actor: Actor, request: Request
+) -> Any:
+    evidence = _dataqa_testing(request).run(
+        identifier,
+        body.expected_configuration_revision,
+        body.channel,
+        subject=actor,
+        trace_id=uuid4(),
+    )
+    return JSONResponse(status_code=201, content=jsonable_encoder(evidence))
+
+
+@router.get("/v1/agent-runtime-configurations/{identifier}/dataqa-tests")
+def list_dataqa_tests(
+    identifier: UUID,
+    services: Services,
+    actor: Actor,
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=20)] = 1,
+) -> Any:
+    found = _dataqa_testing(request).latest(identifier, limit, subject=actor)
+    return JSONResponse(content=jsonable_encoder(found))
 
 
 @router.get("/v1/agent-runtime-tests/{identifier}", response_model=AgentRuntimeTestReadback)

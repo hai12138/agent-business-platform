@@ -1,6 +1,7 @@
 """Current TEST deployment admission; historical testers never delegate their authority."""
 
 from datetime import UTC, datetime
+from typing import Any, Protocol
 from uuid import UUID
 
 from agent_platform_api.authorization.domain import Subject
@@ -30,6 +31,10 @@ from .runtime_evidence_domain import (
 )
 
 
+class DataQaEvidenceReader(Protocol):
+    def get(self, evidence_id: UUID) -> dict[str, Any]: ...
+
+
 class AgentRuntimeAvailability:
     def __init__(
         self,
@@ -46,6 +51,7 @@ class AgentRuntimeAvailability:
         self.evidence, self.invocations = evidence, invocations
         self.publications, self.model_policies = publications, model_policies
         self.knowledge = knowledge
+        self.dataqa_evidence: DataQaEvidenceReader | None = None
 
     def read(
         self, configuration_id: UUID, *, subject: Subject, trace_id: UUID
@@ -77,8 +83,20 @@ class AgentRuntimeAvailability:
             previous = self.repository.find(configuration_id)
             if request.expected_availability_revision != (previous.revision if previous else 0):
                 raise AgentError("agent_availability_revision_conflict")
-            claim, result = self._matching(config, request.result_id)
             version = self.administration.agents.version(config.agent_id, config.agent_version_id)
+            claim = result = evidence = None
+            if version.capabilities:
+                if request.result_id is None:
+                    raise AgentError("agent_availability_result_required")
+                claim, result = self._matching(config, request.result_id)
+            elif request.result_id is not None:
+                raise AgentError("agent_availability_source_mismatch")
+            if version.configuration.data_qa_models:
+                if request.dataqa_evidence_id is None:
+                    raise AgentError("agent_availability_dataqa_evidence_required")
+                evidence = self._dataqa_matching(config, version, request.dataqa_evidence_id)
+            elif request.dataqa_evidence_id is not None:
+                raise AgentError("agent_availability_source_mismatch")
             if version.configuration.extra_knowledge:
                 assert self.knowledge is not None
                 self.knowledge.validate(
@@ -91,12 +109,14 @@ class AgentRuntimeAvailability:
                 agent_id=config.agent_id,
                 agent_version_id=config.agent_version_id,
                 agent_hash=config.agent_hash,
-                claim_id=claim.id,
-                claim_hash=claim.integrity_hash,
-                result_id=result.id,
-                result_hash=result.integrity_hash,
-                model_evidence_hash=claim.model_evidence_hash,
-                capabilities=claim.capabilities,
+                claim_id=claim.id if claim else None,
+                claim_hash=claim.integrity_hash if claim else None,
+                result_id=result.id if result else None,
+                result_hash=result.integrity_hash if result else None,
+                model_evidence_hash=claim.model_evidence_hash if claim else None,
+                dataqa_evidence_id=evidence["id"] if evidence else None,
+                dataqa_evidence_hash=evidence["integrity_hash"] if evidence else None,
+                capabilities=claim.capabilities if claim else (),
                 revision=request.expected_availability_revision + 1,
                 actor_id=subject.id,
                 trace_id=trace_id,
@@ -163,16 +183,52 @@ class AgentRuntimeAvailability:
                 != (current.revision, current.digest)
             ):
                 raise AccessDeniedError()
-            claim, result = self._matching(current, state.result_id)
-            if (
-                (state.agent_id, state.agent_version_id, state.agent_hash)
-                != (current.agent_id, current.agent_version_id, current.agent_hash)
-                or (state.claim_id, state.claim_hash) != (claim.id, claim.integrity_hash)
-                or state.result_hash != result.integrity_hash
-                or state.model_evidence_hash != claim.model_evidence_hash
-                or state.capabilities != claim.capabilities
+            if (state.agent_id, state.agent_version_id, state.agent_hash) != (
+                current.agent_id,
+                current.agent_version_id,
+                current.agent_hash,
             ):
                 raise AgentError("agent_availability_source_mismatch")
+            if state.result_id is not None:
+                claim, result = self._matching(current, state.result_id)
+                if (
+                    (state.claim_id, state.claim_hash) != (claim.id, claim.integrity_hash)
+                    or state.result_hash != result.integrity_hash
+                    or state.model_evidence_hash != claim.model_evidence_hash
+                    or state.capabilities != claim.capabilities
+                ):
+                    raise AgentError("agent_availability_source_mismatch")
+            if state.dataqa_evidence_id is not None:
+                version = self.administration.agents.version(
+                    current.agent_id, current.agent_version_id
+                )
+                evidence = self._dataqa_matching(current, version, state.dataqa_evidence_id)
+                if evidence["integrity_hash"] != state.dataqa_evidence_hash:
+                    raise AgentError("agent_availability_source_mismatch")
+
+    def _dataqa_matching(
+        self, config: AgentRuntimeConfiguration, version: Any, evidence_id: UUID
+    ) -> dict[str, Any]:
+        """Passing 问数 test evidence of exactly this configuration, agent version and models."""
+        if self.dataqa_evidence is None:
+            raise AgentError("agent_availability_dataqa_evidence_required")
+        evidence: dict[str, Any] = self.dataqa_evidence.get(evidence_id)
+        tested = {UUID(str(case["model_id"])) for case in evidence["cases"]}
+        if (
+            evidence["state"] != "passed"
+            or (
+                evidence["configuration_id"],
+                evidence["configuration_revision"],
+                evidence["configuration_digest"],
+            )
+            != (config.id, config.revision, config.digest)
+            or (evidence["agent_id"], evidence["agent_version_id"], evidence["agent_hash"])
+            != (config.agent_id, config.agent_version_id, config.agent_hash)
+            or version.integrity_hash != config.agent_hash
+            or tested != set(version.configuration.data_qa_models)
+        ):
+            raise AgentError("agent_availability_source_mismatch")
+        return evidence
 
     def _matching(
         self, config: AgentRuntimeConfiguration, result_id: UUID

@@ -996,7 +996,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/agent-runtime-tests/[^/]+", path):
         return _Route(None)
-    if method == "GET" and re.fullmatch(r"/v1/agent-runtime-configurations/[^/]+/tests", path):
+    if method == "GET" and re.fullmatch(
+        r"/v1/agent-runtime-configurations/[^/]+/(?:tests|dataqa-tests)", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/routing-evaluations/[^/]+", path):
         return _Route(None)
@@ -1103,7 +1105,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method == "POST" and re.fullmatch(
-        r"/v1/agent-runtime-configurations/[^/]+/(?:tests|deploy|disable)", path
+        r"/v1/agent-runtime-configurations/[^/]+/(?:tests|dataqa-tests|deploy|disable)", path
     ):
         return _Route(None)
     if path == "/v1/agents" and method in ("GET", "POST"):
@@ -1173,7 +1175,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "POST" and re.fullmatch(
         r"/v1/data-qa/models/[^/]+/(?:versions|publish|query|draft-query|draft-requests|evaluations)",
-        path
+        path,
     ):
         _uuid(path.split("/")[4])
         return _Route(None)

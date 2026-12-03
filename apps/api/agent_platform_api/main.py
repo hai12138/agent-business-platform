@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -788,6 +788,7 @@ def create_app(
         # Trusted operator injection is one complete graph, not HTTP input or implicit activation.
         # Network dispatcher/verifier credentials remain independently configured and absent here.
         application.state.agent_runtime_services = agent_runtime_services
+        _attach_dataqa_agent_testing(application, agent_runtime_services, database_url)
         application.state.agent_entry = agent_runtime_services.entry
         application.state.conversation_service = agent_runtime_services.conversations
         application.state.conversation_turns = agent_runtime_services.turns
@@ -1031,3 +1032,47 @@ def secured_openapi(application: FastAPI) -> dict[str, object]:
 
 
 app = create_production_app()
+
+
+def _attach_dataqa_agent_testing(
+    application: FastAPI, services: AgentRuntimeServices, database_url: str | None
+) -> None:
+    """TEST evidence of agents that assemble 问数 models (when the 问数 services are composed)."""
+    state = application.state
+    access = getattr(state, "access_application", None)
+    modeling = getattr(state, "modeling_service", None)
+    parts = [
+        getattr(state, name, None)
+        for name in ("dataqa_publications", "dataqa_facts", "dataqa_ledger", "dataqa_runs")
+    ]
+    if database_url is None or access is None or modeling is None or None in parts:
+        return
+    from .business.application import ModelingApplication
+    from .dataqa.agent_testing import AgentDataQaTesting, AgentTestEvidence
+    from .dataqa.service import DataQaApplication
+
+    publications: Any = parts[0]
+    facts: Any = parts[1]
+    ledger: Any = parts[2]
+    runs: Any = parts[3]
+    evidence = AgentTestEvidence(database_url)
+
+    def application_factory() -> DataQaApplication:
+        return DataQaApplication(
+            access,
+            ModelingApplication(access, modeling),
+            publications,
+            getattr(state, "dataqa_viewsets", None),
+            facts,
+            ledger,
+            str(getattr(state, "dataqa_reader_dsn", "")),
+            runs=runs,
+        )
+
+    state.agent_dataqa_testing = AgentDataQaTesting(
+        services.entry,
+        application_factory,
+        evidence,
+        lambda model: str(modeling.get(model).blueprint.metadata.name),
+    )
+    services.availability.dataqa_evidence = evidence

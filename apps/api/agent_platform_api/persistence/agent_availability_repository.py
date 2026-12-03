@@ -58,8 +58,8 @@ class PostgresAgentAvailabilityRepository:
                     "(configuration_id,configuration_revision,configuration_digest,agent_id,"
                     "agent_version_id,agent_hash,claim_id,claim_hash,result_id,result_hash,"
                     "model_evidence_hash,enabled,revision,actor_id,trace_id,changed_at,"
-                    "integrity_hash,payload) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    "integrity_hash,payload,dataqa_evidence_id) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     (
                         state.configuration_id,
                         state.configuration_revision,
@@ -79,6 +79,7 @@ class PostgresAgentAvailabilityRepository:
                         state.changed_at,
                         state.integrity_hash,
                         payload,
+                        state.dataqa_evidence_id,
                     ),
                 )
             else:
@@ -87,7 +88,7 @@ class PostgresAgentAvailabilityRepository:
                     "SET configuration_revision=%s,configuration_digest=%s,agent_id=%s,"
                     "agent_version_id=%s,agent_hash=%s,claim_id=%s,claim_hash=%s,result_id=%s,"
                     "result_hash=%s,model_evidence_hash=%s,enabled=%s,revision=%s,actor_id=%s,"
-                    "trace_id=%s,changed_at=%s,integrity_hash=%s,payload=%s "
+                    "trace_id=%s,changed_at=%s,integrity_hash=%s,payload=%s,dataqa_evidence_id=%s "
                     "WHERE configuration_id=%s AND revision=%s",
                     (
                         state.configuration_revision,
@@ -107,6 +108,7 @@ class PostgresAgentAvailabilityRepository:
                         state.changed_at,
                         state.integrity_hash,
                         payload,
+                        state.dataqa_evidence_id,
                         state.configuration_id,
                         expected,
                     ),

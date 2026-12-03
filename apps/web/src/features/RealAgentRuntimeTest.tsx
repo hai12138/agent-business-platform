@@ -1,4 +1,4 @@
-import { AgentTestChat } from './AgentTestChat';
+import { DataQaTestAndChat } from './AgentDataQaTest';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
@@ -202,7 +202,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     {result ? <><Alert tone={result.state === 'passed' && result.matches ? 'green' : 'amber'} title={displayAgentTestState(result.state)}>{result.matches ? '证据与当前配置一致' : '配置已变化，原证据不能证明当前配置通过'}</Alert><p>测试申请 {result.claim.id}</p><p>固定版本 {result.claim.versionId}</p>{result.resultId && <><p>结果 {result.resultId}</p><p>证据摘要 {result.resultHash}</p><p>仅覆盖本次所选查询。</p></>}<p>模型证据：{displayAgentModelEvidence(result.claim.modelEvidence)}</p></> : <Empty title={claimId ? '等待读取保留证据' : '等待测试申请'}  />}
     <Alert tone="amber">仅测试所选查询，不覆盖纯操作。缺少执行器或模型时无法测试；合成结果须另做真实验证。</Alert>
   </Card><AvailabilityPanel configuration={configuration} result={result} client={client} ownerId={ownerId} externalReferenceAllowed={!claimId && !request.current} /></>;
-  const chat = <AgentTestChat configurationId={configuration.id} channel={channel} />;
+  const chat = <DataQaTestAndChat configuration={configuration} resultId={result?.state === 'passed' && result.matches ? result.resultId : undefined} channel={channel} />;
   if (advancedCollapsed) return <><div className="stack agent-test-column">{chat}<details className="advanced-section"><summary>手动调试与高级操作</summary><div className="stack">{configurationPanel}{debugCard}{detailCards}</div></details></div></>;
   return <><div className="stack agent-test-column">{configurationPanel}{debugCard}{chat}</div><div className="stack agent-test-column">{detailCards}</div></>;
 }

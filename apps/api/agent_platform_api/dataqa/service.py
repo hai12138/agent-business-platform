@@ -420,6 +420,7 @@ class DataQaApplication:
             "rows": [list(r) for r in outcome.rows],
             "masked_columns": outcome.masked_columns,
             "row_count": len(outcome.rows),
+            "row_rules_applied": row_rules_applied,
             "caption": {
                 "data_as_of": data_as_of,
                 "data_as_of_text": caption_time(data_as_of, "Asia/Shanghai"),

@@ -16,6 +16,8 @@ export interface AgentTestAvailability {
   revision: number; enabled: boolean; matches: boolean; configurationId: string; actorId: string;
   configurationRevision: number; configurationDigest: string; claimId: string; claimHash: string;
   resultId: string; resultHash: string; modelHash: string; hash: string;
+  /** Set when 问数 test evidence supports the deployment (the gateway fields are then empty for 问数-only agents). */
+  dataQaEvidenceId?: string;
 }
 export interface AgentDeploymentReference {
   resultId: string;
@@ -89,8 +91,10 @@ function decodeAvailability(value: unknown, configuration: AgentTestConfiguratio
   return { configurationId: configuration.id, configurationRevision, configurationDigest, actorId: platformId(row.actor_id),
     revision: revision(row.revision), enabled: row.enabled,
     matches: configurationRevision === configuration.revision && configurationDigest === configuration.digest,
-    claimId: platformId(row.claim_id), claimHash: hash(row.claim_hash), resultId: platformId(row.result_id), resultHash: hash(row.result_hash),
-    modelHash: hash(row.model_evidence_hash), hash: hash(row.integrity_hash) };
+    claimId: row.claim_id == null ? '' : platformId(row.claim_id), claimHash: row.claim_hash == null ? '' : hash(row.claim_hash),
+    resultId: row.result_id == null ? '' : platformId(row.result_id), resultHash: row.result_hash == null ? '' : hash(row.result_hash),
+    modelHash: row.model_evidence_hash == null ? '' : hash(row.model_evidence_hash), hash: hash(row.integrity_hash),
+    ...(row.dataqa_evidence_id == null ? {} : { dataQaEvidenceId: platformId(row.dataqa_evidence_id) }) };
 }
 
 function decodeClaim(value: unknown, configuration: AgentTestConfiguration, ownerId: string): AgentTestClaim {
