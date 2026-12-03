@@ -28,6 +28,8 @@ class SyncConfigInput(BaseModel):
     retention_mode: Literal["forever", "days"] = "forever"
     retention_days: int | None = Field(default=None, ge=1, le=36500)
     weekly_reconcile: bool = False
+    page_size: int | None = Field(default=None, ge=1, le=1000)
+    requests_per_second: float | None = Field(default=None, ge=0.1, le=10)
 
 
 class ConsentInput(BaseModel):
@@ -82,8 +84,7 @@ class SyncApplication:
 
     def save_config(self, dataset_id: UUID, body: SyncConfigInput) -> dict[str, Any]:
         dataset = self._dataset(dataset_id, "sync")
-        if dataset.kind != "postgresql_relation":
-            raise DatasetError("rest_sync_not_available", 422)
+        rest = dataset.kind == "rest_endpoint"
         consent = self.sync.consent(dataset.source_id)
         if not consent or not consent["allowed"]:
             raise DatasetError("storage_consent_required", 409)
@@ -97,9 +98,16 @@ class SyncApplication:
         if definition.fetch_mode != "synced":
             raise DatasetError("dataset_not_synced_type", 422)
         fields = {f.source_name: f.type for f in definition.fields}
+        if rest and definition.rest is None:
+            raise DatasetError("rest_description_required", 422)
+        if not rest and (body.page_size is not None or body.requests_per_second is not None):
+            raise DatasetError("rest_settings_not_applicable", 422)
         if body.mode == "incremental":
-            if body.cursor_field is None or fields.get(body.cursor_field) not in CURSOR_TYPES:
+            allowed = ("date", "datetime") if rest else CURSOR_TYPES
+            if body.cursor_field is None or fields.get(body.cursor_field) not in allowed:
                 raise DatasetError("cursor_field_invalid", 422)
+            if rest and not any(p.purpose == "time_from" for p in definition.rest.params):  # type: ignore[union-attr]
+                raise DatasetError("time_from_param_required", 422)
             if not definition.primary_key:
                 raise DatasetError("primary_key_required", 422)
         elif body.cursor_field is not None or body.lookback_seconds:
@@ -123,6 +131,25 @@ class SyncApplication:
         if not consent or not consent["allowed"]:
             raise DatasetError("storage_consent_required", 409)
         return self.sync.enqueue(dataset_id, dataset.source_id, "manual", self._actor())
+
+    def reconcile_now(self, dataset_id: UUID) -> dict[str, Any]:
+        dataset = self._dataset(dataset_id, "sync")
+        config = self.sync.config(dataset_id)
+        if config is None:
+            raise DatasetError("sync_not_configured", 409)
+        if config["state"] == "blocked":
+            raise DatasetError("sync_blocked", 409)
+        consent = self.sync.consent(dataset.source_id)
+        if not consent or not consent["allowed"]:
+            raise DatasetError("storage_consent_required", 409)
+        revision = next(
+            r
+            for r in self.datasets.revisions(dataset_id)
+            if r.revision == config["dataset_revision"]
+        )
+        if not revision.definition.primary_key:
+            raise DatasetError("primary_key_required", 422)
+        return self.sync.enqueue(dataset_id, dataset.source_id, "reconcile", self._actor())
 
     def pause(self, dataset_id: UUID) -> dict[str, Any]:
         self._dataset(dataset_id, "sync")

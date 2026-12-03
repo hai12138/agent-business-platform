@@ -16,7 +16,8 @@ from .domain import DatasetError
 S = "platform_dataset"
 CONFIG = (
     "dataset_id, dataset_revision, mode, cursor_field, lookback_seconds, interval_seconds,"
-    " retention_mode, retention_days, weekly_reconcile, state, state_reason, cursor_value,"
+    " retention_mode, retention_days, weekly_reconcile, page_size, requests_per_second,"
+    " state, state_reason, cursor_value,"
     " next_run_at, last_reconcile_at, last_retention_at, consecutive_failures, updated_by, updated_at"
 )
 RUN = (
@@ -82,13 +83,14 @@ class PostgresSyncRepository:
             row = c.execute(
                 f"INSERT INTO {S}.sync_config (dataset_id, dataset_revision, mode, cursor_field,"
                 " lookback_seconds, interval_seconds, retention_mode, retention_days, weekly_reconcile,"
-                " updated_by) VALUES (%(d)s,%(rev)s,%(mode)s,%(cursor)s,%(lookback)s,%(interval)s,"
-                " %(rmode)s,%(rdays)s,%(weekly)s,%(actor)s)"
+                " page_size, requests_per_second, updated_by) VALUES (%(d)s,%(rev)s,%(mode)s,%(cursor)s,%(lookback)s,%(interval)s,"
+                " %(rmode)s,%(rdays)s,%(weekly)s,%(psize)s,%(rps)s,%(actor)s)"
                 " ON CONFLICT (dataset_id) DO UPDATE SET dataset_revision = EXCLUDED.dataset_revision,"
                 " mode = EXCLUDED.mode, cursor_field = EXCLUDED.cursor_field,"
                 " lookback_seconds = EXCLUDED.lookback_seconds, interval_seconds = EXCLUDED.interval_seconds,"
                 " retention_mode = EXCLUDED.retention_mode, retention_days = EXCLUDED.retention_days,"
-                " weekly_reconcile = EXCLUDED.weekly_reconcile, updated_by = EXCLUDED.updated_by,"
+                " weekly_reconcile = EXCLUDED.weekly_reconcile, page_size = EXCLUDED.page_size,"
+                " requests_per_second = EXCLUDED.requests_per_second, updated_by = EXCLUDED.updated_by,"
                 " updated_at = now(),"
                 " cursor_value = CASE WHEN sync_config.mode = EXCLUDED.mode AND"
                 " sync_config.cursor_field IS NOT DISTINCT FROM EXCLUDED.cursor_field"
@@ -98,6 +100,7 @@ class PostgresSyncRepository:
                  "cursor": values.get("cursor_field"), "lookback": values["lookback_seconds"],
                  "interval": values["interval_seconds"], "rmode": values["retention_mode"],
                  "rdays": values.get("retention_days"), "weekly": values["weekly_reconcile"],
+                    "psize": values.get("page_size"), "rps": values.get("requests_per_second"),
                  "actor": actor},
             ).fetchone()  # fmt: skip
         assert row is not None

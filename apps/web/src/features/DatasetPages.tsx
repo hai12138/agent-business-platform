@@ -11,6 +11,7 @@ import { useTenantColumn } from '../ui/use-tenant-column';
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Status, Table, Textarea } from '../ui/components';
 import { Link, navigate } from '../ui/router';
 import { useRuntimeRead } from './RuntimeInteraction';
+import { DatasetSync } from './DatasetSync';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败');
 
@@ -188,6 +189,7 @@ export function DatasetDetail({ id }: { id: string }) {
     {proposal && data?.analysis && !analysisJob && <p className="muted">{analysisLabel(data.analysis, formatDateTime)}</p>}
     {proposal && staleProposal && <Alert tone="amber">结构或草稿已在分析后变更；提议仍可查看，合并前请核对。</Alert>}
     {proposal && <ProposalReview proposal={proposal} definition={definition!} accepted={accepted} onToggle={accept} onApply={apply} onClose={() => setProposal(undefined)} />}
+    {data && (() => { const confirmed = [...data.revisions].reverse().find(row => row.state === 'confirmed'); return confirmed && confirmed.definition.fetch_mode === 'synced' ? <DatasetSync dataset={data.dataset} definition={confirmed.definition} /> : null; })()}
     <Card title="修订历史"><Table caption="修订" rows={[...revisions].reverse()} rowKey={row => String(row.revision)} columns={[
       { key: 'rev', title: '修订', render: row => row.revision },
       { key: 'state', title: '状态', render: row => <Badge tone={row.state === 'confirmed' ? 'green' : 'amber'}>{row.state === 'confirmed' ? '已确认' : '草稿'}</Badge> },

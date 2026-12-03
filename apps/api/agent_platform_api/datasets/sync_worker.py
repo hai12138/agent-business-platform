@@ -104,6 +104,8 @@ def build_sync_worker(app: Any, dsn: str, environ: Any = None) -> SyncWorker | N
             binding_id=dataset.binding_id,
             revision=dataset.binding_revision,
         )
+        if dataset.kind == "rest_endpoint":
+            return services.providers.rest_row_reader(reference)  # type: ignore[no-any-return]
         return services.providers.row_reader(reference)  # type: ignore[no-any-return]
 
     return SyncWorker(

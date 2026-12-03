@@ -21,6 +21,7 @@ from .domain import Dataset, DatasetDefinition
 from .repository import PostgresDatasetRepository
 from .storage import CATEGORY, ExternalStorage, StorageBlocked, TableInfo
 from .sync_repository import PostgresSyncRepository
+from .sync_rest import RestSync
 from .worker import map_pg_type
 
 logger = logging.getLogger(__name__)
@@ -135,14 +136,34 @@ class SyncEngine:
             if config is None or not consent or not consent["allowed"]:
                 raise SyncAborted("storage_consent_required")
             definition = self._datasets.revision(dataset_id, config["dataset_revision"]).definition
-            reader = self._reader(dataset)
-            outcome["schema_check"] = self._schema_check(reader, dataset, definition)
+            reader: Any = self._reader(dataset)
+            rest = dataset.kind == "rest_endpoint"
+            rest_sync = RestSync(self)
+            if rest:
+                reader.bucket.rate = float(config["requests_per_second"] or 2)
+                outcome["schema_check"] = rest_sync.schema_check(
+                    reader, dataset, definition, config
+                )
+            else:
+                outcome["schema_check"] = self._schema_check(reader, dataset, definition)
             info = self._storage.ensure_table(
                 dataset.source_id, dataset_id, config["dataset_revision"], definition
             )
             started = self._clock()
             now = datetime.now(UTC)
-            if run["kind"] == "reconcile":
+            if run["kind"] == "reconcile" and rest:
+                rest_sync.reconcile(run_id, reader, dataset, definition, info, outcome, config)
+                outcome["data_as_of"] = now
+            elif rest and config["mode"] == "full":
+                rest_sync.full(run_id, reader, dataset, definition, info, outcome, started, config)
+                outcome["data_as_of"] = now
+            elif rest:
+                cursor = rest_sync.incremental(
+                    run_id, reader, dataset, definition, info, config, outcome, started
+                )
+                outcome["cursor_after"] = encode_cursor(cursor)
+                outcome["data_as_of"] = cursor if isinstance(cursor, datetime) else now
+            elif run["kind"] == "reconcile":
                 self._reconcile(run_id, reader, dataset, definition, info, outcome)
                 outcome["data_as_of"] = now
             elif config["mode"] == "full":

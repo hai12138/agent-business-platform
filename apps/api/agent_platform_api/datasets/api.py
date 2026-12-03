@@ -200,6 +200,11 @@ def sync_run(dataset_id: UUID, app: SyncDependency) -> Any:
     return _json(app.run_now(dataset_id), 202)
 
 
+@router.post("/v1/datasets/{dataset_id}/sync/reconcile", status_code=202, response_model=None)
+def sync_reconcile(dataset_id: UUID, app: SyncDependency) -> Any:
+    return _json(app.reconcile_now(dataset_id), 202)
+
+
 @router.post("/v1/datasets/{dataset_id}/sync/pause", response_model=None)
 def sync_pause(dataset_id: UUID, app: SyncDependency) -> Any:
     return _json(app.pause(dataset_id))

@@ -16,6 +16,7 @@ from .postgres_metadata import PostgresMetadataReader
 from .postgres_rows import PostgresRowReader
 from .registry import IntegrationRegistry
 from .rest import RestProvider
+from .rest_rows import RestRowReader
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,12 @@ class GovernedProviderFactory:
         if not isinstance(binding, PgBinding):
             raise CapabilityConflict("database_binding_required")
         return PostgresRowReader(binding, self.credentials)
+
+    def rest_row_reader(self, reference: ProviderReference) -> RestRowReader:
+        binding = self.checked_binding(reference, "TEST")
+        if not isinstance(binding, RestBinding):
+            raise CapabilityConflict("rest_binding_required")
+        return RestRowReader(binding, self.credentials)
 
     def require_database_metadata(self, reference: ProviderReference) -> None:
         if not isinstance(self.checked_binding(reference, "TEST"), PgBinding):

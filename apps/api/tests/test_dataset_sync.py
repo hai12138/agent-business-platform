@@ -44,6 +44,8 @@ from agent_platform_api.integrations.postgres_rows import PostgresRowReader
 
 ROOT = Path(__file__).resolve().parents[3]
 UP125 = (ROOT / "migrations/platform/0125_dataset_sync.up.sql").read_text()
+UP126 = (ROOT / "migrations/platform/0126_dataset_sync_rest.up.sql").read_text()
+DOWN126 = (ROOT / "migrations/platform/0126_dataset_sync_rest.down.sql").read_text()
 DOWN125 = (ROOT / "migrations/platform/0125_dataset_sync.down.sql").read_text()
 FIELDS = [
     {"source_name": "id", "label": "编号", "type": "integer"},
@@ -63,6 +65,7 @@ def syncing(stack: SimpleNamespace) -> Iterator[SimpleNamespace]:  # noqa: F811
     assert ADMIN is not None
     with psycopg.connect(stack.meta) as c:
         c.execute(UP125)
+        c.execute(UP126)
     name, analytics = new_database("ds_an")
     suffix = uuid.uuid4().hex[:8]
     writer, reader_role = f"ds_w_{suffix}", f"ds_r_{suffix}"
@@ -283,7 +286,7 @@ def test_config_validation_and_gates(syncing: SimpleNamespace) -> None:
     with pytest.raises(DatasetError, match="primary_key_required"):
         app.save_config(keyless.id, body(mode="incremental", cursor_field="id"))
     rest = create_dataset(syncing.stack, "rest_endpoint")
-    with pytest.raises(DatasetError, match="rest_sync_not_available"):
+    with pytest.raises(DatasetError, match="confirmed_revision_required"):
         app.save_config(rest.id, body())
     denied, _ = application(syncing, allowed=False)
     from agent_platform_api.authorization.errors import AccessDeniedError

@@ -907,7 +907,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/datasets/[^/]+/sync/runs", path):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/datasets/[^/]+/sync/(?:run|pause|resume)", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/datasets/[^/]+/sync/(?:run|reconcile|pause|resume)", path
+    ):
         return _Route(None)
     if method in ("GET", "PUT") and re.fullmatch(r"/v1/data-sources/[^/]+/storage-consent", path):
         return _Route(None)
@@ -1190,9 +1192,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(path.split("/")[3])
         return _Route(None)
-    if method == "GET" and (
-        match := re.fullmatch(r"/v1/browser-steps/([^/]+)/screenshot", path)
-    ):
+    if method == "GET" and (match := re.fullmatch(r"/v1/browser-steps/([^/]+)/screenshot", path)):
         _uuid(match[1])
         return _Route(None)
     if (
@@ -1213,18 +1213,16 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         _uuid(match[1])
         return _Route(None)
     if (
-        match := re.fullmatch(r"/v1/browser-actions/([^/]+)(?:/(screenshot|confirm|cancel|answer))?", path)
+        match := re.fullmatch(
+            r"/v1/browser-actions/([^/]+)(?:/(screenshot|confirm|cancel|answer))?", path
+        )
     ) and method == ("GET" if match[2] in (None, "screenshot") else "POST"):
         _uuid(match[1])
         return _Route(None)
-    if method == "GET" and (
-        match := re.fullmatch(r"/v1/analytics/process/([^/]+)/catalog", path)
-    ):
+    if method == "GET" and (match := re.fullmatch(r"/v1/analytics/process/([^/]+)/catalog", path)):
         _uuid(match[1])
         return _Route(None)
-    if method == "POST" and (
-        match := re.fullmatch(r"/v1/analytics/process/([^/]+)/query", path)
-    ):
+    if method == "POST" and (match := re.fullmatch(r"/v1/analytics/process/([^/]+)/query", path)):
         _uuid(match[1])
         return _Route(None)
     if method == "GET" and (match := re.fullmatch(r"/v1/analytics/results/([^/]+)", path)):
