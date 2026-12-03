@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  createModel, emptyContent, freezeModel, listModels, loadModel, loadPublication, loadReadiness, loadVersions, publishVersion, qaStatus, readinessText, saveModel,
+  createModel, emptyContent, freezeModel, listModels, loadModel, loadPublication, loadReadiness, loadVersions, publishCandidates, publishVersion, qaStatus, readinessText, saveModel,
   type QaContent, type QaModel, type QaPublication, type QaReadiness, type QaVersion,
 } from '../data/data-qa';
+import { personName } from '../data/dataset-sync';
 import { loadRevisions } from '../data/datasets';
+import { useAccountLabels } from '../ui/use-account-labels';
 import { formatDateTime } from '../ui/datetime';
 import { useTenantColumn } from '../ui/use-tenant-column';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Table, Tabs, Textarea } from '../ui/components';
@@ -87,13 +89,14 @@ export function DataQaDetail({ id }: { id: string }) {
   const props = { content, setContent: change, definitions, modelId: id };
   const save = () => run(async () => { const saved = await saveModel(id, expected, content); setExpected(saved.revision); setDirty(false); }, '草稿已保存');
   const frozenNow = versions.find(v => v.revision === expected);
+  const candidates = publishCandidates(versions, publication);
   return <>
     <PageHeader title={model.name} description={qaStatus(model, versions, publication)} actions={<div className="actions">
       <Button variant="secondary" onClick={() => navigate('/data-qa/models')}>返回列表</Button>
       <Button disabled={busy || !dirty} busy={busy} onClick={() => void save()}>保存草稿</Button>
       <Button variant="secondary" disabled={busy} onClick={() => void loadReadiness(id).then(setReadiness).catch(reason => setNote({ tone: 'red', text: message(reason) }))}>就绪检查</Button>
       <Button variant="secondary" disabled={busy || dirty || !!frozenNow} onClick={() => void run(() => freezeModel(id, expected), '已冻结修订 ' + expected)}>冻结</Button>
-      <Button variant="secondary" disabled={busy || !versions.length} onClick={() => { setPick(versions[versions.length - 1].id); setPublishing(true); }}>发布</Button></div>} />
+      <Button variant="secondary" disabled={busy || !candidates.length} onClick={() => { setPick(candidates[0].id); setPublishing(true); }}>发布</Button></div>} />
     {note && <Alert tone={note.tone}>{note.text}</Alert>}
     {dirty && <Alert tone="amber">有未保存的修改。关系是否有效、字段是否存在，保存时由服务端检查。</Alert>}
     <PublicationCard publication={publication} version={published} />
@@ -109,13 +112,15 @@ export function DataQaDetail({ id }: { id: string }) {
     {tab === 'rules' && <RowRulesTab {...props} />}
     {tab === 'access' && <><Alert>这里配置谁可以使用这个问数模型；使用时还要满足行级规则。</Alert><BusinessDataAccess businessId={id} /></>}
     {tab === 'query' && <QueryTab {...props} published={!!publication} />}
-    <Modal open={publishing} title="发布问数模型" onClose={() => setPublishing(false)} footer={<><Button variant="secondary" onClick={() => setPublishing(false)}>取消</Button><Button busy={busy} onClick={() => { setPublishing(false); void run(() => publishVersion(id, pick), '已发布'); }}>发布</Button></>}>
-      <Field label="选择已冻结的版本"><Select value={pick} onChange={event => setPick(event.target.value)}>{versions.map(v => <option key={v.id} value={v.id}>版本 {v.revision}（{formatDateTime(v.frozen_at)}）</option>)}</Select></Field>
+    <Modal open={publishing} title="发布问数模型" onClose={() => setPublishing(false)} footer={<><Button variant="secondary" onClick={() => setPublishing(false)}>取消</Button><Button busy={busy} onClick={() => { setPublishing(false); void run(() => publishVersion(id, pick || candidates[0]?.id), '已发布'); }}>发布</Button></>}>
+      <Field label="选择已冻结的版本"><Select value={pick} onChange={event => setPick(event.target.value)}>{candidates.map(v => <option key={v.id} value={v.id}>版本 {v.revision}（{formatDateTime(v.frozen_at)}）</option>)}</Select></Field>
       <p className="muted">发布会生成该版本的查询视图，之后智能体和用户按该版本提问；发布新版本会取代当前发布版本。</p>
     </Modal>
   </>;
 }
 
 function PublicationCard({ publication, version }: { publication: QaPublication | undefined; version: QaVersion | undefined }) {
-  return <Card title="当前发布">{publication ? <p>已发布版本 {version?.revision ?? '—'} · {formatDateTime(publication.published_at)}</p> : <p className="muted">尚未发布。</p>}</Card>;
+  const labels = useAccountLabels(publication?.published_by ? [publication.published_by] : [], !!publication?.published_by);
+  if (!publication) return <Card title="当前发布"><p className="muted">尚未发布。</p></Card>;
+  return <Card title="当前发布"><p>已发布版本 {version?.revision ?? '—'} · 发布人 {personName(publication.published_by, labels)} · 发布时间 {formatDateTime(publication.published_at)}</p></Card>;
 }

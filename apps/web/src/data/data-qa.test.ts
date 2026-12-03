@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aliasFor, candidateMetricsOf, captionText, decodeContent, decodeModel, decodeResult, dimensionReference, emptyContent, exampleGate, formatCell, metricNameFor, parseValues, qaStatus, queryDimensions,
+  aliasFor, candidateMetricsOf, captionText, decodeContent, decodePublication, decodeVersions, publishCandidates, publishVersion, decodeModel, decodeResult, dimensionReference, emptyContent, exampleGate, formatCell, metricNameFor, parseValues, qaStatus, queryDimensions,
   reachableAliases, reachableFields, readinessText, relationCodeText, removeDataset, ruleFields, runQuery, toInstant, validAlias, type QaContent, type QaMetric,
 } from './data-qa';
 import type { DatasetDefinition, DatasetField } from './datasets';
@@ -117,7 +117,7 @@ describe('decoders and formatting', () => {
     const versions = [{ id: 'v1', revision: 2, frozen_at: 'x' }];
     expect(qaStatus({ revision: 1 }, [], undefined)).toBe('草稿 修订 1');
     expect(qaStatus({ revision: 2 }, versions, undefined)).toBe('已冻结 修订 2');
-    expect(qaStatus({ revision: 3 }, versions, { id: 'p', version_id: 'v1', published_at: 'x', retired_at: null })).toBe('已发布 版本 2');
+    expect(qaStatus({ revision: 3 }, versions, { id: 'p', business_id: null, version_id: 'v1', kind: 'data_qa_capability', published_by: null, published_at: 'x', retired_at: null })).toBe('已发布 版本 2');
     expect(readinessText({ key: 'data_qa/metrics', state: 'Confirmed', detail: '', mandatory: true })).toEqual({ label: '至少有一个指标', met: true, blocking: true });
     expect(readinessText({ key: 'data_qa/accuracy_evidence', state: 'NeedsConfirmation', detail: '', mandatory: false })).toMatchObject({ met: false, blocking: false });
     expect(relationCodeText('target_keys_not_unique')).toBe('目标数据集最近一次同步的键不唯一');
@@ -138,5 +138,40 @@ describe('query request', () => {
     expect((calls[0][1] as { start?: string }).start).toMatch(/Z$/);
     expect(calls[1][0]).toMatch(/\/query$/);
     expect('start' in (calls[1][1] as object)).toBe(false);
+  });
+});
+
+describe('publishing', () => {
+  const published = '7f4851e9-6c5a-4bef-9276-f5d2e6739e4c';
+  const raw = [
+    { id: published, business_id: 'a8900000-0000-4000-8000-000000000003', revision: 3, frozen_at: '2026-12-03T10:00:00Z', blueprint: {}, readiness: {} },
+    { id: 'a8900000-0000-4000-8000-000000000009', revision: 5, frozen_at: '2026-12-04T10:00:00Z' },
+    { id: '11111111-2222-4333-8444-555555555555', revision: 4, frozen_at: '2026-12-03T12:00:00Z' },
+  ];
+  it('decodes versions by their real ids, oldest first, and refuses non-ids', () => {
+    expect(decodeVersions(raw).map(v => [v.revision, v.id])).toEqual([[3, published], [4, '11111111-2222-4333-8444-555555555555'], [5, 'a8900000-0000-4000-8000-000000000009']]);
+    expect(() => decodeVersions([{ id: 'preview', revision: 1 }])).toThrow();
+    expect(() => decodeVersions([{ revision: 1 }])).toThrow();
+  });
+  it('offers the newest unpublished frozen version first', () => {
+    const versions = decodeVersions(raw);
+    const publication = decodePublication({ id: 'p', business_id: 'b', version_id: published, kind: 'data_qa_capability', published_by: 'a8900000-0000-4000-8000-000000000001', published_at: '2026-12-03T11:00:00Z', retired_at: null });
+    expect(publishCandidates(versions, publication).map(v => v.revision)).toEqual([5, 4]);
+    expect(publishCandidates(versions, undefined).map(v => v.revision)).toEqual([5, 4, 3]);
+    expect(publishCandidates([], undefined)).toEqual([]);
+  });
+  it('decodes the publication shape and sends the real version id', async () => {
+    const publication = decodePublication({ id: 'p', business_id: 'b', version_id: published, kind: 'data_qa_capability', published_by: 'u', published_at: 'x', retired_at: null });
+    expect(publication).toMatchObject({ version_id: published, published_by: 'u', kind: 'data_qa_capability', retired_at: null });
+    expect(decodePublication(null)).toBeUndefined();
+    expect(decodePublication({ id: 'p' })).toBeUndefined();
+    const calls: [string, unknown][] = [];
+    const port = { request: async (path: string, _m?: string, body?: unknown) => { calls.push([path, body]); return {}; } };
+    await publishVersion('a8900000-0000-4000-8000-000000000003', published, port);
+    expect(calls[0]).toEqual(['/data-qa/models/a8900000-0000-4000-8000-000000000003/publish', { version_id: published }]);
+    await expect(publishVersion('a8900000-0000-4000-8000-000000000003', undefined, port)).rejects.toThrow('请先选择');
+    await expect(publishVersion('a8900000-0000-4000-8000-000000000003', 'preview', port)).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+    expect(qaStatus({ revision: 3 }, decodeVersions(raw), publication)).toBe('已发布 版本 3');
   });
 });

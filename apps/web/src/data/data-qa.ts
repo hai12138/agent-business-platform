@@ -16,7 +16,7 @@ export interface QaRowRule { subject: { kind: 'person' | 'org_unit' | 'unit_lead
 export interface QaContent { datasets: QaDataset[]; relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: QaExample[]; row_rules: QaRowRule[] }
 export interface QaModel { id: string; revision: number; name: string; purpose: string; content: QaContent; updated_at: string }
 export interface QaVersion { id: string; revision: number; frozen_at: string }
-export interface QaPublication { id: string; version_id: string; published_at: string; retired_at: string | null }
+export interface QaPublication { id: string; business_id: string | null; version_id: string; kind: string; published_by: string | null; published_at: string; retired_at: string | null }
 export interface ReadinessFact { key: string; state: string; detail: string; mandatory: boolean }
 export interface QaReadiness { facts: ReadinessFact[]; design_ready: boolean; test_ready: boolean }
 export interface QaColumn { key: string; label: string; kind: 'dimension' | 'metric'; unit: string | null }
@@ -73,9 +73,19 @@ export const saveModel = async (id: string, expected: number, content: QaContent
 export const loadReadiness = async (id: string, port: Port = lazy()): Promise<QaReadiness> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/readiness'); if (!isRecord(body)) throw invalid(); return { facts: list<ReadinessFact>(body.facts), design_ready: body.design_ready === true, test_ready: body.test_ready === true }; };
 export const loadSuggestions = async (id: string, port: Port = lazy()): Promise<RelationSuggestions> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/suggested-relations'); if (!isRecord(body)) throw invalid(); return { suggestions: list<QaRelation>(body.suggestions), problems: list(body.problems) }; };
 export const freezeModel = async (id: string, expected: number, port: Port = lazy()) => port.request('/data-qa/models/' + platformId(id) + '/versions', 'POST', { expected_revision: expected });
-export const loadVersions = async (id: string, port: Port = lazy()): Promise<QaVersion[]> => list<Record<string, unknown>>(await port.request('/data-qa/models/' + platformId(id) + '/versions')).map(v => ({ id: platformId(v.id), revision: Number(v.revision), frozen_at: String(v.frozen_at) }));
-export const publishVersion = async (id: string, versionId: string, port: Port = lazy()) => port.request('/data-qa/models/' + platformId(id) + '/publish', 'POST', { version_id: platformId(versionId) });
-export const loadPublication = async (id: string, port: Port = lazy()): Promise<QaPublication | undefined> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/publication'); return isRecord(body) ? { id: String(body.id), version_id: String(body.version_id), published_at: String(body.published_at), retired_at: null } : undefined; };
+export const decodeVersions = (value: unknown): QaVersion[] => list<Record<string, unknown>>(value).map(v => ({ id: platformId(v.id), revision: Number(v.revision), frozen_at: String(v.frozen_at ?? '') })).sort((a, b) => a.revision - b.revision);
+export const loadVersions = async (id: string, port: Port = lazy()): Promise<QaVersion[]> => decodeVersions(await port.request('/data-qa/models/' + platformId(id) + '/versions'));
+/** Frozen versions that can be published (not the one already published), newest first. */
+export const publishCandidates = (versions: readonly QaVersion[], publication: QaPublication | undefined): QaVersion[] => [...versions].filter(v => v.id !== publication?.version_id).sort((a, b) => b.revision - a.revision);
+export const publishVersion = async (id: string, versionId: string | undefined, port: Port = lazy()) => {
+  if (!versionId) throw new DataError('validation', '请先选择要发布的已冻结版本');
+  return port.request('/data-qa/models/' + platformId(id) + '/publish', 'POST', { version_id: platformId(versionId) });
+};
+export const loadPublication = async (id: string, port: Port = lazy()): Promise<QaPublication | undefined> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/publication'); return decodePublication(body); };
+export function decodePublication(body: unknown): QaPublication | undefined {
+  if (!isRecord(body) || typeof body.version_id !== 'string') return undefined;
+  return { id: String(body.id), business_id: typeof body.business_id === 'string' ? body.business_id : null, version_id: body.version_id, kind: String(body.kind ?? 'data_qa_capability'), published_by: typeof body.published_by === 'string' ? body.published_by : null, published_at: String(body.published_at ?? ''), retired_at: typeof body.retired_at === 'string' ? body.retired_at : null };
+}
 /** A `datetime-local` value (browser local time) as an instant for the API. */
 export const toInstant = (local: string | undefined): string | undefined => { if (!local) return undefined; const date = new Date(local); return Number.isFinite(date.getTime()) ? date.toISOString() : undefined; };
 export const runQuery = async (id: string, selection: QaSelection, published: boolean, port: Port = lazy()) => {
