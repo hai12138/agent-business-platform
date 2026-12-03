@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accuracyText, caseLabel, decodeDraft, decodeEvaluation, describeItem, draftFailure, draftKeys, gateBlockers, mergeDraftItems, selectionText, type DraftItems,
   aliasFor, candidateMetricsOf, captionText, decodeContent, decodePublication, decodeVersions, publishCandidates, publishVersion, decodeModel, decodeResult, dimensionReference, emptyContent, exampleGate, formatCell, metricNameFor, parseValues, qaStatus, queryDimensions,
   reachableAliases, reachableFields, readinessText, relationCodeText, removeDataset, ruleFields, runQuery, toInstant, validAlias, type QaContent, type QaMetric,
 } from './data-qa';
@@ -173,5 +174,53 @@ describe('publishing', () => {
     await expect(publishVersion('a8900000-0000-4000-8000-000000000003', 'preview', port)).rejects.toThrow();
     expect(calls).toHaveLength(1);
     expect(qaStatus({ revision: 3 }, decodeVersions(raw), publication)).toBe('已发布 版本 3');
+  });
+});
+
+describe('AI draft and accuracy test', () => {
+  const items: DraftItems = {
+    relations: [{ from_alias: 'r', from_fields: ['equipment_id'], to_alias: 'e' }],
+    metrics: [metric({ name: 'max_t', label: '最高温度', kind: 'max', field: 'r.temperature' }), metric({ name: 'avg_t', label: '重复', kind: 'avg', field: 'r.temperature' })],
+    synonyms: [{ term: '温度', target_kind: 'metric', target: 'max_t' }],
+    examples: [{ question: '各类别设备数', negative: false, expected: { metrics: ['equip_n'], group_by: ['e.category'], filters: [] } }, { question: '天气', negative: true }],
+  };
+  it('lists keys and merges only accepted, not-yet-present items', () => {
+    expect(draftKeys(items)).toEqual(['relations:0', 'metrics:0', 'metrics:1', 'synonyms:0', 'examples:0', 'examples:1']);
+    const merged = mergeDraftItems({ ...content, relations: [] }, items, new Set(['relations:0', 'metrics:0', 'metrics:1', 'examples:0']));
+    expect(merged.relations).toHaveLength(1);
+    expect(merged.metrics.map(m => m.name)).toEqual(['avg_t', 'equip_n', 'max_t']); // avg_t already existed
+    expect(merged.synonyms).toEqual([]);
+    expect(merged.examples).toHaveLength(1);
+    expect(merged.examples[0].expected?.metrics).toEqual(['equip_n']);
+    expect(mergeDraftItems(content, items, new Set())).toEqual(content);
+    expect(describeItem('metrics', items.metrics[0] as never)).toBe('最高温度（最大 · r）');
+    expect(describeItem('examples', items.examples[1] as never)).toBe('天气（反例）');
+    expect(describeItem('relations', items.relations[0] as never)).toBe('r.equipment_id → e');
+  });
+  it('decodes draft requests and evaluation runs', () => {
+    const draft = decodeDraft({ id: 'a8900000-0000-4000-8000-000000000001', state: 'completed', error_code: null, result: { items: { relations: [], metrics: [{ name: 'm', label: 'M', kind: 'count', dataset: 'r' }], synonyms: [], examples: [] }, invalid: [{ bucket: 'metrics', index: 1, reasons: ['不存在'] }] } });
+    expect(draft?.items?.metrics[0]).toMatchObject({ field: null, filters: [] });
+    expect(draft?.invalid[0].reasons).toEqual(['不存在']);
+    expect(decodeDraft({ id: 'a8900000-0000-4000-8000-000000000001', state: 'failed', error_code: 'proposal_invalid', validation_errors: [{ bucket: 'metrics', index: 0, reasons: ['x'] }] })?.invalid).toHaveLength(1);
+    expect(decodeDraft(null)).toBeUndefined();
+    expect(draftFailure('proposal_invalid')).toContain('没有可用');
+    expect(draftFailure('weird')).toContain('weird');
+    const run = decodeEvaluation({ id: 'x', state: 'completed', selection_accuracy: 0.9, numeric_ok: true, permission_ok: false, permission_detail: ['d'], cases: [{ position: 0, question: 'q', negative: false, selection_ok: true, numeric_ok: false, detail: '', chosen: null }] });
+    expect(run).toMatchObject({ permission_ok: false, selection_accuracy: 0.9 });
+    expect(accuracyText(run!)).toBe('90%');
+    expect(accuracyText({ selection_accuracy: null })).toBe('—');
+    expect(decodeEvaluation({ state: 'weird' })).toBeUndefined();
+  });
+  it('words cases, selections and gate blockers in Chinese', () => {
+    expect(caseLabel({ negative: false, selection_ok: true, numeric_ok: true })).toBe('通过');
+    expect(caseLabel({ negative: false, selection_ok: true, numeric_ok: false })).toBe('选择一致，数值不一致');
+    expect(caseLabel({ negative: false, selection_ok: false, numeric_ok: null })).toBe('未通过');
+    expect(caseLabel({ negative: true, selection_ok: true, numeric_ok: null })).toBe('通过（已拒答）');
+    expect(caseLabel({ negative: true, selection_ok: false, numeric_ok: null })).toBe('未通过（不应作答）');
+    expect(selectionText(null, {})).toBe('拒答');
+    expect(selectionText({ metrics: ['avg_t'], group_by: ['e.category'] }, { avg_t: '平均温度', 'e.category': '类别' })).toBe('平均温度 按 类别');
+    expect(gateBlockers(undefined)).toEqual(['尚未读取发布门槛']);
+    expect(gateBlockers({ passed: false, facts: [{ key: 'accuracy', ok: false, detail: '选择正确率 50%（需 ≥ 90%）' }, { key: 'negative', ok: true, detail: '' }] })).toEqual(['选择正确率：选择正确率 50%（需 ≥ 90%）']);
+    expect(gateBlockers({ passed: true, facts: [] })).toEqual([]);
   });
 });

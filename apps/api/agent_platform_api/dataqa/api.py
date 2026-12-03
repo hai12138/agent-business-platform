@@ -71,6 +71,7 @@ def get_dataqa(request: Request) -> DataQaApplication:
         facts,
         ledger,
         str(getattr(state, "dataqa_reader_dsn", "")),
+        runs=getattr(state, "dataqa_runs", None),
     )
 
 
@@ -136,6 +137,31 @@ def publish(business_id: UUID, body: Publish, app: Dependency) -> Any:
     return _json(app.publish(business_id, body.version_id))
 
 
+@router.post("/{business_id}/draft-requests", status_code=202, response_model=None)
+def request_draft(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.request_draft(business_id), 202)
+
+
+@router.get("/{business_id}/draft-requests/latest", response_model=None)
+def latest_draft(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.latest_draft(business_id))
+
+
+@router.post("/{business_id}/evaluations", status_code=202, response_model=None)
+def request_evaluation(business_id: UUID, body: Publish, app: Dependency) -> Any:
+    return _json(app.request_evaluation(business_id, body.version_id), 202)
+
+
+@router.get("/{business_id}/evaluations/latest", response_model=None)
+def latest_evaluation(business_id: UUID, version_id: UUID, app: Dependency) -> Any:
+    return _json(app.latest_evaluation(business_id, version_id))
+
+
+@router.get("/{business_id}/gate", response_model=None)
+def gate(business_id: UUID, version_id: UUID, app: Dependency) -> Any:
+    return _json(app.gate(business_id, version_id))
+
+
 @router.get("/{business_id}/publication", response_model=None)
 def publication(business_id: UUID, app: Dependency) -> Any:
     return _json(app.publication(business_id))
@@ -155,5 +181,13 @@ async def qa_error(_request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, QaError | DatasetError)
     code = getattr(error, "code", str(error))
     message = getattr(error, "message", code)
-    status = 503 if code == "dataqa_unavailable" else 404 if code == "not_published" else 422
+    status = (
+        503
+        if code == "dataqa_unavailable"
+        else 404
+        if code == "not_published"
+        else 409
+        if code == "gate_not_passed"
+        else 422
+    )
     return JSONResponse(status_code=status, content={"code": code, "message": message})

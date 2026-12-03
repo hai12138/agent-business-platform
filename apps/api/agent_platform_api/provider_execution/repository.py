@@ -248,6 +248,14 @@ class ProviderExecutionRepository:
                     "WHERE r.call_id=g.id)",
                     (claim.source_id, claim.requested_by),
                 ).fetchone()
+            elif claim.source == "dataqa_model":
+                row = connection.execute(
+                    "SELECT 1 FROM platform_dataqa.model_call g "
+                    "WHERE g.id=%s AND g.actor_id=%s AND NOT EXISTS ("
+                    "SELECT 1 FROM platform_dataqa.model_call_result r "
+                    "WHERE r.call_id=g.id)",
+                    (claim.source_id, claim.requested_by),
+                ).fetchone()
             elif claim.source == "dataset_analysis":
                 row = connection.execute(
                     "SELECT 1 FROM platform_dataset.analysis_call g "

@@ -71,9 +71,20 @@ class Synonym(Content):
     target: str = Field(min_length=1, max_length=200)
 
 
+class ExpectedSelection(Content):
+    """What a correct answer selects: metrics, group-by, typed filters, optional time range."""
+
+    metrics: tuple[str, ...] = Field(min_length=1, max_length=10)
+    group_by: tuple[str, ...] = Field(default=(), max_length=5)
+    filters: tuple[MetricFilter, ...] = Field(default=(), max_length=10)
+    start: str | None = Field(default=None, max_length=40, exclude_if=lambda value: value is None)
+    end: str | None = Field(default=None, max_length=40, exclude_if=lambda value: value is None)
+
+
 class Example(Content):
     question: str = Field(min_length=1, max_length=300)
     negative: bool = False
+    expected: ExpectedSelection | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RowRuleSubject(Content):
@@ -129,6 +140,17 @@ class DataQaModel(Content):
                 parts = [simple.get(metric.numerator or ""), simple.get(metric.denominator or "")]
                 if any(p is None or p.dataset != metric.dataset for p in parts):
                     raise ValueError("ratio_part_invalid")
+        for example in self.examples:
+            if example.expected is None:
+                continue
+            if example.negative:
+                raise ValueError("negative_example_has_expected")
+            if any(name not in names for name in example.expected.metrics):
+                raise ValueError("example_metric_unknown")
+            for group in example.expected.group_by:
+                reference(group.partition("__")[0], "example_group_by_invalid")
+            for condition in example.expected.filters:
+                reference(condition.field, "example_filter_invalid")
         for rule in self.row_rules:
             reference(rule.field, "row_rule_field_invalid")
         for synonym in self.synonyms:

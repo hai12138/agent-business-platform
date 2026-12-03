@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  createModel, emptyContent, freezeModel, listModels, loadModel, loadPublication, loadReadiness, loadVersions, publishCandidates, publishVersion, qaStatus, readinessText, saveModel,
+  createModel, emptyContent, freezeModel, gateBlockers, listModels, loadModel, loadPublication, loadReadiness, loadVersions, publishCandidates, publishVersion, qaStatus, readinessText, saveModel,
   type QaContent, type QaModel, type QaPublication, type QaReadiness, type QaVersion,
 } from '../data/data-qa';
 import { personName } from '../data/dataset-sync';
@@ -10,6 +10,7 @@ import { formatDateTime } from '../ui/datetime';
 import { useTenantColumn } from '../ui/use-tenant-column';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Table, Tabs, Textarea } from '../ui/components';
 import { Link, navigate } from '../ui/router';
+import { AccuracyCard, AiDraftCard } from './DataQaAi';
 import { BusinessDataAccess } from './BusinessDataAccess';
 import { DatasetsTab, DimensionsTab, ExamplesTab, MetricsTab, QueryTab, RelationsTab, RowRulesTab, type Definitions } from './DataQaTabs';
 import { useRuntimeRead } from './RuntimeInteraction';
@@ -50,7 +51,7 @@ export function DataQaList() {
   </>;
 }
 
-const TABS = [['datasets', '数据集'], ['relations', '关系'], ['metrics', '指标'], ['dimensions', '维度与同义词'], ['examples', '示例问答'], ['rules', '行级规则'], ['access', '数据权限'], ['query', '试查询']].map(([id, label]) => ({ id, label }));
+const TABS = [['datasets', '数据集'], ['relations', '关系'], ['metrics', '指标'], ['dimensions', '维度与同义词'], ['examples', '示例问答'], ['accuracy', '准确性测试'], ['rules', '行级规则'], ['access', '数据权限'], ['query', '试查询']].map(([id, label]) => ({ id, label }));
 
 export function DataQaDetail({ id }: { id: string }) {
   const read = useCallback(async () => { const [model, versions, publication] = await Promise.all([loadModel(id), loadVersions(id), loadPublication(id)]); return { model, versions, publication }; }, [id]);
@@ -65,6 +66,7 @@ export function DataQaDetail({ id }: { id: string }) {
   const [publishing, setPublishing] = useState(false);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
+  const [gates, setGates] = useState<Record<string, import('../data/data-qa').Gate | undefined>>({});
   const data = state.data;
   useEffect(() => { if (data && !dirty) { setContent(data.model.content); setExpected(data.model.revision); } }, [data, dirty]);
   const datasetKey = JSON.stringify(content.datasets);
@@ -90,6 +92,7 @@ export function DataQaDetail({ id }: { id: string }) {
   const save = () => run(async () => { const saved = await saveModel(id, expected, content); setExpected(saved.revision); setDirty(false); }, '草稿已保存');
   const frozenNow = versions.find(v => v.revision === expected);
   const candidates = publishCandidates(versions, publication);
+  const pickedId = pick || candidates[0]?.id || '';
   return <>
     <PageHeader title={model.name} description={qaStatus(model, versions, publication)} actions={<div className="actions">
       <Button variant="secondary" onClick={() => navigate('/data-qa/models')}>返回列表</Button>
@@ -108,12 +111,14 @@ export function DataQaDetail({ id }: { id: string }) {
     {tab === 'relations' && <RelationsTab {...props} />}
     {tab === 'metrics' && <MetricsTab {...props} />}
     {tab === 'dimensions' && <DimensionsTab {...props} />}
-    {tab === 'examples' && <ExamplesTab {...props} />}
+    {tab === 'examples' && <><AiDraftCard modelId={id} content={content} onMerge={change} disabled={!content.datasets.length} /><ExamplesTab {...props} /></>}
     {tab === 'rules' && <RowRulesTab {...props} />}
+    {tab === 'accuracy' && <AccuracyCard modelId={id} versions={versions} onGate={(gate, versionId) => setGates(current => ({ ...current, [versionId]: gate }))} />}
     {tab === 'access' && <><Alert>这里配置谁可以使用这个问数模型；使用时还要满足行级规则。</Alert><BusinessDataAccess businessId={id} /></>}
     {tab === 'query' && <QueryTab {...props} published={!!publication} />}
-    <Modal open={publishing} title="发布问数模型" onClose={() => setPublishing(false)} footer={<><Button variant="secondary" onClick={() => setPublishing(false)}>取消</Button><Button busy={busy} onClick={() => { setPublishing(false); void run(() => publishVersion(id, pick || candidates[0]?.id), '已发布'); }}>发布</Button></>}>
+    <Modal open={publishing} title="发布问数模型" onClose={() => setPublishing(false)} footer={<><Button variant="secondary" onClick={() => setPublishing(false)}>取消</Button><Button busy={busy} disabled={!gates[pickedId]?.passed} onClick={() => { setPublishing(false); void run(() => publishVersion(id, pickedId || undefined), '已发布'); }}>发布</Button></>}>
       <Field label="选择已冻结的版本"><Select value={pick} onChange={event => setPick(event.target.value)}>{candidates.map(v => <option key={v.id} value={v.id}>版本 {v.revision}（{formatDateTime(v.frozen_at)}）</option>)}</Select></Field>
+      {!gates[pickedId]?.passed && <Alert tone="amber">该版本还没有通过发布门槛，请先到“准确性测试”页完成测试：{gateBlockers(gates[pickedId]).join('；')}</Alert>}
       <p className="muted">发布会生成该版本的查询视图，之后智能体和用户按该版本提问；发布新版本会取代当前发布版本。</p>
     </Modal>
   </>;

@@ -588,3 +588,257 @@ def test_result_columns_carry_key_label_kind_and_unit(lab: SimpleNamespace) -> N
         "qa__orders_region",
         "total",
     ]
+
+
+# -- E3b: AI draft, accuracy test, publish gate ------------------------------------------------------
+UP129 = (ROOT / "migrations/platform/0129_dataqa_model_execution.up.sql").read_text()
+
+
+class FakePort:
+    def __init__(self, proposal: Any = None, chooser: Any = None) -> None:
+        self.proposal, self.chooser = proposal, chooser
+        self.descriptions: list[dict[str, Any]] = []
+        self.tools: list[dict[str, Any]] = []
+
+    def registry(self) -> tuple[uuid.UUID | None, str | None]:
+        return uuid.UUID(int=9), "2"
+
+    def draft(
+        self, description: dict[str, Any], actor: uuid.UUID, business: uuid.UUID
+    ) -> dict[str, Any]:
+        self.descriptions.append(description)
+        proposal: dict[str, Any] = self.proposal
+        return proposal
+
+    def choose(
+        self,
+        question: str,
+        tool: dict[str, Any],
+        glossary: dict[str, Any],
+        actor: uuid.UUID,
+        business: uuid.UUID,
+        run: uuid.UUID | None,
+    ) -> Any:
+
+        self.tools.append(tool)
+        return self.chooser(question)
+
+
+def qa_world(lab: SimpleNamespace, content_patch: dict[str, Any], port: Any) -> SimpleNamespace:
+    from agent_platform_api.dataqa.runs import QaRuns
+    from agent_platform_api.dataqa.worker import DataQaWorker
+
+    with psycopg.connect(lab.meta, autocommit=True) as c:
+        if c.execute("SELECT to_regclass('platform_dataqa.draft_request')").fetchone() == (None,):
+            c.execute(UP129.split("DO $claim$")[0])
+    blueprint = Blueprint.model_validate(
+        {
+            "metadata": {"name": "订单问数", "purpose": "测试"},
+            "kind": "data_qa",
+            "data_qa": {**lab.body, **content_patch},
+        }
+    )
+    runs = QaRuns(lab.meta)
+    user = uuid.uuid4()
+    modeling = FakeModeling(blueprint)
+    app = DataQaApplication(
+        FakeAccess(  # type: ignore[arg-type]
+            principal(user), rows=[reader_rule({"kind": "person", "user_ids": [str(user)]})]
+        ),
+        modeling,  # type: ignore[arg-type]
+        lab.publications,
+        lab.viewsets,
+        lab.facts,
+        lab.ledger,
+        lab.syncing.reader_dsn,
+        runs=runs,
+    )
+    worker = DataQaWorker(
+        runs,
+        modeling.service,
+        lab.facts,
+        lambda _id: "订单",
+        lab.viewsets,
+        lab.syncing.reader_dsn,
+        lambda: port,
+    )
+    return SimpleNamespace(
+        app=app, worker=worker, runs=runs, blueprint=blueprint, modeling=modeling
+    )
+
+
+def positives(count: int) -> list[dict[str, Any]]:
+    cases = [
+        {
+            "question": f"各区域合计 {i}",
+            "negative": False,
+            "expected": {"metrics": ["total"], "group_by": ["orders.region"]},
+        }
+        for i in range(count)
+    ]
+    cases[1] = {"question": "行数是多少", "negative": False, "expected": {"metrics": ["rows"]}}
+    return cases
+
+
+def test_ai_draft_sends_the_dictionary_only_and_validates_each_item(lab: SimpleNamespace) -> None:
+    proposal = {
+        "metrics": [
+            {
+                "name": "max_amount",
+                "label": "最大金额",
+                "kind": "max",
+                "dataset": "orders",
+                "field": "orders.amount",
+                "filters": None,
+            },
+            {"name": "bad", "label": "x", "kind": "sum", "dataset": "orders", "field": "amount"},
+        ],
+        "synonyms": [{"term": "金额", "target_kind": "metric", "target": "total"}],
+        "examples": [
+            {
+                "question": "各区域合计",
+                "negative": False,
+                "expected": {"metrics": ["total"], "group_by": ["orders.region"]},
+            },
+            {"question": "天气", "negative": True},
+        ],
+    }
+    port = FakePort(proposal)
+    world = qa_world(lab, {}, port)
+    request = world.app.request_draft(BUSINESS)
+    assert request["state"] == "queued"
+    with pytest.raises(Exception, match="job_already_open"):
+        world.app.request_draft(BUSINESS)
+    assert world.worker.run_once(1) == 1
+    done = world.app.latest_draft(BUSINESS)
+    assert done is not None and done["state"] == "completed" and done["raw_output"] == proposal
+    assert [m["name"] for m in done["result"]["items"]["metrics"]] == ["max_amount"] and len(
+        done["result"]["invalid"]
+    ) == 1
+    assert done["result"]["model"]["revision"] == "2"
+    sent = repr(port.descriptions[0])
+    for forbidden in (
+        "stats",
+        "most_common",
+        "password",
+        "127.0.0.1",
+        "host",
+        "credential",
+        str(lab.syncing.dataset.id),
+    ):
+        assert forbidden not in sent
+    assert port.descriptions[0]["datasets"][0]["fields"][0]["reference"].startswith("orders.")
+    bad = FakePort(
+        {
+            "metrics": [
+                {"name": "x", "label": "y", "kind": "sum", "dataset": "orders", "field": "nope"}
+            ]
+        }
+    )
+    world2 = qa_world(lab, {}, bad)
+    assert (world2.runs.latest_draft(BUSINESS) or {})["state"] == "completed"
+    world2.runs.enqueue_draft(BUSINESS, 1, uuid.uuid4())
+    world2.worker.run_once(1)
+    failed = world2.runs.latest_draft(BUSINESS)
+    assert (
+        failed is not None
+        and failed["state"] == "failed"
+        and failed["error_code"] == "proposal_invalid"
+        and failed["raw_output"] is not None
+    )
+    nobody = qa_world(lab, {}, None)
+    nobody.app.request_draft(BUSINESS)
+    nobody.worker.run_once(1)
+    assert (nobody.runs.latest_draft(BUSINESS) or {})["error_code"] == "dataqa_model_unavailable"
+
+
+def test_accuracy_test_scores_the_version_and_gates_publishing(lab: SimpleNamespace) -> None:
+    from agent_platform_api.dataqa.evaluation import Choice
+
+    cases = [*positives(10), {"question": "明天天气", "negative": True}]
+    regions = sorted({r[0] for r in source(lab, "SELECT DISTINCT region FROM public.orders")})
+    rule = {
+        "subject": {"kind": "person", "id": str(uuid.uuid4())},
+        "field": "orders.region",
+        "values": [regions[0]],
+    }
+
+    def perfect(question: str) -> Choice:
+        if "天气" in question:
+            return Choice(None, "无法回答")
+        if "行数" in question:
+            return Choice({"metrics": ["rows"]})
+        return Choice({"metrics": ["total"], "group_by": ["orders.region"]})
+
+    port = FakePort(chooser=perfect)
+    world = qa_world(lab, {"examples": cases, "row_rules": [rule]}, port)
+    with pytest.raises(QaError, match="gate_not_passed"):
+        world.app.publish(BUSINESS, VERSION)  # no evidence yet
+    run = world.app.request_evaluation(BUSINESS, VERSION)
+    assert run["state"] == "queued"
+    world.worker.run_once(1)
+    finished = world.app.latest_evaluation(BUSINESS, VERSION)
+    assert finished is not None and finished["state"] == "completed"
+    assert (
+        finished["selection_accuracy"] == 1.0
+        and finished["numeric_ok"] is True
+        and finished["permission_ok"] is True
+    )
+    assert (
+        len(finished["cases"]) == 11
+        and finished["cases"][-1]["negative"]
+        and finished["model"]["registry_id"]
+    )
+    assert (
+        port.tools
+        and port.tools[0]["name"] == "query_data_qa"
+        and "orders.created_at__month"
+        in port.tools[0]["parameters"]["properties"]["group_by"]["items"]["enum"]
+    )
+    gate = world.app.gate(BUSINESS, VERSION)
+    assert gate["passed"] is True and [f["ok"] for f in gate["facts"]] == [True] * 7
+    assert world.app.publish(BUSINESS, VERSION)["kind"] == "data_qa_capability"
+    # a model that picks wrongly fails the gate
+    wrong = qa_world(
+        lab,
+        {"examples": cases, "row_rules": [rule]},
+        FakePort(chooser=lambda q: Choice({"metrics": ["rows"]})),
+    )
+    wrong.app.request_evaluation(BUSINESS, VERSION)
+    wrong.worker.run_once(1)
+    latest = wrong.runs.latest_evaluation(VERSION)
+    assert latest is not None and latest["selection_accuracy"] < 0.9
+    assert not wrong.app.gate(BUSINESS, VERSION)["passed"]
+    assert (wrong.runs.latest_completed(VERSION) or {})["id"] == latest["id"]
+
+    # a failing model call keeps the run completed with failed cases, a broken run is recorded failed
+    def boom(question: str) -> Choice:
+        raise RuntimeError("down")
+
+    broken = qa_world(lab, {"examples": cases}, FakePort(chooser=boom))
+    broken.app.request_evaluation(BUSINESS, VERSION)
+    broken.worker.run_once(1)
+    failed_run = broken.runs.latest_evaluation(VERSION)
+    assert failed_run is not None and failed_run["selection_accuracy"] == 0.0
+    nobody = qa_world(lab, {"examples": cases}, None)
+    nobody.app.request_evaluation(BUSINESS, VERSION)
+    nobody.worker.run_once(1)
+    assert (nobody.runs.latest_evaluation(VERSION) or {})[
+        "error_code"
+    ] == "dataqa_model_unavailable"
+
+
+def test_new_routes_are_mapped() -> None:
+    from agent_platform_api.authorization.http import _route
+
+    one = str(uuid.uuid4())
+    for method, path in (
+        ("POST", f"/v1/data-qa/models/{one}/draft-requests"), ("GET", f"/v1/data-qa/models/{one}/draft-requests/latest"),
+        ("POST", f"/v1/data-qa/models/{one}/evaluations"), ("GET", f"/v1/data-qa/models/{one}/evaluations/latest"), ("GET", f"/v1/data-qa/models/{one}/gate"),
+    ):  # fmt: skip
+        assert _route(method, path, b"").operation is None, (method, path)
+    for method, path in (
+        ("GET", f"/v1/data-qa/models/{one}/draft-requests"), ("POST", f"/v1/data-qa/models/{one}/draft-requests/latest"),
+        ("PUT", f"/v1/data-qa/models/{one}/gate"), ("DELETE", f"/v1/data-qa/models/{one}/evaluations"),
+    ):  # fmt: skip
+        assert _route(method, path, b"").operation is not None, (method, path)

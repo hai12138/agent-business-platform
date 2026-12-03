@@ -11,7 +11,7 @@ export interface QaRelation { from_alias: string; from_fields: string[]; to_alia
 export interface QaFilter { field: string; op: FilterOp; value: string | number | boolean | (string | number)[] }
 export interface QaMetric { name: string; label: string; kind: MetricKind; dataset: string; field: string | null; numerator: string | null; denominator: string | null; filters: QaFilter[]; time_field: string | null; description: string }
 export interface QaSynonym { term: string; target_kind: 'metric' | 'dimension'; target: string }
-export interface QaExample { question: string; negative: boolean }
+export interface QaExample { question: string; negative: boolean; expected?: ExpectedSelection }
 export interface QaRowRule { subject: { kind: 'person' | 'org_unit' | 'unit_leader'; id: string; include_descendants: boolean }; field: string; values: (string | number)[] }
 export interface QaContent { datasets: QaDataset[]; relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: QaExample[]; row_rules: QaRowRule[] }
 export interface QaModel { id: string; revision: number; name: string; purpose: string; content: QaContent; updated_at: string }
@@ -186,4 +186,71 @@ export const candidateMetricsOf = (candidates: { name: string; kind: string; fie
     made.push({ name, label: item.name.slice(0, 80), kind: item.kind as MetricKind, dataset: alias, field: item.kind === 'count' || !item.field ? null : alias + '.' + item.field, numerator: null, denominator: null, filters: [], time_field: null, description: (item.description ?? '').slice(0, 200) });
   }
   return made;
+};
+
+export interface ExpectedSelection { metrics: string[]; group_by: string[]; filters: QaFilter[]; start?: string; end?: string }
+export interface DraftInvalid { bucket: string; index: number; reasons: string[] }
+export interface DraftItems { relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: (QaExample & { expected?: ExpectedSelection })[] }
+export interface DraftRequest { id: string; state: 'queued' | 'running' | 'completed' | 'failed'; error_code: string | null; items?: DraftItems; invalid: DraftInvalid[] }
+export interface EvalCase { position: number; question: string; negative: boolean; selection_ok: boolean; numeric_ok: boolean | null; detail: string; chosen: Record<string, unknown> | null }
+export interface EvalRun { id: string; state: 'queued' | 'running' | 'completed' | 'failed'; selection_accuracy: number | null; numeric_ok: boolean | null; permission_ok: boolean | null; permission_detail: string[]; error_code: string | null; cases: EvalCase[] }
+export interface GateFact { key: string; ok: boolean; detail: string }
+export interface Gate { passed: boolean; facts: GateFact[] }
+
+export const bucketLabels = { relations: '关系', metrics: '指标', synonyms: '同义词', examples: '示例问答' } as const;
+export const draftFailure = (code: string | null) => ({ proposal_invalid: 'AI 的提议里没有可用的内容', dataqa_model_unavailable: '未配置可用的分析模型', interrupted: '起草被中断，请重试' } as Record<string, string>)[code ?? ''] ?? 'AI 起草失败' + (code ? '（' + code + '）' : '');
+export const evalFailure = (code: string | null) => ({ dataqa_model_unavailable: '未配置可用的分析模型', interrupted: '测试被中断，请重试' } as Record<string, string>)[code ?? ''] ?? '准确性测试失败' + (code ? '（' + code + '）' : '');
+
+export function decodeDraft(body: unknown): DraftRequest | undefined {
+  if (!isRecord(body) || !['queued', 'running', 'completed', 'failed'].includes(String(body.state))) return undefined;
+  const result = isRecord(body.result) ? body.result : undefined;
+  const items = result && isRecord(result.items) ? result.items : undefined;
+  const invalid = list<DraftInvalid>(result?.invalid ?? body.validation_errors);
+  return {
+    id: platformId(body.id), state: body.state as DraftRequest['state'], error_code: typeof body.error_code === 'string' ? body.error_code : null, invalid,
+    ...(items ? { items: { relations: list(items.relations), metrics: list<Record<string, unknown>>(items.metrics).map(m => decodeContent({ metrics: [m] }).metrics[0]), synonyms: list(items.synonyms), examples: list(items.examples) } } : {}),
+  };
+}
+export const requestDraft = async (id: string, port: Port = lazy()) => decodeDraft(await port.request('/data-qa/models/' + platformId(id) + '/draft-requests', 'POST', {}));
+export const loadDraft = async (id: string, port: Port = lazy()) => decodeDraft(await port.request('/data-qa/models/' + platformId(id) + '/draft-requests/latest'));
+export const requestEvaluation = async (id: string, versionId: string, port: Port = lazy()) => { await port.request('/data-qa/models/' + platformId(id) + '/evaluations', 'POST', { version_id: platformId(versionId) }); };
+export function decodeEvaluation(body: unknown): EvalRun | undefined {
+  if (!isRecord(body) || !['queued', 'running', 'completed', 'failed'].includes(String(body.state))) return undefined;
+  const flag = (v: unknown) => (typeof v === 'boolean' ? v : null);
+  return { id: String(body.id), state: body.state as EvalRun['state'], selection_accuracy: typeof body.selection_accuracy === 'number' ? body.selection_accuracy : null, numeric_ok: flag(body.numeric_ok), permission_ok: flag(body.permission_ok), permission_detail: list<string>(body.permission_detail), error_code: typeof body.error_code === 'string' ? body.error_code : null, cases: list<EvalCase>(body.cases) };
+}
+export const loadEvaluation = async (id: string, versionId: string, port: Port = lazy()) => decodeEvaluation(await port.request('/data-qa/models/' + platformId(id) + '/evaluations/latest?version_id=' + platformId(versionId)));
+export const loadGate = async (id: string, versionId: string, port: Port = lazy()): Promise<Gate> => { const body = await port.request('/data-qa/models/' + platformId(id) + '/gate?version_id=' + platformId(versionId)); if (!isRecord(body)) throw invalid(); return { passed: body.passed === true, facts: list<GateFact>(body.facts) }; };
+
+export const gateLabels: Record<string, string> = { examples: '带期望选择的正例', metric_coverage: '指标覆盖', negative: '反例', evidence: '准确性测试', accuracy: '选择正确率', numeric: '数值一致', permission: '权限用例' };
+export const gateBlockers = (gate: Gate | undefined): string[] => (gate ? gate.facts.filter(f => !f.ok).map(f => (gateLabels[f.key] ?? f.key) + '：' + f.detail) : ['尚未读取发布门槛']);
+export const accuracyText = (run: Pick<EvalRun, 'selection_accuracy'>) => (run.selection_accuracy === null ? '—' : Math.round(run.selection_accuracy * 100) + '%');
+
+const KEYS = ['relations', 'metrics', 'synonyms', 'examples'] as const;
+export const draftKeys = (items: DraftItems): string[] => KEYS.flatMap(bucket => items[bucket].map((_, index) => bucket + ':' + index));
+/** Accepted proposal items appended to the (unsaved) draft; names already present are skipped. */
+export function mergeDraftItems(content: QaContent, items: DraftItems, accepted: ReadonlySet<string>): QaContent {
+  const next: QaContent = { ...content };
+  const taken = {
+    relations: new Set(content.relations.map(r => r.from_alias + '>' + r.to_alias)), metrics: new Set(content.metrics.map(m => m.name)),
+    synonyms: new Set(content.synonyms.map(s => s.term)), examples: new Set(content.examples.map(e => e.question)),
+  };
+  const keyOf = { relations: (r: QaRelation) => r.from_alias + '>' + r.to_alias, metrics: (m: QaMetric) => m.name, synonyms: (s: QaSynonym) => s.term, examples: (e: QaExample) => e.question };
+  for (const bucket of KEYS) {
+    const picked = (items[bucket] as unknown as { [k: string]: unknown }[]).filter((_, index) => accepted.has(bucket + ':' + index)).filter(item => !taken[bucket].has((keyOf[bucket] as (x: never) => string)(item as never)));
+    (next as unknown as Record<string, unknown[]>)[bucket] = [...(content[bucket] as unknown[]), ...picked];
+  }
+  return next;
+}
+export const describeItem = (bucket: keyof typeof bucketLabels, item: Record<string, unknown>): string =>
+  bucket === 'relations' ? String(item.from_alias) + '.' + list<string>(item.from_fields).join('、') + ' → ' + String(item.to_alias)
+    : bucket === 'metrics' ? String(item.label) + '（' + (metricKindLabels[item.kind as MetricKind] ?? String(item.kind)) + ' · ' + String(item.dataset) + '）'
+      : bucket === 'synonyms' ? String(item.term) + ' → ' + String(item.target)
+        : String(item.question) + (item.negative ? '（反例）' : '');
+export const caseLabel = (c: Pick<EvalCase, 'negative' | 'selection_ok' | 'numeric_ok'>) => (c.negative ? (c.selection_ok ? '通过（已拒答）' : '未通过（不应作答）') : c.selection_ok && c.numeric_ok ? '通过' : c.selection_ok ? '选择一致，数值不一致' : '未通过');
+export const selectionText = (selection: Record<string, unknown> | null | undefined, labels: Record<string, string>): string => {
+  if (!selection) return '拒答';
+  const metrics = list<string>(selection.metrics).map(m => labels[m] ?? m).join('、');
+  const groups = list<string>(selection.group_by).map(g => labels[g] ?? g).join('、');
+  return [metrics, groups ? '按 ' + groups : ''].filter(Boolean).join(' ');
 };

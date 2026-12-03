@@ -13,9 +13,11 @@ from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
 from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.dataqa.model_output import DataQaModelOutput
 from agent_platform_api.datasets.model_output import DatasetAnalysisOutput
 from agent_platform_api.provider_boundary import (
     ANALYTICS_MODEL_EXECUTION_PROFILE,
+    DATAQA_MODEL_EXECUTION_PROFILE,
     DATASET_ANALYSIS_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
@@ -94,6 +96,8 @@ def prepare_request(configuration: ProviderOperatorConfiguration, context: JsonV
         if configuration.execution_profile == INSTRUCTION_REPAIR_EXECUTION_PROFILE
         else DatasetAnalysisOutput.model_json_schema()
         if configuration.execution_profile == DATASET_ANALYSIS_EXECUTION_PROFILE
+        else DataQaModelOutput.model_json_schema()
+        if configuration.execution_profile == DATAQA_MODEL_EXECUTION_PROFILE
         else AnalyticsModelOutput.model_json_schema()
         if configuration.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE
         else FailureDiagnosisOutput.model_json_schema()

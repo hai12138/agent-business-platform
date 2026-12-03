@@ -684,6 +684,9 @@ def create_app(
             application.state.dataqa_facts = dataqa_facts
             application.state.dataqa_publications = DataQaPublications(database_url)
             application.state.dataqa_ledger = QueryLedger(database_url)
+            from .dataqa.runs import QaRuns
+
+            application.state.dataqa_runs = QaRuns(database_url)
             application.state.dataqa_reader_dsn = analytics_reader_dsn()
             if analytics_reader_dsn() and analytics_writer_dsn():
                 application.state.dataqa_viewsets = ViewSets(

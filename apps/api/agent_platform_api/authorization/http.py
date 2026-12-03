@@ -1162,7 +1162,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if path == "/v1/data-qa/models" and method in ("GET", "POST"):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/data-qa/models/[^/]+(?:/(?:draft|readiness|suggested-relations|versions|publication))?",
+        r"/v1/data-qa/models/[^/]+(?:/(?:draft|readiness|suggested-relations|versions|publication"
+        r"|draft-requests/latest|evaluations/latest|gate))?",
         path,
     ):
         _uuid(path.split("/")[4])
@@ -1171,7 +1172,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         _uuid(path.split("/")[4])
         return _Route(None)
     if method == "POST" and re.fullmatch(
-        r"/v1/data-qa/models/[^/]+/(?:versions|publish|query|draft-query)", path
+        r"/v1/data-qa/models/[^/]+/(?:versions|publish|query|draft-query|draft-requests|evaluations)",
+        path
     ):
         _uuid(path.split("/")[4])
         return _Route(None)

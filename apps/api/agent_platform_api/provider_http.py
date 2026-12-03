@@ -21,11 +21,13 @@ from agent_platform_api.analyst.domain import AnalystResponse
 from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.dataqa.model_output import DataQaModelOutput
 from agent_platform_api.datasets.model_output import DatasetAnalysisOutput
 from agent_platform_api.deepseek_protocol import parse_response_with_usage, prepare_request
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
     ANALYTICS_MODEL_EXECUTION_PROFILE,
+    DATAQA_MODEL_EXECUTION_PROFILE,
     DATASET_ANALYSIS_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
@@ -63,6 +65,7 @@ class ProviderUsageResult:
         "instruction_repair",
         "analytics_model",
         "dataset_analysis",
+        "dataqa_model",
         "failure_diagnosis",
         "agent_session_step",
     ] = "analyst"
@@ -353,6 +356,7 @@ class ProviderHttpClient:
             )
             analytics_model = configuration.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE
             dataset_analysis = configuration.execution_profile == DATASET_ANALYSIS_EXECUTION_PROFILE
+            dataqa_model = configuration.execution_profile == DATAQA_MODEL_EXECUTION_PROFILE
             try:
                 if evidence.task == "intent_classification":
                     IntentClassification.model_validate(output)
@@ -364,6 +368,8 @@ class ProviderHttpClient:
                     AnalyticsModelOutput.model_validate(output)
                 elif dataset_analysis:
                     DatasetAnalysisOutput.model_validate(output)
+                elif dataqa_model:
+                    DataQaModelOutput.model_validate(output)
                 elif failure_diagnosis:
                     FailureDiagnosisOutput.model_validate(output)
                 else:
@@ -388,6 +394,8 @@ class ProviderHttpClient:
                 if analytics_model
                 else "dataset_analysis"
                 if dataset_analysis
+                else "dataqa_model"
+                if dataqa_model
                 else "failure_diagnosis"
                 if failure_diagnosis
                 else "analyst",

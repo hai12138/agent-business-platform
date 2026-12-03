@@ -21,12 +21,15 @@ from agent_platform_api.analytics.model_port import ProviderAnalyticsModelPort
 from agent_platform_api.analytics.model_worker import build_model_worker
 from agent_platform_api.analytics.session_wiring import analytics_session_args
 from agent_platform_api.browser.wiring import browser_session_args
+from agent_platform_api.dataqa.model_port import ProviderDataQaModelPort
+from agent_platform_api.dataqa.worker import build_dataqa_worker
 from agent_platform_api.datasets.model_port import ProviderDatasetAnalysisPort
 from agent_platform_api.datasets.repository import PostgresDatasetRepository
 from agent_platform_api.datasets.sync_worker import build_sync_worker
 from agent_platform_api.datasets.worker import DatasetWorker
 from agent_platform_api.integrations.settings import IntegrationSettings
 from agent_platform_api.provider_execution.analytics_model import RealAnalyticsModelProvider
+from agent_platform_api.provider_execution.dataqa_model import RealDataQaModelProvider
 from agent_platform_api.provider_execution.dataset_analysis import RealDatasetAnalysisProvider
 
 Event = Callable[..., None]
@@ -86,6 +89,7 @@ def start_worker_extras(app: FastAPI, dsn: str, event: Event, finite: Finite) ->
         _loop("analytics_projection", projection_step, event, finite)
     _start_dataset_worker(app, dsn, event, finite)
     _start_sync_worker(app, dsn, event, finite)
+    _start_dataqa_worker(app, event, finite)
 
 
 def _start_dataset_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
@@ -108,6 +112,19 @@ def _start_dataset_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) 
                 event("dataset_worker", "tick", "ok")
 
         _loop("dataset_worker", dataset_step, event, finite)
+
+
+def _start_dataqa_worker(app: FastAPI, event: Event, finite: Finite) -> None:
+    worker = build_dataqa_worker(app)
+    event("dataqa_worker", "init", "enabled" if worker is not None else "disabled")
+    if worker is not None:
+        runner = worker
+
+        def dataqa_step() -> None:
+            if runner.run_once(1):
+                event("dataqa_worker", "tick", "ok")
+
+        _loop("dataqa_worker", dataqa_step, event, finite)
 
 
 def _start_sync_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
@@ -139,6 +156,7 @@ def attach_api_extras(app: FastAPI, runtime: Callable[[], Any], dsn: str) -> Non
     app.state.dataset_analysis_port = ProviderDatasetAnalysisPort(
         RealDatasetAnalysisProvider(runtime, dsn)
     )
+    app.state.dataqa_model_port = ProviderDataQaModelPort(RealDataQaModelProvider(runtime, dsn))
 
 
 OPERATOR_DIRECTORY = Path(".local/integrations")

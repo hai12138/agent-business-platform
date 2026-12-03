@@ -44,9 +44,11 @@ from .engine import (
     column_of,
     manifest_documents,
 )
+from .evaluation import gate_facts, gate_passed
 from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
 from .publication import DataQaPublications
+from .runs import QaRuns
 from .validation import describe, reference_problems
 from .viewsets import ViewSets
 
@@ -98,7 +100,9 @@ class DataQaApplication:
         ledger: QueryLedger,
         reader_dsn: str,
         clock: Any = None,
+        runs: QaRuns | None = None,
     ) -> None:
+        self.runs = runs
         self.access, self.modeling, self.publications = access, modeling, publications
         self.viewsets, self.facts, self.ledger, self.reader_dsn = (
             viewsets,
@@ -213,10 +217,66 @@ class DataQaApplication:
                 raise QaError("not_a_data_qa_model", "这不是问数模型的版本")
             if self.viewsets is None:
                 raise QaError("dataqa_unavailable", "分析库未配置，不能发布问数模型")
+            self._require_gate(version_id, model)
             self.viewsets.ensure(version_id, model)
             return self.publications.publish(business_id, version_id, actor)
 
         return self.modeling.perform("freeze", business_id, command)
+
+    def _runs(self) -> QaRuns:
+        if self.runs is None:
+            raise QaError("dataqa_unavailable", "问数模型的起草和测试服务未配置")
+        return self.runs
+
+    def _require_gate(self, version_id: UUID, model: DataQaModel) -> None:
+        run = self.runs.latest_completed(version_id) if self.runs is not None else None
+        if not gate_passed(model, run):
+            failing = "；".join(f.detail for f in gate_facts(model, run) if not f.ok)
+            raise QaError("gate_not_passed", "发布门槛未通过：" + failing)
+
+    def gate(self, business_id: UUID, version_id: UUID) -> dict[str, Any]:
+        def command(_actor: UUID, _trace: UUID) -> dict[str, Any]:
+            version = self.modeling.service.version(business_id, version_id)
+            model = version.blueprint.data_qa
+            if model is None:
+                raise QaError("not_a_data_qa_model", "这不是问数模型的版本")
+            run = self.runs.latest_completed(version_id) if self.runs is not None else None
+            facts = gate_facts(model, run)
+            return {
+                "passed": all(f.ok for f in facts) and len(facts) == 7,
+                "facts": [{"key": f.key, "ok": f.ok, "detail": f.detail} for f in facts],
+            }
+
+        return self.modeling.perform("read", business_id, command)
+
+    def request_draft(self, business_id: UUID) -> dict[str, Any]:
+        def command(actor: UUID, _trace: UUID) -> dict[str, Any]:
+            business = self.modeling.service.get(business_id)
+            model = self._model_of(business)
+            if not model.datasets:
+                raise QaError("datasets_required", "请先选用数据集再让 AI 起草")
+            return self._runs().enqueue_draft(business_id, business.revision, actor)
+
+        return self.modeling.perform("update", business_id, command)
+
+    def latest_draft(self, business_id: UUID) -> dict[str, Any] | None:
+        return self.modeling.perform(
+            "read", business_id, lambda _a, _t: self._runs().latest_draft(business_id)
+        )
+
+    def request_evaluation(self, business_id: UUID, version_id: UUID) -> dict[str, Any]:
+        def command(actor: UUID, _trace: UUID) -> dict[str, Any]:
+            version = self.modeling.service.version(business_id, version_id)
+            if version.blueprint.data_qa is None:
+                raise QaError("not_a_data_qa_model", "这不是问数模型的版本")
+            return self._runs().enqueue_evaluation(business_id, version_id, actor)
+
+        return self.modeling.perform("freeze", business_id, command)
+
+    def latest_evaluation(self, business_id: UUID, version_id: UUID) -> dict[str, Any] | None:
+        return self.modeling.perform(
+            "read", business_id, lambda _a, _t: self._runs().latest_evaluation(version_id)
+        )
 
     def publication(self, business_id: UUID) -> dict[str, Any] | None:
         return self.modeling.perform(

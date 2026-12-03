@@ -1,0 +1,281 @@
+# ruff: noqa: E501
+"""问数 AI drafts and accuracy-test runs, executed outside any request (worker only)."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID
+
+from agent_platform_api.analytics.isolation import run_outside_transaction
+
+from .domain import DataQaModel, row_rule_scopes
+from .drafting import draft_description, validate_proposal
+from .engine import (
+    QaExecutor,
+    QueryFilter,
+    QueryRequest,
+    build_engine,
+    canonical,
+    manifest_documents,
+)
+from .evaluation import TOOL_NAME as TOOL_NAME
+from .evaluation import (
+    Choice,
+    evaluate_examples,
+    permission_cases,
+    tool_schema,
+)
+from .facts import PostgresDataQaFacts
+from .model_port import DataQaModelPort
+from .runs import QaRuns
+from .viewsets import ViewSets
+
+logger = logging.getLogger(__name__)
+GRAINS = ("day", "week", "month", "quarter", "year")
+
+
+class DataQaWorker:
+    def __init__(
+        self,
+        runs: QaRuns,
+        service: Any,
+        facts: PostgresDataQaFacts,
+        dataset_names: Callable[[UUID], str],
+        viewsets: ViewSets | None,
+        reader_dsn: str,
+        port: Callable[[], DataQaModelPort | None],
+        heartbeat_seconds: float = 10.0,
+    ) -> None:
+        self._runs, self._service, self._facts = runs, service, facts
+        self._names, self._viewsets, self._reader = dataset_names, viewsets, reader_dsn
+        self._port, self._beat = port, heartbeat_seconds
+
+    def run_once(self, limit: int = 1) -> int:
+        self._runs.recover()
+        handled = 0
+        for _ in range(max(1, limit)):
+            draft = self._runs.claim_draft()
+            if draft is not None:
+                self._run_draft(draft)
+                handled += 1
+                continue
+            run = self._runs.claim_evaluation()
+            if run is None:
+                break
+            self._run_evaluation(run)
+            handled += 1
+        return handled
+
+    def _run_draft(self, draft: dict[str, Any]) -> None:
+        self._guarded(lambda: self._draft(draft), lambda: self._runs.beat_draft(draft["id"]))
+
+    def _run_evaluation(self, run: dict[str, Any]) -> None:
+        self._guarded(lambda: self._evaluate(run), lambda: self._runs.beat_evaluation(run["id"]))
+
+    def _guarded(self, task: Callable[[], None], beat: Callable[[], None]) -> None:
+        stop = threading.Event()
+
+        def pulse() -> None:
+            while not stop.wait(self._beat):
+                try:
+                    beat()
+                except Exception:  # noqa: BLE001 - retried on the next beat
+                    continue
+
+        threading.Thread(target=pulse, daemon=True).start()
+        try:
+            task()
+        finally:
+            stop.set()
+
+    # -- AI draft -----------------------------------------------------------------------------
+    def _draft(self, request: dict[str, Any]) -> None:
+        request_id, business_id = request["id"], request["business_id"]
+        port = self._port()
+        if port is None:
+            self._runs.finish_draft(request_id, "failed", code="dataqa_model_unavailable")
+            return
+        try:
+            model = self._service.get(business_id).blueprint.data_qa
+            states = {
+                d.alias: self._facts.dataset(d.dataset_id, d.revision) for d in model.datasets
+            }
+            definitions = {a: (s.definition if s else None) for a, s in states.items()}
+            syncs = {a: (s.sync if s else None) for a, s in states.items()}
+            names = {d.alias: self._names(d.dataset_id) for d in model.datasets}
+            description = draft_description(model, definitions, names)
+            registry, revision = port.registry()
+            proposal = run_outside_transaction(
+                lambda: port.draft(description, request["requested_by"], business_id)
+            )
+        except Exception as error:  # noqa: BLE001 - stable code stored
+            code = str(getattr(error, "code", None) or error.args[0:1] or type(error).__name__)
+            self._runs.finish_draft(request_id, "failed", code=code[:120])
+            return
+        checked = validate_proposal(proposal, model, definitions, syncs)
+        valid = sum(len(v) for v in checked["items"].values())
+        if not valid:
+            self._runs.finish_draft(
+                request_id,
+                "failed",
+                raw=proposal,
+                errors=checked["invalid"],
+                code="proposal_invalid",
+            )
+            return
+        result = {
+            **checked,
+            "model": {"registry_id": str(registry) if registry else None, "revision": revision},
+        }
+        self._runs.finish_draft(request_id, "completed", result=result, raw=proposal)
+
+    # -- accuracy test -----------------------------------------------------------------------
+    def _evaluate(self, run: dict[str, Any]) -> None:
+        run_id = run["id"]
+        port = self._port()
+        if port is None or self._viewsets is None:
+            self._runs.fail_evaluation(run_id, "dataqa_model_unavailable")
+            return
+        try:
+            version = self._service.version(run["business_id"], run["version_id"])
+            model: DataQaModel = version.blueprint.data_qa
+            schema, kinds = self._viewsets.ensure(run["version_id"], model)
+            facts = self._viewsets.facts(model)
+            engine = build_engine(
+                manifest_documents(schema, model, facts, kinds), [m.name for m in model.metrics]
+            )
+            executor = QaExecutor(self._reader, schema)
+            references = _dimension_references(model, facts)
+            tool = tool_schema(model, references)
+            glossary = {
+                "metrics": {m.name: m.label for m in model.metrics},
+                "dimensions": {ref: _label(ref, facts) for ref in references},
+                "synonyms": {s.term: s.target for s in model.synonyms},
+            }
+
+            def execute(selection: Any) -> tuple[list[str], list[Any]]:
+                outcome = executor.query(engine, model, kinds, _request(selection))
+                return outcome.columns, outcome.rows
+
+            def choose(question: str) -> Choice:
+                return run_outside_transaction(
+                    lambda: port.choose(
+                        question, tool, glossary, run["requested_by"], run["business_id"], run_id
+                    )
+                )
+
+            cases = evaluate_examples(model, choose, execute)
+
+            def as_rule(rule: Any, matching: bool) -> tuple[list[str], list[Any]]:
+                metric = next(
+                    (
+                        m
+                        for m in model.metrics
+                        if rule.field.split(".")[0] in _reach(model, m.dataset)
+                    ),
+                    None,
+                )
+                if metric is None:
+                    return [], []
+                request = QueryRequest((metric.name,), (rule.field,))
+                outcome = executor.query(
+                    engine, model, kinds, request,
+                    row_values=row_rule_scopes(model, [rule]) if matching else None,
+                    no_rows=not matching,
+                )  # fmt: skip
+                return outcome.columns, outcome.rows
+
+            def value_column(rule: Any) -> int | None:
+                return 0 if rule.field else None
+
+            permission_ok, detail = permission_cases(model, as_rule, value_column)
+            positives = [c for c in cases if not c.negative]
+            accuracy = sum(c.selection_ok for c in cases) / len(cases) if cases else 0.0
+            numeric = all(c.numeric_ok is not False for c in positives)
+            registry, revision = port.registry()
+            self._runs.finish_evaluation(
+                run_id, accuracy=accuracy, numeric_ok=numeric, permission_ok=permission_ok,
+                permission_detail=detail,
+                model={"registry_id": str(registry) if registry else None, "revision": revision},
+                cases=[
+                    {"question": c.question, "negative": c.negative, "selection_ok": c.selection_ok,
+                     "numeric_ok": c.numeric_ok, "detail": c.detail, "chosen": c.chosen}
+                    for c in cases
+                ],
+            )  # fmt: skip
+        except Exception as error:  # noqa: BLE001
+            logger.exception("dataqa evaluation failed")
+            code = str(getattr(error, "code", None) or error.args[0:1] or type(error).__name__)
+            self._runs.fail_evaluation(run_id, code[:120])
+
+
+def _reach(model: DataQaModel, alias: str) -> list[str]:
+    found = [alias]
+    for i in range(len(found)):
+        for r in model.relations:
+            if r.from_alias == found[i] and r.to_alias not in found:
+                found.append(r.to_alias)
+    return found
+
+
+def _dimension_references(model: DataQaModel, facts: dict[str, Any]) -> list[str]:
+    seen: list[str] = []
+    for metric in model.metrics:
+        for alias in _reach(model, metric.dataset):
+            item = facts.get(alias)
+            for f in item.definition.fields if item else ():
+                if f.type in ("date", "datetime"):
+                    options = [f"{alias}.{f.source_name}__{g}" for g in GRAINS]
+                elif f.role == "dimension":
+                    options = [f"{alias}.{f.source_name}"]
+                else:
+                    options = []
+                seen.extend(o for o in options if o not in seen)
+    return seen
+
+
+def _label(reference: str, facts: dict[str, Any]) -> str:
+    alias, _, name = reference.partition("__")[0].partition(".")
+    item = facts.get(alias)
+    field = (
+        next((f for f in item.definition.fields if f.source_name == name), None) if item else None
+    )
+    return field.label if field else reference
+
+
+def _request(selection: Any) -> QueryRequest:
+    return QueryRequest(
+        tuple(selection.get("metrics") or ()),
+        tuple(selection.get("group_by") or ()),
+        tuple(QueryFilter(f["field"], f["op"], f["value"]) for f in selection.get("filters") or ()),
+        None, None, 1000,
+    )  # fmt: skip
+
+
+_ = canonical
+
+
+def build_dataqa_worker(app: Any) -> DataQaWorker | None:
+    """The 问数 draft / accuracy worker for an application with the 问数 services composed."""
+    state = getattr(app, "state", None)
+    service: Any = getattr(state, "modeling_service", None)
+    facts: Any = getattr(state, "dataqa_facts", None)
+    runs: Any = getattr(state, "dataqa_runs", None)
+    datasets: Any = getattr(state, "dataset_repository", None)
+    if service is None or facts is None or runs is None or datasets is None:
+        return None
+
+    def name_of(dataset_id: UUID) -> str:
+        try:
+            return str(datasets.get(dataset_id).name)
+        except Exception:  # noqa: BLE001 - the alias is shown instead
+            return str(dataset_id)[:8]
+
+    return DataQaWorker(
+        runs, service, facts, name_of, getattr(state, "dataqa_viewsets", None),
+        str(getattr(state, "dataqa_reader_dsn", "")),
+        lambda: getattr(state, "dataqa_model_port", None),
+    )  # fmt: skip

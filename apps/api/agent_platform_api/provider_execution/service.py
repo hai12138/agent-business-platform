@@ -30,6 +30,7 @@ from agent_platform_api.capability.egress import (
     TestEgressRequest,
     decide_analyst_egress,
 )
+from agent_platform_api.dataqa.model_output import DataQaModelOutput
 from agent_platform_api.datasets.model_output import DatasetAnalysisOutput
 from agent_platform_api.events.context import event_context
 from agent_platform_api.model_credentials.domain import CredentialError
@@ -46,6 +47,7 @@ from agent_platform_api.provider_boundary import (
     AGENT_SESSION_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
     ANALYTICS_MODEL_EXECUTION_PROFILE,
+    DATAQA_MODEL_EXECUTION_PROFILE,
     DATASET_ANALYSIS_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
@@ -139,6 +141,7 @@ class ProviderExecutionService:
         analytics_profile = admission.configuration.execution_profile in (
             ANALYTICS_MODEL_EXECUTION_PROFILE,
             DATASET_ANALYSIS_EXECUTION_PROFILE,
+            DATAQA_MODEL_EXECUTION_PROFILE,
         )
         if (
             analyst_profile
@@ -316,6 +319,7 @@ class ProviderExecutionService:
             "routing_failure_diagnosis",
             "process_analytics_model",
             "dataset_analysis",
+            "dataqa_model",
             "agent_session_step",
         ],
         business: UUID | None,
@@ -333,6 +337,8 @@ class ProviderExecutionService:
             != (admission.configuration.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE)
             or (source == "dataset_analysis")
             != (admission.configuration.execution_profile == DATASET_ANALYSIS_EXECUTION_PROFILE)
+            or (source == "dataqa_model")
+            != (admission.configuration.execution_profile == DATAQA_MODEL_EXECUTION_PROFILE)
             or (source == "agent_session_step")
             != (admission.configuration.execution_profile == AGENT_SESSION_EXECUTION_PROFILE)
         ):
@@ -365,6 +371,7 @@ class ProviderExecutionService:
             "routing_failure_diagnosis",
             "process_analytics_model",
             "dataset_analysis",
+            "dataqa_model",
             "agent_session_step",
         ):
             # Agent intent and routing-case content is limited to platform-scope Public TEST egress.
@@ -398,6 +405,7 @@ class ProviderExecutionService:
             "routing_failure_diagnosis",
             "process_analytics_model",
             "dataset_analysis",
+            "dataqa_model",
             "agent_session_step",
         ],
         source_id: UUID,
@@ -538,6 +546,7 @@ class ProviderExecutionService:
                 "routing_failure_diagnosis",
                 "process_analytics_model",
                 "dataset_analysis",
+                "dataqa_model",
                 "agent_session_step",
             ):
                 validated: ProviderAnalystOutcome = TypeAdapter(
@@ -563,6 +572,8 @@ class ProviderExecutionService:
                 )
             elif result.content_kind == "analytics_model" and source == "process_analytics_model":
                 output = AnalyticsModelOutput.model_validate(result.output).model_dump(mode="json")
+            elif result.content_kind == "dataqa_model" and source == "dataqa_model":
+                output = DataQaModelOutput.model_validate(result.output).model_dump(mode="json")
             elif result.content_kind == "dataset_analysis" and source == "dataset_analysis":
                 output = DatasetAnalysisOutput.model_validate(result.output).model_dump(mode="json")
             elif (
