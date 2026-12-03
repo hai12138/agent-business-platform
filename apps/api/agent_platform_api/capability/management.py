@@ -18,7 +18,9 @@ from agent_platform_api.authorization.engine import policy_boundaries_match
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.service import validate_policy
 
-ManagementResource = Literal["data_source", "enterprise_capability", "data_egress_policy"]
+ManagementResource = Literal[
+    "data_source", "enterprise_capability", "data_egress_policy", "dataset"
+]
 
 
 class ManagementAuthorization:

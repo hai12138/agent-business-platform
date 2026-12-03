@@ -21,6 +21,7 @@ from agent_platform_api.analyst.worker import AnalystGenerationWorker
 from agent_platform_api.analytics.config import build_projection_loop
 from agent_platform_api.analytics.model_worker import build_model_worker
 from agent_platform_api.batch_isolation import IsolatedBatch
+from agent_platform_api.datasets.worker import DatasetWorker
 from agent_platform_api.events.delivery import Delivery
 from agent_platform_api.main import create_production_app
 from agent_platform_api.persistence.connection import require_standalone_dispatch
@@ -65,10 +66,12 @@ class PlatformWorker:
         delivery: DeliveryLoop | None = None,
         analytics: AnalyticsLoop | None = None,
         analytics_model: AnalyticsLoop | None = None,
+        datasets: AnalyticsLoop | None = None,
     ) -> None:
         self.conversation, self.analyst, self.delivery = conversation, analyst, delivery
         self.analytics = analytics
         self.analytics_model = analytics_model
+        self.datasets = datasets
         self.deliveries: tuple[Delivery, ...] = ()
 
     def run_once(self, limit: int = 100) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
@@ -81,6 +84,8 @@ class PlatformWorker:
             self.analytics.run_once(limit)
         if self.analytics_model is not None:
             self.analytics_model.run_once(1)
+        if self.datasets is not None:
+            self.datasets.run_once(1)
         return conversation, analyst
 
 
@@ -114,7 +119,16 @@ def build_worker(application: FastAPI, delivery: DeliveryLoop | None = None) -> 
         delivery,
         build_projection_loop(),
         build_model_worker(application),
+        build_dataset_worker(application),
     )
+
+
+def build_dataset_worker(application: FastAPI) -> DatasetWorker | None:
+    services = getattr(application.state, "capability_services", None)
+    repository = getattr(application.state, "dataset_repository", None)
+    if services is None or repository is None:
+        return None
+    return DatasetWorker(repository, services.providers)
 
 
 def event_subscriptions() -> tuple[UUID, ...]:

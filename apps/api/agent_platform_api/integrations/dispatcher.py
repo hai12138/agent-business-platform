@@ -11,6 +11,7 @@ from .callback import CallbackVerifier, EventProvider
 from .configuration import CallbackBinding, PgBinding, RestBinding
 from .credentials import CredentialPort
 from .postgres import PostgresProvider
+from .postgres_catalog import PostgresCatalogReader
 from .postgres_metadata import PostgresMetadataReader
 from .registry import IntegrationRegistry
 from .rest import RestProvider
@@ -69,6 +70,12 @@ class GovernedProviderFactory:
         if not isinstance(binding, PgBinding):
             raise CapabilityConflict("database_binding_required")
         return PostgresMetadataReader(binding, self.credentials).read()
+
+    def catalog_reader(self, reference: ProviderReference) -> PostgresCatalogReader:
+        binding = self.checked_binding(reference, "TEST")
+        if not isinstance(binding, PgBinding):
+            raise CapabilityConflict("database_binding_required")
+        return PostgresCatalogReader(binding, self.credentials)
 
     def require_database_metadata(self, reference: ProviderReference) -> None:
         if not isinstance(self.checked_binding(reference, "TEST"), PgBinding):

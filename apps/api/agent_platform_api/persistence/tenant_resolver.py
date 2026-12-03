@@ -34,6 +34,7 @@ _BY_ID = {
     ),
     "knowledge_asset": "SELECT tenant_id FROM platform_content.asset WHERE id = %s",
     "data_source": "SELECT tenant_id FROM platform_integration.sources WHERE id = %s",
+    "dataset": "SELECT tenant_id FROM platform_dataset.datasets WHERE id = %s",
     "data_egress_policy": (
         "SELECT CASE WHEN payload->>'scope' = 'platform' THEN NULL ELSE tenant_id END "
         "FROM platform_egress.policies WHERE id = %s ORDER BY revision DESC LIMIT 1"

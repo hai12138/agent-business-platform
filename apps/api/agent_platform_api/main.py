@@ -111,6 +111,10 @@ from .content.processing_service import ContentProcessingService
 from .content.published_knowledge import PlatformPublishedKnowledge
 from .content.reference_resolution import KnowledgeReferenceResolver
 from .content.service import ContentService
+from .datasets.api import dataset_error
+from .datasets.api import router as dataset_router
+from .datasets.domain import DatasetError
+from .datasets.repository import PostgresDatasetRepository
 from .identity.api import router as identity_router
 from .identity.errors import (
     IdentityConflictError,
@@ -382,6 +386,7 @@ def create_app(
     application.include_router(runtime_router)
     application.include_router(task_knowledge_router)
     application.include_router(integration_router)
+    application.include_router(dataset_router)
     application.include_router(capability_router)
     application.include_router(capability_runtime_router)
     application.include_router(egress_router)
@@ -424,6 +429,7 @@ def create_app(
     application.add_exception_handler(AgentError, agent_error)
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
+    application.add_exception_handler(DatasetError, dataset_error)
 
     async def tenant_conflict(_request: Request, error: Exception) -> JSONResponse:
         code = (
@@ -588,6 +594,8 @@ def create_app(
             except ValueError:
                 integration_settings = None
             from .integrations.credential_catalog import IntegrationCredentialCatalog
+
+            application.state.dataset_repository = PostgresDatasetRepository(database_url)
 
             application.state.integration_credentials = IntegrationCredentialCatalog(
                 integration_settings.credentials if integration_settings is not None else ()

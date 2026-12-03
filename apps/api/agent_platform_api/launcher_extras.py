@@ -18,6 +18,8 @@ from agent_platform_api.analytics.model_port import ProviderAnalyticsModelPort
 from agent_platform_api.analytics.model_worker import build_model_worker
 from agent_platform_api.analytics.session_wiring import analytics_session_args
 from agent_platform_api.browser.wiring import browser_session_args
+from agent_platform_api.datasets.repository import PostgresDatasetRepository
+from agent_platform_api.datasets.worker import DatasetWorker
 from agent_platform_api.provider_execution.analytics_model import RealAnalyticsModelProvider
 
 Event = Callable[..., None]
@@ -75,6 +77,25 @@ def start_worker_extras(app: FastAPI, dsn: str, event: Event, finite: Finite) ->
                 )
 
         _loop("analytics_projection", projection_step, event, finite)
+    _start_dataset_worker(app, dsn, event, finite)
+
+
+def _start_dataset_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
+    services = getattr(getattr(app, "state", None), "capability_services", None)
+    worker = (
+        DatasetWorker(PostgresDatasetRepository(dsn), services.providers)
+        if services is not None
+        else None
+    )
+    event("dataset_worker", "init", "enabled" if worker is not None else "disabled")
+    if worker is not None:
+        runner = worker
+
+        def dataset_step() -> None:
+            if runner.run_once(1):
+                event("dataset_worker", "tick", "ok")
+
+        _loop("dataset_worker", dataset_step, event, finite)
 
 
 def session_extras(app: FastAPI, egress: object | None, dsn: str, event: Event) -> dict[str, Any]:

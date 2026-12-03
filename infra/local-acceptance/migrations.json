@@ -473,6 +473,10 @@
     {
       "path": "migrations/platform/0122_deploy_migration_ledger.up.sql",
       "sha256": "a20f16652fd7b9584405138f88cf3230ed1d2d66ae969e816f133fe6a7863a52"
+    },
+    {
+      "path": "migrations/platform/0123_datasets.up.sql",
+      "sha256": "ec3dac6aac53ba3456767884408dcdad441c20db76e7769c4bc9f10c7595b2fe"
     }
   ]
 }
