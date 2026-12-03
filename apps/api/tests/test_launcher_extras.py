@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import threading
 import time
@@ -181,3 +182,108 @@ def test_discovery_walks_past_the_candidate_tree_to_the_repository_root(tmp_path
     bare.mkdir(parents=True)
     assert wiring.discover_config(bare / "wiring.py") == {}
     assert site_key.discover(bare / "site_key.py") is None
+
+
+# -- operator integration settings ---------------------------------------------------------------
+def operator_tree(
+    tmp_path: Any, settings: Any = None, material: Any = None, mode: int = 0o600
+) -> Any:
+    import json as _json
+
+    directory = tmp_path / ".local" / "integrations"
+    directory.mkdir(parents=True)
+    module = tmp_path / "pkg" / "x" / "launcher_extras.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("")
+    for name, value in (
+        ("operator-settings.json", settings),
+        ("credential-material.json", material),
+    ):
+        if value is not None:
+            (directory / name).write_text(_json.dumps(value))
+            (directory / name).chmod(mode)
+    return module
+
+
+CREDENTIAL = {
+    "id": "a8900000-0000-4000-8000-000000000001",
+    "environment": "TEST",
+    "kind": "database_password",
+    "variable": "OPERATOR_TEST_PASSWORD",
+    "name": "演示库",
+}
+PERMIT = {
+    "source_id": "a8900000-0000-4000-8000-000000000002",
+    "environment": "TEST",
+    "host": "127.0.0.1",
+    "port": 55434,
+    "addresses": ["127.0.0.1"],
+    "database": "demo",
+}
+
+
+def test_operator_settings_absent_returns_base_unchanged(tmp_path: Any) -> None:
+    module = tmp_path / "launcher_extras.py"
+    module.write_text("")
+    assert extras.operator_integration_settings(None, module) is None
+    base = extras.IntegrationSettings()
+    assert extras.operator_integration_settings(base, module) is base
+
+
+def test_operator_settings_merge_with_base_and_export_only_listed_variables(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPERATOR_TEST_PASSWORD", raising=False)
+    monkeypatch.delenv("OPERATOR_UNLISTED", raising=False)
+    module = operator_tree(
+        tmp_path,
+        {"network_permits": [PERMIT], "credentials": [CREDENTIAL]},
+        {"OPERATOR_TEST_PASSWORD": "pw-1", "OPERATOR_UNLISTED": "never"},
+    )
+    other = {**CREDENTIAL, "id": "a8900000-0000-4000-8000-000000000009", "variable": "BASE_VAR"}
+    base = extras.IntegrationSettings.model_validate(
+        {"credentials": [other], "network_permits": [PERMIT]}
+    )
+    merged = extras.operator_integration_settings(base, module)
+    assert merged is not None
+    assert [c.variable for c in merged.credentials] == ["BASE_VAR", "OPERATOR_TEST_PASSWORD"]
+    assert len(merged.network_permits) == 2  # duplicate permits are allowed
+    assert os.environ["OPERATOR_TEST_PASSWORD"] == "pw-1" and "OPERATOR_UNLISTED" not in os.environ
+    only = extras.operator_integration_settings(None, module)
+    assert only is not None and len(only.credentials) == 1
+
+
+def test_operator_settings_refuse_bad_files_and_duplicates(tmp_path: Any) -> None:
+    for mode in (0o644, 0o640, 0o604):
+        module = operator_tree(tmp_path / str(mode), {"credentials": []}, None, mode)
+        with pytest.raises(extras.OperatorSettingsError, match="owner_only"):
+            extras.operator_integration_settings(None, module)
+    module = operator_tree(tmp_path / "missing", {"credentials": [CREDENTIAL]}, {"OTHER": "x"})
+    with pytest.raises(extras.OperatorSettingsError, match="material_missing"):
+        extras.operator_integration_settings(None, module)
+    module = operator_tree(tmp_path / "nomaterial", {"credentials": [CREDENTIAL]})
+    with pytest.raises(extras.OperatorSettingsError, match="material_missing"):
+        extras.operator_integration_settings(None, module)
+    module = operator_tree(
+        tmp_path / "bad",
+        {"credentials": [{**CREDENTIAL, "kind": "x"}]},
+        {"OPERATOR_TEST_PASSWORD": "p"},
+    )
+    with pytest.raises(extras.OperatorSettingsError, match="settings_invalid"):
+        extras.operator_integration_settings(None, module)
+    module = operator_tree(
+        tmp_path / "dup", {"credentials": [CREDENTIAL]}, {"OPERATOR_TEST_PASSWORD": "p"}
+    )
+    duplicate = extras.IntegrationSettings.model_validate(
+        {"credentials": [{**CREDENTIAL, "variable": "BASE_VAR"}]}
+    )
+    with pytest.raises(extras.OperatorSettingsError, match="duplicate"):
+        extras.operator_integration_settings(duplicate, module)
+    module = operator_tree(tmp_path / "link", {"credentials": []})
+    target = tmp_path / "link" / ".local" / "integrations"
+    (target / "operator-settings.json").unlink()
+    (target / "real.json").write_text("{}")
+    (target / "real.json").chmod(0o600)
+    (target / "operator-settings.json").symlink_to(target / "real.json")
+    with pytest.raises(extras.OperatorSettingsError, match="not_regular"):
+        extras.operator_integration_settings(None, module)

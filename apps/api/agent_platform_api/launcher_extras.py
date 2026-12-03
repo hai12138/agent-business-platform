@@ -5,10 +5,13 @@ reducer, so the records are the ones it always wrote. Nothing here reads credent
 
 from __future__ import annotations
 
+import json
 import os
+import stat
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
@@ -21,6 +24,7 @@ from agent_platform_api.browser.wiring import browser_session_args
 from agent_platform_api.datasets.model_port import ProviderDatasetAnalysisPort
 from agent_platform_api.datasets.repository import PostgresDatasetRepository
 from agent_platform_api.datasets.worker import DatasetWorker
+from agent_platform_api.integrations.settings import IntegrationSettings
 from agent_platform_api.provider_execution.analytics_model import RealAnalyticsModelProvider
 from agent_platform_api.provider_execution.dataset_analysis import RealDatasetAnalysisProvider
 
@@ -120,3 +124,78 @@ def attach_api_extras(app: FastAPI, runtime: Callable[[], Any], dsn: str) -> Non
     app.state.dataset_analysis_port = ProviderDatasetAnalysisPort(
         RealDatasetAnalysisProvider(runtime, dsn)
     )
+
+
+OPERATOR_DIRECTORY = Path(".local/integrations")
+
+
+class OperatorSettingsError(ValueError):
+    """Stable operator-file failure; the message is a code, never file content."""
+
+
+def _private_file(path: Path) -> Path | None:
+    if not path.exists() and not path.is_symlink():
+        return None
+    status = path.lstat()
+    if not stat.S_ISREG(status.st_mode):
+        raise OperatorSettingsError("operator_file_not_regular")
+    if status.st_mode & 0o077:
+        raise OperatorSettingsError("operator_file_mode_not_owner_only")
+    return path
+
+
+def _discover(name: str, start: Path | None = None) -> Path | None:
+    base = (start or Path(__file__)).resolve()
+    for directory in (base, *base.parents):
+        found = _private_file(directory / OPERATOR_DIRECTORY / name)
+        if found is not None:
+            return found
+    return None
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise OperatorSettingsError("operator_file_unreadable") from None
+    if not isinstance(raw, dict):
+        raise OperatorSettingsError("operator_file_invalid")
+    return raw
+
+
+def operator_integration_settings(
+    base: IntegrationSettings | None, start: Path | None = None
+) -> IntegrationSettings | None:
+    """Merge `.local/integrations/operator-settings.json` (network permits and credential
+    references) into the launcher's settings and export only the credential variables it names
+    from `credential-material.json`. Without the file, `base` is returned unchanged."""
+    settings_file = _discover("operator-settings.json", start)
+    if settings_file is None:
+        return base
+    try:
+        declared = IntegrationSettings.model_validate(_read(settings_file))
+    except ValueError as error:
+        if isinstance(error, OperatorSettingsError):
+            raise
+        raise OperatorSettingsError("operator_settings_invalid") from None
+    material_file = _discover("credential-material.json", start)
+    material = _read(material_file) if material_file is not None else {}
+    values: dict[str, str] = {}
+    for credential in declared.credentials:
+        value = material.get(credential.variable)
+        if not isinstance(value, str) or not value or "\x00" in value:
+            raise OperatorSettingsError("operator_credential_material_missing")
+        values[credential.variable] = value
+    current = base or IntegrationSettings()
+    known = {(c.id, c.environment) for c in current.credentials}
+    if any((c.id, c.environment) in known for c in declared.credentials):
+        raise OperatorSettingsError("operator_credential_duplicate")
+    try:
+        merged = IntegrationSettings(
+            network_permits=(*current.network_permits, *declared.network_permits),
+            credentials=(*current.credentials, *declared.credentials),
+        )
+    except ValueError:
+        raise OperatorSettingsError("operator_settings_invalid") from None
+    os.environ.update(values)
+    return merged
