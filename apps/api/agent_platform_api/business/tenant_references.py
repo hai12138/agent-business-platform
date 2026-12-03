@@ -88,6 +88,17 @@ def blueprint_references(blueprint: Blueprint) -> tuple[dict[str, set[UUID]], se
             for value in node:
                 walk(value)
 
+    data_qa = data.get("data_qa")
+    if isinstance(data_qa, dict):
+        dataset_ids = found.setdefault("dataset", set())
+        dataset_ids.update(
+            i for i in (_id(d.get("dataset_id")) for d in data_qa.get("datasets", [])) if i
+        )
+        for rule in data_qa.get("row_rules", []):
+            subject = _id((rule.get("subject") or {}).get("id"))
+            if subject is None:
+                continue
+            (persons if rule["subject"].get("kind") == "person" else units).add(subject)
     walk(data.get("runtime_definition"))
     walk(data.get("capabilities"))
     return found, units, persons

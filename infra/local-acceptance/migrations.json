@@ -489,6 +489,10 @@
     {
       "path": "migrations/platform/0126_dataset_sync_rest.up.sql",
       "sha256": "77050fc04005a7b88d48567b901518d64f7af48b134ec8b00296a181b374d6b9"
+    },
+    {
+      "path": "migrations/platform/0127_dataqa_publication.up.sql",
+      "sha256": "772cf58c4216ce007a3464d71927b138fe963f1bfcd9dbbfbaf931e585dcda83"
     }
   ]
 }

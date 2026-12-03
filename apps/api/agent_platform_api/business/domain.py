@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from agent_platform_api.authorization.domain import DataScope
 from agent_platform_api.capability.contracts import CapabilityContract, CapabilityReference
 from agent_platform_api.capability.mapping import MappingDefinition
+from agent_platform_api.dataqa.domain import DataQaModel
 
 
 class Definition(BaseModel):
@@ -752,6 +753,37 @@ class Blueprint(Definition):
     plugin_runtime: PluginRuntimeConfiguration | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    kind: Literal["process", "data_qa"] = Field(
+        default="process", exclude_if=lambda value: value == "process"
+    )
+    data_qa: DataQaModel | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def data_qa_is_workflow_free(self) -> Self:
+        if self.kind == "process":
+            if self.data_qa is not None:
+                raise ValueError("data_qa_content_requires_data_qa_kind")
+            return self
+        if self.data_qa is None:
+            raise ValueError("data_qa_content_required")
+        if self.schema_version != "1":
+            raise ValueError("data_qa_requires_schema_version_1")
+        if (
+            self.workflow is not None
+            or self.runtime_definition is not None
+            or self.plugin_runtime is not None
+            or self.requirements
+            or self.bindings
+            or self.fields
+            or self.ui_fields
+            or self.rules
+            or self.statuses
+            or self.transitions
+            or self.capabilities
+            or self.permission_policies
+        ):
+            raise ValueError("data_qa_has_no_process_definition")
+        return self
 
     @model_validator(mode="after")
     def references_are_explicit(self) -> Self:

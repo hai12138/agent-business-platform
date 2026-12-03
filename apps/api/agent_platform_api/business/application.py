@@ -30,10 +30,12 @@ class ModelingApplication:
         with modeling_resource_context(business_id, subject.id, trace):
             return command(subject.id, trace)
 
-    def list_businesses(self, limit: int, offset: int) -> tuple[Business, ...]:
+    def list_businesses(
+        self, limit: int, offset: int, kind: str = "process"
+    ) -> tuple[Business, ...]:
         self.access.require_query(Operation("read", "business_definition"))
         return tuple(
             business
-            for business in self.service.list_businesses(limit, offset)
+            for business in self.service.list_businesses(limit, offset, kind)
             if self.access.decide("read", "business_definition", business.id).allowed
         )

@@ -1,6 +1,11 @@
-from typing import Any, Literal
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol
 from uuid import UUID
 from xml.etree import ElementTree
+
+from agent_platform_api.dataqa.domain import relation_problems
+from agent_platform_api.datasets.domain import DatasetDefinition
+from agent_platform_api.datasets.relations import TargetSync
 
 from .domain import (
     Blueprint,
@@ -63,6 +68,8 @@ SUBJECT_UNIT = "subject_unit"
 
 def references(blueprint: Blueprint) -> tuple[Dependency, ...]:
     result: list[Dependency] = []
+    if blueprint.kind == "data_qa":
+        return ()
     requirements = {r.id: r for r in blueprint.requirements}
 
     def add(kind: str, ref: ResourceReference, path: str) -> None:
@@ -215,11 +222,85 @@ def _connected_workflow(workflow: Workflow | None) -> bool:
     return set(nodes) <= reachable(starts, False) & reachable(ends, True)
 
 
+@dataclass(frozen=True)
+class DatasetState:
+    """What a 问数 model needs to know about one referenced dataset revision."""
+
+    confirmed: bool
+    synced_type: bool
+    definition: DatasetDefinition | None
+    sync: TargetSync | None
+
+
+class DataQaFacts(Protocol):
+    def dataset(self, dataset_id: UUID, revision: int) -> DatasetState | None: ...
+
+
+def evaluate_data_qa(blueprint: Blueprint, port: DataQaFacts | None) -> Readiness:
+    """Readiness of a 问数 model: no workflow, no TEST deployment."""
+    model = blueprint.data_qa
+    assert model is not None
+    states = {
+        d.alias: (port.dataset(d.dataset_id, d.revision) if port is not None else None)
+        for d in model.datasets
+    }
+    facts: list[ReadinessFact] = []
+
+    def add(key: str, ready: bool, detail: str, mandatory: bool = True) -> None:
+        facts.append(
+            ReadinessFact(
+                key=key,
+                state="Confirmed" if ready else "NeedsConfirmation",
+                detail=detail,
+                mandatory=mandatory,
+            )
+        )
+
+    add(
+        "data_qa/datasets",
+        all(s is not None and s.confirmed and s.synced_type for s in states.values()),
+        "Referenced datasets have the pinned confirmed revision and are synced datasets",
+    )
+    add(
+        "data_qa/sync",
+        all(s is not None and s.sync is not None for s in states.values()),
+        "Every referenced dataset has a completed sync with a key check",
+    )
+    add(
+        "data_qa/keys",
+        all(
+            s is not None and s.sync is not None and s.sync.duplicates == 0 for s in states.values()
+        ),
+        "Latest sync of every referenced dataset has unique keys",
+    )
+    add("data_qa/metrics", bool(model.metrics), "At least one metric")
+    definitions = {a: s.definition for a, s in states.items() if s is not None and s.definition}
+    syncs = {a: (s.sync if s is not None else None) for a, s in states.items()}
+    relations_ok = len(definitions) == len(states) and not relation_problems(
+        model, definitions, syncs
+    )
+    add(
+        "data_qa/relations",
+        relations_ok,
+        "Relations target primary keys that are unique and synced",
+    )
+    add(
+        "data_qa/accuracy_evidence",
+        False,
+        "Accuracy evidence is produced in a later stage and does not block freezing yet",
+        mandatory=False,
+    )
+    ready = all(f.state == "Confirmed" for f in facts if f.mandatory)
+    return Readiness(facts=tuple(facts), design_ready=ready, test_ready=ready)
+
+
 def evaluate(
     blueprint: Blueprint,
     resolver: ResourceResolver,
     plugin_qualification: PluginQualificationPort | None = None,
 ) -> Readiness:
+    if blueprint.kind == "data_qa":
+        return evaluate_data_qa(blueprint, None)
     facts: list[ReadinessFact] = []
     origin: Literal["authoritative", "synthetic"] = "authoritative"
 

@@ -24,7 +24,14 @@ from .plugin_qualification import PluginQualificationPort
 from .policy_authoring import BusinessPolicyAuthoring
 from .problems import ModelingProblem, validation_problems
 from .proposals import DeterministicProposalProvider, Interview, Proposal, ProposalProvider, diff
-from .readiness import DependencyImpact, Readiness, evaluate, references
+from .readiness import (
+    DataQaFacts,
+    DependencyImpact,
+    Readiness,
+    evaluate,
+    evaluate_data_qa,
+    references,
+)
 from .repository import BusinessRepository
 from .resources import ResourceCatalog, ResourceResolver, UnavailableResourceCatalog
 from .tenant_references import check_blueprint
@@ -51,7 +58,9 @@ class ModelingService:
         policy_authoring: BusinessPolicyAuthoring | None = None,
         references: Guard | None = None,
         on_frozen: Callable[[UUID, UUID, UUID], None] | None = None,
+        data_qa_facts: DataQaFacts | None = None,
     ) -> None:
+        self.data_qa_facts = data_qa_facts
         self.references = references
         self.on_frozen = on_frozen
         self.policy_authoring = policy_authoring
@@ -76,10 +85,12 @@ class ModelingService:
     def get(self, business_id: UUID) -> Business:
         return self.repository.get(business_id)
 
-    def list_businesses(self, limit: int = 100, offset: int = 0) -> tuple[Business, ...]:
+    def list_businesses(
+        self, limit: int = 100, offset: int = 0, kind: str = "process"
+    ) -> tuple[Business, ...]:
         if not 1 <= limit <= 100 or offset < 0:
             raise ModelingError("invalid_page")
-        return self.repository.list_businesses(limit, offset)
+        return self.repository.list_businesses(limit, offset, kind)
 
     def impact(self, kind: ResourceKind, resource_id: UUID) -> tuple[DependencyImpact, ...]:
         return self.repository.impact(kind, resource_id)
@@ -95,6 +106,8 @@ class ModelingService:
             return self._readiness(self.get(business_id).blueprint)
 
     def _readiness(self, blueprint: Blueprint) -> Readiness:
+        if blueprint.kind == "data_qa":
+            return evaluate_data_qa(blueprint, self.data_qa_facts)
         if self.policy_authoring is not None:
             return self.policy_authoring.readiness(
                 blueprint, self.resolver, self.plugin_qualification
@@ -105,6 +118,12 @@ class ModelingService:
         """Deploy-time TEST rules on the current Draft; no deployment or version row."""
         with self.repository.transaction():
             business = self.get(business_id)
+            if business.blueprint.kind == "data_qa":
+                return ExecutableCheck(
+                    business_id=business_id,
+                    revision=business.revision,
+                    problem="data_qa_has_no_deployment",
+                )
             try:
                 require_executable(business.blueprint, self.plugin_qualification)
             except DeploymentNotReady as error:

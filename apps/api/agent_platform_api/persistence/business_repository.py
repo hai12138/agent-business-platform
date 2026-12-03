@@ -35,15 +35,33 @@ class PostgresBusinessRepository:
             ).fetchone()
         return None if row is None else row[0]
 
-    def list_businesses(self, limit: int = 100, offset: int = 0) -> tuple[Business, ...]:
+    def list_businesses(
+        self, limit: int = 100, offset: int = 0, kind: str = "process"
+    ) -> tuple[Business, ...]:
+        """Businesses of one definition kind; `offset` and `limit` count matching businesses."""
         with platform_connection(self._dsn) as connection:
-            rows = connection.execute(
-                """SELECT id FROM platform_business.businesses
-                   WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[]))
-                   ORDER BY created_at, id LIMIT %s OFFSET %s""",
-                (view_ids(), view_ids(), limit, offset),
-            ).fetchall()
-            return tuple(self.get(row[0]) for row in rows)
+            ids = [
+                row[0]
+                for row in connection.execute(
+                    """SELECT id FROM platform_business.businesses
+                       WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[]))
+                       ORDER BY created_at, id""",
+                    (view_ids(), view_ids()),
+                ).fetchall()
+            ]
+        found: list[Business] = []
+        skipped = 0
+        for business_id in ids:
+            business = self.get(business_id)
+            if getattr(getattr(business, "blueprint", None), "kind", "process") != kind:
+                continue
+            if skipped < offset:
+                skipped += 1
+                continue
+            found.append(business)
+            if len(found) >= limit:
+                break
+        return tuple(found)
 
     def impact(self, kind: ResourceKind, resource_id: UUID) -> tuple[DependencyImpact, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
