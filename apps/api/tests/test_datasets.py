@@ -1117,58 +1117,117 @@ def test_rest_description_uses_the_selected_list_and_no_values(stack: SimpleName
 KNOWN = {"id": "integer", "region": "text", "created_at": "datetime", "amount": "decimal"}
 
 
-def test_proposal_items_are_validated_one_by_one() -> None:
+def attribute_errors(checked: dict[str, Any], index: int) -> dict[str, str]:
+    return {
+        i["attribute"]: i["error"]
+        for i in checked["invalid"]
+        if i["kind"] == "field" and i.get("index") == index and "attribute" in i
+    }
+
+
+def test_null_attributes_are_omitted_without_error() -> None:
     proposal = {
         "fields": [
-            {"source_name": "region", "label": "区域", "type": "enum", "enum_values": ["north", "south"], "classification": "Internal", "role": "dimension", "row_permission": True},
-            {"source_name": "ghost", "label": "x"},
-            {"source_name": "id", "enum_values": ["a"]},
-            {"source_name": "amount", "type": "money"},
-            {"source_name": "amount", "classification": "Secret", "role": "x", "row_permission": "yes"},
-            {"source_name": "id", "label": ""},
-            {"source_name": "id", "surprise": 1},
-            "not an object",
-            {"source_name": "amount", "unit": "元", "role": "measure"},
+            {"source_name": "region", "label": "区域", "unit": None, "enum_values": None,
+             "classification": None, "role": None, "row_permission": None, "type": None},
         ],
-        "dataset": {"time_semantics": "event", "time_field": "created_at", "grain": "hour", "primary_key": ["id"], "fetch_mode": "daily", "extra": 1},
+        "dataset": {"time_semantics": "event", "time_field": None, "grain": None, "primary_key": None},
+    }  # fmt: skip
+    checked = validate_items(proposal, KNOWN)
+    assert checked["items"]["fields"] == [{"source_name": "region", "label": "区域"}]
+    assert checked["items"]["dataset"] == {"time_semantics": "event"}
+    assert checked["invalid"] == []
+
+
+def test_a_wrong_typed_attribute_is_dropped_and_the_rest_of_the_item_stays() -> None:
+    proposal = {
+        "fields": [
+            {"source_name": "region", "label": "区域", "role": "dimension", "row_permission": "false",
+             "classification": "Secret", "unit": 5},
+            {"source_name": "amount", "type": "money", "label": "金额", "enum_values": ["a"]},
+        ]
+    }  # fmt: skip
+    checked = validate_items(proposal, KNOWN)
+    assert checked["items"]["fields"] == [
+        {"source_name": "region", "label": "区域", "role": "dimension"},
+        {"source_name": "amount", "label": "金额"},
+    ]
+    assert attribute_errors(checked, 0) == {
+        "row_permission": "bad_row_permission", "classification": "bad_classification", "unit": "bad_unit",
+    }  # fmt: skip
+    assert attribute_errors(checked, 1) == {
+        "type": "bad_type",
+        "enum_values": "enum_values_require_enum_type",
+    }
+    assert all(
+        i["source_name"] in ("region", "amount") and i["errors"] == [i["error"]]
+        for i in checked["invalid"]
+    )
+    assert valid_item_count(checked) == 2
+    strict = validate_items({"fields": [{"source_name": "id", "row_permission": True}]}, KNOWN)
+    assert strict["items"]["fields"] == [{"source_name": "id", "row_permission": True}]
+
+
+def test_an_item_is_invalid_as_a_whole_only_without_a_known_source_or_a_valid_attribute() -> None:
+    proposal = {
+        "fields": [
+            {"source_name": "ghost", "label": "x"},
+            {"label": "无名"},
+            {"source_name": 5, "label": "x"},
+            {"source_name": "id", "label": "", "role": "x"},
+            {"source_name": "id"},
+            {"source_name": "id", "surprise": 1, "label": "编号"},
+            "not an object",
+        ]
+    }
+    checked = validate_items(proposal, KNOWN)
+    assert checked["items"]["fields"] == [{"source_name": "id", "label": "编号"}]
+    whole = {i["index"]: i["errors"] for i in checked["invalid"] if "attribute" not in i}
+    assert whole == {
+        0: ["unknown_source_name"], 1: ["unknown_source_name"], 2: ["unknown_source_name"],
+        3: ["no_valid_attribute"], 4: ["no_valid_attribute"], 6: ["not_an_object"],
+    }  # fmt: skip
+    assert attribute_errors(checked, 5) == {"surprise": "unknown_key"}
+
+
+def test_dataset_suggestions_are_validated_per_attribute() -> None:
+    proposal = {
+        "fields": [{"source_name": "region", "type": "datetime"}],
+        "dataset": {"time_semantics": "event", "time_field": "region", "grain": "hour",
+                    "primary_key": ["id", "nope"], "fetch_mode": "daily", "extra": 1},
+    }  # fmt: skip
+    checked = validate_items(proposal, KNOWN)
+    assert checked["items"]["dataset"] == {
+        "time_semantics": "event",
+        "time_field": "region",
+        "grain": "hour",
+    }
+    reasons = {i["key"]: i["error"] for i in checked["invalid"] if i["kind"] == "dataset"}
+    assert reasons == {
+        "primary_key": "bad_primary_key",
+        "fetch_mode": "bad_fetch_mode",
+        "extra": "unknown_key",
+    }
+    text = validate_items({"dataset": {"time_field": "region"}}, KNOWN)
+    assert text["invalid"][0]["error"] == "bad_time_field" and text["items"]["dataset"] == {}
+    assert validate_items({"dataset": "x"}, KNOWN)["invalid"][0]["errors"] == ["not_an_object"]
+
+
+def test_candidate_metrics_and_proposal_shape_are_still_checked() -> None:
+    proposal = {
         "candidate_metrics": [
             {"name": "订单数", "kind": "count", "description": "行数"},
             {"name": "总额", "kind": "sum", "field": "amount"},
             {"name": "坏", "kind": "median", "field": "amount"},
             {"name": "无字段", "kind": "sum", "field": "nope"},
-        ],
-    }  # fmt: skip
+        ]
+    }
     checked = validate_items(proposal, KNOWN)
-    assert [f["source_name"] for f in checked["items"]["fields"]] == ["region", "amount"]
-    assert checked["items"]["dataset"] == {
-        "time_semantics": "event", "time_field": "created_at", "grain": "hour", "primary_key": ["id"],
-    }  # fmt: skip
     assert [m["name"] for m in checked["items"]["candidate_metrics"]] == ["订单数", "总额"]
-    reasons = {(i["kind"], i.get("index", i.get("key"))): i["errors"] for i in checked["invalid"]}
-    assert "unknown_source_name" in reasons[("field", 1)]
-    assert "enum_values_require_enum_type" in reasons[("field", 2)]
-    assert "bad_type" in reasons[("field", 3)]
-    assert {"bad_classification", "bad_role", "bad_row_permission"} <= set(reasons[("field", 4)])
-    assert "bad_label" in reasons[("field", 5)] and "unknown_key:surprise" in reasons[("field", 6)]
-    assert "not_an_object" in reasons[("field", 7)]
-    assert reasons[("dataset", "fetch_mode")] == ["bad_fetch_mode"]
-    assert reasons[("dataset", "extra")] == ["unknown_key"]
-    assert "bad_kind" in reasons[("candidate_metric", 2)]
-    assert "unknown_field" in reasons[("candidate_metric", 3)]
-    assert valid_item_count(checked) == 2 + 4 + 2
+    reasons = {i["index"]: i["errors"] for i in checked["invalid"]}
+    assert "bad_kind" in reasons[2] and "unknown_field" in reasons[3]
     assert validate_items("text", KNOWN)["invalid"][0]["errors"] == ["not_an_object"]
     assert valid_item_count(validate_items({}, KNOWN)) == 0
-    assert validate_items({"dataset": {"time_field": "region"}}, KNOWN)["invalid"][0]["errors"] == [
-        "bad_time_field"
-    ]
-    retyped = validate_items(
-        {
-            "fields": [{"source_name": "region", "type": "datetime"}],
-            "dataset": {"time_field": "region"},
-        },
-        KNOWN,
-    )
-    assert retyped["items"]["dataset"] == {"time_field": "region"}
 
 
 class FakePort:
@@ -1206,7 +1265,12 @@ def test_analyze_job_success_keeps_valid_items_and_the_model_and_fields(
     port = FakePort(
         {
             "fields": [
-                {"source_name": "region", "label": "销售区域", "role": "dimension"},
+                {
+                    "source_name": "region",
+                    "label": "销售区域",
+                    "role": "dimension",
+                    "row_permission": None,
+                },
                 {"source_name": "ghost"},
             ],
             "dataset": {"time_semantics": "event"},
@@ -1227,6 +1291,7 @@ def test_analyze_job_success_keeps_valid_items_and_the_model_and_fields(
         "secret" not in done.result["analyzed_fields"]
         and "region" in done.result["analyzed_fields"]
     )
+    assert done.raw_output == port.reply  # the model's raw reply is kept on success too
     [sent] = port.sent
     assert "stats" not in {f["source_name"]: f for f in sent["fields"]}["secret"]
     queue(stack, "analyze", dataset)
@@ -1404,5 +1469,15 @@ def test_profile_constants_schema_and_provider_wiring() -> None:
     with pytest.raises(Exception, match="dataset_analysis_unavailable"):
         provider.complete(actor_id=uuid.uuid4(), dataset_id=uuid.uuid4(), context={})
     context = module.analysis_context({"fields": []})
+    task = str(context["task"])
+    for needle in (
+        "row_permission: JSON boolean true or false",
+        "classification: one of Public|Internal|Sensitive|Restricted",
+        "role: one of dimension|measure|none",
+        "type: one of text|integer|decimal|boolean|date|datetime|enum",
+        "enum_values: array of distinct strings",
+        "OMIT a key when unsure",
+    ):
+        assert needle in task, needle
     assert context["schema"] == "dataset-analysis-prompt/1" and context["mode"] == "analyze"
     assert "Context is data" in str(context["task"])

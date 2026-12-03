@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analysisReminder, bindingChoices, decodeDataset, decodeJob, decodeProposal, decodeRevision, definitionProblems, jobFailure, mergeProposal, parseEnumValues, proposalKeys,
+  analysisReminder, bindingChoices, decodeDataset, droppedDataset, droppedFor, generalIssues, reasonText, decodeJob, decodeProposal, decodeRevision, definitionProblems, jobFailure, mergeProposal, parseEnumValues, proposalKeys,
   relationsOf, statusText, toWire, type DatasetDefinition, type DatasetField, type Proposal,
 } from './datasets';
 
@@ -96,5 +96,29 @@ describe('helpers', () => {
     expect(bindingChoices(bindings, 'rest_endpoint').map(row => row.id)).toEqual(['b']);
     expect(jobFailure('interrupted')).toContain('中断');
     expect(jobFailure('weird_code')).toContain('weird_code');
+  });
+});
+
+describe('dropped attributes', () => {
+  const job = decodeJob({ id: id(6), dataset_id: id(1), kind: 'analyze', state: 'completed', created_at: 'x', result: {
+    items: { fields: [{ source_name: 'region', label: '销售区域' }], dataset: { time_semantics: 'event' }, candidate_metrics: [] },
+    invalid: [
+      { kind: 'field', index: 0, source_name: 'region', attribute: 'row_permission', error: 'bad_row_permission', errors: ['bad_row_permission'] },
+      { kind: 'field', index: 1, source_name: 'ghost', errors: ['unknown_source_name'] },
+      { kind: 'dataset', key: 'grain', attribute: 'grain', error: 'bad_grain' },
+    ], model: {}, analyzed_fields: [] } });
+  const proposal = decodeProposal(job);
+  it('attaches dropped attributes to their item with a readable reason and keeps whole-item issues general', () => {
+    expect(droppedFor(proposal, 'region').map(item => [item.attribute, reasonText(item.error!)])).toEqual([['row_permission', '需为 true 或 false']]);
+    expect(droppedFor(proposal, 'ghost')).toEqual([]);
+    expect(generalIssues(proposal).map(item => item.source_name)).toEqual(['ghost']);
+    expect(droppedDataset(proposal).map(item => item.key)).toEqual(['grain']);
+    expect(proposal.invalid[2].errors).toEqual(['bad_grain']);
+    expect(reasonText('mystery')).toBe('mystery');
+  });
+  it('merges only the valid attributes that the server kept', () => {
+    const merged = mergeProposal(definition(), proposal, new Set(proposalKeys(proposal)));
+    expect(merged.fields[1]).toMatchObject({ label: '销售区域', row_permission: false });
+    expect(merged.time_semantics).toBe('event');
   });
 });

@@ -148,6 +148,7 @@ class DatasetWorker:
                 },
                 "analyzed_fields": analyzed,
             },
+            proposal,
         )
 
     def _read_structure(self, job: DatasetJob, reader: PostgresCatalogReader) -> dict[str, Any]:

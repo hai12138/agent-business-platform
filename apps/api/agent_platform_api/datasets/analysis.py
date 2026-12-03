@@ -134,50 +134,91 @@ def validate_items(proposal: Any, definition_fields: dict[str, str]) -> dict[str
     classes = set(get_args(Classification))
     proposed_types = dict(definition_fields)
     raw_fields = proposal.get("fields", [])
+
+    def dropped(index: int, name: Any, attribute: str, error: str) -> None:
+        invalid.append(
+            {
+                "kind": "field",
+                "index": index,
+                "source_name": name,
+                "attribute": attribute,
+                "error": error,
+                "errors": [error],
+            }
+        )
+
     for index, raw in enumerate(raw_fields[:MAX_ITEMS] if isinstance(raw_fields, list) else []):
-        errors: list[str] = []
         if not isinstance(raw, dict):
             invalid.append({"kind": "field", "index": index, "errors": ["not_an_object"]})
             continue
         name = raw.get("source_name")
-        errors += [f"unknown_key:{k}" for k in raw if k not in FIELD_KEYS]
-        if name not in definition_fields:
-            errors.append("unknown_source_name")
-        label, kind = raw.get("label"), raw.get("type")
-        if "label" in raw and not (isinstance(label, str) and 1 <= len(label) <= 80):
-            errors.append("bad_label")
-        if "type" in raw and kind not in types:
-            errors.append("bad_type")
-        unit = raw.get("unit")
-        if unit is not None and not (isinstance(unit, str) and len(unit) <= 20):
-            errors.append("bad_unit")
-        values = raw.get("enum_values")
-        resulting = kind if kind in types else definition_fields.get(str(name), "text")
-        if values is not None:
-            if (
-                not isinstance(values, list)
-                or len(values) > 100
-                or any(not isinstance(v, str) or not v or len(v) > 80 for v in values)
-                or len(set(values)) != len(values)
-            ):
-                errors.append("bad_enum_values")
-            elif values and resulting != "enum":
-                errors.append("enum_values_require_enum_type")
-        if "classification" in raw and raw["classification"] not in classes:
-            errors.append("bad_classification")
-        if "role" in raw and raw["role"] not in ("dimension", "measure", "none"):
-            errors.append("bad_role")
-        if "row_permission" in raw and not isinstance(raw["row_permission"], bool):
-            errors.append("bad_row_permission")
-        if errors:
-            invalid.append({"kind": "field", "index": index, "errors": errors})
+        if not isinstance(name, str) or name not in definition_fields:
+            shown = name if isinstance(name, str) else None
+            invalid.append(
+                {
+                    "kind": "field",
+                    "index": index,
+                    "source_name": shown,
+                    "errors": ["unknown_source_name"],
+                }
+            )
             continue
-        items["fields"].append(raw)
-        if kind in types:
-            proposed_types[str(name)] = str(kind)
+        kept: dict[str, Any] = {"source_name": name}
+        kind = raw.get("type")
+        if kind is not None:
+            if kind in types:
+                kept["type"] = kind
+            else:
+                dropped(index, name, "type", "bad_type")
+        resulting = kept.get("type", definition_fields[name])
+        for key, value in raw.items():
+            if key == "source_name" or key == "type" or value is None:
+                continue
+            error = None
+            if key not in FIELD_KEYS:
+                error = "unknown_key"
+            elif key == "label" and not (isinstance(value, str) and 1 <= len(value) <= 80):
+                error = "bad_label"
+            elif key == "unit" and not (isinstance(value, str) and len(value) <= 20):
+                error = "bad_unit"
+            elif key == "enum_values":
+                if (
+                    not isinstance(value, list)
+                    or len(value) > 100
+                    or any(not isinstance(v, str) or not v or len(v) > 80 for v in value)
+                    or len(set(value)) != len(value)
+                ):
+                    error = "bad_enum_values"
+                elif value and resulting != "enum":
+                    error = "enum_values_require_enum_type"
+            elif key == "classification" and value not in classes:
+                error = "bad_classification"
+            elif key == "role" and value not in ("dimension", "measure", "none"):
+                error = "bad_role"
+            elif key == "row_permission" and not isinstance(value, bool):
+                error = "bad_row_permission"
+            if error:
+                dropped(index, name, key, error)
+            else:
+                kept[key] = value
+        if len(kept) == 1:
+            invalid.append(
+                {
+                    "kind": "field",
+                    "index": index,
+                    "source_name": name,
+                    "errors": ["no_valid_attribute"],
+                }
+            )
+            continue
+        items["fields"].append(kept)
+        if "type" in kept:
+            proposed_types[name] = str(kept["type"])
     suggestion = proposal.get("dataset", {})
     if isinstance(suggestion, dict):
         for key, value in suggestion.items():
+            if value is None:
+                continue
             error = None
             if key not in DATASET_KEYS:
                 error = "unknown_key"
@@ -185,7 +226,7 @@ def validate_items(proposal: Any, definition_fields: dict[str, str]) -> dict[str
                 error = "bad_time_semantics"
             elif key == "fetch_mode" and value not in ("synced", "live"):
                 error = "bad_fetch_mode"
-            elif key == "grain" and value not in ("day", "hour", "minute", None):
+            elif key == "grain" and value not in ("day", "hour", "minute"):
                 error = "bad_grain"
             elif key == "primary_key" and not (
                 isinstance(value, list)
@@ -193,14 +234,18 @@ def validate_items(proposal: Any, definition_fields: dict[str, str]) -> dict[str
                 and all(v in definition_fields for v in value)
             ):
                 error = "bad_primary_key"
-            elif (
-                key == "time_field"
-                and value is not None
-                and proposed_types.get(str(value)) not in ("date", "datetime")
-            ):
+            elif key == "time_field" and proposed_types.get(str(value)) not in ("date", "datetime"):
                 error = "bad_time_field"
             if error:
-                invalid.append({"kind": "dataset", "key": key, "errors": [error]})
+                invalid.append(
+                    {
+                        "kind": "dataset",
+                        "key": key,
+                        "attribute": key,
+                        "error": error,
+                        "errors": [error],
+                    }
+                )
             else:
                 items["dataset"][key] = value
     elif suggestion is not None:

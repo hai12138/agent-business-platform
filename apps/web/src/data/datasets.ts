@@ -13,9 +13,10 @@ export interface DatasetDefinition { fetch_mode: 'synced' | 'live'; time_semanti
 export interface DatasetRecord { id: string; tenant_id: string; name: string; description: string; source_id: string; binding_id: string; binding_revision: number; kind: DatasetKind; locator: Record<string, unknown>; current_revision: number }
 export interface DatasetRevision { dataset_id: string; revision: number; state: 'draft' | 'confirmed'; definition: DatasetDefinition; created_at: string; confirmed_at: string | null }
 export interface Snapshot { id: string; read_at: string; source: 'catalog' | 'openapi' | 'sample'; content: Record<string, unknown> }
+export interface ProposalIssue { kind: string; index?: number; key?: string; source_name?: string | null; attribute?: string; error?: string; errors: string[] }
 export interface Proposal {
   items: { fields: Partial<DatasetField>[]; dataset: Record<string, unknown>; candidate_metrics: { name: string; kind: string; field?: string; description?: string }[] };
-  invalid: { kind: string; index?: number; key?: string; errors: string[] }[];
+  invalid: ProposalIssue[];
   model: { registry_id: string | null; revision: string | null };
   analyzed_fields: string[];
 }
@@ -39,6 +40,17 @@ export const jobErrorLabels: Record<string, string> = {
   catalog_unavailable: '无法读取目录，请稍后重试', relation_not_found: '找不到该表或视图', snapshot_required: '请先读取结构', proposal_invalid: 'AI 的提议没有可用内容',
   dataset_analysis_unavailable: '未配置可用的分析模型', analytics_model_unavailable: '未配置可用的分析模型',
 };
+export const droppedReasons: Record<string, string> = {
+  bad_row_permission: '需为 true 或 false', bad_classification: '分级取值无效', bad_role: '维度/度量取值无效', bad_type: '类型取值无效', bad_label: '业务名称需为 1–80 个字符', bad_unit: '单位过长或类型不对',
+  bad_enum_values: '枚举值格式无效', enum_values_require_enum_type: '只有枚举类型可以有枚举值', unknown_key: '不认识的字段', bad_time_semantics: '时间含义取值无效', bad_fetch_mode: '取数方式取值无效',
+  bad_grain: '粒度取值无效', bad_primary_key: '主键必须是已有字段', bad_time_field: '时间字段必须是日期或时间字段', unknown_source_name: '没有这个源字段', no_valid_attribute: '没有可用的内容', not_an_object: '格式不对',
+};
+export const reasonText = (code: string) => droppedReasons[code] ?? code;
+/** Attributes the model proposed for one field that were dropped, with their reasons. */
+export const droppedFor = (proposal: Proposal, name: unknown): ProposalIssue[] => proposal.invalid.filter(item => item.kind === 'field' && item.attribute !== undefined && item.source_name === name);
+/** Issues shown in the general list: whole items and anything not attached to a listed field item. */
+export const generalIssues = (proposal: Proposal): ProposalIssue[] => proposal.invalid.filter(item => !(item.kind === 'field' && item.attribute !== undefined) && !(item.kind === 'dataset' && item.attribute !== undefined));
+export const droppedDataset = (proposal: Proposal): ProposalIssue[] => proposal.invalid.filter(item => item.kind === 'dataset' && item.attribute !== undefined);
 export const jobFailure = (code: string | null) => (code && jobErrorLabels[code]) || '任务失败' + (code ? '（' + code + '）' : '');
 
 export function decodeDefinition(value: unknown): DatasetDefinition {
@@ -72,7 +84,7 @@ export function decodeProposal(job: DatasetJob): Proposal {
   const items = result.items as Record<string, unknown>;
   return {
     items: { fields: Array.isArray(items.fields) ? (items.fields as Partial<DatasetField>[]) : [], dataset: isRecord(items.dataset) ? items.dataset : {}, candidate_metrics: Array.isArray(items.candidate_metrics) ? (items.candidate_metrics as Proposal['items']['candidate_metrics']) : [] },
-    invalid: Array.isArray(result.invalid) ? (result.invalid as Proposal['invalid']) : [],
+    invalid: Array.isArray(result.invalid) ? (result.invalid as ProposalIssue[]).map(item => ({ ...item, errors: Array.isArray(item.errors) ? item.errors : item.error ? [item.error] : [] })) : [],
     model: isRecord(result.model) ? { registry_id: (result.model.registry_id as string | null) ?? null, revision: (result.model.revision as string | null) ?? null } : { registry_id: null, revision: null },
     analyzed_fields: Array.isArray(result.analyzed_fields) ? result.analyzed_fields.map(String) : [],
   };

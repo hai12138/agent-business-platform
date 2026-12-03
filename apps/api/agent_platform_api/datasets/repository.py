@@ -365,12 +365,17 @@ class PostgresDatasetRepository:
                 (job_id,),
             )
 
-    def finish(self, job_id: UUID, result: dict[str, Any]) -> None:
+    def finish(self, job_id: UUID, result: dict[str, Any], raw_output: Any = None) -> None:
+        raw = (
+            None
+            if raw_output is None
+            else Jsonb(raw_output if isinstance(raw_output, dict) else {"value": raw_output})
+        )
         with self._connect() as c:
             c.execute(
                 f"UPDATE {SCHEMA}.dataset_jobs SET state = 'completed', result = %s,"
-                " finished_at = now() WHERE id = %s AND state = 'running'",
-                (Jsonb(result), job_id),
+                " raw_output = %s, finished_at = now() WHERE id = %s AND state = 'running'",
+                (Jsonb(result), raw, job_id),
             )
 
     def fail(self, job_id: UUID, code: str) -> None:
