@@ -47,6 +47,7 @@ from .engine import (
 from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
 from .publication import DataQaPublications
+from .validation import describe, reference_problems
 from .viewsets import ViewSets
 
 _SUBJECT: TypeAdapter[Any] = TypeAdapter(SubjectModel)
@@ -149,6 +150,7 @@ class DataQaApplication:
                 if name is None
                 else Metadata(name=name, purpose=current.blueprint.metadata.purpose)
             )
+            self._check_references(content)
             blueprint = current.blueprint.model_copy(
                 update={"data_qa": content, "metadata": metadata}
             )
@@ -161,6 +163,13 @@ class DataQaApplication:
             )
 
         return self.modeling.perform("update", business_id, command)
+
+    def _check_references(self, content: DataQaModel) -> None:
+        states = {d.alias: self.facts.dataset(d.dataset_id, d.revision) for d in content.datasets}
+        definitions = {a: s.definition for a, s in states.items() if s is not None and s.definition}
+        problems = reference_problems(content, definitions)
+        if problems:
+            raise QaError("model_invalid", "问数模型内容不合法：" + describe(problems))
 
     def readiness(self, business_id: UUID) -> Any:
         return self.modeling.perform(
@@ -333,7 +342,10 @@ class DataQaApplication:
         if cached is None:
             if len(self._engines) > 32:
                 self._engines.clear()
-            cached = build_engine(manifest_documents(schema, model, facts, kinds))
+            cached = build_engine(
+                manifest_documents(schema, model, facts, kinds),
+                [m.name for m in model.metrics] + [d.alias for d in model.datasets],
+            )
             self._engines[(str(key), signature)] = cached
         return cached
 

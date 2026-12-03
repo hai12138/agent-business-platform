@@ -12,7 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agent_platform_api.datasets.domain import DatasetDefinition
 from agent_platform_api.datasets.relations import TargetSync, category, validate_relation
 
-ALIAS = r"^[a-z][a-z0-9_]{0,29}$"
+ALIAS = r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+NAME = r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
 METRIC_KINDS = ("count", "count_distinct", "sum", "avg", "max", "min", "ratio")
 GRAINS = ("day", "week", "month", "quarter", "year")
 OPERATORS = ("eq", "ne", "lt", "lte", "gt", "gte", "in")
@@ -25,15 +26,15 @@ class Content(BaseModel):
 
 
 class ModelDataset(Content):
-    alias: str = Field(pattern=ALIAS)
+    alias: str = Field(pattern=ALIAS, max_length=30)
     dataset_id: UUID
     revision: int = Field(ge=1)
 
 
 class ModelRelation(Content):
-    from_alias: str = Field(pattern=ALIAS)
+    from_alias: str = Field(pattern=ALIAS, max_length=30)
     from_fields: tuple[str, ...] = Field(min_length=1, max_length=4)
-    to_alias: str = Field(pattern=ALIAS)
+    to_alias: str = Field(pattern=ALIAS, max_length=30)
 
 
 class MetricFilter(Content):
@@ -43,13 +44,13 @@ class MetricFilter(Content):
 
 
 class ModelMetric(Content):
-    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    name: str = Field(pattern=NAME, min_length=2, max_length=40)
     label: str = Field(min_length=1, max_length=80)
     kind: Literal["count", "count_distinct", "sum", "avg", "max", "min", "ratio"]
-    dataset: str = Field(pattern=ALIAS)
+    dataset: str = Field(pattern=ALIAS, max_length=30)
     field: str | None = Field(default=None, max_length=200)
-    numerator: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,39}$")
-    denominator: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    numerator: str | None = Field(default=None, pattern=NAME, min_length=2, max_length=40)
+    denominator: str | None = Field(default=None, pattern=NAME, min_length=2, max_length=40)
     filters: tuple[MetricFilter, ...] = Field(default=(), max_length=10)
     time_field: str | None = Field(default=None, max_length=200)
     description: str = Field(default="", max_length=200)
@@ -96,13 +97,46 @@ class DataQaModel(Content):
     row_rules: tuple[RowRule, ...] = Field(default=(), max_length=200)
 
     @model_validator(mode="after")
-    def _unique(self) -> DataQaModel:
-        aliases = [d.alias for d in self.datasets]
-        if len(set(aliases)) != len(aliases):
+    def _consistent(self) -> DataQaModel:
+        aliases = {d.alias for d in self.datasets}
+        if len(aliases) != len(self.datasets):
             raise ValueError("duplicate_alias")
         names = [m.name for m in self.metrics]
         if len(set(names)) != len(names):
             raise ValueError("duplicate_metric")
+
+        def reference(value: str | None, code: str) -> None:
+            alias, dot, name = (value or "").partition(".")
+            if not dot or not name or alias not in aliases:
+                raise ValueError(code)
+
+        for relation in self.relations:
+            if relation.from_alias not in aliases or relation.to_alias not in aliases:
+                raise ValueError("relation_alias_unknown")
+            if relation.from_alias == relation.to_alias:
+                raise ValueError("relation_alias_unknown")
+        simple = {m.name: m for m in self.metrics if m.kind != "ratio"}
+        for metric in self.metrics:
+            if metric.dataset not in aliases:
+                raise ValueError("metric_dataset_unknown")
+            if metric.field is not None:
+                reference(metric.field, "metric_field_invalid")
+            if metric.time_field is not None:
+                reference(metric.time_field, "time_field_invalid")
+            for item in metric.filters:
+                reference(item.field, "filter_field_invalid")
+            if metric.kind == "ratio":
+                parts = [simple.get(metric.numerator or ""), simple.get(metric.denominator or "")]
+                if any(p is None or p.dataset != metric.dataset for p in parts):
+                    raise ValueError("ratio_part_invalid")
+        for rule in self.row_rules:
+            reference(rule.field, "row_rule_field_invalid")
+        for synonym in self.synonyms:
+            if synonym.target_kind == "metric":
+                if synonym.target not in names:
+                    raise ValueError("synonym_target_invalid")
+            else:
+                reference(synonym.target.partition("__")[0], "synonym_target_invalid")
         return self
 
 

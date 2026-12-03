@@ -24,6 +24,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Blueprint
 from agent_platform_api.dataqa import api as routes
 from agent_platform_api.dataqa.api import qa_error
+from agent_platform_api.dataqa.domain import DataQaModel
 from agent_platform_api.dataqa.engine import QaError
 from agent_platform_api.dataqa.facts import PostgresDataQaFacts
 from agent_platform_api.dataqa.ledger import QueryLedger
@@ -524,3 +525,21 @@ def test_routes_end_to_end_and_mapping(lab: SimpleNamespace) -> None:
     ):  # fmt: skip
         assert _route(method, path, b"").operation is not None, (method, path)
     assert modeling.actions  # management reads went through the business authorization
+
+
+def test_save_time_validation_rejects_unknown_fields_in_chinese(lab: SimpleNamespace) -> None:
+    user = uuid.uuid4()
+    app, _ = application(lab, FakeAccess(principal(user)))
+    good = DataQaModel.model_validate(lab.body)
+    app._check_references(good)  # noqa: SLF001
+    metrics = [{**lab.body["metrics"][0], "field": "orders.nothing"}, lab.body["metrics"][1]]
+    with pytest.raises(QaError) as raised:
+        app._check_references(DataQaModel.model_validate({**lab.body, "metrics": metrics}))  # noqa: SLF001
+    assert (
+        raised.value.code == "model_invalid"
+        and "指标的字段在数据集中不存在（total）" in raised.value.message
+    )
+    with pytest.raises(ValueError, match="metric_field_invalid"):
+        DataQaModel.model_validate(
+            {**lab.body, "metrics": [{**lab.body["metrics"][0], "field": "amount"}]}
+        )

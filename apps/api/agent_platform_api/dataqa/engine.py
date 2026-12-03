@@ -78,6 +78,11 @@ class DatasetFacts:
     table: TableInfo
 
 
+def entity_name(alias: str) -> str:
+    """MetricFlow entity name: at least two characters, so one-letter aliases stay valid."""
+    return "t_" + alias
+
+
 def vcol(alias: str, source: str) -> str:
     """`<alias>_<name>`: lowercase letters, digits and single underscores (MetricFlow names)."""
     name = re.sub(r"_+", "_", re.sub(r"[^a-z0-9_]", "_", source.lower())).strip("_")[:40]
@@ -265,14 +270,12 @@ def manifest_documents(
         else:
             assert metric.field is not None
             alias, name = split_field(metric.field)
-            if (
-                alias not in kinds[metric.dataset]
-                and vcol(alias, name) not in kinds[metric.dataset]
-            ):
-                raise QaError("metric_field_unreachable", "指标字段与指标所在数据集没有引用关系")
             column = vcol(alias, name)
             if column not in kinds[metric.dataset]:
-                raise QaError("metric_field_unknown", "指标字段不存在")
+                raise QaError(
+                    "metric_field_unreachable",
+                    f"指标“{metric.name}”的字段 {metric.field} 不在所属数据集或其引用的数据集中",
+                )
             expr = f"CASE WHEN {condition} THEN {column} END" if condition else column
             agg = AGG[metric.kind]
         time_column = (
@@ -326,10 +329,10 @@ def manifest_documents(
                 dims.append({"name": column, "type": "categorical"})
         key = facts[alias].definition.primary_key
         entity = (
-            {"name": alias, "type": "primary", "expr": vcol(alias, key[0])}
+            {"name": entity_name(alias), "type": "primary", "expr": vcol(alias, key[0])}
             if len(key) == 1
             else {
-                "name": alias,
+                "name": entity_name(alias),
                 "type": "natural",
                 "expr": vcol(alias, facts[alias].definition.fields[0].source_name),
             }
@@ -347,7 +350,26 @@ def manifest_documents(
     return docs + metric_docs
 
 
-def build_engine(documents: Sequence[Mapping[str, Any]]) -> MetricFlowEngine:
+def _reason(messages: Sequence[str], names: Sequence[str]) -> str:
+    """A short Chinese category for a rejected manifest; never SQL, paths or raw messages."""
+    text = " ".join(messages)
+    if "does not match" in text or "pattern" in text:
+        category = "名称格式不符合要求（别名、指标名只用小写字母、数字、单下划线）"
+    elif "primary entity" in text or "entity" in text:
+        category = "数据集的主键设置不被语义引擎接受"
+    elif "metric" in text.lower() or "measure" in text.lower():
+        category = "指标定义不被语义引擎接受"
+    elif "dimension" in text.lower():
+        category = "维度定义不被语义引擎接受"
+    else:
+        category = "语义清单校验未通过"
+    involved = sorted({n for n in names if n and n in text})
+    return category + ("；涉及：" + "、".join(involved[:5]) if involved else "")
+
+
+def build_engine(
+    documents: Sequence[Mapping[str, Any]], names: Sequence[str] = ()
+) -> MetricFlowEngine:
     text = textwrap.dedent(
         "\n---\n".join(
             yaml.safe_dump(dict(d), allow_unicode=True, sort_keys=False) for d in documents
@@ -357,13 +379,17 @@ def build_engine(documents: Sequence[Mapping[str, Any]]) -> MetricFlowEngine:
         [YamlConfigFile(filepath="dataqa.yaml", contents=text)]
     )
     if parsed.issues.has_blocking_issues:
-        logger.warning("dataqa manifest unparsable: %s", str(parsed.issues)[:500])
-        raise QaError("manifest_invalid", "问数模型无法生成语义清单")
+        issues = str(parsed.issues)
+        logger.warning("dataqa manifest unparsable: %s", issues[:2000])
+        raise QaError("manifest_invalid", "问数模型无法生成语义清单：" + _reason([issues], names))
     manifest = PydanticSemanticManifestTransformer.transform(parsed.semantic_manifest)
     result = SemanticManifestValidator().validate_semantic_manifest(manifest)
     if result.has_blocking_issues:
-        logger.warning("dataqa manifest rejected: %s", [e.message for e in result.errors])
-        raise QaError("manifest_invalid", "问数模型的语义清单校验未通过")
+        messages = [e.message for e in result.errors]
+        logger.warning("dataqa manifest rejected: %s", messages)
+        raise QaError(
+            "manifest_invalid", "问数模型的语义清单校验未通过：" + _reason(messages, names)
+        )
     return MetricFlowEngine(
         semantic_manifest_lookup=SemanticManifestLookup(manifest), sql_client=_PlanOnlyClient()
     )
@@ -406,7 +432,7 @@ def column_of(reference: str) -> str:
 def group_by_name(reference: str, fact: str) -> str:
     """MetricFlow group-by item for one fact: `<fact>__<column>[__grain]`."""
     _, _, grain = reference.partition("__")
-    return fact + "__" + column_of(reference) + ("__" + grain if grain else "")
+    return entity_name(fact) + "__" + column_of(reference) + ("__" + grain if grain else "")
 
 
 def canonical(reference: str) -> str:

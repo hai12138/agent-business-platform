@@ -21,6 +21,7 @@ from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
 from .publication import DataQaPublications
 from .service import DataQaApplication, QueryInput
+from .validation import describe
 
 router = APIRouter(prefix="/v1/data-qa/models", tags=["data-qa"])
 
@@ -106,7 +107,7 @@ def save_model(business_id: UUID, body: SaveContent, app: Dependency) -> Any:
         content = DataQaModel.model_validate(body.content)
     except ValidationError as error:
         codes = sorted({str(e["msg"]).removeprefix("Value error, ") for e in error.errors()})
-        raise QaError("model_invalid", "问数模型内容不合法：" + "；".join(codes)) from None
+        raise QaError("model_invalid", "问数模型内容不合法：" + describe(codes)) from None
     return _json(app.save(business_id, body.expected_revision, content, body.name))
 
 

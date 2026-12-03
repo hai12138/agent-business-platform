@@ -322,7 +322,7 @@ def test_domain_validation_suggestions_and_relation_wiring() -> None:
     assert row_rule_scopes(MODEL, rules) == {"equipment": {"location": ["上海一厂", "苏州仓"]}}
     assert descendants(MODEL)["readings"] == ["equipment", "departments", "cost_centers", "regions"]
     assert (
-        group_by_name("equipment.category", "readings") == "readings__equipment_category"
+        group_by_name("equipment.category", "readings") == "t_readings__equipment_category"
         and canonical("readings.read_at__month") == "qa__readings_read_at__month"
     )
     cyc = DataQaModel.model_validate(
@@ -572,3 +572,212 @@ def test_a_duplicated_target_key_refuses_the_views(lab: SimpleNamespace) -> None
         pytest.raises(QaError, match="relation_target_not_unique"),
     ):
         create_views(c, dataqa_schema(uuid.uuid4()), lab.reader, MODEL, facts)
+
+
+# -- regression: the live shape (one-letter aliases, datetime time field, decimal measures) -------------
+LIVE_READINGS = definition(
+    [("reading_id", "integer", "none"), ("equipment_id", "text", "dimension"), ("read_at", "datetime", "none"), ("temperature", "decimal", "measure"), ("humidity", "decimal", "measure")],
+    ["reading_id"],
+)  # fmt: skip
+LIVE_EQUIPMENT = definition(
+    [("equipment_id", "text", "none"), ("name", "text", "dimension"), ("category", "text", "dimension"), ("location", "text", "dimension"), ("department", "text", "dimension"), ("status", "text", "dimension"), ("purchase_date", "date", "none")],
+    ["equipment_id"],
+)  # fmt: skip
+LIVE_MODEL = DataQaModel.model_validate(
+    {
+        "datasets": [
+            {"alias": "r", "dataset_id": str(uuid.uuid4()), "revision": 1},
+            {"alias": "e", "dataset_id": str(uuid.uuid4()), "revision": 2},
+        ],
+        "relations": [{"from_alias": "r", "from_fields": ["equipment_id"], "to_alias": "e"}],
+        "metrics": [
+            {
+                "name": "avg_temperature",
+                "label": "平均温度",
+                "kind": "avg",
+                "dataset": "r",
+                "field": "r.temperature",
+                "time_field": "r.read_at",
+            },
+            {
+                "name": "max_temperature",
+                "label": "最高温度",
+                "kind": "max",
+                "dataset": "r",
+                "field": "r.temperature",
+                "time_field": "r.read_at",
+            },
+            {"name": "equipment_count", "label": "设备数量", "kind": "count", "dataset": "e"},
+        ],
+        "synonyms": [{"term": "温度", "target_kind": "metric", "target": "avg_temperature"}],
+    }
+)
+
+
+def live_engine() -> tuple[Any, dict[str, dict[str, str]]]:
+    from agent_platform_api.dataqa.engine import view_sql
+    from agent_platform_api.datasets.storage import TableInfo
+
+    sources = {"r": LIVE_READINGS, "e": LIVE_EQUIPMENT}
+    facts = {
+        alias: DatasetFacts(
+            alias,
+            d,
+            TableInfo(
+                "ext_x",
+                "d_" + alias,
+                1,
+                {
+                    f.source_name: {"column": "c_" + f.source_name, "type": f.type, "active": True}
+                    for f in d.fields
+                },
+            ),
+        )
+        for alias, d in sources.items()
+    }
+    kinds = {alias: view_sql("qa_x", alias, LIVE_MODEL, facts)[1] for alias in sources}
+    return build_engine(
+        manifest_documents("qa_x", LIVE_MODEL, facts, kinds), ["avg_temperature"]
+    ), kinds
+
+
+def test_live_shape_builds_a_valid_manifest_and_compiles_every_reported_query() -> None:
+    from metricflow.engine.metricflow_engine import MetricFlowQueryRequest
+
+    engine, kinds = live_engine()
+    assert kinds["r"]["e_category"] == "text" and kinds["r"]["r_temperature"] == "decimal"
+    for metrics, fact, reference in (
+        (["avg_temperature", "max_temperature"], "r", "e.category"),
+        (["equipment_count"], "e", "e.location"),
+        (["avg_temperature"], "r", "e.department"),
+    ):
+        name = group_by_name(reference, fact)
+        sql_text = str(
+            engine.explain(
+                MetricFlowQueryRequest.create(metric_names=metrics, group_by_names=[name])
+            ).sql_statement.sql
+        )
+        assert "qa_x" in sql_text
+
+
+def test_a_rejected_manifest_gives_a_short_chinese_reason_without_internals(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    broken: list[dict[str, Any]] = [
+        {
+            "project_configuration": {
+                "time_spine_table_configurations": [
+                    {"location": "analytics_views.time_spine", "column_name": "ds", "grain": "day"}
+                ]
+            }
+        },
+        {
+            "semantic_model": {
+                "name": "sm_x",
+                "node_relation": {"schema_name": "s", "alias": "v"},
+                "entities": [{"name": "r", "type": "primary", "expr": "a"}],
+                "dimensions": [],
+            }
+        },
+    ]
+    with caplog.at_level("WARNING"), pytest.raises(QaError) as raised:
+        build_engine(broken, ["avg_temperature", "r"])
+    assert raised.value.code == "manifest_invalid"
+    assert (
+        "名称格式" in raised.value.message
+        and "SELECT" not in raised.value.message
+        and "dataqa.yaml" not in raised.value.message
+    )
+    assert (
+        "涉及" in raised.value.message and "does not match" in caplog.text
+    )  # the raw issue is only logged
+
+
+def test_save_time_reference_validation_codes() -> None:
+    from agent_platform_api.dataqa.validation import MESSAGES, describe, reference_problems
+
+    base = LIVE_MODEL.model_dump(mode="json")
+    defs = {"r": LIVE_READINGS, "e": LIVE_EQUIPMENT}
+    assert reference_problems(LIVE_MODEL, defs) == []
+
+    def changed(**patch: Any) -> dict[str, Any]:
+        return {**base, **patch}
+
+    def metric(**patch: Any) -> list[dict[str, Any]]:
+        return [{**base["metrics"][0], **patch}, *base["metrics"][1:]]
+
+    for patch, code in (
+        (changed(metrics=metric(field="temperature")), "metric_field_invalid"),
+        (changed(metrics=metric(field="x.temperature")), "metric_field_invalid"),
+        (changed(metrics=metric(time_field="read_at")), "time_field_invalid"),
+        (changed(metrics=metric(filters=[{"field": "category", "op": "eq", "value": "a"}])), "filter_field_invalid"),
+        (changed(metrics=metric(dataset="zz")), "metric_dataset_unknown"),
+        (changed(row_rules=[{"subject": {"kind": "person", "id": str(uuid.uuid4())}, "field": "location", "values": ["a"]}]), "row_rule_field_invalid"),
+        (changed(synonyms=[{"term": "温度", "target_kind": "metric", "target": "nope"}]), "synonym_target_invalid"),
+        (changed(synonyms=[{"term": "类别", "target_kind": "dimension", "target": "category"}]), "synonym_target_invalid"),
+        (changed(relations=[{"from_alias": "r", "from_fields": ["equipment_id"], "to_alias": "q"}]), "relation_alias_unknown"),
+        (changed(relations=[{"from_alias": "r", "from_fields": ["equipment_id"], "to_alias": "r"}]), "relation_alias_unknown"),
+        (changed(metrics=[*base["metrics"], {"name": "share", "label": "比", "kind": "ratio", "dataset": "e", "numerator": "avg_temperature", "denominator": "equipment_count"}]), "ratio_part_invalid"),
+        (changed(metrics=metric(name="x")), "String should have at least 2"),
+        (changed(datasets=[{**base["datasets"][0], "alias": "r_"}, base["datasets"][1]]), "String should match"),
+    ):  # fmt: skip
+        with pytest.raises(ValueError) as raised:
+            DataQaModel.model_validate(patch)
+        assert code in str(raised.value), code
+        if code in MESSAGES:
+            assert describe([code]) == MESSAGES[code]
+    unknown = DataQaModel.model_validate(
+        changed(
+            metrics=metric(
+                field="r.nothing",
+                filters=[{"field": "e.ghost", "op": "eq", "value": 1}],
+                time_field="e.ghost",
+            )
+        )
+    )
+    found = reference_problems(unknown, defs)
+    assert found == [
+        "metric_field_unknown:avg_temperature",
+        "time_field_unknown:avg_temperature",
+        "filter_field_unknown:avg_temperature",
+    ]
+    only_e = DataQaModel.model_validate(changed(relations=[], metrics=metric(field="e.category")))
+    assert reference_problems(only_e, defs) == ["metric_field_unreachable:avg_temperature"]
+    related = DataQaModel.model_validate(changed(metrics=metric(field="e.category")))
+    assert reference_problems(related, defs) == []  # reachable through the relation
+    assert (
+        describe(["metric_field_unknown:avg_temperature"])
+        == "指标的字段在数据集中不存在（avg_temperature）"
+    )
+    row = DataQaModel.model_validate(
+        changed(
+            row_rules=[
+                {
+                    "subject": {"kind": "person", "id": str(uuid.uuid4())},
+                    "field": "e.nothing",
+                    "values": ["a"],
+                }
+            ]
+        )
+    )
+    assert reference_problems(row, defs) == ["row_rule_field_unknown:e.nothing"]
+    syn = DataQaModel.model_validate(
+        changed(synonyms=[{"term": "类别", "target_kind": "dimension", "target": "e.nothing"}])
+    )
+    assert reference_problems(syn, defs) == ["synonym_field_unknown:类别"]
+    rel = DataQaModel.model_validate(
+        changed(relations=[{"from_alias": "r", "from_fields": ["nope"], "to_alias": "e"}])
+    )
+    assert reference_problems(rel, defs) == ["relation_field_unknown:r→e"]
+    dotted = DataQaModel.model_validate(
+        changed(
+            row_rules=[
+                {
+                    "subject": {"kind": "person", "id": str(uuid.uuid4())},
+                    "field": "e.category",
+                    "values": ["a"],
+                }
+            ]
+        )
+    )
+    assert reference_problems(dotted, defs) == []
