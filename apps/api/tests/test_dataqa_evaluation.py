@@ -399,7 +399,7 @@ def test_evaluation_scores_selection_numbers_negatives_and_failures() -> None:
         (False, False),
         (True, None),
     ]
-    assert "选择与期望不一致" in cases[1].detail and cases[2].negative
+    assert "过滤不一致" in cases[1].detail and cases[2].negative
     wrong = evaluate_examples(model, lambda q: Choice({"metrics": ["avg_temp"]}), execute)
     assert [c.selection_ok for c in wrong] == [True, False, False] and "应当拒绝" in wrong[2].detail
     same_but_different_numbers = evaluate_examples(
@@ -535,3 +535,200 @@ def test_gate_logic_edges() -> None:
         }
     )
     assert not gate_facts(no_expected, passing)[0].ok
+
+
+def test_time_values_are_platform_time_instants() -> None:
+    from agent_platform_api.dataqa.evaluation import normalize_selection, parse_instant
+
+    plus8 = expected_of(
+        metrics=["avg_temp"], start="2026-11-01T00:00:00+08:00", end="2026-11-30T23:59:59+08:00"
+    )
+    for chosen in (
+        {"start": "2026-11-01T00:00:00", "end": "2026-11-30T23:59:59"},  # naive = Asia/Shanghai
+        {"start": "2026-11-01T00:00:00+08:00", "end": "2026-11-30T23:59:59+08:00"},
+        {
+            "start": "2026-10-31T16:00:00Z",
+            "end": "2026-11-30T15:59:59Z",
+        },  # the same instants in UTC
+        {"start": "2026-11-01", "end": "2026-11-30"},  # date-only: whole days
+    ):
+        assert selection_matches(plus8, {"metrics": ["avg_temp"], **chosen}), chosen
+    assert not selection_matches(
+        plus8,
+        {"metrics": ["avg_temp"], "start": "2026-11-01T00:00:00Z", "end": "2026-11-30T23:59:59"},
+    )
+    naive_expected = expected_of(metrics=["avg_temp"], start="2026-11-01T00:00:00")  # stored naive
+    assert selection_matches(
+        naive_expected, {"metrics": ["avg_temp"], "start": "2026-11-01T00:00:00+08:00"}
+    )
+    normalized = normalize_selection(
+        {"metrics": ["m"], "start": "2026-11-01", "end": "2026-11-30", "other": 1}
+    )
+    assert (
+        normalized["start"] == "2026-11-01T00:00:00+08:00"
+        and normalized["end"] == "2026-11-30T23:59:59+08:00"
+        and normalized["other"] == 1
+    )
+    assert (
+        normalize_selection({"start": "2026-10-31T16:00:00Z"})["start"]
+        == "2026-11-01T00:00:00+08:00"
+    )
+    assert (
+        parse_instant("garbage") is None
+        and parse_instant(None) is None
+        and parse_instant("") is None
+    )
+
+
+def test_query_input_time_is_platform_time() -> None:
+    from agent_platform_api.dataqa.service import QueryInput
+
+    body = QueryInput.model_validate({"metrics": ["m"], "start": "2026-11-01", "end": "2026-11-30"})
+    assert body.start is not None and body.start.isoformat() == "2026-11-01T00:00:00+08:00"
+    assert body.end is not None and body.end.isoformat() == "2026-11-30T23:59:59+08:00"
+    naive = QueryInput.model_validate({"metrics": ["m"], "start": "2026-11-01T08:30:00"})
+    assert naive.start is not None and naive.start.isoformat() == "2026-11-01T08:30:00+08:00"
+    utc = QueryInput.model_validate({"metrics": ["m"], "end": "2026-11-30T15:59:59Z"})
+    assert (
+        utc.end is not None
+        and utc.end.utcoffset() is not None
+        and utc.end.timestamp() == naive_end_ts()
+    )
+    with pytest.raises(ValueError):
+        QueryInput.model_validate({"metrics": ["m"], "start": "yesterday"})
+
+
+def naive_end_ts() -> float:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    return datetime(2026, 11, 30, 23, 59, 59, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+
+
+def test_tool_schema_states_the_timezone_and_offers_real_filter_fields_only() -> None:
+    from agent_platform_api.dataqa.evaluation import filter_fields_of
+
+    dims = ["e.category", "r.read_at__day", "r.read_at__month", "r.read_at"]
+    assert filter_fields_of(dims) == ["e.category", "r.read_at"]
+    schema = tool_schema(MODEL, dims)
+    props = schema["parameters"]["properties"]
+    assert props["filters"]["items"]["properties"]["field"]["enum"] == ["e.category", "r.read_at"]
+    assert props["group_by"]["items"]["enum"] == dims
+    for text in (schema["description"], props["start"]["description"], props["end"]["description"]):
+        assert "Asia/Shanghai" in text and "+08:00" in text and "含当天" in text
+
+
+def test_invalid_chosen_selections_are_refused_before_any_execution() -> None:
+    from agent_platform_api.dataqa.evaluation import validate_choice
+
+    model = DataQaModel.model_validate(
+        {**BASE, "examples": [example("问", metrics=["avg_temp"], group_by=["e.category"])]}
+    )
+    metrics, dims, fields = (
+        ["avg_temp", "equip_n"],
+        ["e.category", "r.read_at__month"],
+        ["e.category", "r.read_at"],
+    )
+    assert (
+        validate_choice(
+            {
+                "metrics": ["avg_temp"],
+                "group_by": ["r.read_at__month"],
+                "filters": [{"field": "r.read_at", "op": "gte", "value": 1}],
+            },
+            metrics,
+            dims,
+            fields,
+        )
+        is None
+    )
+    assert (
+        validate_choice(
+            {
+                "metrics": ["avg_temp"],
+                "filters": [{"field": "r.read_at__year", "op": "eq", "value": 2026}],
+            },
+            metrics,
+            dims,
+            fields,
+        )
+        == "选择了无效的过滤字段 r.read_at__year"
+    )
+    assert validate_choice({"metrics": ["zz"]}, metrics, dims, fields) == "选择了无效的指标 zz"
+    assert (
+        validate_choice(
+            {"metrics": ["avg_temp"], "group_by": ["r.read_at__decade"]}, metrics, dims, fields
+        )
+        == "选择了无效的分组字段 r.read_at__decade"
+    )
+    assert (
+        validate_choice({"metrics": ["avg_temp"], "start": "not a time"}, metrics, dims, fields)
+        == "选择了无效的开始时间"
+    )
+    executed: list[Any] = []
+
+    def execute(selection: Any) -> tuple[list[str], list[Any]]:
+        executed.append(selection)
+        return ["x"], [[1]]
+
+    bad = {
+        "metrics": ["avg_temp"],
+        "group_by": ["e.category"],
+        "filters": [{"field": "r.read_at__year", "op": "eq", "value": 2026}],
+    }
+    cases = evaluate_examples(
+        model,
+        lambda q: Choice(bad),
+        execute,
+        validate=lambda s: validate_choice(s, metrics, dims, fields),
+    )
+    assert executed == []  # no SQL ran
+    assert (
+        cases[0].selection_ok is False
+        and cases[0].numeric_ok is None
+        and cases[0].detail == "选择了无效的过滤字段 r.read_at__year"
+    )
+
+
+def test_case_details_name_what_differs() -> None:
+    from agent_platform_api.dataqa.evaluation import mismatch_reasons
+
+    expected = expected_of(
+        metrics=["avg_temp"],
+        group_by=["e.category"],
+        filters=[{"field": "e.location", "op": "eq", "value": "上海一厂"}],
+        start="2026-11-01T00:00:00+08:00",
+    )
+    labels = {"avg_temp": "平均温度", "equip_n": "设备数", "e.category": "类别"}
+    reasons = mismatch_reasons(
+        expected,
+        {"metrics": ["equip_n"], "group_by": [], "filters": [], "start": "2026-11-02T00:00:00"},
+        labels,
+    )
+    assert reasons[0] == "指标不一致（期望 平均温度；选择 设备数）"
+    assert reasons[1] == "分组不一致（期望 类别；选择 无）"
+    assert reasons[2].startswith("过滤不一致（期望 e.location") and "选择 无）" in reasons[2]
+    assert (
+        reasons[3]
+        == "时间范围不一致（开始时间期望 2026-11-01T00:00:00+08:00；选择 2026-11-02T00:00:00+08:00）"
+    )
+    assert mismatch_reasons(expected, None) == ["模型没有选择查询"]
+    assert (
+        mismatch_reasons(
+            expected,
+            {
+                "metrics": ["avg_temp"],
+                "group_by": ["e.category"],
+                "filters": [{"field": "e.location", "op": "eq", "value": "上海一厂"}],
+                "start": "2026-10-31T16:00:00Z",
+            },
+        )
+        == []
+    )
+    detail = evaluate_examples(
+        DataQaModel.model_validate({**BASE, "examples": [example("问", metrics=["avg_temp"])]}),
+        lambda q: Choice({"metrics": ["equip_n"]}),
+        lambda s: (["x"], [[1]]),
+        labels=labels,
+    )[0].detail
+    assert detail.startswith("指标不一致（期望 平均温度；选择 设备数）")

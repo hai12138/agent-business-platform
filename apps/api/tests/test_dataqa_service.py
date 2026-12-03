@@ -672,7 +672,7 @@ def positives(count: int) -> list[dict[str, Any]]:
         {
             "question": f"各区域合计 {i}",
             "negative": False,
-            "expected": {"metrics": ["total"], "group_by": ["orders.region"]},
+            "expected": {"metrics": ["total"], "group_by": ["orders.created_at__month"]},
         }
         for i in range(count)
     ]
@@ -698,7 +698,7 @@ def test_ai_draft_sends_the_dictionary_only_and_validates_each_item(lab: SimpleN
             {
                 "question": "各区域合计",
                 "negative": False,
-                "expected": {"metrics": ["total"], "group_by": ["orders.region"]},
+                "expected": {"metrics": ["total"], "group_by": ["orders.created_at__month"]},
             },
             {"question": "天气", "negative": True},
         ],
@@ -768,7 +768,7 @@ def test_accuracy_test_scores_the_version_and_gates_publishing(lab: SimpleNamesp
             return Choice(None, "无法回答")
         if "行数" in question:
             return Choice({"metrics": ["rows"]})
-        return Choice({"metrics": ["total"], "group_by": ["orders.region"]})
+        return Choice({"metrics": ["total"], "group_by": ["orders.created_at__month"]})
 
     port = FakePort(chooser=perfect)
     world = qa_world(lab, {"examples": cases, "row_rules": [rule]}, port)
@@ -842,3 +842,45 @@ def test_new_routes_are_mapped() -> None:
         ("PUT", f"/v1/data-qa/models/{one}/gate"), ("DELETE", f"/v1/data-qa/models/{one}/evaluations"),
     ):  # fmt: skip
         assert _route(method, path, b"").operation is not None, (method, path)
+
+
+def test_worker_refuses_grain_filters_and_normalises_times(lab: SimpleNamespace) -> None:
+    from agent_platform_api.dataqa.evaluation import Choice
+
+    timed = {
+        "question": "11 月合计",
+        "negative": False,
+        "expected": {
+            "metrics": ["total"],
+            "start": "2026-11-01T00:00:00+08:00",
+            "end": "2026-11-30T23:59:59+08:00",
+        },
+    }
+    grained = {"question": "按年过滤", "negative": False, "expected": {"metrics": ["total"]}}
+
+    def chooser(question: str) -> Choice:
+        if "11 月" in question:
+            return Choice(
+                {"metrics": ["total"], "start": "2026-11-01", "end": "2026-11-30"}
+            )  # date-only, platform time
+        return Choice(
+            {
+                "metrics": ["total"],
+                "filters": [{"field": "orders.created_at__year", "op": "eq", "value": 2026}],
+            }
+        )
+
+    world = qa_world(lab, {"examples": [timed, grained]}, FakePort(chooser=chooser))
+    world.app.request_evaluation(BUSINESS, VERSION)
+    world.worker.run_once(1)
+    run = world.runs.latest_evaluation(VERSION)
+    assert run is not None and run["state"] == "completed"
+    first, second = run["cases"]
+    print("CASE", first)
+    assert first["selection_ok"] is True and first["numeric_ok"] is True and first["detail"] == ""
+    assert (
+        first["chosen"]["start"] == "2026-11-01T00:00:00+08:00"
+        and first["chosen"]["end"] == "2026-11-30T23:59:59+08:00"
+    )
+    assert second["selection_ok"] is False and second["numeric_ok"] is None
+    assert second["detail"] == "选择了无效的过滤字段 orders.created_at__year"

@@ -9,7 +9,14 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationInfo,
+    field_validator,
+)
 
 from agent_platform_api.analytics.execution import caption_time
 from agent_platform_api.authorization.application import AccessApplication
@@ -44,7 +51,7 @@ from .engine import (
     column_of,
     manifest_documents,
 )
-from .evaluation import gate_facts, gate_passed
+from .evaluation import gate_facts, gate_passed, parse_instant
 from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
 from .publication import DataQaPublications
@@ -71,6 +78,16 @@ class QueryInput(BaseModel):
     start: datetime | None = None
     end: datetime | None = None
     limit: int = Field(default=1000, ge=1, le=1000)
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _platform_time(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None or (isinstance(value, datetime) and value.tzinfo is not None):
+            return value
+        parsed = parse_instant(value, info.field_name == "end")
+        if parsed is None:
+            raise ValueError("time_invalid")
+        return parsed
 
 
 def _matches(principal: PrincipalFacts, rule: RowRule, now: datetime) -> bool:

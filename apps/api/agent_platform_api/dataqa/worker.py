@@ -25,8 +25,11 @@ from .evaluation import TOOL_NAME as TOOL_NAME
 from .evaluation import (
     Choice,
     evaluate_examples,
+    filter_fields_of,
+    parse_instant,
     permission_cases,
     tool_schema,
+    validate_choice,
 )
 from .facts import PostgresDataQaFacts
 from .model_port import DataQaModelPort
@@ -149,7 +152,9 @@ class DataQaWorker:
             )
             executor = QaExecutor(self._reader, schema)
             references = _dimension_references(model, facts)
-            tool = tool_schema(model, references)
+            fields = filter_fields_of(references)
+            tool = tool_schema(model, references, fields)
+            metric_names = [m.name for m in model.metrics]
             glossary = {
                 "metrics": {m.name: m.label for m in model.metrics},
                 "dimensions": {ref: _label(ref, facts) for ref in references},
@@ -167,7 +172,14 @@ class DataQaWorker:
                     )
                 )
 
-            cases = evaluate_examples(model, choose, execute)
+            labels = {**glossary["metrics"], **glossary["dimensions"]}
+            cases = evaluate_examples(
+                model,
+                choose,
+                execute,
+                validate=lambda chosen: validate_choice(chosen, metric_names, references, fields),
+                labels=labels,
+            )
 
             def as_rule(rule: Any, matching: bool) -> tuple[list[str], list[Any]]:
                 metric = next(
@@ -251,8 +263,10 @@ def _request(selection: Any) -> QueryRequest:
         tuple(selection.get("metrics") or ()),
         tuple(selection.get("group_by") or ()),
         tuple(QueryFilter(f["field"], f["op"], f["value"]) for f in selection.get("filters") or ()),
-        None, None, 1000,
-    )  # fmt: skip
+        parse_instant(selection.get("start")),
+        parse_instant(selection.get("end"), True),
+        1000,
+    )
 
 
 _ = canonical

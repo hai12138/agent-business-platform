@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg
 import yaml  # type: ignore[import-untyped]
@@ -76,6 +77,13 @@ class DatasetFacts:
     alias: str
     definition: DatasetDefinition
     table: TableInfo
+
+
+def _platform_naive(value: datetime | None) -> datetime | None:
+    """MetricFlow time constraints are wall-clock times of the platform time zone."""
+    if value is None or value.tzinfo is None:
+        return value
+    return value.astimezone(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
 
 
 def entity_name(alias: str) -> str:
@@ -531,8 +539,8 @@ class QaExecutor:
                 flow = MetricFlowQueryRequest.create(
                     metric_names=metrics,
                     group_by_names=names,
-                    time_constraint_start=request.start,
-                    time_constraint_end=request.end,
+                    time_constraint_start=_platform_naive(request.start),
+                    time_constraint_end=_platform_naive(request.end),
                     limit=request.limit + 1,
                 )
                 compiled = str(engine.explain(flow).sql_statement.sql)
