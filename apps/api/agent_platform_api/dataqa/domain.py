@@ -88,7 +88,7 @@ class RowRule(Content):
 
 
 class DataQaModel(Content):
-    datasets: tuple[ModelDataset, ...] = Field(min_length=1, max_length=20)
+    datasets: tuple[ModelDataset, ...] = Field(default=(), max_length=20)
     relations: tuple[ModelRelation, ...] = Field(default=(), max_length=40)
     metrics: tuple[ModelMetric, ...] = Field(default=(), max_length=100)
     synonyms: tuple[Synonym, ...] = Field(default=(), max_length=200)

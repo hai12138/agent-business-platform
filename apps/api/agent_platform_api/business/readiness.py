@@ -258,7 +258,8 @@ def evaluate_data_qa(blueprint: Blueprint, port: DataQaFacts | None) -> Readines
 
     add(
         "data_qa/datasets",
-        all(s is not None and s.confirmed and s.synced_type for s in states.values()),
+        bool(states)
+        and all(s is not None and s.confirmed and s.synced_type for s in states.values()),
         "Referenced datasets have the pinned confirmed revision and are synced datasets",
     )
     add(

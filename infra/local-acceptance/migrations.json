@@ -493,6 +493,10 @@
     {
       "path": "migrations/platform/0127_dataqa_publication.up.sql",
       "sha256": "772cf58c4216ce007a3464d71927b138fe963f1bfcd9dbbfbaf931e585dcda83"
+    },
+    {
+      "path": "migrations/platform/0128_dataqa_query_ledger.up.sql",
+      "sha256": "372775c7d34c3b02a3fcdf984032572cd49b773766a32007e9f41f702acbb44f"
     }
   ]
 }

@@ -111,6 +111,9 @@ from .content.processing_service import ContentProcessingService
 from .content.published_knowledge import PlatformPublishedKnowledge
 from .content.reference_resolution import KnowledgeReferenceResolver
 from .content.service import ContentService
+from .dataqa.api import qa_error
+from .dataqa.api import router as dataqa_router
+from .dataqa.engine import QaError
 from .datasets.api import dataset_error
 from .datasets.api import router as dataset_router
 from .datasets.domain import DatasetError
@@ -388,6 +391,7 @@ def create_app(
     application.include_router(task_knowledge_router)
     application.include_router(integration_router)
     application.include_router(dataset_router)
+    application.include_router(dataqa_router)
     application.include_router(capability_router)
     application.include_router(capability_runtime_router)
     application.include_router(egress_router)
@@ -431,6 +435,7 @@ def create_app(
     application.add_exception_handler(PublicationError, publication_error)
     application.add_exception_handler(CapabilityError, capability_error)
     application.add_exception_handler(DatasetError, dataset_error)
+    application.add_exception_handler(QaError, qa_error)
 
     async def tenant_conflict(_request: Request, error: Exception) -> JSONResponse:
         code = (
@@ -664,6 +669,28 @@ def create_app(
                     policy_authoring=BusinessPolicyAuthoring(catalog),
                     references=previous.references,
                     on_frozen=previous.on_frozen,
+                )
+            from .analytics.config import reader_dsn as analytics_reader_dsn
+            from .analytics.config import writer_dsn as analytics_writer_dsn
+            from .dataqa.facts import PostgresDataQaFacts
+            from .dataqa.ledger import QueryLedger
+            from .dataqa.publication import DataQaPublications
+            from .dataqa.viewsets import ViewSets
+
+            dataqa_facts = PostgresDataQaFacts(
+                application.state.dataset_repository, application.state.dataset_sync_repository
+            )
+            application.state.modeling_service.data_qa_facts = dataqa_facts
+            application.state.dataqa_facts = dataqa_facts
+            application.state.dataqa_publications = DataQaPublications(database_url)
+            application.state.dataqa_ledger = QueryLedger(database_url)
+            application.state.dataqa_reader_dsn = analytics_reader_dsn()
+            if analytics_reader_dsn() and analytics_writer_dsn():
+                application.state.dataqa_viewsets = ViewSets(
+                    database_url,
+                    analytics_writer_dsn(),
+                    analytics_reader_dsn(),
+                    application.state.dataset_repository,
                 )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(

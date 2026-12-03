@@ -1,0 +1,384 @@
+"""问数 model management and queries: management reuses the business machinery; a query needs
+tenant membership, a matching data-permission subject ("who may use") and applies the caller's
+row rules (person / org unit with descendants / unit leader)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+from agent_platform_api.analytics.execution import caption_time
+from agent_platform_api.authorization.application import AccessApplication
+from agent_platform_api.authorization.domain import PrincipalFacts
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.business.application import ModelingApplication
+from agent_platform_api.business.domain import (
+    Blueprint,
+    Business,
+    Metadata,
+    SubjectOrgUnit,
+)
+from agent_platform_api.business.domain import Subject as SubjectModel
+from agent_platform_api.runtime.assignment import subject_matches
+
+from .domain import (
+    GRAINS,
+    DataQaModel,
+    ModelRelation,
+    RowRule,
+    relation_problems,
+    row_rule_scopes,
+    suggest_relations,
+)
+from .engine import (
+    QaError,
+    QaExecutor,
+    QueryFilter,
+    QueryRequest,
+    build_engine,
+    canonical,
+    column_of,
+    manifest_documents,
+)
+from .facts import PostgresDataQaFacts
+from .ledger import QueryLedger
+from .publication import DataQaPublications
+from .viewsets import ViewSets
+
+_SUBJECT: TypeAdapter[Any] = TypeAdapter(SubjectModel)
+PREVIEW_NAMESPACE = uuid.UUID("5d0f2d4e-8f3b-4b8e-9f43-0d1c1b6e7a11")
+
+
+class FilterInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: str = Field(min_length=3, max_length=200)
+    op: str = Field(pattern="^(eq|ne|lt|lte|gt|gte|in)$")
+    value: str | int | float | bool | list[str | int | float]
+
+
+class QueryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    metrics: list[str] = Field(min_length=1, max_length=10)
+    group_by: list[str] = Field(default=[], max_length=5)
+    filters: list[FilterInput] = Field(default=[], max_length=10)
+    start: datetime | None = None
+    end: datetime | None = None
+    limit: int = Field(default=1000, ge=1, le=1000)
+
+
+def _matches(principal: PrincipalFacts, rule: RowRule, now: datetime) -> bool:
+    subject = rule.subject
+    if subject.kind == "person":
+        return principal.subject.id == subject.id
+    if subject.kind == "unit_leader":
+        return subject.id in principal.leader_of
+    return subject_matches(
+        principal,
+        SubjectOrgUnit(
+            kind="org_unit", unit_ids=(subject.id,), include_descendants=subject.include_descendants
+        ),
+        now,
+        None,
+    )
+
+
+class DataQaApplication:
+    def __init__(
+        self,
+        access: AccessApplication,
+        modeling: ModelingApplication,
+        publications: DataQaPublications,
+        viewsets: ViewSets | None,
+        facts: PostgresDataQaFacts,
+        ledger: QueryLedger,
+        reader_dsn: str,
+        clock: Any = None,
+    ) -> None:
+        self.access, self.modeling, self.publications = access, modeling, publications
+        self.viewsets, self.facts, self.ledger, self.reader_dsn = (
+            viewsets,
+            facts,
+            ledger,
+            reader_dsn,
+        )
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._engines: dict[tuple[str, str], Any] = {}
+
+    # -- management ---------------------------------------------------------------------------
+    def _model_of(self, business: Business) -> DataQaModel:
+        if business.blueprint.kind != "data_qa" or business.blueprint.data_qa is None:
+            raise QaError("not_a_data_qa_model", "这不是问数模型")
+        return business.blueprint.data_qa
+
+    def list(self, limit: int, offset: int) -> tuple[Business, ...]:
+        return self.modeling.list_businesses(limit, offset, "data_qa")
+
+    def create(self, name: str, purpose: str) -> Business:
+        blueprint = Blueprint(
+            metadata=Metadata(name=name, purpose=purpose or name),
+            kind="data_qa",
+            data_qa=DataQaModel(),
+        )
+        return self.modeling.perform(
+            "create",
+            None,
+            lambda actor, trace: self.modeling.service.create(
+                blueprint, actor_id=actor, trace_id=trace
+            ),
+        )
+
+    def get(self, business_id: UUID) -> Business:
+        business = self.modeling.perform(
+            "read", business_id, lambda _a, _t: self.modeling.service.get(business_id)
+        )
+        self._model_of(business)
+        return business
+
+    def save(
+        self, business_id: UUID, expected: int, content: DataQaModel, name: str | None
+    ) -> Business:
+        def command(actor: UUID, trace: UUID) -> Business:
+            current = self.modeling.service.get(business_id)
+            self._model_of(current)
+            metadata = (
+                current.blueprint.metadata
+                if name is None
+                else Metadata(name=name, purpose=current.blueprint.metadata.purpose)
+            )
+            blueprint = current.blueprint.model_copy(
+                update={"data_qa": content, "metadata": metadata}
+            )
+            return self.modeling.service.save(
+                business_id,
+                expected,
+                Blueprint.model_validate(blueprint.model_dump(mode="json")),
+                actor_id=actor,
+                trace_id=trace,
+            )
+
+        return self.modeling.perform("update", business_id, command)
+
+    def readiness(self, business_id: UUID) -> Any:
+        return self.modeling.perform(
+            "read", business_id, lambda _a, _t: self.modeling.service.readiness(business_id)
+        )
+
+    def suggestions(self, business_id: UUID) -> dict[str, Any]:
+        model = self._model_of(self.get(business_id))
+        states = {d.alias: self.facts.dataset(d.dataset_id, d.revision) for d in model.datasets}
+        definitions = {a: s.definition for a, s in states.items() if s and s.definition}
+        syncs = {a: (s.sync if s else None) for a, s in states.items()}
+        problems = relation_problems(model, definitions, syncs)
+        suggested: list[ModelRelation] = suggest_relations(model, definitions)
+        return {
+            "suggestions": [r.model_dump(mode="json") for r in suggested],
+            "problems": [
+                {"from_alias": a, "to_alias": b, "codes": codes}
+                for (a, b), codes in problems.items()
+            ],
+        }
+
+    def freeze(self, business_id: UUID, expected: int) -> Any:
+        return self.modeling.perform(
+            "freeze",
+            business_id,
+            lambda actor, trace: self.modeling.service.freeze(
+                business_id, expected, actor_id=actor, trace_id=trace
+            ),
+        )
+
+    def versions(self, business_id: UUID) -> Any:
+        return self.modeling.perform(
+            "read", business_id, lambda _a, _t: self.modeling.service.versions(business_id)
+        )
+
+    def publish(self, business_id: UUID, version_id: UUID) -> dict[str, Any]:
+        def command(actor: UUID, _trace: UUID) -> dict[str, Any]:
+            version = self.modeling.service.version(business_id, version_id)
+            model = version.blueprint.data_qa
+            if version.blueprint.kind != "data_qa" or model is None:
+                raise QaError("not_a_data_qa_model", "这不是问数模型的版本")
+            if self.viewsets is None:
+                raise QaError("dataqa_unavailable", "分析库未配置，不能发布问数模型")
+            self.viewsets.ensure(version_id, model)
+            return self.publications.publish(business_id, version_id, actor)
+
+        return self.modeling.perform("freeze", business_id, command)
+
+    def publication(self, business_id: UUID) -> dict[str, Any] | None:
+        return self.modeling.perform(
+            "read", business_id, lambda _a, _t: self.publications.active(business_id)
+        )
+
+    # -- queries ------------------------------------------------------------------------------
+    def _caller(self, business_id: UUID, version_id: UUID | None) -> tuple[PrincipalFacts, bool]:
+        subject = self.access.current_subject()
+        principal, everything = self.access.tenant_principal(subject)
+        tenant = self.modeling.service.repository.business_tenant(business_id)
+        if tenant is None or (not everything and tenant not in principal.tenant_ids):
+            raise AccessDeniedError()
+        if everything:
+            return principal, True
+        now = self._clock()
+        for row in self.access.repository.subject_policies(business_id):
+            if (
+                row["action"] == "read"
+                and row["resource_type"] == "business_resource"
+                and row["effect"] == "allow"
+                and row.get("business_version_id") in (None, version_id)
+                and subject_matches(principal, _SUBJECT.validate_python(row["subject"]), now, None)
+            ):
+                return principal, False
+        raise AccessDeniedError()
+
+    def query(self, business_id: UUID, selection: QueryInput, *, preview: bool) -> dict[str, Any]:
+        version_id: UUID | None = None
+        if preview:
+            business = self.modeling.perform(
+                "read", business_id, lambda _a, _t: self.modeling.service.get(business_id)
+            )
+            model = self._model_of(business)
+            principal, everything = self.access.tenant_principal(self.access.current_subject())
+            key = uuid.uuid5(PREVIEW_NAMESPACE, str(business_id))
+        else:
+            published = self.publications.active(business_id)
+            if published is None:
+                raise QaError("not_published", "问数模型还没有发布")
+            version_id = published["version_id"]
+            principal, everything = self._caller(business_id, version_id)
+            version = self.modeling.service.version(business_id, version_id)
+            if version.blueprint.data_qa is None:
+                raise QaError("not_a_data_qa_model", "这不是问数模型的版本")
+            model = version.blueprint.data_qa
+            key = version_id
+        caller = principal.subject.id
+        now = self._clock()
+        matching = [] if everything else [r for r in model.row_rules if _matches(principal, r, now)]
+        no_rows = bool(model.row_rules) and not matching and not everything
+        for reference in selection.group_by:
+            grain = reference.partition("__")[2]
+            if grain and grain not in GRAINS:
+                raise QaError("grain_invalid", "时间粒度不在允许范围内")
+        started_ids = [d.dataset_id for d in model.datasets]
+        data_as_of = self.facts.data_as_of(started_ids)
+        row_rules_applied = bool(matching) or no_rows
+        try:
+            if self.viewsets is None:
+                raise QaError("dataqa_unavailable", "分析库未配置，不能查询问数模型")
+            schema, kinds = self.viewsets.ensure(key, model, record=not preview)
+            facts = self.viewsets.facts(model)
+            engine = self._engine(key, schema, model, facts, kinds)
+            outcome = QaExecutorFor(self.reader_dsn, schema).query(
+                engine,
+                model,
+                kinds,
+                QueryRequest(
+                    tuple(selection.metrics),
+                    tuple(selection.group_by),
+                    tuple(QueryFilter(f.field, f.op, f.value) for f in selection.filters),
+                    selection.start,
+                    selection.end,
+                    selection.limit,
+                ),
+                row_values=row_rule_scopes(model, matching),
+                no_rows=no_rows,
+                classifications=self._classifications(model, facts, selection),
+                data_as_of=data_as_of,
+            )
+        except QaError as error:
+            self._ledger(
+                business_id,
+                version_id,
+                preview,
+                caller,
+                selection,
+                0,
+                0,
+                data_as_of,
+                row_rules_applied,
+                error.code,
+            )
+            raise
+        self._ledger(
+            business_id,
+            version_id,
+            preview,
+            caller,
+            selection,
+            len(outcome.rows),
+            outcome.duration_ms,
+            data_as_of,
+            row_rules_applied,
+            None,
+        )
+        return {
+            "columns": outcome.columns,
+            "rows": [list(r) for r in outcome.rows],
+            "masked_columns": outcome.masked_columns,
+            "row_count": len(outcome.rows),
+            "caption": {
+                "data_as_of": data_as_of,
+                "data_as_of_text": caption_time(data_as_of, "Asia/Shanghai"),
+                "preview": preview,
+            },
+        }
+
+    def _engine(self, key: UUID, schema: str, model: DataQaModel, facts: Any, kinds: Any) -> Any:
+        signature = self.viewsets.signature(facts) if self.viewsets else ""
+        cached = self._engines.get((str(key), signature))
+        if cached is None:
+            if len(self._engines) > 32:
+                self._engines.clear()
+            cached = build_engine(manifest_documents(schema, model, facts, kinds))
+            self._engines[(str(key), signature)] = cached
+        return cached
+
+    @staticmethod
+    def _classifications(model: DataQaModel, facts: Any, selection: QueryInput) -> dict[str, str]:
+        order = ["Public", "Internal", "Sensitive", "Restricted"]
+        found: dict[str, str] = {}
+
+        def level(reference: str) -> str:
+            alias, _, name = reference.partition("__")[0].partition(".")
+            item = facts.get(alias)
+            field = (
+                next((f for f in item.definition.fields if f.source_name == name), None)
+                if item
+                else None
+            )
+            return field.classification if field else "Public"
+
+        for reference in selection.group_by:
+            found[canonical(reference)] = level(reference)
+        by_name = {m.name: m for m in model.metrics}
+        for name in selection.metrics:
+            metric = by_name.get(name)
+            if metric is None:
+                continue
+            fields: list[str] = [metric.field] if metric.field else []
+            if metric.kind == "ratio":
+                for part in (metric.numerator, metric.denominator):
+                    inner = by_name.get(part) if part else None
+                    if inner is not None and inner.field:
+                        fields.append(inner.field)
+            found[name] = max((level(f) for f in fields), key=order.index, default="Public")
+        return found
+
+    def _ledger(
+        self, business_id: UUID, version_id: UUID | None, preview: bool, caller: UUID,
+        selection: QueryInput, rows: int, duration: int, data_as_of: datetime | None,
+        rules: bool, error: str | None,
+    ) -> None:  # fmt: skip
+        self.ledger.record(
+            business_id=business_id, version_id=version_id, preview=preview, caller=caller,
+            metrics=list(selection.metrics), group_by=[column_of(g) for g in selection.group_by],
+            filter_fields=[column_of(f.field) for f in selection.filters], row_count=rows,
+            duration_ms=duration, data_as_of=data_as_of, row_rules_applied=rules, error_code=error,
+        )  # fmt: skip
+
+
+QaExecutorFor = QaExecutor

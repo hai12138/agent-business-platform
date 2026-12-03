@@ -1,0 +1,158 @@
+"""问数 model routes (prefix /v1/data-qa/models)."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from agent_platform_api.authorization.api import get_access
+from agent_platform_api.business.application import ModelingApplication
+from agent_platform_api.business.service import ModelingService
+from agent_platform_api.datasets.domain import DatasetError
+
+from .domain import DataQaModel
+from .engine import QaError
+from .facts import PostgresDataQaFacts
+from .ledger import QueryLedger
+from .publication import DataQaPublications
+from .service import DataQaApplication, QueryInput
+
+router = APIRouter(prefix="/v1/data-qa/models", tags=["data-qa"])
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CreateModel(_Body):
+    name: str = Field(min_length=1, max_length=160)
+    purpose: str = Field(default="", max_length=4000)
+
+
+class SaveContent(_Body):
+    expected_revision: int = Field(ge=1)
+    content: dict[str, Any]
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+class Revision(_Body):
+    expected_revision: int = Field(ge=1)
+
+
+class Publish(_Body):
+    version_id: UUID
+
+
+def get_dataqa(request: Request) -> DataQaApplication:
+    access = get_access(request)
+    service = getattr(request.app.state, "modeling_service", None)
+    state = request.app.state
+    publications = getattr(state, "dataqa_publications", None)
+    facts = getattr(state, "dataqa_facts", None)
+    ledger = getattr(state, "dataqa_ledger", None)
+    if (
+        not isinstance(service, ModelingService)
+        or not isinstance(publications, DataQaPublications)
+        or not isinstance(facts, PostgresDataQaFacts)
+        or not isinstance(ledger, QueryLedger)
+    ):
+        raise HTTPException(503, "data-qa service is not configured")
+    return DataQaApplication(
+        access,
+        ModelingApplication(access, service),
+        publications,
+        getattr(state, "dataqa_viewsets", None),
+        facts,
+        ledger,
+        str(getattr(state, "dataqa_reader_dsn", "")),
+    )
+
+
+Dependency = Annotated[DataQaApplication, Depends(get_dataqa)]
+
+
+def _json(value: Any, status: int = 200) -> JSONResponse:
+    return JSONResponse(status_code=status, content=jsonable_encoder(value))
+
+
+@router.get("", response_model=None)
+def list_models(
+    app: Dependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> Any:
+    return _json(app.list(limit, offset))
+
+
+@router.post("", status_code=201, response_model=None)
+def create_model(body: CreateModel, app: Dependency) -> Any:
+    return _json(app.create(body.name, body.purpose), 201)
+
+
+@router.get("/{business_id}", response_model=None)
+@router.get("/{business_id}/draft", response_model=None)
+def get_model(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.get(business_id))
+
+
+@router.put("/{business_id}/draft", response_model=None)
+def save_model(business_id: UUID, body: SaveContent, app: Dependency) -> Any:
+    try:
+        content = DataQaModel.model_validate(body.content)
+    except ValidationError as error:
+        codes = sorted({str(e["msg"]).removeprefix("Value error, ") for e in error.errors()})
+        raise QaError("model_invalid", "问数模型内容不合法：" + "；".join(codes)) from None
+    return _json(app.save(business_id, body.expected_revision, content, body.name))
+
+
+@router.get("/{business_id}/readiness", response_model=None)
+def readiness(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.readiness(business_id))
+
+
+@router.get("/{business_id}/suggested-relations", response_model=None)
+def suggested_relations(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.suggestions(business_id))
+
+
+@router.post("/{business_id}/versions", status_code=201, response_model=None)
+def freeze(business_id: UUID, body: Revision, app: Dependency) -> Any:
+    return _json(app.freeze(business_id, body.expected_revision), 201)
+
+
+@router.get("/{business_id}/versions", response_model=None)
+def versions(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.versions(business_id))
+
+
+@router.post("/{business_id}/publish", response_model=None)
+def publish(business_id: UUID, body: Publish, app: Dependency) -> Any:
+    return _json(app.publish(business_id, body.version_id))
+
+
+@router.get("/{business_id}/publication", response_model=None)
+def publication(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.publication(business_id))
+
+
+@router.post("/{business_id}/query", response_model=None)
+def query(business_id: UUID, body: QueryInput, app: Dependency) -> Any:
+    return _json(app.query(business_id, body, preview=False))
+
+
+@router.post("/{business_id}/draft-query", response_model=None)
+def draft_query(business_id: UUID, body: QueryInput, app: Dependency) -> Any:
+    return _json(app.query(business_id, body, preview=True))
+
+
+async def qa_error(_request: Request, error: Exception) -> JSONResponse:
+    assert isinstance(error, QaError | DatasetError)
+    code = getattr(error, "code", str(error))
+    message = getattr(error, "message", code)
+    status = 503 if code == "dataqa_unavailable" else 404 if code == "not_published" else 422
+    return JSONResponse(status_code=status, content={"code": code, "message": message})

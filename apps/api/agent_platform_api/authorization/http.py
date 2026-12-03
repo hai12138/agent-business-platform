@@ -1159,6 +1159,22 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         path,
     ):
         return _Route(None)
+    if path == "/v1/data-qa/models" and method in ("GET", "POST"):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/data-qa/models/[^/]+(?:/(?:draft|readiness|suggested-relations|versions|publication))?",
+        path,
+    ):
+        _uuid(path.split("/")[4])
+        return _Route(None)
+    if method == "PUT" and re.fullmatch(r"/v1/data-qa/models/[^/]+/draft", path):
+        _uuid(path.split("/")[4])
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/data-qa/models/[^/]+/(?:versions|publish|query|draft-query)", path
+    ):
+        _uuid(path.split("/")[4])
+        return _Route(None)
     if (method, path) in (
         ("GET", "/v1/access/session"),
         ("GET", "/v1/access/catalog"),
