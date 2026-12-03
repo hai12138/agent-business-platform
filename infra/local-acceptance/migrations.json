@@ -504,7 +504,7 @@
     },
     {
       "path": "migrations/platform/0130_dataqa_agent_tools.up.sql",
-      "sha256": "8aa597b6dae5dee10bc30637dc9da30d1a6aef501805183b83330b28652ed90b"
+      "sha256": "4955dac25bcf1de3bd2f83d5046bf91380ffbd1cf2017c655909aff97d573dd1"
     }
   ]
 }

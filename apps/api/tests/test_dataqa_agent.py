@@ -109,14 +109,36 @@ def test_tool_names_and_fixed_tool_offer() -> None:
     assert both.count("show_chart") == 1
 
 
+def constraint_of_0121() -> str:
+    """The live tool-name constraint as the last migration that set it (0121) defines it."""
+    text = (ROOT / "migrations/platform/0121_browser_task_grant.up.sql").read_text()
+    start = text.index("ALTER TABLE platform_conversation.session_attachment_calls ADD CONSTRAINT")
+    return text[start : text.index(";", start) + 1]
+
+
 def test_migration_0130_extends_the_ledger_check_and_reverses(stack: SimpleNamespace) -> None:  # noqa: F811
     with psycopg.connect(stack.meta, autocommit=True) as c:
         c.execute("CREATE SCHEMA platform_conversation; CREATE SCHEMA platform_dataqa")
         c.execute("CREATE TABLE platform_dataqa.query_ledger (id uuid)")
+        c.execute("CREATE TABLE platform_conversation.session_attachment_calls (tool_name text)")
+        c.execute(constraint_of_0121())
+        before = c.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='session_attachment_calls_tool_name_check'"
+        ).fetchone()
+        live = ("browser_plan", "browser_handoff", "show_chart", "browser_ask_user", "current_time")
+        for name in live:  # rows that exist live before 0130
+            c.execute(
+                "INSERT INTO platform_conversation.session_attachment_calls VALUES (%s)", (name,)
+            )
+        c.execute(UP130)  # must not violate any existing row
+        for name in live:
+            assert c.execute(
+                "SELECT count(*) FROM platform_conversation.session_attachment_calls WHERE tool_name = %s",
+                (name,),
+            ).fetchone() == (1,)
         c.execute(
-            "CREATE TABLE platform_conversation.session_attachment_calls (tool_name text, CONSTRAINT t_check CHECK (tool_name IN ('current_time','show_chart')))"
+            "INSERT INTO platform_conversation.session_attachment_calls VALUES ('browser_plan')"
         )
-        c.execute(UP130)
         c.execute(
             "INSERT INTO platform_conversation.session_attachment_calls VALUES ('query_data_aab41fe3')"
         )
@@ -125,15 +147,15 @@ def test_migration_0130_extends_the_ledger_check_and_reverses(stack: SimpleNames
                 c.execute(
                     "INSERT INTO platform_conversation.session_attachment_calls VALUES (%s)", (bad,)
                 )
-        c.execute(
-            "INSERT INTO platform_conversation.session_attachment_calls VALUES ('current_time')"
-        )
         with pytest.raises(psycopg.Error):
             c.execute(DOWN130)  # retained agent 问数 calls block the down
         c.execute(
             "DELETE FROM platform_conversation.session_attachment_calls WHERE tool_name LIKE 'query_data_%'"
         )
-        c.execute(DOWN130)
+        c.execute(DOWN130)  # restores the 0121 list, which still admits every live row
+        c.execute(
+            "INSERT INTO platform_conversation.session_attachment_calls VALUES ('browser_handoff')"
+        )
         with pytest.raises(psycopg.errors.CheckViolation):
             c.execute(
                 "INSERT INTO platform_conversation.session_attachment_calls VALUES ('query_data_aab41fe3')"
@@ -141,6 +163,12 @@ def test_migration_0130_extends_the_ledger_check_and_reverses(stack: SimpleNames
         assert c.execute(
             "SELECT count(*) FROM information_schema.columns WHERE table_name='query_ledger' AND column_name='conversation_id'"
         ).fetchone() == (0,)
+        assert (
+            c.execute(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='session_attachment_calls_tool_name_check'"
+            ).fetchone()
+            == before
+        )  # the 0121 constraint again
 
 
 def user_subject(user: uuid.UUID) -> Subject:
