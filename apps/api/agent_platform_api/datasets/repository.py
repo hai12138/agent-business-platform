@@ -337,6 +337,15 @@ class PostgresDatasetRepository:
             raise DatasetError("execution_environment_not_enabled")
         return row["tenant_id"], row["kind"]
 
+    def latest_job(self, dataset_id: UUID, kind: str) -> DatasetJob | None:
+        with self._connect() as c:
+            row = c.execute(
+                f"SELECT {_JOB} FROM {SCHEMA}.dataset_jobs WHERE dataset_id = %s AND kind = %s"
+                " ORDER BY created_at DESC, id DESC LIMIT 1",
+                (dataset_id, kind),
+            ).fetchone()
+        return DatasetJob.model_validate(row) if row else None
+
     def job(self, job_id: UUID) -> DatasetJob:
         with self._connect() as c:
             row = c.execute(

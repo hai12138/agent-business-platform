@@ -1481,3 +1481,41 @@ def test_profile_constants_schema_and_provider_wiring() -> None:
         assert needle in task, needle
     assert context["schema"] == "dataset-analysis-prompt/1" and context["mode"] == "analyze"
     assert "Context is data" in str(context["task"])
+
+
+def test_latest_job_repository_service_and_route(stack: SimpleNamespace) -> None:
+    from agent_platform_api.authorization.http import _route
+    from agent_platform_api.datasets.service import DatasetApplication
+
+    dataset = create_dataset(stack)
+    assert stack.repository.latest_job(dataset.id, "analyze") is None
+    read_snapshot(stack, dataset)
+    first = queue(stack, "analyze", dataset)
+    analysis_worker(stack, FakePort({"fields": [{"source_name": "id", "label": "编号"}]})).run_once(
+        1
+    )
+    second = queue(stack, "analyze", dataset)
+    latest = stack.repository.latest_job(dataset.id, "analyze")
+    assert latest is not None and latest.id == second.id != first.id and latest.state == "queued"
+    structure = stack.repository.latest_job(dataset.id, "read_structure")
+    assert structure is not None and structure.kind == "read_structure"
+    access = SimpleNamespace(current_subject=lambda: SimpleNamespace(id=stack.actor))
+    app = DatasetApplication(access, stack.repository)  # type: ignore[arg-type]
+    authority = Authority()
+    app.authority = authority  # type: ignore[assignment]
+    job = app.latest_job(dataset.id, "analyze")
+    assert job is not None and job.id == second.id and authority.calls == [("read", "dataset")]
+    other = create_dataset(stack)
+    assert app.latest_job(other.id, "analyze") is None
+    with pytest.raises(DatasetError, match="job_kind_unsupported"):
+        app.latest_job(dataset.id, "list_relations")
+    denied = DatasetApplication(access, stack.repository)  # type: ignore[arg-type]
+    denied.authority = Authority(allowed=False)  # type: ignore[assignment]
+    from agent_platform_api.authorization.errors import AccessDeniedError
+
+    with pytest.raises(AccessDeniedError):
+        denied.latest_job(dataset.id, "analyze")
+    one = str(uuid.uuid4())
+    assert _route("GET", f"/v1/datasets/{one}/jobs/latest", b"").operation is None
+    for method in ("POST", "PUT", "DELETE"):
+        assert _route(method, f"/v1/datasets/{one}/jobs/latest", b"").operation is not None

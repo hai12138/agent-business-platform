@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analysisReminder, bindingChoices, decodeDataset, droppedDataset, droppedFor, generalIssues, reasonText, decodeJob, decodeProposal, decodeRevision, definitionProblems, jobFailure, mergeProposal, parseEnumValues, proposalKeys,
+  analysisLabel, analysisReminder, bindingChoices, latestAnalysis, decodeDataset, droppedDataset, droppedFor, generalIssues, reasonText, decodeJob, decodeProposal, decodeRevision, definitionProblems, jobFailure, mergeProposal, parseEnumValues, proposalKeys,
   relationsOf, statusText, toWire, type DatasetDefinition, type DatasetField, type Proposal,
 } from './datasets';
 
@@ -120,5 +120,34 @@ describe('dropped attributes', () => {
     const merged = mergeProposal(definition(), proposal, new Set(proposalKeys(proposal)));
     expect(merged.fields[1]).toMatchObject({ label: '销售区域', row_permission: false });
     expect(merged.time_semantics).toBe('event');
+  });
+});
+
+describe('latest analysis on load', () => {
+  const dataset = { updated_at: '2026-12-03T10:00:00Z' };
+  const done = (extra: Record<string, unknown> = {}) => decodeJob({ id: id(8), dataset_id: id(1), kind: 'analyze', state: 'completed', created_at: '2026-12-03T10:00:00Z', finished_at: '2026-12-03T10:01:00Z', result: { items: { fields: [{ source_name: 'region', label: 'x' }], dataset: {}, candidate_metrics: [] }, invalid: [], model: {}, analyzed_fields: [] }, ...extra });
+  it('has nothing for no job and resumes polling for a queued or running one', () => {
+    expect(latestAnalysis(undefined, dataset, undefined)).toEqual({ state: 'none', stale: false });
+    const running = decodeJob({ id: id(8), dataset_id: id(1), kind: 'analyze', state: 'running', created_at: 'x' });
+    expect(latestAnalysis(running, dataset, undefined)).toMatchObject({ state: 'running', stale: false });
+  });
+  it('shows a completed proposal and marks it stale only when the draft or structure is newer', () => {
+    const job = done();
+    expect(latestAnalysis(job, dataset, { read_at: '2026-12-03T09:00:00Z' })).toMatchObject({ state: 'proposal', stale: false });
+    expect(latestAnalysis(job, { updated_at: '2026-12-03T10:05:00Z' }, undefined).stale).toBe(true);
+    expect(latestAnalysis(job, dataset, { read_at: '2026-12-03T10:30:00Z' }).stale).toBe(true);
+    expect(latestAnalysis(job, { updated_at: '' }, undefined).stale).toBe(false);
+  });
+  it('shows the validation reasons of a failed analysis and nothing for other failures', () => {
+    const failed = decodeJob({ id: id(8), dataset_id: id(1), kind: 'analyze', state: 'failed', error_code: 'proposal_invalid', created_at: '2026-12-03T10:00:00Z', finished_at: '2026-12-03T10:01:00Z', validation_errors: [{ kind: 'field', index: 0, errors: ['unknown_source_name'] }] });
+    const found = latestAnalysis(failed, dataset, undefined);
+    expect(found.state).toBe('proposal');
+    expect(found.proposal?.invalid[0].errors).toEqual(['unknown_source_name']);
+    expect(found.proposal?.items.fields).toEqual([]);
+    expect(latestAnalysis(decodeJob({ id: id(8), kind: 'analyze', state: 'failed', error_code: 'interrupted', created_at: 'x' }), dataset, undefined).state).toBe('none');
+  });
+  it('labels the analysis with its time', () => {
+    expect(analysisLabel(done(), () => '2026-12-03 18:01:00')).toBe('最近一次 AI 分析：2026-12-03 18:01');
+    expect(decodeDataset({ id: id(1), tenant_id: id(2), name: 'n', source_id: id(3), binding_id: id(4), binding_revision: 1, kind: 'rest_endpoint', locator: {}, current_revision: 0, updated_at: 'u' }).updated_at).toBe('u');
   });
 });

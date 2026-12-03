@@ -10,7 +10,7 @@ export type JobState = 'queued' | 'running' | 'completed' | 'failed';
 export interface DatasetField { source_name: string; label: string; type: FieldType; unit?: string | null; enum_values: string[]; classification: Classification; row_permission: boolean; role: FieldRole }
 export interface RestParameter { name: string; in: 'query'; required: boolean; purpose: string }
 export interface DatasetDefinition { fetch_mode: 'synced' | 'live'; time_semantics: 'event' | 'snapshot' | 'cumulative' | 'static'; primary_key: string[]; time_field: string | null; grain: 'day' | 'hour' | 'minute' | null; fields: DatasetField[]; rest?: { params: RestParameter[]; list_path: string } }
-export interface DatasetRecord { id: string; tenant_id: string; name: string; description: string; source_id: string; binding_id: string; binding_revision: number; kind: DatasetKind; locator: Record<string, unknown>; current_revision: number }
+export interface DatasetRecord { id: string; tenant_id: string; name: string; description: string; source_id: string; binding_id: string; binding_revision: number; kind: DatasetKind; locator: Record<string, unknown>; current_revision: number; updated_at: string }
 export interface DatasetRevision { dataset_id: string; revision: number; state: 'draft' | 'confirmed'; definition: DatasetDefinition; created_at: string; confirmed_at: string | null }
 export interface Snapshot { id: string; read_at: string; source: 'catalog' | 'openapi' | 'sample'; content: Record<string, unknown> }
 export interface ProposalIssue { kind: string; index?: number; key?: string; source_name?: string | null; attribute?: string; error?: string; errors: string[] }
@@ -64,7 +64,7 @@ export function decodeDefinition(value: unknown): DatasetDefinition {
 }
 export function decodeDataset(value: unknown): DatasetRecord {
   if (!isRecord(value) || typeof value.name !== 'string' || !['postgresql_relation', 'rest_endpoint'].includes(String(value.kind)) || typeof value.current_revision !== 'number') throw invalid();
-  return { id: platformId(value.id), tenant_id: platformId(value.tenant_id), name: value.name, description: String(value.description ?? ''), source_id: platformId(value.source_id), binding_id: platformId(value.binding_id), binding_revision: Number(value.binding_revision), kind: value.kind as DatasetKind, locator: isRecord(value.locator) ? value.locator : {}, current_revision: value.current_revision };
+  return { id: platformId(value.id), tenant_id: platformId(value.tenant_id), name: value.name, description: String(value.description ?? ''), source_id: platformId(value.source_id), binding_id: platformId(value.binding_id), binding_revision: Number(value.binding_revision), kind: value.kind as DatasetKind, locator: isRecord(value.locator) ? value.locator : {}, current_revision: value.current_revision, updated_at: String(value.updated_at ?? '') };
 }
 export function decodeRevision(value: unknown): DatasetRevision {
   if (!isRecord(value) || typeof value.revision !== 'number' || !['draft', 'confirmed'].includes(String(value.state))) throw invalid();
@@ -99,6 +99,10 @@ export const confirmRevision = async (id: string, expected: number, port: Port =
 export const loadSnapshot = async (id: string, port: Port = lazy()): Promise<Snapshot | undefined> => { try { return decodeSnapshot(await port.request('/datasets/' + platformId(id) + '/snapshots/latest')); } catch (error) { if (error instanceof Error && /404|snapshot_not_found/.test(error.message)) return undefined; throw error; } };
 export const readStructure = async (id: string, port: Port = lazy()) => decodeJob(await port.request('/datasets/' + platformId(id) + '/structure', 'POST', {}));
 export const describeRest = async (id: string, body: { openapi?: unknown; sample?: unknown; endpoint?: string; list_path?: string }, port: Port = lazy()) => decodeSnapshot(await port.request('/datasets/' + platformId(id) + '/structure', 'POST', body));
+export const loadLatestJob = async (id: string, kind: 'analyze' | 'read_structure', port: Port = lazy()): Promise<DatasetJob | undefined> => {
+  const body = await port.request('/datasets/' + platformId(id) + '/jobs/latest?kind=' + kind);
+  return body === null || body === undefined ? undefined : decodeJob(body);
+};
 export const startAnalysis = async (id: string, port: Port = lazy()) => decodeJob(await port.request('/datasets/' + platformId(id) + '/analyze', 'POST', {}));
 export const listRelations = async (sourceId: string, bindingId: string, revision: number, port: Port = lazy()) => decodeJob(await port.request('/data-sources/' + platformId(sourceId) + '/relations', 'POST', { binding_id: bindingId, binding_revision: revision }));
 export const loadJob = async (id: string, port: Port = lazy()) => decodeJob(await port.request('/dataset-jobs/' + platformId(id)));
@@ -158,3 +162,21 @@ export const toWire = (definition: DatasetDefinition): DatasetDefinition => ({ .
 export const parseEnumValues = (text: string): string[] => [...new Set(text.split(/[,，\n]/).map(part => part.trim()).filter(Boolean))].slice(0, 100);
 export const parseJson = (text: string): unknown => { try { return JSON.parse(text); } catch { throw new DataError('validation', '内容不是有效的 JSON'); } };
 export const bindingChoices = (bindings: { id: string; revision: number; kind: string; environment?: string }[], kind: DatasetKind) => bindings.filter(item => item.kind === (kind === 'postgresql_relation' ? 'postgresql' : 'rest') && (item.environment ?? 'TEST') === 'TEST');
+
+const jobTime = (job: DatasetJob) => Date.parse(job.finished_at ?? job.created_at);
+const later = (stamp: string | undefined, job: DatasetJob) => !!stamp && Date.parse(stamp) > jobTime(job);
+export interface LatestAnalysis { state: 'none' | 'running' | 'proposal'; proposal?: Proposal; job?: DatasetJob; stale: boolean }
+
+/** What the detail page shows for the dataset's most recent analyze job; stale once the draft or the structure changed after it. */
+export function latestAnalysis(job: DatasetJob | undefined, dataset: Pick<DatasetRecord, 'updated_at'>, snapshot: Pick<Snapshot, 'read_at'> | undefined): LatestAnalysis {
+  if (!job) return { state: 'none', stale: false };
+  if (job.state === 'queued' || job.state === 'running') return { state: 'running', job, stale: false };
+  const stale = later(dataset.updated_at, job) || later(snapshot?.read_at, job);
+  if (job.state === 'completed' && job.result) return { state: 'proposal', job, proposal: decodeProposal(job), stale };
+  if (job.validation_errors?.length) {
+    const invalid = (job.validation_errors as ProposalIssue[]).map(item => ({ ...item, errors: Array.isArray(item.errors) ? item.errors : item.error ? [item.error] : [] }));
+    return { state: 'proposal', job, proposal: { items: { fields: [], dataset: {}, candidate_metrics: [] }, invalid, model: { registry_id: null, revision: null }, analyzed_fields: [] }, stale };
+  }
+  return { state: 'none', job, stale: false };
+}
+export const analysisLabel = (job: DatasetJob, format: (value: string) => string) => '最近一次 AI 分析：' + format(job.finished_at ?? job.created_at).slice(0, 16);

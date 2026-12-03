@@ -182,6 +182,12 @@ class DatasetApplication:
             raise DatasetError("snapshot_not_found", 404)
         return snapshot
 
+    def latest_job(self, dataset_id: UUID, kind: str) -> DatasetJob | None:
+        self._dataset(dataset_id, "read")
+        if kind not in ("read_structure", "analyze"):
+            raise DatasetError("job_kind_unsupported", 422)
+        return self.repository.latest_job(dataset_id, kind)
+
     def analyze(self, dataset_id: UUID) -> DatasetJob:
         dataset = self._dataset(dataset_id, "analyze")
         if self.repository.latest_snapshot(dataset_id) is None:

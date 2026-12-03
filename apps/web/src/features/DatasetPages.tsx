@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  analysisReminder, bindingChoices, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
+  analysisLabel, analysisReminder, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
   kindLabels, listDatasets, listRelations, loadDataset, loadJob, loadRevisions, loadSnapshot, mergeProposal, parseEnumValues, parseJson, proposalKeys, readStructure, relationsOf, roleLabels,
   saveDraft, startAnalysis, statusText, timeSemanticsLabels, toWire, typeLabels,
   type Classification, type DatasetDefinition, type DatasetField, type DatasetJob, type DatasetKind, type DatasetRecord, type DatasetRevision, type FieldRole, type FieldType, type Proposal, type Relation, type Snapshot,
@@ -112,7 +112,7 @@ export function DatasetCreate() {
 }
 
 export function DatasetDetail({ id }: { id: string }) {
-  const read = useCallback(async () => { const [dataset, revisions, snapshot] = await Promise.all([loadDataset(id), loadRevisions(id), loadSnapshot(id)]); return { dataset, revisions, snapshot }; }, [id]);
+  const read = useCallback(async () => { const [dataset, revisions, snapshot, analysis] = await Promise.all([loadDataset(id), loadRevisions(id), loadSnapshot(id), loadLatestJob(id, 'analyze').catch(() => undefined)]); return { dataset, revisions, snapshot, analysis }; }, [id]);
   const state = useRuntimeRead(read);
   const [definition, setDefinition] = useState<DatasetDefinition>();
   const [expected, setExpected] = useState(0);
@@ -127,10 +127,19 @@ export function DatasetDetail({ id }: { id: string }) {
   const latest = data?.revisions[data.revisions.length - 1];
   useEffect(() => { if (latest && !dirty) { setDefinition(latest.definition); setExpected(latest.revision); } }, [latest, dirty]);
   const [structureJob, setStructureJob] = useJob(finished => { setNote(finished.state === 'completed' ? { tone: 'green', text: '结构已读取' } : { tone: 'red', text: jobFailure(finished.error_code) }); setDirty(false); state.reload(); });
+  const [staleProposal, setStaleProposal] = useState(false);
   const [analysisJob, setAnalysisJob] = useJob(finished => {
-    if (finished.state === 'completed') { const next = decodeProposal(finished); setProposal(next); setAccepted(new Set()); setNote({ tone: 'green', text: 'AI 已给出提议，请逐项确认' }); }
+    if (finished.state === 'completed') { const next = decodeProposal(finished); setProposal(next); setStaleProposal(false); setAccepted(new Set()); setNote({ tone: 'green', text: 'AI 已给出提议，请逐项确认' }); }
     else setNote({ tone: 'red', text: jobFailure(finished.error_code) });
   });
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !data) return;
+    restored.current = true;
+    const found = latestAnalysis(data.analysis, data.dataset, data.snapshot);
+    if (found.state === 'running' && found.job) setAnalysisJob(found.job);
+    if (found.state === 'proposal' && found.proposal) { setProposal(found.proposal); setAccepted(new Set()); setStaleProposal(found.stale); }
+  }, [data, setAnalysisJob]);
   const run = async (task: () => Promise<void>) => { setBusy(true); try { await task(); } catch (failure) { setNote({ tone: 'red', text: message(failure) }); } finally { setBusy(false); } };
   if (state.loading && !data) return <Skeleton />;
   if (state.error || !data) return <Alert tone="red">{state.error ?? '读取失败'}</Alert>;
@@ -176,6 +185,8 @@ export function DatasetDetail({ id }: { id: string }) {
         { key: 'row', title: '行级权限字段', render: field => <Checkbox label="" aria-label={'行级权限 ' + field.source_name} checked={field.row_permission} onChange={event => changeField(field.source_name, { row_permission: event.target.checked })} /> },
       ]} />
     </Card>}
+    {proposal && data?.analysis && !analysisJob && <p className="muted">{analysisLabel(data.analysis, formatDateTime)}</p>}
+    {proposal && staleProposal && <Alert tone="amber">结构或草稿已在分析后变更；提议仍可查看，合并前请核对。</Alert>}
     {proposal && <ProposalReview proposal={proposal} definition={definition!} accepted={accepted} onToggle={accept} onApply={apply} onClose={() => setProposal(undefined)} />}
     <Card title="修订历史"><Table caption="修订" rows={[...revisions].reverse()} rowKey={row => String(row.revision)} columns={[
       { key: 'rev', title: '修订', render: row => row.revision },

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -130,6 +130,13 @@ def structure(
 @router.post("/v1/datasets/{dataset_id}/analyze", status_code=202, response_model=DatasetJob)
 def analyze(dataset_id: UUID, app: DatasetDependency) -> DatasetJob:
     return app.analyze(dataset_id)
+
+
+@router.get("/v1/datasets/{dataset_id}/jobs/latest", response_model=DatasetJob | None)
+def latest_job(
+    dataset_id: UUID, app: DatasetDependency, kind: str = Query(default="analyze")
+) -> DatasetJob | None:
+    return app.latest_job(dataset_id, kind)
 
 
 @router.get("/v1/datasets/{dataset_id}/snapshots/latest", response_model=StructureSnapshot)

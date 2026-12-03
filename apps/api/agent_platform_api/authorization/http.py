@@ -896,7 +896,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if method in ("GET", "POST") and path == "/v1/datasets":
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/datasets/[^/]+(?:/revisions(?:/[1-9][0-9]*)?|/snapshots/latest)?", path
+        r"/v1/datasets/[^/]+(?:/revisions(?:/[1-9][0-9]*)?|/snapshots/latest|/jobs/latest)?", path
     ):
         return _Route(None)
     if method == "PUT" and re.fullmatch(r"/v1/datasets/[^/]+/draft", path):
