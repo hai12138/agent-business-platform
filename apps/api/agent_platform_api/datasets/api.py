@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -22,6 +23,8 @@ from .domain import (
 )
 from .repository import PostgresDatasetRepository
 from .service import DatasetApplication
+from .sync_repository import PostgresSyncRepository
+from .sync_service import ConsentInput, SyncApplication, SyncConfigInput
 
 router = APIRouter(tags=["datasets"])
 
@@ -70,6 +73,20 @@ def get_datasets(request: Request) -> DatasetApplication:
 
 
 DatasetDependency = Annotated[DatasetApplication, Depends(get_datasets)]
+
+
+def get_sync(request: Request) -> SyncApplication:
+    access = get_access(request)
+    datasets = getattr(request.app.state, "dataset_repository", None)
+    sync = getattr(request.app.state, "dataset_sync_repository", None)
+    if not isinstance(datasets, PostgresDatasetRepository) or not isinstance(
+        sync, PostgresSyncRepository
+    ):
+        raise HTTPException(503, "dataset sync service is not configured")
+    return SyncApplication(access, datasets, sync)
+
+
+SyncDependency = Annotated[SyncApplication, Depends(get_sync)]
 
 
 @router.get("/v1/datasets", response_model=tuple[Dataset, ...])
@@ -152,6 +169,55 @@ def list_relations(source_id: UUID, request: ListRelations, app: DatasetDependen
 @router.get("/v1/dataset-jobs/{job_id}", response_model=DatasetJob)
 def get_job(job_id: UUID, app: DatasetDependency) -> DatasetJob:
     return app.job(job_id)
+
+
+def _json(value: Any, status: int = 200) -> JSONResponse:
+    return JSONResponse(status_code=status, content=jsonable_encoder(value))
+
+
+@router.get("/v1/datasets/{dataset_id}/sync", response_model=None)
+def sync_overview(dataset_id: UUID, app: SyncDependency) -> Any:
+    return _json(app.overview(dataset_id))
+
+
+@router.put("/v1/datasets/{dataset_id}/sync", response_model=None)
+def save_sync(dataset_id: UUID, body: SyncConfigInput, app: SyncDependency) -> Any:
+    return _json(app.save_config(dataset_id, body))
+
+
+@router.get("/v1/datasets/{dataset_id}/sync/runs", response_model=None)
+def sync_runs(
+    dataset_id: UUID,
+    app: SyncDependency,
+    limit: int = Query(default=20),
+    offset: int = Query(default=0),
+) -> Any:
+    return _json(app.runs(dataset_id, limit, offset))
+
+
+@router.post("/v1/datasets/{dataset_id}/sync/run", status_code=202, response_model=None)
+def sync_run(dataset_id: UUID, app: SyncDependency) -> Any:
+    return _json(app.run_now(dataset_id), 202)
+
+
+@router.post("/v1/datasets/{dataset_id}/sync/pause", response_model=None)
+def sync_pause(dataset_id: UUID, app: SyncDependency) -> Any:
+    return _json(app.pause(dataset_id))
+
+
+@router.post("/v1/datasets/{dataset_id}/sync/resume", response_model=None)
+def sync_resume(dataset_id: UUID, app: SyncDependency) -> Any:
+    return _json(app.resume(dataset_id))
+
+
+@router.get("/v1/data-sources/{source_id}/storage-consent", response_model=None)
+def get_consent(source_id: UUID, app: SyncDependency) -> Any:
+    return _json(app.consent(source_id))
+
+
+@router.put("/v1/data-sources/{source_id}/storage-consent", response_model=None)
+def put_consent(source_id: UUID, body: ConsentInput, app: SyncDependency) -> Any:
+    return _json(app.set_consent(source_id, body))
 
 
 async def dataset_error(_request: Request, error: Exception) -> JSONResponse:

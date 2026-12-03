@@ -13,6 +13,10 @@
     {
       "path": "migrations/analytics/0003_time_limits.up.sql",
       "sha256": "9b664d6b250f784aab06ffeb3b30e2002d218e9d2692a6debba797f9d0b96988"
+    },
+    {
+      "path": "migrations/analytics/0004_external_storage.up.sql",
+      "sha256": "a72578efe4c011e48037ec23b432c390fd66a43ead109a2512c8eff165329823"
     }
   ]
 }

@@ -115,6 +115,7 @@ from .datasets.api import dataset_error
 from .datasets.api import router as dataset_router
 from .datasets.domain import DatasetError
 from .datasets.repository import PostgresDatasetRepository
+from .datasets.sync_repository import PostgresSyncRepository
 from .identity.api import router as identity_router
 from .identity.errors import (
     IdentityConflictError,
@@ -596,6 +597,7 @@ def create_app(
             from .integrations.credential_catalog import IntegrationCredentialCatalog
 
             application.state.dataset_repository = PostgresDatasetRepository(database_url)
+            application.state.dataset_sync_repository = PostgresSyncRepository(database_url)
 
             application.state.integration_credentials = IntegrationCredentialCatalog(
                 integration_settings.credentials if integration_settings is not None else ()

@@ -77,7 +77,7 @@ ACTION_CATALOG: tuple[ActionDefinition, ...] = (
             ),
             ("conversation_channel_binding", ("read", "create", "update", "verify")),
             ("data_source", ("read", "create", "update", "disable", "discover")),
-            ("dataset", ("read", "create", "update", "confirm", "analyze")),
+            ("dataset", ("read", "create", "update", "confirm", "analyze", "sync")),
             (
                 "enterprise_capability",
                 ("read", "create", "update", "review", "test", "publish", "disable", "deprecate"),

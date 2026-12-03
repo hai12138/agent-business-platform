@@ -74,3 +74,11 @@ def apply_roles(
             " GRANT SELECT ON TABLES TO {r}",
         ):
             connection.execute(sql.SQL(statement).format(w=w, r=r))
+        if connection.execute(
+            "SELECT to_regprocedure('analytics.create_ext_schema(text)')"
+        ).fetchone()[0]:  # type: ignore[index]
+            connection.execute(
+                sql.SQL(
+                    "GRANT EXECUTE ON FUNCTION analytics.create_ext_schema(text) TO {w}"
+                ).format(w=w)
+            )

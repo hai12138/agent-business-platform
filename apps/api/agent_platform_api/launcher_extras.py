@@ -23,6 +23,7 @@ from agent_platform_api.analytics.session_wiring import analytics_session_args
 from agent_platform_api.browser.wiring import browser_session_args
 from agent_platform_api.datasets.model_port import ProviderDatasetAnalysisPort
 from agent_platform_api.datasets.repository import PostgresDatasetRepository
+from agent_platform_api.datasets.sync_worker import build_sync_worker
 from agent_platform_api.datasets.worker import DatasetWorker
 from agent_platform_api.integrations.settings import IntegrationSettings
 from agent_platform_api.provider_execution.analytics_model import RealAnalyticsModelProvider
@@ -84,6 +85,7 @@ def start_worker_extras(app: FastAPI, dsn: str, event: Event, finite: Finite) ->
 
         _loop("analytics_projection", projection_step, event, finite)
     _start_dataset_worker(app, dsn, event, finite)
+    _start_sync_worker(app, dsn, event, finite)
 
 
 def _start_dataset_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
@@ -106,6 +108,19 @@ def _start_dataset_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) 
                 event("dataset_worker", "tick", "ok")
 
         _loop("dataset_worker", dataset_step, event, finite)
+
+
+def _start_sync_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
+    worker = build_sync_worker(app, dsn)
+    event("dataset_sync", "init", "enabled" if worker is not None else "disabled")
+    if worker is not None:
+        runner = worker
+
+        def sync_step() -> None:
+            if runner.run_once(1):
+                event("dataset_sync", "tick", "ok")
+
+        _loop("dataset_sync", sync_step, event, finite)
 
 
 def session_extras(app: FastAPI, egress: object | None, dsn: str, event: Event) -> dict[str, Any]:

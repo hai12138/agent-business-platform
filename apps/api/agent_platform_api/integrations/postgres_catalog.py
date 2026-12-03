@@ -149,11 +149,13 @@ class PostgresCatalogReader:
         except (psycopg.Error, OSError):
             raise CapabilityConflict("catalog_unavailable") from None
 
-    def _session(self) -> psycopg.Connection[Any]:
+    def _session(self, timeout_ms: int = 5000) -> psycopg.Connection[Any]:
         connection = self._open()
         try:
             connection.execute("SET TRANSACTION READ ONLY")
-            connection.execute("SELECT set_config(%s, %s, true)", ("statement_timeout", "5000"))
+            connection.execute(
+                "SELECT set_config(%s, %s, true)", ("statement_timeout", str(timeout_ms))
+            )
         except psycopg.Error:
             connection.close()
             raise CapabilityConflict("catalog_unavailable") from None

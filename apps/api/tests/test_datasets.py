@@ -872,7 +872,7 @@ def test_the_dataset_resource_type_is_in_the_permission_catalog() -> None:
     from agent_platform_api.authorization.catalog import ACTION_CATALOG
 
     actions = {a.action for a in ACTION_CATALOG if a.resource_type == "dataset"}
-    assert actions == {"read", "create", "update", "confirm", "analyze"}
+    assert actions == {"read", "create", "update", "confirm", "analyze", "sync"}
 
 
 def test_the_launcher_wires_the_dataset_worker_and_reports_disabled_without_services() -> None:

@@ -903,6 +903,14 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/datasets/[^/]+/(?:confirm|structure|analyze)", path):
         return _Route(None)
+    if method in ("GET", "PUT") and re.fullmatch(r"/v1/datasets/[^/]+/sync", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/datasets/[^/]+/sync/runs", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/datasets/[^/]+/sync/(?:run|pause|resume)", path):
+        return _Route(None)
+    if method in ("GET", "PUT") and re.fullmatch(r"/v1/data-sources/[^/]+/storage-consent", path):
+        return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/data-sources/[^/]+/relations", path):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/dataset-jobs/[^/]+", path):

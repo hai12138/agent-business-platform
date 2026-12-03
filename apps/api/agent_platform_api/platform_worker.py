@@ -21,6 +21,7 @@ from agent_platform_api.analyst.worker import AnalystGenerationWorker
 from agent_platform_api.analytics.config import build_projection_loop
 from agent_platform_api.analytics.model_worker import build_model_worker
 from agent_platform_api.batch_isolation import IsolatedBatch
+from agent_platform_api.datasets.sync_worker import build_sync_worker
 from agent_platform_api.datasets.worker import DatasetWorker
 from agent_platform_api.events.delivery import Delivery
 from agent_platform_api.main import create_production_app
@@ -67,11 +68,13 @@ class PlatformWorker:
         analytics: AnalyticsLoop | None = None,
         analytics_model: AnalyticsLoop | None = None,
         datasets: AnalyticsLoop | None = None,
+        dataset_sync: AnalyticsLoop | None = None,
     ) -> None:
         self.conversation, self.analyst, self.delivery = conversation, analyst, delivery
         self.analytics = analytics
         self.analytics_model = analytics_model
         self.datasets = datasets
+        self.dataset_sync = dataset_sync
         self.deliveries: tuple[Delivery, ...] = ()
 
     def run_once(self, limit: int = 100) -> tuple[IsolatedBatch[object], IsolatedBatch[object]]:
@@ -86,6 +89,8 @@ class PlatformWorker:
             self.analytics_model.run_once(1)
         if self.datasets is not None:
             self.datasets.run_once(1)
+        if self.dataset_sync is not None:
+            self.dataset_sync.run_once(1)
         return conversation, analyst
 
 
@@ -120,6 +125,9 @@ def build_worker(application: FastAPI, delivery: DeliveryLoop | None = None) -> 
         build_projection_loop(),
         build_model_worker(application),
         build_dataset_worker(application),
+        build_sync_worker(application, os.environ.get("PLATFORM_DATABASE_URL", ""))
+        if os.environ.get("PLATFORM_DATABASE_URL")
+        else None,
     )
 
 
