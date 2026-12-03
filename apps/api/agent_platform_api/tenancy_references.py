@@ -10,6 +10,7 @@ from .authorization.errors import CrossTenantReferenceError
 KINDS = frozenset(
     {
         "data_source",
+        "dataset",
         "enterprise_capability",
         "service_identity",
         "knowledge_asset",

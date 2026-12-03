@@ -7,14 +7,16 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from agent_platform_api.analytics.isolation import run_outside_transaction
 from agent_platform_api.capability.contracts import ProviderReference
 from agent_platform_api.integrations.postgres_catalog import PostgresCatalogReader
 
-from .domain import DatasetJob
+from .analysis import build_description, valid_item_count, validate_items
+from .domain import DatasetError, DatasetJob
 from .repository import PostgresDatasetRepository
 
 logger = logging.getLogger(__name__)
-WORKER_KINDS = ("list_relations", "read_structure")  # "analyze" is reserved for E1b
+WORKER_KINDS = ("list_relations", "read_structure", "analyze")
 
 PG_TYPES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("smallint", "integer", "bigint", "smallserial", "serial", "bigserial"), "integer"),
@@ -58,8 +60,10 @@ class DatasetWorker:
         providers: Any,
         heartbeat_seconds: float = 10.0,
         reader: Callable[[ProviderReference], PostgresCatalogReader] | None = None,
+        port: Callable[[], Any] | None = None,
     ) -> None:
         self._repository, self._heartbeat = repository, heartbeat_seconds
+        self._port = port or (lambda: None)
         self._reader = reader or providers.catalog_reader
 
     def run_once(self, limit: int = 1) -> int:
@@ -85,6 +89,9 @@ class DatasetWorker:
 
         threading.Thread(target=beat, daemon=True).start()
         try:
+            if job.kind == "analyze":
+                self._analyze(job)
+                return
             reader = self._reader(
                 ProviderReference(
                     source_id=job.source_id,
@@ -105,6 +112,43 @@ class DatasetWorker:
             )
         finally:
             stop.set()
+
+    def _analyze(self, job: DatasetJob) -> None:
+        assert job.dataset_id is not None
+        port = self._port()
+        if port is None:
+            raise DatasetError("dataset_analysis_unavailable")
+        dataset = self._repository.get(job.dataset_id)
+        snapshot = self._repository.latest_snapshot(dataset.id)
+        if snapshot is None:
+            raise DatasetError("snapshot_required")
+        draft = self._repository.draft_definition(dataset.id)
+        description, analyzed = build_description(dataset, snapshot, draft)
+        known = {
+            f["source_name"]: map_pg_type(f["type"])
+            if dataset.kind == "postgresql_relation"
+            else f["type"]
+            for f in description["fields"]
+        }
+        if draft:
+            known.update({f.source_name: f.type for f in draft.fields})
+        proposal = run_outside_transaction(port.analyze, description, job.requested_by, dataset.id)
+        checked = validate_items(proposal, known)
+        if not valid_item_count(checked):
+            self._repository.fail_analysis(job.id, "proposal_invalid", proposal, checked["invalid"])
+            return
+        registry_id, revision = port.registry()
+        self._repository.finish(
+            job.id,
+            {
+                **checked,
+                "model": {
+                    "registry_id": str(registry_id) if registry_id else None,
+                    "revision": revision,
+                },
+                "analyzed_fields": analyzed,
+            },
+        )
 
     def _read_structure(self, job: DatasetJob, reader: PostgresCatalogReader) -> dict[str, Any]:
         assert job.dataset_id is not None

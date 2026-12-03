@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.routing_case_domain import RoutingCaseModel
@@ -88,6 +88,14 @@ def draft_context(dictionary: list[dict[str, Any]]) -> dict[str, JsonValue]:
 
 class RealAnalyticsModelProvider:
     """Resolves the current business_analysis model and performs at most one call per request."""
+
+    source: str = SOURCE
+    profile: str = ANALYTICS_MODEL_EXECUTION_PROFILE
+    context_name: str = "analytics-model-context/1"
+    timeout_seconds: int = ANALYTICS_MODEL_TIMEOUT_SECONDS
+    max_input_bytes: int = ANALYTICS_MODEL_MAX_INPUT_BYTES
+    max_output_bytes: int = ANALYTICS_MODEL_MAX_OUTPUT_BYTES
+    output_model: type[BaseModel] = AnalyticsModelOutput
 
     def __init__(
         self,
@@ -164,7 +172,7 @@ class RealAnalyticsModelProvider:
 
             outcome = execution.execute(
                 admission.id,
-                SOURCE,
+                self.source,  # type: ignore[arg-type]
                 call_id,
                 context,
                 subject=actor,
@@ -172,7 +180,7 @@ class RealAnalyticsModelProvider:
                 eligibility=eligible,
                 requested_by=actor_id,
             )
-        return AnalyticsModelOutput.model_validate(outcome.output)
+        return self.output_model.model_validate(outcome.output)  # type: ignore[return-value]
 
     def _record_call(
         self,
@@ -239,7 +247,7 @@ class RealAnalyticsModelProvider:
         assert options is not None and options.output_minor_units_per_million is not None
         settings = config.call_settings
         # No platform output cap: the model's own maximum applies, as for every other profile.
-        timeout = ANALYTICS_MODEL_TIMEOUT_SECONDS
+        timeout = self.timeout_seconds
         if settings is not None:
             timeout = min(timeout, settings.timeout_seconds)
         estimate = 1  # nominal marker only; nothing is reserved or enforced
@@ -248,12 +256,12 @@ class RealAnalyticsModelProvider:
         )
         configuration = value.configuration.model_copy(
             update={
-                "execution_profile": ANALYTICS_MODEL_EXECUTION_PROFILE,
+                "execution_profile": self.profile,
                 "timeout_seconds": timeout,
-                "max_input_bytes": ANALYTICS_MODEL_MAX_INPUT_BYTES,
-                "max_output_bytes": ANALYTICS_MODEL_MAX_OUTPUT_BYTES,
+                "max_input_bytes": self.max_input_bytes,
+                "max_output_bytes": self.max_output_bytes,
                 "max_cost_minor_units": estimate,
-                "allowed_context": "analytics-model-context/1",
+                "allowed_context": self.context_name,
                 options_key: options.model_copy(update={"max_tokens": None}),
             }
         )
@@ -270,5 +278,5 @@ class RealAnalyticsModelProvider:
         _, execution = runtime._execution()
         execution.transport = self.transport
         execution.admitted_ids = frozenset({admission.id})
-        execution._current(admission, actor, trace, SOURCE, None)
+        execution._current(admission, actor, trace, self.source, None)  # type: ignore[arg-type]
         return policy, admission, execution

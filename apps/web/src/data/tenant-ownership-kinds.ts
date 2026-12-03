@@ -1,1 +1,1 @@
-export type OwnershipKind = 'business' | 'agent' | 'knowledge_asset' | 'data_source' | 'enterprise_capability' | 'plugin_manifest' | 'notification_channel' | 'data_egress_policy' | 'service_identity';
+export type OwnershipKind = 'business' | 'agent' | 'knowledge_asset' | 'data_source' | 'enterprise_capability' | 'plugin_manifest' | 'notification_channel' | 'data_egress_policy' | 'service_identity' | 'dataset';

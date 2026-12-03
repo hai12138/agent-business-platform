@@ -139,6 +139,11 @@ and Security = People / Organizations / Business Roles / Audit; Settings = Model
 Platform Roles, identity mapping, identity providers, asset catalog, dependency impact and policy
 center are not navigation entries; their routes remain directly reachable and contextual links stay.
 
+CR-PLATFORM-RESHAPE-001 R1 (approved 2026-11-24) retains a “问数” (Data Q&A) menu; Stage E1 user
+decision 4 (2026-12-02, `docs/tasks/STAGE-E1-DESIGN-20261202.md`) places it as a primary entry between
+业务中心 and 智能体中心, with the second-level entry 数据集 (`/data-qa/datasets`). Primary navigation
+therefore has nine destinations in that order.
+
 - Every visible primary CTA, tab, menu item and submenu maps to a formal board/spec or an approved
   P0 rule.
 - Do not add a CTA, menu, route or Business entry because it seems useful or because a generic CRUD

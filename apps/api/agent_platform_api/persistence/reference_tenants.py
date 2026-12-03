@@ -19,6 +19,7 @@ from .tenant_resolver import PostgresTenantResolver
 # have a NULL tenant (shared).
 _STATEMENTS = {
     "data_source": "SELECT id, tenant_id FROM platform_integration.sources WHERE id = ANY(%s)",
+    "dataset": "SELECT id, tenant_id FROM platform_dataset.datasets WHERE id = ANY(%s)",
     "enterprise_capability": (
         "SELECT DISTINCT id, tenant_id FROM platform_capability.catalog WHERE id = ANY(%s)"
     ),

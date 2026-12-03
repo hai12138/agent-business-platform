@@ -477,6 +477,10 @@
     {
       "path": "migrations/platform/0123_datasets.up.sql",
       "sha256": "ec3dac6aac53ba3456767884408dcdad441c20db76e7769c4bc9f10c7595b2fe"
+    },
+    {
+      "path": "migrations/platform/0124_dataset_analysis_execution.up.sql",
+      "sha256": "c7cd630085a6e497016aa413355cfeff349a8af1ed77689bc8bf264045e6287a"
     }
   ]
 }

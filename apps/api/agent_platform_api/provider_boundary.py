@@ -34,6 +34,10 @@ ANALYTICS_MODEL_EXECUTION_PROFILE = "analytics-model/1"
 ANALYTICS_MODEL_TIMEOUT_SECONDS = 300
 ANALYTICS_MODEL_MAX_INPUT_BYTES = 131072
 ANALYTICS_MODEL_MAX_OUTPUT_BYTES = 65536
+DATASET_ANALYSIS_EXECUTION_PROFILE = "dataset-analysis/1"
+DATASET_ANALYSIS_TIMEOUT_SECONDS = 300
+DATASET_ANALYSIS_MAX_INPUT_BYTES = 131072
+DATASET_ANALYSIS_MAX_OUTPUT_BYTES = 65536
 # CR-PLATFORM-SIMPLIFY-001 5g: one bounded TEST routing failure diagnosis (business_modeling).
 AGENT_SESSION_EXECUTION_PROFILE = "agent-session/1"
 AGENT_SESSION_TIMEOUT_SECONDS = 300
@@ -285,6 +289,7 @@ class ProviderOperatorConfiguration(Definition):
             "routing-case-generation/1",
             "agent-instruction-repair/1",
             "analytics-model/1",
+            "dataset-analysis/1",
             "routing-failure-diagnosis/1",
             "agent-session/1",
         ]
@@ -304,6 +309,7 @@ class ProviderOperatorConfiguration(Definition):
         "routing-case-context/1",
         "instruction-repair-context/1",
         "analytics-model-context/1",
+        "dataset-analysis-context/1",
         "failure-diagnosis-context/1",
         "agent-session-context/1",
     ]
@@ -375,6 +381,18 @@ class ProviderOperatorConfiguration(Definition):
                 or chat is None
             ):
                 raise ValueError("analytics_model_execution_profile_invalid")
+        elif self.execution_profile == DATASET_ANALYSIS_EXECUTION_PROFILE:
+            if (
+                self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
+                or self.evidence.pool != "platform_ai"
+                or self.evidence.task != "business_modeling"
+                or self.allowed_context != "dataset-analysis-context/1"
+                or self.timeout_seconds > DATASET_ANALYSIS_TIMEOUT_SECONDS
+                or self.max_input_bytes != DATASET_ANALYSIS_MAX_INPUT_BYTES
+                or self.max_output_bytes != DATASET_ANALYSIS_MAX_OUTPUT_BYTES
+                or chat is None
+            ):
+                raise ValueError("dataset_analysis_execution_profile_invalid")
         elif self.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE:
             if (
                 self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
@@ -463,6 +481,8 @@ class ProviderOperatorConfiguration(Definition):
             expected = "instruction-repair-context/1"
         elif self.execution_profile == ANALYTICS_MODEL_EXECUTION_PROFILE:
             expected = "analytics-model-context/1"
+        elif self.execution_profile == DATASET_ANALYSIS_EXECUTION_PROFILE:
+            expected = "dataset-analysis-context/1"
         elif self.execution_profile == FAILURE_DIAGNOSIS_EXECUTION_PROFILE:
             expected = "failure-diagnosis-context/1"
         elif self.execution_profile == AGENT_SESSION_EXECUTION_PROFILE:

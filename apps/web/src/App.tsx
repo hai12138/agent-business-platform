@@ -34,6 +34,7 @@ import { Empty } from './ui/components';
 import { RealOperations } from './features/RealOperations';
 import {RealCapabilityState,realCapabilityState} from './features/RealCapabilityState';
 import {RealSecurityDirectories} from './features/RealSecurityDirectories';
+import {DatasetCreate,DatasetDetail,DatasetList} from './features/DatasetPages';
 import { Businesses, BusinessInterview, BusinessDetail, BusinessWizard } from './features/Business';
 import { Agents, AgentDetail } from './features/Agents';
 import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalog, ResourceDetail } from './features/Resources';
@@ -63,6 +64,10 @@ function ProductRoutes() {
     if(scopedAgent.view==='references'&&realAccessEnabled)return <AppShell><AgentReferences id={scopedAgent.id}/></AppShell>;
   }
   if(realAccessEnabled&&(path==='/search'||path==='/settings/policy'||path==='/resources/assets'||path==='/resources/dependencies'||resource?.kind==='assets'))return <AppShell><RealResourceGovernance key={location} mode={path==='/search'?'search':path==='/settings/policy'?'policies':path==='/resources/dependencies'?'dependencies':'assets'} id={resource?.id}/></AppShell>;
+  if(realAccessEnabled&&path==='/data-qa/datasets') return <AppShell><DatasetList/></AppShell>;
+  if(realAccessEnabled&&path==='/data-qa/datasets/new') return <AppShell><DatasetCreate/></AppShell>;
+  const dataset=matchRoute('/data-qa/datasets/:id',path);
+  if(realAccessEnabled&&dataset) return <AppShell><DatasetDetail key={dataset.id} id={dataset.id}/></AppShell>;
   if(realAccessEnabled&&path==='/security/users') return <AppShell><RealSecurityDirectories view="users"/></AppShell>;
   if(realAccessEnabled&&user) return <AppShell><RealSecurityDirectories view="user" id={user.id}/></AppShell>;
   if(realAccessEnabled&&path==='/security/organizations') return <AppShell><RealSecurityDirectories view="organizations"/></AppShell>;

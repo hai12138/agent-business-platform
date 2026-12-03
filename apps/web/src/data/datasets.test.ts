@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analysisReminder, bindingChoices, decodeDataset, decodeJob, decodeProposal, decodeRevision, definitionProblems, jobFailure, mergeProposal, parseEnumValues, proposalKeys,
+  relationsOf, statusText, toWire, type DatasetDefinition, type DatasetField, type Proposal,
+} from './datasets';
+
+const id = (n: number) => 'a8900000-0000-4000-8000-' + String(n).padStart(12, '0');
+const field = (name: string, extra: Partial<DatasetField> = {}): DatasetField => ({ source_name: name, label: name, type: 'text', unit: null, enum_values: [], classification: 'Public', row_permission: false, role: 'none', ...extra });
+const definition = (): DatasetDefinition => ({ fetch_mode: 'synced', time_semantics: 'static', primary_key: ['id'], time_field: null, grain: null, fields: [field('id', { type: 'integer' }), field('region'), field('created', { type: 'datetime' })] });
+
+describe('decoders', () => {
+  it('decodes a dataset, a revision and a job and rejects malformed ones', () => {
+    const dataset = decodeDataset({ id: id(1), tenant_id: id(2), name: '订单', description: '', source_id: id(3), binding_id: id(4), binding_revision: 1, kind: 'postgresql_relation', locator: { schema: 'public', relation: 'orders' }, current_revision: 0 });
+    expect(dataset.kind).toBe('postgresql_relation');
+    expect(() => decodeDataset({ ...dataset, kind: 'other' })).toThrow();
+    const revision = decodeRevision({ dataset_id: id(1), revision: 1, state: 'draft', definition: { fetch_mode: 'live', fields: [{ source_name: 'a', label: 'A', type: 'text' }] }, created_at: 'x', confirmed_at: null });
+    expect(revision.definition.fields[0]).toMatchObject({ classification: 'Public', role: 'none', row_permission: false, enum_values: [] });
+    expect(revision.definition.fetch_mode).toBe('live');
+    expect(() => decodeRevision({ ...revision, state: 'x' })).toThrow();
+    expect(decodeJob({ id: id(5), dataset_id: null, kind: 'list_relations', state: 'completed', result: { relations: [{ schema: 's', name: 'n', kind: 'table', comment: '', estimated_rows: 1 }] }, created_at: 'x', finished_at: null })).toMatchObject({ state: 'completed' });
+    expect(() => decodeJob({ id: id(5), kind: 'x', state: 'queued' })).toThrow();
+    expect(relationsOf(decodeJob({ id: id(5), kind: 'list_relations', state: 'completed', result: { relations: [{ schema: 's', name: 'n', kind: 'table', comment: '', estimated_rows: 1 }] }, created_at: 'x' }))).toHaveLength(1);
+  });
+  it('decodes a completed analysis into a proposal', () => {
+    const job = decodeJob({ id: id(6), dataset_id: id(1), kind: 'analyze', state: 'completed', created_at: 'x', result: { items: { fields: [{ source_name: 'region', label: '区域' }], dataset: { time_semantics: 'event' }, candidate_metrics: [{ name: '订单数', kind: 'count' }] }, invalid: [{ kind: 'field', index: 1, errors: ['unknown_source_name'] }], model: { registry_id: id(7), revision: '3' }, analyzed_fields: ['region'] } });
+    const proposal = decodeProposal(job);
+    expect(proposal.items.fields).toHaveLength(1);
+    expect(proposal.invalid[0].errors).toEqual(['unknown_source_name']);
+    expect(proposal.analyzed_fields).toEqual(['region']);
+    expect(() => decodeProposal({ ...job, result: null })).toThrow();
+  });
+});
+
+describe('analysis reminder', () => {
+  it('lists the Public fields that send value statistics', () => {
+    const text = analysisReminder([{ label: '区域', classification: 'Public' }, { label: '密级', classification: 'Restricted' }, { label: '金额', classification: 'Public' }]);
+    expect(text).toBe('以下字段将带取值统计发给模型：区域、金额；其余字段只发送名称、类型和注释。调用模型会产生费用。');
+    expect(text).not.toContain('密级');
+  });
+  it('says nothing is sent when no field is Public', () => {
+    expect(analysisReminder([{ label: '密级', classification: 'Restricted' }, { label: '内部', classification: 'Internal' }])).toContain('不会发送任何取值统计');
+  });
+});
+
+describe('proposal merge', () => {
+  const proposal: Proposal = {
+    items: { fields: [{ source_name: 'region', label: '销售区域', role: 'dimension', type: 'enum', enum_values: ['north', 'south'] }, { source_name: 'created', classification: 'Internal' }], dataset: { time_semantics: 'event', time_field: 'created', grain: 'day' }, candidate_metrics: [] },
+    invalid: [], model: { registry_id: null, revision: null }, analyzed_fields: [],
+  };
+  it('merges only the accepted items and does not mutate the draft', () => {
+    const before = definition();
+    const keys = proposalKeys(proposal);
+    expect(keys).toEqual(['field:0:region', 'field:1:created', 'dataset:time_semantics', 'dataset:time_field', 'dataset:grain']);
+    const merged = mergeProposal(before, proposal, new Set(['field:0:region', 'dataset:time_semantics']));
+    expect(merged.fields[1]).toMatchObject({ label: '销售区域', role: 'dimension', type: 'enum', enum_values: ['north', 'south'], classification: 'Public' });
+    expect(merged.fields[2].classification).toBe('Public');
+    expect(merged.time_semantics).toBe('event');
+    expect(merged.time_field).toBeNull();
+    expect(before.fields[1].label).toBe('region');
+    expect(definitionProblems(merged)).toEqual([]);
+  });
+  it('merges everything and the result still validates; a retype clears stale enum values', () => {
+    const merged = mergeProposal(definition(), proposal, new Set(proposalKeys(proposal)));
+    expect(merged.fields[2].classification).toBe('Internal');
+    expect(merged).toMatchObject({ time_field: 'created', grain: 'day' });
+    expect(definitionProblems(merged)).toEqual([]);
+    const retyped = mergeProposal({ ...definition(), fields: [field('id'), field('region', { type: 'enum', enum_values: ['a'] })] }, { ...proposal, items: { ...proposal.items, fields: [{ source_name: 'region', type: 'text' }] } }, new Set(['field:0:region']));
+    expect(retyped.fields[1]).toMatchObject({ type: 'text', enum_values: [] });
+  });
+});
+
+describe('definition checks mirror the server', () => {
+  it('flags the same problems', () => {
+    expect(definitionProblems(definition())).toEqual([]);
+    expect(definitionProblems({ ...definition(), fields: [] })).toContain('至少需要一个字段');
+    expect(definitionProblems({ ...definition(), fields: [field('a'), field('a')] })).toContain('字段源名称重复');
+    expect(definitionProblems({ ...definition(), primary_key: ['nope'] })).toContain('主键必须是已有字段');
+    expect(definitionProblems({ ...definition(), time_field: 'region' })).toContain('时间字段必须是日期或时间类型的字段');
+    expect(definitionProblems({ ...definition(), grain: 'day' })).toContain('设置粒度需要先选择时间字段');
+    expect(definitionProblems({ ...definition(), fields: [field('id', { label: ' ' })] }).join()).toContain('业务名称');
+    expect(definitionProblems({ ...definition(), fields: [field('id', { enum_values: ['a'] })], primary_key: [] }).join()).toContain('枚举');
+  });
+});
+
+describe('helpers', () => {
+  it('formats status, enum text, wire shape, bindings and job failures', () => {
+    const dataset = decodeDataset({ id: id(1), tenant_id: id(2), name: 'n', source_id: id(3), binding_id: id(4), binding_revision: 1, kind: 'rest_endpoint', locator: {}, current_revision: 0 });
+    expect(statusText(dataset, [])).toBe('尚无修订');
+    const draft = decodeRevision({ dataset_id: id(1), revision: 2, state: 'draft', definition: definition(), created_at: 'x', confirmed_at: null });
+    expect(statusText(dataset, [{ ...draft, revision: 1, state: 'confirmed' }, draft])).toBe('草稿 修订 2');
+    expect(statusText(dataset, [{ ...draft, state: 'confirmed' }])).toBe('已确认 修订 2');
+    expect(parseEnumValues('a, b，a\nc')).toEqual(['a', 'b', 'c']);
+    expect(toWire({ ...definition(), fields: [field('x', { unit: '' })] }).fields[0].unit).toBeNull();
+    const bindings = [{ id: 'a', revision: 1, kind: 'postgresql' }, { id: 'b', revision: 2, kind: 'rest', environment: 'TEST' }, { id: 'c', revision: 1, kind: 'rest', environment: 'PROD' }];
+    expect(bindingChoices(bindings, 'postgresql_relation').map(row => row.id)).toEqual(['a']);
+    expect(bindingChoices(bindings, 'rest_endpoint').map(row => row.id)).toEqual(['b']);
+    expect(jobFailure('interrupted')).toContain('中断');
+    expect(jobFailure('weird_code')).toContain('weird_code');
+  });
+});

@@ -4,6 +4,7 @@ export const productRoutePatterns = [
   '/', '/dashboard', '/search', '/login', '/portal', '/h5', '/my-work',
   '/businesses', '/businesses/new', '/businesses/:id', '/businesses/:id/designer',
   '/businesses/:id/capabilities', '/businesses/:id/knowledge', '/businesses/:id/data', '/businesses/:id/data-access', '/businesses/:id/versions',
+  '/data-qa/datasets', '/data-qa/datasets/new', '/data-qa/datasets/:id',
   '/agents', '/agents/:id', '/agents/:id/builder', '/agents/:id/capabilities',
   '/agents/:id/knowledge', '/agents/:id/versions',
   '/agents/:id/testing', '/agents/:id/releases', '/agents/:id/references', '/agents/:agentId/my-work',
@@ -22,7 +23,8 @@ export const productRoutePatterns = [
 ] as const;
 export const productPrimaryNavigation = [
   { name: '工作台', path: '/dashboard' }, { name: '业务中心', path: '/businesses' },
-  { name: '智能体中心', path: '/agents' }, { name: '资源中心', path: '/resources/knowledge' },
+  { name: '问数', path: '/data-qa/datasets' }, { name: '智能体中心', path: '/agents' },
+  { name: '资源中心', path: '/resources/knowledge' },
   { name: '测试评估', path: '/testing' }, { name: '发布与运行', path: '/releases' },
   { name: '组织与安全', path: '/security/users' }, { name: '系统设置', path: '/settings/models' },
 ] as const;
@@ -54,7 +56,7 @@ export function auditProductObservation(view: ProductObservation): ProductViolat
   if (/^\/(?:dashboard|businesses)(?:\/|$)/.test(view.path) && /(?:完成度|完整度|建模进度|建模完成|业务完成率|业务进度|completeness)[^\n%]{0,30}\s*\d+(?:\.\d+)?\s*%/i.test(view.text)) add('UI-03', 'Modeling completeness must use fact/readiness states, not fabricated percentages.');
   if (/平台管理员(?:自动|默认)(?:拥有|获得|具备)(?:业务)?审批|Agent\s*(?:编辑|修改|定义)业务流程|知识上传即(?:满足|确认)需求|模型(?:声称|声明)能力即验证/i.test(view.text)) add('TERMS', 'Rendered terminology contradicts a frozen responsibility boundary.');
   if (view.navigation.length && (view.navigation.length !== productPrimaryNavigation.length || view.navigation.some((item, index) => item.path !== productPrimaryNavigation[index]?.path || item.name.replace(/\s/g, '') !== productPrimaryNavigation[index]?.name))) {
-    violations.push({ rule: 'NAV', detail: 'Primary navigation must contain exactly eight formal destinations in order.' });
+    violations.push({ rule: 'NAV', detail: 'Primary navigation must contain exactly nine formal destinations in order.' });
   }
   if (view.path.startsWith('/resources/requirements')) {
     for (const control of view.controls) {

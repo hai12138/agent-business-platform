@@ -178,6 +178,8 @@ class DatasetJob(BaseModel):
     created_at: datetime
     heartbeat_at: datetime | None = None
     finished_at: datetime | None = None
+    raw_output: dict[str, JsonValue] | None = None
+    validation_errors: list[JsonValue] | None = None
 
 
 class DatasetError(Exception):

@@ -128,7 +128,11 @@ def build_dataset_worker(application: FastAPI) -> DatasetWorker | None:
     repository = getattr(application.state, "dataset_repository", None)
     if services is None or repository is None:
         return None
-    return DatasetWorker(repository, services.providers)
+    return DatasetWorker(
+        repository,
+        services.providers,
+        port=lambda: getattr(application.state, "dataset_analysis_port", None),
+    )
 
 
 def event_subscriptions() -> tuple[UUID, ...]:

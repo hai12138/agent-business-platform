@@ -127,6 +127,11 @@ def structure(
     return JSONResponse(status_code=200, content=snapshot.model_dump(mode="json"))
 
 
+@router.post("/v1/datasets/{dataset_id}/analyze", status_code=202, response_model=DatasetJob)
+def analyze(dataset_id: UUID, app: DatasetDependency) -> DatasetJob:
+    return app.analyze(dataset_id)
+
+
 @router.get("/v1/datasets/{dataset_id}/snapshots/latest", response_model=StructureSnapshot)
 def latest_snapshot(dataset_id: UUID, app: DatasetDependency) -> StructureSnapshot:
     return app.latest_snapshot(dataset_id)

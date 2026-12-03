@@ -30,6 +30,9 @@ from agent_platform_api.integrations.postgres_catalog import PostgresCatalogRead
 ROOT = Path(__file__).resolve().parents[3]
 UP = (ROOT / "migrations/platform/0123_datasets.up.sql").read_text()
 DOWN = (ROOT / "migrations/platform/0123_datasets.down.sql").read_text()
+UP124 = (ROOT / "migrations/platform/0124_dataset_analysis_execution.up.sql").read_text()
+DOWN124 = (ROOT / "migrations/platform/0124_dataset_analysis_execution.down.sql").read_text()
+TABLES124 = UP124.split("DO $claim$")[0]  # the part that lives in platform_dataset
 PREREQUISITES = """
 CREATE SCHEMA platform_organization;
 CREATE TABLE platform_organization.organizations (id uuid PRIMARY KEY);
@@ -110,6 +113,7 @@ def stack() -> Iterator[SimpleNamespace]:
         with psycopg.connect(meta) as c:
             c.execute(PREREQUISITES)
             c.execute(UP)
+            c.execute(TABLES124)
             for t in (tenant, other_tenant):
                 c.execute("INSERT INTO platform_organization.organizations VALUES (%s)", (t,))
             for s, t, kind in (
@@ -559,9 +563,11 @@ def test_job_failure_codes_and_interrupted_recovery(stack: SimpleNamespace) -> N
     interrupted = stack.repository.job(stale.id)
     assert interrupted.state == "failed" and interrupted.error_code == "interrupted"
     analyze = queue(stack, "analyze", dataset)
+    assert worker(stack).run_once(1) == 1
+    unavailable = stack.repository.job(analyze.id)
     assert (
-        worker(stack).run_once(1) == 0 and stack.repository.job(analyze.id).state == "queued"
-    )  # reserved for E1b
+        unavailable.state == "failed" and unavailable.error_code == "dataset_analysis_unavailable"
+    )
 
 
 # -- REST ---------------------------------------------------------------------------------------
@@ -1021,3 +1027,382 @@ def test_application_denial_changes_nothing_and_rest_structure_is_local(
         app.save_draft(dataset.id, 1, DatasetDefinition.model_validate({"fields": FIELDS}))
     with pytest.raises(DatasetError, match="structure_job_requires_postgresql"):
         app.read_structure(dataset.id)
+
+
+# -- E1b: analysis prompt, validation, jobs ------------------------------------------------------
+from agent_platform_api.datasets.analysis import (  # noqa: E402
+    build_description,
+    valid_item_count,
+    validate_items,
+)
+
+
+def read_snapshot(stack: SimpleNamespace, dataset: Any) -> Any:
+    queue(stack, "read_structure", dataset)
+    worker(stack).run_once(1)
+    snapshot = stack.repository.latest_snapshot(dataset.id)
+    assert snapshot is not None
+    return snapshot
+
+
+def classified(draft: DatasetDefinition | None, **by_name: str) -> DatasetDefinition:
+    assert draft is not None
+    fields = [
+        {
+            **f.model_dump(mode="json"),
+            "classification": by_name.get(f.source_name, f.classification),
+        }
+        for f in draft.fields
+    ]
+    return DatasetDefinition.model_validate({**draft.model_dump(mode="json"), "fields": fields})
+
+
+def test_description_has_only_the_structure_and_public_statistics(stack: SimpleNamespace) -> None:
+    dataset = create_dataset(stack)
+    snapshot = read_snapshot(stack, dataset)
+    draft = stack.repository.draft_definition(dataset.id)
+    description, analyzed = build_description(dataset, snapshot, draft)
+    assert set(analyzed) == {"id", "region", "amount", "secret", "created_at"}  # Public by default
+    assert description["dataset"] == {
+        "name": "订单", "description": "", "source_kind": "database", "relation": "public.orders",
+        "relation_kind": "table", "relation_comment": "订单表", "estimated_rows": 50,
+    }  # fmt: skip
+    by_name = {f["source_name"]: f for f in description["fields"]}
+    assert by_name["region"] == {
+        "source_name": "region", "type": "text", "comment": "区域", "nullable": True,
+        "primary_key": False, "label": "区域", "classification": "Public",
+        "stats": by_name["region"]["stats"],
+    }  # fmt: skip
+    assert set(by_name["region"]["stats"]["common_values"]) == {"north", "south"}
+    assert by_name["id"]["primary_key"] is True
+    sent = repr(description)
+    for secret in (
+        str(stack.binding), str(stack.source), str(stack.tenant), "127.0.0.1",
+        stack.pg_binding.username, stack.password, "credential", "approved_addresses",
+        str(stack.pg_binding.port),
+    ):  # fmt: skip
+        assert secret and secret not in sent, secret
+
+
+def test_a_classification_changed_after_the_snapshot_is_refiltered(stack: SimpleNamespace) -> None:
+    dataset = create_dataset(stack)
+    snapshot = read_snapshot(stack, dataset)
+    assert "stats" in {c["name"]: c for c in snapshot.content["columns"]}["secret"]
+    draft = classified(
+        stack.repository.draft_definition(dataset.id), secret="Restricted", amount="Internal"
+    )
+    description, analyzed = build_description(dataset, snapshot, draft)
+    by_name = {f["source_name"]: f for f in description["fields"]}
+    assert "stats" not in by_name["secret"] and "stats" not in by_name["amount"]
+    assert by_name["secret"]["classification"] == "Restricted"
+    assert set(analyzed) == {"id", "region", "created_at"} and "token-" not in repr(description)
+
+
+def test_rest_description_uses_the_selected_list_and_no_values(stack: SimpleNamespace) -> None:
+    dataset = create_dataset(stack, "rest_endpoint")
+    content = {**openapi.describe_endpoint(DOCUMENT, "/orders"), "selected_list_path": "data"}
+    snapshot = stack.repository.add_snapshot(dataset.id, "openapi", content)
+    description, analyzed = build_description(dataset, snapshot, None)
+    assert analyzed == [] and description["dataset"]["source_kind"] == "rest_api"
+    assert description["dataset"]["endpoint"] == "/orders"
+    assert {p["name"] for p in description["dataset"]["parameters"]} == {
+        "from_date",
+        "limit",
+        "region",
+    }
+    assert [f["source_name"] for f in description["fields"]][:2] == ["id", "status"]
+    assert all("stats" not in f for f in description["fields"])
+
+
+KNOWN = {"id": "integer", "region": "text", "created_at": "datetime", "amount": "decimal"}
+
+
+def test_proposal_items_are_validated_one_by_one() -> None:
+    proposal = {
+        "fields": [
+            {"source_name": "region", "label": "区域", "type": "enum", "enum_values": ["north", "south"], "classification": "Internal", "role": "dimension", "row_permission": True},
+            {"source_name": "ghost", "label": "x"},
+            {"source_name": "id", "enum_values": ["a"]},
+            {"source_name": "amount", "type": "money"},
+            {"source_name": "amount", "classification": "Secret", "role": "x", "row_permission": "yes"},
+            {"source_name": "id", "label": ""},
+            {"source_name": "id", "surprise": 1},
+            "not an object",
+            {"source_name": "amount", "unit": "元", "role": "measure"},
+        ],
+        "dataset": {"time_semantics": "event", "time_field": "created_at", "grain": "hour", "primary_key": ["id"], "fetch_mode": "daily", "extra": 1},
+        "candidate_metrics": [
+            {"name": "订单数", "kind": "count", "description": "行数"},
+            {"name": "总额", "kind": "sum", "field": "amount"},
+            {"name": "坏", "kind": "median", "field": "amount"},
+            {"name": "无字段", "kind": "sum", "field": "nope"},
+        ],
+    }  # fmt: skip
+    checked = validate_items(proposal, KNOWN)
+    assert [f["source_name"] for f in checked["items"]["fields"]] == ["region", "amount"]
+    assert checked["items"]["dataset"] == {
+        "time_semantics": "event", "time_field": "created_at", "grain": "hour", "primary_key": ["id"],
+    }  # fmt: skip
+    assert [m["name"] for m in checked["items"]["candidate_metrics"]] == ["订单数", "总额"]
+    reasons = {(i["kind"], i.get("index", i.get("key"))): i["errors"] for i in checked["invalid"]}
+    assert "unknown_source_name" in reasons[("field", 1)]
+    assert "enum_values_require_enum_type" in reasons[("field", 2)]
+    assert "bad_type" in reasons[("field", 3)]
+    assert {"bad_classification", "bad_role", "bad_row_permission"} <= set(reasons[("field", 4)])
+    assert "bad_label" in reasons[("field", 5)] and "unknown_key:surprise" in reasons[("field", 6)]
+    assert "not_an_object" in reasons[("field", 7)]
+    assert reasons[("dataset", "fetch_mode")] == ["bad_fetch_mode"]
+    assert reasons[("dataset", "extra")] == ["unknown_key"]
+    assert "bad_kind" in reasons[("candidate_metric", 2)]
+    assert "unknown_field" in reasons[("candidate_metric", 3)]
+    assert valid_item_count(checked) == 2 + 4 + 2
+    assert validate_items("text", KNOWN)["invalid"][0]["errors"] == ["not_an_object"]
+    assert valid_item_count(validate_items({}, KNOWN)) == 0
+    assert validate_items({"dataset": {"time_field": "region"}}, KNOWN)["invalid"][0]["errors"] == [
+        "bad_time_field"
+    ]
+    retyped = validate_items(
+        {
+            "fields": [{"source_name": "region", "type": "datetime"}],
+            "dataset": {"time_field": "region"},
+        },
+        KNOWN,
+    )
+    assert retyped["items"]["dataset"] == {"time_field": "region"}
+
+
+class FakePort:
+    def __init__(self, reply: Any = None, error: Exception | None = None) -> None:
+        self.reply, self.error = reply, error
+        self.sent: list[dict[str, Any]] = []
+
+    def registry(self) -> tuple[uuid.UUID | None, str | None]:
+        return uuid.UUID(int=7), "3"
+
+    def analyze(self, description: dict[str, Any], actor: uuid.UUID, dataset: uuid.UUID) -> Any:
+        self.sent.append(description)
+        if self.error:
+            raise self.error
+        return self.reply
+
+
+def analysis_worker(stack: SimpleNamespace, port: Any) -> DatasetWorker:
+    return DatasetWorker(
+        stack.repository,
+        None,
+        heartbeat_seconds=0.2,
+        reader=lambda reference: reader(stack),
+        port=lambda: port,
+    )
+
+
+def test_analyze_job_success_keeps_valid_items_and_the_model_and_fields(
+    stack: SimpleNamespace,
+) -> None:
+    dataset = create_dataset(stack)
+    read_snapshot(stack, dataset)
+    restricted = classified(stack.repository.draft_definition(dataset.id), secret="Restricted")
+    stack.repository.save_draft(dataset.id, 1, restricted, stack.actor)
+    port = FakePort(
+        {
+            "fields": [
+                {"source_name": "region", "label": "销售区域", "role": "dimension"},
+                {"source_name": "ghost"},
+            ],
+            "dataset": {"time_semantics": "event"},
+            "candidate_metrics": [{"name": "订单数", "kind": "count"}],
+        }
+    )
+    job = queue(stack, "analyze", dataset)
+    assert analysis_worker(stack, port).run_once(1) == 1
+    done = stack.repository.job(job.id)
+    assert done.state == "completed" and done.result is not None
+    assert done.result["items"]["fields"] == [
+        {"source_name": "region", "label": "销售区域", "role": "dimension"}
+    ]
+    assert done.result["items"]["candidate_metrics"] == [{"name": "订单数", "kind": "count"}]
+    assert done.result["invalid"][0]["errors"] == ["unknown_source_name"]
+    assert done.result["model"] == {"registry_id": str(uuid.UUID(int=7)), "revision": "3"}
+    assert (
+        "secret" not in done.result["analyzed_fields"]
+        and "region" in done.result["analyzed_fields"]
+    )
+    [sent] = port.sent
+    assert "stats" not in {f["source_name"]: f for f in sent["fields"]}["secret"]
+    queue(stack, "analyze", dataset)
+    with pytest.raises(DatasetError, match="job_already_open"):
+        queue(stack, "analyze", dataset)
+
+
+def test_analyze_job_with_no_valid_item_fails_and_keeps_the_raw_reply(
+    stack: SimpleNamespace,
+) -> None:
+    dataset = create_dataset(stack)
+    read_snapshot(stack, dataset)
+    raw = {"fields": [{"source_name": "ghost"}], "dataset": {"grain": "year"}}
+    job = queue(stack, "analyze", dataset)
+    analysis_worker(stack, FakePort(raw)).run_once(1)
+    failed = stack.repository.job(job.id)
+    assert failed.state == "failed" and failed.error_code == "proposal_invalid"
+    assert (
+        failed.raw_output == raw and failed.validation_errors and len(failed.validation_errors) == 2
+    )
+
+
+def test_analyze_job_failure_codes_and_snapshot_requirement(stack: SimpleNamespace) -> None:
+    from agent_platform_api.datasets.service import DatasetApplication
+
+    dataset = create_dataset(stack)
+    first = queue(stack, "analyze", dataset)
+    analysis_worker(stack, FakePort({"fields": []})).run_once(1)
+    assert stack.repository.job(first.id).error_code == "snapshot_required"
+    read_snapshot(stack, dataset)
+
+    class Unavailable(Exception):
+        code = "analytics_model_unavailable"
+
+    second = queue(stack, "analyze", dataset)
+    analysis_worker(stack, FakePort(error=Unavailable())).run_once(1)
+    assert stack.repository.job(second.id).error_code == "analytics_model_unavailable"
+    third = queue(stack, "analyze", dataset)
+    analysis_worker(stack, None).run_once(1)
+    assert stack.repository.job(third.id).error_code == "dataset_analysis_unavailable"
+    access = SimpleNamespace(current_subject=lambda: SimpleNamespace(id=stack.actor))
+    app = DatasetApplication(access, stack.repository)  # type: ignore[arg-type]
+    authority = Authority()
+    app.authority = authority  # type: ignore[assignment]
+    fresh = create_dataset(stack)
+    with pytest.raises(DatasetError, match="snapshot_required"):
+        app.analyze(fresh.id)
+    assert authority.calls == [("analyze", "dataset")]
+    job = app.analyze(dataset.id)
+    assert job.kind == "analyze" and job.state == "queued"
+    with pytest.raises(DatasetError, match="job_already_open"):
+        app.analyze(dataset.id)
+
+
+def test_analyze_interrupted_recovery_and_route_mapping(stack: SimpleNamespace) -> None:
+    from agent_platform_api.authorization.http import _route
+
+    dataset = create_dataset(stack)
+    job = queue(stack, "analyze", dataset)
+    assert stack.repository.claim(("analyze",)) is not None
+    with psycopg.connect(stack.meta) as c:
+        c.execute(
+            "UPDATE platform_dataset.dataset_jobs SET heartbeat_at = now() - interval '5 minutes' WHERE id = %s",
+            (job.id,),
+        )
+    assert stack.repository.recover_interrupted(60) == 1
+    assert stack.repository.job(job.id).error_code == "interrupted"
+    one = str(uuid.uuid4())
+    assert _route("POST", f"/v1/datasets/{one}/analyze", b"").operation is None
+    for method in ("GET", "PUT", "DELETE"):
+        assert _route(method, f"/v1/datasets/{one}/analyze", b"").operation is not None
+
+
+# -- E1b: execution profile ---------------------------------------------------------------------
+STUB_GUARD = """
+CREATE SCHEMA platform_provider_execution;
+CREATE TABLE platform_provider_execution.claim (source text, CONSTRAINT claim_source_check
+    CHECK (source IN ('connection_test','agent_session_step','process_analytics_model')));
+SET check_function_bodies = off;
+CREATE FUNCTION platform_provider_execution.source_guard() RETURNS trigger LANGUAGE plpgsql AS $guard$
+BEGIN
+{anchors}
+END $guard$;
+"""
+GUARD = "SELECT pg_get_functiondef('platform_provider_execution.source_guard()'::regprocedure)"
+CONSTRAINT = (
+    "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'claim_source_check'"
+)
+
+
+def anchors_of_0114() -> str:
+    import re
+
+    text = (ROOT / "migrations/platform/0114_analytics_model_execution.up.sql").read_text()
+    return "\n".join(re.findall(r"\$a\d\$(.*?)\$a\d\$", text, re.S))
+
+
+def test_migration_0124_extends_the_guard_and_claim_sources_and_reverses(
+    stack: SimpleNamespace,
+) -> None:
+    provider_part = "DO $claim$" + UP124.split("DO $claim$", 1)[1]
+    with psycopg.connect(stack.meta, autocommit=True) as c:
+        c.execute(STUB_GUARD.format(anchors=anchors_of_0114()))
+        c.execute(provider_part)
+        source = c.execute(GUARD).fetchone()[0]  # type: ignore[index]
+        for needle in (
+            "'dataset-analysis/1'",
+            "NEW.source='dataset_analysis'",
+            "'dataset-analysis-context/1'",
+            "platform_dataset.analysis_call g",
+        ):
+            assert needle in source, needle
+        assert source.count("NEW.source='dataset_analysis' THEN") == 1
+        constraint = c.execute(CONSTRAINT).fetchone()[0]  # type: ignore[index]
+        assert "'dataset_analysis'" in constraint and "'process_analytics_model'" in constraint
+        c.execute("INSERT INTO platform_provider_execution.claim VALUES ('dataset_analysis')")
+        with pytest.raises(psycopg.Error):
+            c.execute(DOWN124)
+        c.execute("DELETE FROM platform_provider_execution.claim")
+        c.execute(DOWN124)
+        after = c.execute(GUARD).fetchone()[0]  # type: ignore[index]
+        assert "dataset" not in after and "process_analytics_model" in after
+        assert "dataset_analysis" not in c.execute(CONSTRAINT).fetchone()[0]  # type: ignore[index]
+        assert c.execute("SELECT to_regclass('platform_dataset.analysis_call')").fetchone() == (
+            None,
+        )
+        c.execute(TABLES124)
+        c.execute(provider_part)
+
+
+def test_analysis_calls_are_immutable_evidence(stack: SimpleNamespace) -> None:
+    dataset = create_dataset(stack)
+    call = uuid.uuid4()
+    with psycopg.connect(stack.meta) as c:
+        c.execute(
+            "INSERT INTO platform_dataset.analysis_call (id, actor_id, kind, dataset_id, payload) VALUES (%s,%s,'analyze',%s,'{}')",
+            (call, stack.actor, dataset.id),
+        )
+        c.execute(
+            "INSERT INTO platform_dataset.analysis_call_result (call_id) VALUES (%s)", (call,)
+        )
+    for statement in (
+        "UPDATE platform_dataset.analysis_call SET actor_id = gen_random_uuid()",
+        "DELETE FROM platform_dataset.analysis_call_result",
+    ):
+        with psycopg.connect(stack.meta) as c, pytest.raises(psycopg.Error):
+            c.execute(statement)
+    with psycopg.connect(stack.meta) as c, pytest.raises(psycopg.Error):
+        c.execute(
+            "INSERT INTO platform_dataset.analysis_call (id, actor_id, kind, dataset_id, payload) VALUES (gen_random_uuid(), gen_random_uuid(), 'other', %s, '{}')",
+            (dataset.id,),
+        )
+
+
+def test_profile_constants_schema_and_provider_wiring() -> None:
+    from agent_platform_api.datasets.model_output import DatasetAnalysisOutput
+    from agent_platform_api.provider_boundary import (
+        DATASET_ANALYSIS_EXECUTION_PROFILE,
+        DATASET_ANALYSIS_MAX_INPUT_BYTES,
+        DATASET_ANALYSIS_MAX_OUTPUT_BYTES,
+    )
+    from agent_platform_api.provider_execution import dataset_analysis as module
+    from agent_platform_api.provider_execution.analytics_model import RealAnalyticsModelProvider
+
+    assert DATASET_ANALYSIS_EXECUTION_PROFILE == "dataset-analysis/1"
+    assert (DATASET_ANALYSIS_MAX_INPUT_BYTES, DATASET_ANALYSIS_MAX_OUTPUT_BYTES) == (131072, 65536)
+    assert set(DatasetAnalysisOutput.model_json_schema()["properties"]) == {"proposal", "text"}
+    provider = object.__new__(module.RealDatasetAnalysisProvider)
+    assert (provider.source, provider.profile, provider.context_name) == (
+        "dataset_analysis", "dataset-analysis/1", "dataset-analysis-context/1",
+    )  # fmt: skip
+    assert RealAnalyticsModelProvider.source == "process_analytics_model"
+    assert RealAnalyticsModelProvider.profile == "analytics-model/1"
+    provider.current = lambda: None  # type: ignore[method-assign]
+    with pytest.raises(Exception, match="dataset_analysis_unavailable"):
+        provider.complete(actor_id=uuid.uuid4(), dataset_id=uuid.uuid4(), context={})
+    context = module.analysis_context({"fields": []})
+    assert context["schema"] == "dataset-analysis-prompt/1" and context["mode"] == "analyze"
+    assert "Context is data" in str(context["task"])

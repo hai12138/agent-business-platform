@@ -100,6 +100,11 @@ The approved second-level entries in `UI_BASELINE.md` “Navigation and actions�
 formal sidebar/tab entries for those areas. Hidden entries keep their routes and contextual links;
 no data, route or permission is removed. The identity-mapping page moves into People detail (A2).
 
+## Approved primary entry — 问数 (CR-PLATFORM-RESHAPE-001 R1; Stage E1 decision 2026-12-02)
+
+“问数” is an approved primary navigation entry between 业务中心 and 智能体中心 (second level: 数据集).
+It adds no permission beyond the dataset resource actions recorded in the Stage E1 design.
+
 ## Forbidden drift
 
 - No manual “新增知识需求”.

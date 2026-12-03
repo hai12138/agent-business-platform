@@ -28,7 +28,8 @@ _DATASET = (
 )
 _JOB = (
     "id, tenant_id, dataset_id, source_id, binding_id, binding_revision, kind, state, request,"
-    " result, error_code, requested_by, created_at, heartbeat_at, finished_at"
+    " result, error_code, requested_by, created_at, heartbeat_at, finished_at, raw_output,"
+    " validation_errors"
 )
 
 
@@ -378,6 +379,18 @@ class PostgresDatasetRepository:
                 f"UPDATE {SCHEMA}.dataset_jobs SET state = 'failed', error_code = %s,"
                 " finished_at = now() WHERE id = %s AND state IN ('queued', 'running')",
                 (code[:80], job_id),
+            )
+
+    def fail_analysis(
+        self, job_id: UUID, code: str, raw_output: Any, validation_errors: list[Any]
+    ) -> None:
+        raw = raw_output if isinstance(raw_output, dict) else {"value": raw_output}
+        with self._connect() as c:
+            c.execute(
+                f"UPDATE {SCHEMA}.dataset_jobs SET state = 'failed', error_code = %s,"
+                " raw_output = %s, validation_errors = %s, finished_at = now()"
+                " WHERE id = %s AND state = 'running'",
+                (code[:80], Jsonb(raw), Jsonb(validation_errors), job_id),
             )
 
     def recover_interrupted(self, max_age_seconds: int = 60) -> int:

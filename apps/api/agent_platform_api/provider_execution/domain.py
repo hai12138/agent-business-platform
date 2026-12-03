@@ -10,6 +10,7 @@ from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     AGENT_SESSION_EXECUTION_PROFILE,
     ANALYTICS_MODEL_EXECUTION_PROFILE,
+    DATASET_ANALYSIS_EXECUTION_PROFILE,
     FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
     INSTRUCTION_REPAIR_EXECUTION_PROFILE,
     ROUTING_CASE_EXECUTION_PROFILE,
@@ -96,6 +97,7 @@ class ProviderAdmission(Definition):
             INSTRUCTION_REPAIR_EXECUTION_PROFILE,
             FAILURE_DIAGNOSIS_EXECUTION_PROFILE,
             ANALYTICS_MODEL_EXECUTION_PROFILE,
+            DATASET_ANALYSIS_EXECUTION_PROFILE,
         ) and (
             self.business_id is not None
             or self.probe_policy_hash is not None
@@ -152,6 +154,7 @@ class ProviderClaim(Definition):
         "agent_instruction_repair",
         "routing_failure_diagnosis",
         "process_analytics_model",
+        "dataset_analysis",
         "agent_session_step",
     ]
     source_id: UUID

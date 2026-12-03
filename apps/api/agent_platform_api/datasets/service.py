@@ -182,6 +182,21 @@ class DatasetApplication:
             raise DatasetError("snapshot_not_found", 404)
         return snapshot
 
+    def analyze(self, dataset_id: UUID) -> DatasetJob:
+        dataset = self._dataset(dataset_id, "analyze")
+        if self.repository.latest_snapshot(dataset_id) is None:
+            raise DatasetError("snapshot_required", 422)
+        return self.repository.enqueue(
+            kind="analyze",
+            tenant_id=dataset.tenant_id,
+            dataset_id=dataset.id,
+            source_id=dataset.source_id,
+            binding_id=dataset.binding_id,
+            binding_revision=dataset.binding_revision,
+            request={},
+            actor=self._actor(),
+        )
+
     def list_relations(
         self, source_id: UUID, binding_id: UUID, binding_revision: int
     ) -> DatasetJob:

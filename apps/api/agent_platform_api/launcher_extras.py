@@ -18,9 +18,11 @@ from agent_platform_api.analytics.model_port import ProviderAnalyticsModelPort
 from agent_platform_api.analytics.model_worker import build_model_worker
 from agent_platform_api.analytics.session_wiring import analytics_session_args
 from agent_platform_api.browser.wiring import browser_session_args
+from agent_platform_api.datasets.model_port import ProviderDatasetAnalysisPort
 from agent_platform_api.datasets.repository import PostgresDatasetRepository
 from agent_platform_api.datasets.worker import DatasetWorker
 from agent_platform_api.provider_execution.analytics_model import RealAnalyticsModelProvider
+from agent_platform_api.provider_execution.dataset_analysis import RealDatasetAnalysisProvider
 
 Event = Callable[..., None]
 Finite = Callable[[Exception], str]
@@ -83,7 +85,11 @@ def start_worker_extras(app: FastAPI, dsn: str, event: Event, finite: Finite) ->
 def _start_dataset_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
     services = getattr(getattr(app, "state", None), "capability_services", None)
     worker = (
-        DatasetWorker(PostgresDatasetRepository(dsn), services.providers)
+        DatasetWorker(
+            PostgresDatasetRepository(dsn),
+            services.providers,
+            port=lambda: getattr(app.state, "dataset_analysis_port", None),
+        )
         if services is not None
         else None
     )
@@ -110,4 +116,7 @@ def attach_api_extras(app: FastAPI, runtime: Callable[[], Any], dsn: str) -> Non
     """The model port the analytics model worker and the API read lazily."""
     app.state.analytics_model_port = ProviderAnalyticsModelPort(
         RealAnalyticsModelProvider(runtime, dsn)
+    )
+    app.state.dataset_analysis_port = ProviderDatasetAnalysisPort(
+        RealDatasetAnalysisProvider(runtime, dsn)
     )

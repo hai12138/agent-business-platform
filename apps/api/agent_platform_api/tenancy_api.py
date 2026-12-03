@@ -23,6 +23,7 @@ Kind = Literal[
     "notification_channel",
     "data_egress_policy",
     "service_identity",
+    "dataset",
 ]
 MAX_IDS = 200
 # Resource type of the per-row read decision the matching list endpoint makes.
