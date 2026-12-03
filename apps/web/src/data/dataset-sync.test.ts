@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  codeLabel, consentText, cursorOptions, decodeConsent, decodeOverview, durationText, elapsedText, emptyForm, formBody, formOf, formProblems, isRunning, rejectedText, schemaNote, splitSeconds, syncState,
+  codeLabel, consentText, personName, cursorOptions, decodeConsent, decodeOverview, durationText, elapsedText, emptyForm, formBody, formOf, formProblems, isRunning, rejectedText, schemaNote, splitSeconds, syncState,
   type SyncConfig, type SyncRun,
 } from './dataset-sync';
 import type { DatasetDefinition, DatasetField } from './datasets';
@@ -79,5 +79,17 @@ describe('status and history formatting', () => {
     expect(decodeOverview({ config: { ...config(), requests_per_second: '0.5' }, runs: [] }).config?.requests_per_second).toBe(0.5);
     expect(decodeOverview({ config: null, runs: [] }).config).toBeNull();
     expect(() => decodeOverview({})).toThrow();
+  });
+});
+
+describe('person names', () => {
+  const id = '1e264e95-aaaa-4000-8000-000000000001';
+  it('uses the directory name and falls back to a short id', () => {
+    const labels = new Map([[id, { platform_user_id: id, status: 'available', username: '张三' }]]) as never;
+    expect(personName(id, labels)).toBe('张三');
+    expect(personName(id, new Map())).toBe('未知人员（1e264e95）');
+    const deleted = new Map([[id, { platform_user_id: id, status: 'deleted', username: '李四' }]]) as never;
+    expect(personName(id, deleted)).toBe('未知人员（1e264e95）');
+    expect(personName(null, new Map())).toBe('—');
   });
 });

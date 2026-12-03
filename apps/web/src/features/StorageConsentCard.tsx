@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { consentText, loadConsent, saveConsent } from '../data/dataset-sync';
+import { consentText, loadConsent, personName, saveConsent } from '../data/dataset-sync';
+import { useAccountLabels } from '../ui/use-account-labels';
 import { formatDateTime } from '../ui/datetime';
 import { Alert, Button, Card, Modal, Radio, Textarea } from '../ui/components';
 import { useRuntimeRead } from './RuntimeInteraction';
@@ -14,12 +15,14 @@ export function StorageConsentCard({ sourceId, onChanged }: { sourceId: string; 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const consent = state.data;
+  const setter = consent?.set_by ?? undefined;
+  const labels = useAccountLabels(setter ? [setter] : [], !!setter);
   const submit = async () => {
     setBusy(true); setError('');
     try { await saveConsent(sourceId, allowed, note.trim()); setOpen(false); state.reload(); onChanged?.(); } catch (failure) { setError(failure instanceof Error ? failure.message : '保存失败'); } finally { setBusy(false); }
   };
   return <Card title="落库许可" actions={<Button variant="secondary" onClick={() => { setAllowed(consent?.allowed ?? true); setNote(consent?.note ?? ''); setOpen(true); }}>设置落库许可</Button>}>
-    {state.error ? <Alert tone="red">{state.error}</Alert> : <p>{consentText(consent)}{consent?.set_at ? ' · ' + formatDateTime(consent.set_at) + ' · 设置人 ' + (consent.set_by ?? '—').slice(0, 8) : ''}{consent?.note ? ' · ' + consent.note : ''}</p>}
+    {state.error ? <Alert tone="red">{state.error}</Alert> : <p>{consentText(consent)}{consent?.set_at ? ' · ' + formatDateTime(consent.set_at) + ' · 设置人 ' + personName(consent.set_by, labels) : ''}{consent?.note ? ' · ' + consent.note : ''}</p>}
     <p className="muted">允许落库后，该数据源下的同步型数据集才能把数据保存到分析库；撤销会暂停全部同步，已落库数据按保留规则清理。</p>
     <Modal open={open} title="设置落库许可" onClose={() => setOpen(false)} footer={<><Button variant="secondary" onClick={() => setOpen(false)}>取消</Button><Button busy={busy} onClick={() => void submit()}>保存</Button></>}>
       {error && <Alert tone="red">{error}</Alert>}

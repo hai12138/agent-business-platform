@@ -1,4 +1,5 @@
 import { platformId } from './access';
+import type { AccountLabel } from './account-labels';
 import { DataError } from './contracts';
 import type { DatasetDefinition, DatasetKind } from './datasets';
 import { platform } from './service';
@@ -131,3 +132,11 @@ export function elapsedText(run: Pick<SyncRun, 'started_at' | 'finished_at'>): s
   return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
 }
 export const cursorText = (config: SyncConfig | null) => (config?.cursor_value ? config.cursor_value.value : '—');
+
+/** A person's display name from the account-label directory; "未知人员（<8 位编号>）" when none resolves. */
+export function personName(id: string | null | undefined, labels: ReadonlyMap<string, AccountLabel>): string {
+  if (!id) return '—';
+  const label = labels.get(id);
+  if (label?.platform_user_id === id && label.status === 'available' && label.username) return label.username;
+  return '未知人员（' + id.slice(0, 8) + '）';
+}
