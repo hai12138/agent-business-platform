@@ -735,7 +735,7 @@ def test_migration_0132_extends_the_ledger_and_reverses(stack: SimpleNamespace) 
 
 
 # -- REST live datasets over a local HTTP fixture ---------------------------------------------------------
-from datetime import UTC, datetime  # noqa: E402
+from datetime import UTC, datetime, timedelta, timezone  # noqa: E402
 
 import test_dataset_sync_rest as rest_fixtures  # noqa: E402
 from test_dataset_sync_rest import PARAMS, REST_FIELDS, Api  # noqa: E402
@@ -831,7 +831,9 @@ def test_rest_live_uses_temp_tables_pages_and_the_time_window(
     ]  # the configured page size
     api.calls.clear()
     window = LiveReport(path="temp")
-    start = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    start = datetime(
+        2026, 12, 2, 12, tzinfo=UTC
+    )  # 20:00 on the 2nd in the platform zone: the whole day counts
     recent = source.runner.run_temp(
         REST_MODEL,
         QueryRequest(("vsum",), start=start),
@@ -848,8 +850,8 @@ def test_rest_live_uses_temp_tables_pages_and_the_time_window(
         "r": 4
     }  # only items after the start left the source
     assert all(
-        c["from"] == [start.isoformat()] for c in api.calls
-    )  # the start went to the interface as its time_from
+        c["from"] == ["2026-12-02T00:00:00+08:00"] for c in api.calls
+    )  # the start day began the interface window
     # a metric that is not about the declared time field gets no window (everything is fetched, the engine filters)
     other = REST_MODEL.model_copy(update={"metrics": (REST_MODEL.metrics[1],)})
     unwindowed = LiveReport(path="temp")
@@ -1196,3 +1198,140 @@ def test_an_unexpected_live_failure_is_a_chinese_error_with_a_server_side_traceb
     )
     assert any("live query failed" in r.getMessage() and r.exc_info for r in caplog.records)
     assert ledger_rows(lab)[-1][4] == "live_failed"
+
+
+# -- PostgreSQL live fetch: the query's days are pushed into the source WHERE ------------------------------
+TIME_DEFINITION = DatasetDefinition.model_validate(
+    {**definition().model_dump(mode="json"), "time_field": "created_at"}
+)
+TIME_MODEL = DataQaModel.model_validate(
+    {
+        "datasets": [{"alias": "o", "dataset_id": str(DS_O), "revision": 1}],
+        "metrics": [
+            {
+                "name": "total",
+                "label": "合计",
+                "kind": "sum",
+                "dataset": "o",
+                "field": "o.amount",
+                "time_field": "o.created_at",
+            },
+            {"name": "rows", "label": "行数", "kind": "count", "dataset": "o"},
+        ],
+    }
+)
+SHANGHAI = timezone(timedelta(hours=8))
+
+
+def spread_days(src: SimpleNamespace) -> None:
+    with psycopg.connect(src.ns.stack.ext, autocommit=True) as c:
+        c.execute(
+            "UPDATE public.orders SET created_at = timestamptz '2026-12-01 10:00+08' + (id % 3) * interval '1 day' + (id % 7) * interval '1 hour'"
+        )
+
+
+def day_truth(src: SimpleNamespace, first: str, last: str) -> tuple[float, int]:
+    row = src.direct(
+        f"SELECT sum(amount), count(*) FROM public.orders WHERE (created_at AT TIME ZONE 'Asia/Shanghai')::date BETWEEN '{first}' AND '{last}'"
+    )[0]
+    return float(row[0]), int(row[1])
+
+
+def temp_total(src: SimpleNamespace, request: QueryRequest) -> tuple[float, LiveReport]:
+    item = src.make("o", "orders")
+    live = {"o": LiveDataset("o", item.dataset, TIME_DEFINITION, item.reader)}
+    report = LiveReport(path="temp")
+    out = src.runner.run_temp(
+        TIME_MODEL, request, live, {}, {"o": TIME_DEFINITION}, {"o"}, {}, None, None, report
+    )
+    return float(out.rows[0][0]), report
+
+
+def test_the_time_range_is_pushed_into_the_postgresql_fetch(source: SimpleNamespace) -> None:
+    from datetime import datetime as dt
+
+    spread_days(source)
+    total, count = day_truth(source, "2026-12-02", "2026-12-02")
+    assert 0 < count < 50
+    one_day = QueryRequest(
+        ("total",),
+        start=dt(2026, 12, 2, 0, 0, tzinfo=SHANGHAI),
+        end=dt(2026, 12, 2, 23, 59, 59, tzinfo=SHANGHAI),
+    )
+    value, report = temp_total(source, one_day)
+    assert value == total and report.fetched_rows == {
+        "o": count
+    }  # only that day's rows left the source
+    # the engine compares days, so a start or end inside the day still means the whole day
+    midday = QueryRequest(
+        ("total",),
+        start=dt(2026, 12, 2, 15, 0, tzinfo=SHANGHAI),
+        end=dt(2026, 12, 2, 8, 0, tzinfo=SHANGHAI),
+    )
+    value, report = temp_total(source, midday)
+    assert value == total and report.fetched_rows == {"o": count}
+    # a UTC instant is read in the platform zone (23:00 UTC on the 1st is the 2nd, 07:00)
+    utc = QueryRequest(
+        ("total",), start=dt(2026, 12, 1, 23, 0, tzinfo=UTC), end=dt(2026, 12, 2, 12, 0, tzinfo=UTC)
+    )
+    value, report = temp_total(source, utc)
+    assert value == total and report.fetched_rows == {"o": count}
+    # open ranges: only a start, only an end
+    after, rows_after = day_truth(source, "2026-12-02", "2026-12-31")
+    value, report = temp_total(
+        source, QueryRequest(("total",), start=dt(2026, 12, 2, tzinfo=SHANGHAI))
+    )
+    assert value == after and report.fetched_rows == {"o": rows_after}
+    before, rows_before = day_truth(source, "2026-11-01", "2026-12-02")
+    value, report = temp_total(
+        source, QueryRequest(("total",), end=dt(2026, 12, 2, tzinfo=SHANGHAI))
+    )
+    assert value == before and report.fetched_rows == {"o": rows_before}
+    # no range: everything; and a range on a dataset whose time field differs fetches without the predicate
+    value, report = temp_total(source, QueryRequest(("total",)))
+    assert report.fetched_rows == {"o": 50}
+    other = LiveReport(path="temp")
+    item = source.make("o", "orders")
+    live = {
+        "o": LiveDataset("o", item.dataset, definition(), item.reader)
+    }  # no declared time field
+    source.runner.run_temp(
+        TIME_MODEL, one_day, live, {}, {"o": definition()}, {"o"}, {}, None, None, other
+    )
+    assert other.fetched_rows == {"o": 50}
+
+
+def test_a_metric_without_a_time_field_fetches_without_the_time_predicate(
+    source: SimpleNamespace,
+) -> None:
+    from datetime import datetime as dt
+
+    spread_days(source)
+    item = source.make("o", "orders")
+    live = {"o": LiveDataset("o", item.dataset, TIME_DEFINITION, item.reader)}
+    report = LiveReport(path="temp")
+    one_day = QueryRequest(
+        ("rows",),
+        start=dt(2026, 12, 2, tzinfo=SHANGHAI),
+        end=dt(2026, 12, 2, 23, 59, 59, tzinfo=SHANGHAI),
+    )
+    source.runner.run_temp(
+        TIME_MODEL, one_day, live, {}, {"o": TIME_DEFINITION}, {"o"}, {}, None, None, report
+    )
+    assert report.fetched_rows == {
+        "o": 50
+    }  # the engine filters this metric by load time, not by created_at
+    mixed = LiveReport(path="temp")  # one metric with and one without: no window either
+    source.runner.run_temp(
+        TIME_MODEL,
+        QueryRequest(("total", "rows"), start=dt(2026, 12, 2, tzinfo=SHANGHAI)),
+        live,
+        {},
+        {"o": TIME_DEFINITION},
+        {"o"},
+        {},
+        None,
+        None,
+        mixed,
+    )
+    assert mixed.fetched_rows == {"o": 50}

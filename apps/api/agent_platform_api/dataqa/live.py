@@ -13,8 +13,9 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 import psycopg
 import sqlglot
@@ -34,6 +35,7 @@ from .engine import (
     QaExecutor,
     QueryOutcome,
     QueryRequest,
+    _platform_naive,
     build_engine,
     descendants,
     manifest_documents,
@@ -61,6 +63,25 @@ class LiveDataset:
     @property
     def is_rest(self) -> bool:
         return self.dataset.kind == "rest_endpoint"
+
+
+@dataclass(frozen=True)
+class TimeWindow:
+    """`start <= time field < end` in absolute time (the platform zone's day boundaries)."""
+
+    field: str
+    start: datetime | None
+    end: datetime | None
+
+    def as_range(self, field_type: str) -> tuple[str, Any, Any]:
+        """The bounds typed for the source column (a date column compares with dates)."""
+        if field_type == "date":
+            return (
+                self.field,
+                self.start.date() if self.start else None,
+                self.end.date() if self.end else None,
+            )
+        return (self.field, self.start, self.end)
 
 
 @dataclass
@@ -213,7 +234,7 @@ class LiveRunner:
         item: LiveDataset,
         columns: list[str],
         predicates: dict[str, list[Any]],
-        window: tuple[Any, Any],
+        window: TimeWindow | None,
         deadline: Deadline,
     ) -> list[tuple[Any, ...]]:
         deadline.check()
@@ -229,6 +250,7 @@ class LiveRunner:
                     [(name, values) for name, values in predicates.items()],
                     MAX_ROWS_PER_DATASET,
                     int(max(1.0, deadline.remaining()) * 1000),
+                    window.as_range(_type_of(item.definition, window.field)) if window else None,
                 )
         except CapabilityConflict as error:
             code = str(error.args[0]) if error.args else "source_failed"
@@ -244,10 +266,20 @@ class LiveRunner:
         return [tuple(r) for r in rows]
 
     def _fetch_rest(
-        self, item: LiveDataset, columns: list[str], deadline: Deadline, window: tuple[Any, Any]
+        self, item: LiveDataset, columns: list[str], deadline: Deadline, window: TimeWindow | None
     ) -> list[tuple[Any, ...]]:
         rest = item.definition.rest
         params = {p.purpose: p.name for p in rest.params} if rest else {}
+        lower = (
+            (params["time_from"], window.start.isoformat())
+            if window and window.start and "time_from" in params
+            else None
+        )
+        upper = (
+            (params["time_to"], (window.end - timedelta(seconds=1)).isoformat())
+            if window and window.end and "time_to" in params
+            else None
+        )
         kinds = {f.source_name: f.type for f in item.definition.fields}
         out: list[tuple[Any, ...]] = []
         for batch in item.reader.read_pages(
@@ -258,7 +290,7 @@ class LiveRunner:
             page_param=params.get("page"),
             page_size_param=params.get("page_size"),
             page_size=item.page_size,
-            time_window=window,
+            time_window=(lower, upper),
         ):
             out.extend(
                 tuple(parse_temporal(v, kinds[c]) for v, c in zip(row, columns, strict=True))
@@ -271,33 +303,29 @@ class LiveRunner:
 
     def _window(
         self, item: LiveDataset, model: DataQaModel, request: QueryRequest
-    ) -> tuple[Any, Any]:
-        """REST time_from / time_to when every metric on this dataset filters by its time field."""
-        rest = item.definition.rest
+    ) -> TimeWindow | None:
+        """The query's days as a window on the dataset's declared time field, only when every
+        metric on this dataset filters by that field. The engine compares the DAY of the time
+        value (DATE_TRUNC) with the start and end dates in the platform zone, so the window is
+        the start day's 00:00 up to (exclusive) the day after the end day, never narrower."""
         time_field = item.definition.time_field
-        params = {p.purpose: p.name for p in rest.params} if rest else {}
-        if (
-            not item.is_rest
-            or not time_field
-            or ("time_from" not in params and "time_to" not in params)
-        ):
-            return (None, None)
+        if not time_field or (request.start is None and request.end is None):
+            return None
         metrics = [
             m for m in model.metrics if m.dataset == item.alias and m.name in request.metrics
         ]
         if not metrics or any(m.time_field != f"{item.alias}.{time_field}" for m in metrics):
-            return (None, None)
-        lo = (
-            (params["time_from"], request.start.isoformat())
-            if request.start and "time_from" in params
-            else None
+            return None
+        zone = ZoneInfo(self._timezone)
+        start = _platform_naive(request.start)
+        end = _platform_naive(request.end)
+        return TimeWindow(
+            time_field,
+            datetime.combine(start.date(), datetime.min.time(), tzinfo=zone) if start else None,
+            datetime.combine(end.date() + timedelta(days=1), datetime.min.time(), tzinfo=zone)
+            if end
+            else None,
         )
-        hi = (
-            (params["time_to"], request.end.isoformat())
-            if request.end and "time_to" in params
-            else None
-        )
-        return (lo, hi)
 
     # -- path B -----------------------------------------------------------------------------
     def run_temp(

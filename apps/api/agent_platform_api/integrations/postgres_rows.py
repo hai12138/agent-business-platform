@@ -103,20 +103,29 @@ class PostgresRowReader(PostgresCatalogReader):
         predicates: Sequence[tuple[str, Sequence[Any]]],
         max_rows: int,
         timeout_ms: int | None = None,
+        time_range: tuple[str, Any, Any] | None = None,
     ) -> list[Row]:
-        """Rows matching `column IN values` predicates, at most `max_rows + 1`."""
+        """Rows matching `column IN values` predicates and, when given, `start <= column < end`
+        (either bound may be None), at most `max_rows + 1`. Values are parameters only."""
+        conditions: list[sql.Composable] = [
+            sql.SQL("{} = ANY(%s)").format(sql.Identifier(column)) for column, _ in predicates
+        ]
+        params: list[Any] = [list(values) for _, values in predicates]
+        if time_range is not None:
+            column, start, end = time_range
+            if start is not None:
+                conditions.append(sql.SQL("{} >= %s").format(sql.Identifier(column)))
+                params.append(start)
+            if end is not None:
+                conditions.append(sql.SQL("{} < %s").format(sql.Identifier(column)))
+                params.append(end)
         where = (
-            sql.SQL(" WHERE ")
-            + sql.SQL(" AND ").join(
-                sql.SQL("{} = ANY(%s)").format(sql.Identifier(column)) for column, _ in predicates
-            )
-            if predicates
-            else sql.SQL("")
+            sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions) if conditions else sql.SQL("")
         )
         statement = sql.SQL("SELECT {} FROM {}{} LIMIT %s").format(
             self._columns(columns), sql.Identifier(schema, relation), where
         )
-        params = [list(values) for _, values in predicates] + [max_rows + 1]
+        params.append(max_rows + 1)
         try:
             with self._session(timeout_ms or STATEMENT_TIMEOUT_MS) as connection:
                 return list(connection.execute(statement, params).fetchall())
