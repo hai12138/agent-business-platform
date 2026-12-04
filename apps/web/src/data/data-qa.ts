@@ -13,14 +13,14 @@ export interface QaMetric { name: string; label: string; kind: MetricKind; datas
 export interface QaSynonym { term: string; target_kind: 'metric' | 'dimension'; target: string }
 export interface QaExample { question: string; negative: boolean; expected?: ExpectedSelection }
 export interface QaRowRule { subject: { kind: 'person' | 'org_unit' | 'unit_leader'; id: string; include_descendants: boolean }; field: string; values: (string | number)[] }
-export interface QaContent { datasets: QaDataset[]; relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: QaExample[]; row_rules: QaRowRule[] }
+export interface QaContent { datasets: QaDataset[]; relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: QaExample[]; row_rules: QaRowRule[]; /** Result cache seconds (0 = off); absent = the platform default of 60. */ cache_seconds?: number }
 export interface QaModel { id: string; revision: number; name: string; purpose: string; content: QaContent; updated_at: string }
 export interface QaVersion { id: string; revision: number; frozen_at: string }
 export interface QaPublication { id: string; business_id: string | null; version_id: string; kind: string; published_by: string | null; published_at: string; retired_at: string | null }
 export interface ReadinessFact { key: string; state: string; detail: string; mandatory: boolean }
 export interface QaReadiness { facts: ReadinessFact[]; design_ready: boolean; test_ready: boolean }
 export interface QaColumn { key: string; label: string; kind: 'dimension' | 'metric'; unit: string | null }
-export interface QaResult { columns: QaColumn[]; rows: unknown[][]; masked_columns: string[]; row_count: number; caption: { data_as_of_text: string | null; preview: boolean } }
+export interface QaResult { columns: QaColumn[]; rows: unknown[][]; masked_columns: string[]; row_count: number; caption: { data_as_of_text: string | null; preview: boolean; live?: boolean; cached?: boolean } }
 export interface QaSelection { metrics: string[]; group_by: string[]; filters: QaFilter[]; start?: string; end?: string; limit?: number }
 export interface RelationSuggestions { suggestions: QaRelation[]; problems: { from_alias: string; to_alias: string; codes: string[] }[] }
 
@@ -49,6 +49,7 @@ export function decodeContent(value: unknown): QaContent {
     datasets: list<QaDataset>(body.datasets), relations: list<QaRelation>(body.relations),
     metrics: list<Record<string, unknown>>(body.metrics).map(m => ({ ...(m as unknown as QaMetric), field: (m.field as string | null) ?? null, numerator: (m.numerator as string | null) ?? null, denominator: (m.denominator as string | null) ?? null, time_field: (m.time_field as string | null) ?? null, filters: list<QaFilter>(m.filters), description: String(m.description ?? '') })),
     synonyms: list<QaSynonym>(body.synonyms), examples: list<QaExample>(body.examples), row_rules: list<QaRowRule>(body.row_rules),
+    ...(typeof body.cache_seconds === 'number' ? { cache_seconds: body.cache_seconds } : {}),
   };
 }
 export function decodeModel(value: unknown): QaModel {
@@ -62,7 +63,7 @@ export function decodeResult(value: unknown): QaResult {
   return {
     columns: value.columns.filter(isRecord).map(c => ({ key: String(c.key), label: String(c.label ?? c.key), kind: c.kind === 'metric' ? 'metric' as const : 'dimension' as const, unit: typeof c.unit === 'string' && c.unit ? c.unit : null })),
     rows: value.rows.filter(Array.isArray) as unknown[][], masked_columns: list<string>(value.masked_columns), row_count: Number(value.row_count ?? value.rows.length),
-    caption: { data_as_of_text: typeof caption.data_as_of_text === 'string' ? caption.data_as_of_text : null, preview: caption.preview === true },
+    caption: { data_as_of_text: typeof caption.data_as_of_text === 'string' ? caption.data_as_of_text : null, preview: caption.preview === true, live: caption.live === true, cached: caption.cached === true },
   };
 }
 
@@ -163,6 +164,8 @@ export function formatCell(value: unknown, column: Pick<QaColumn, 'unit' | 'kind
 export function captionText(result: QaResult): string {
   const parts = ['共 ' + result.row_count + ' 行'];
   if (result.caption.data_as_of_text) parts.push('数据截至 ' + result.caption.data_as_of_text);
+  if (result.caption.live) parts.push('实时取数');
+  if (result.caption.cached) parts.push('来自结果缓存');
   if (result.caption.preview) parts.push('草稿试查询');
   if (result.masked_columns.length) parts.push('已屏蔽敏感列：' + result.masked_columns.length + ' 个');
   return parts.join(' · ');
@@ -282,3 +285,14 @@ export const dataQaToolError = (code: string | null | undefined): string => {
   const at = code.indexOf('：');
   return code.startsWith('dataqa_') && at > 0 ? code.slice(at + 1) : code;
 };
+
+export const DEFAULT_CACHE_SECONDS = 60;
+export const cacheSeconds = (content: Pick<QaContent, 'cache_seconds'>): number => content.cache_seconds ?? DEFAULT_CACHE_SECONDS;
+/** The content with the cache setting changed; the default is stored as absent so existing models stay unchanged. */
+export function withCacheSeconds(content: QaContent, value: number): QaContent {
+  const { cache_seconds: _drop, ...rest } = content;
+  void _drop;
+  const seconds = Math.max(0, Math.min(3600, Math.trunc(Number.isFinite(value) ? value : DEFAULT_CACHE_SECONDS)));
+  return seconds === DEFAULT_CACHE_SECONDS ? rest : { ...rest, cache_seconds: seconds };
+}
+export const cacheLabel = (seconds: number): string => (seconds === 0 ? '关闭（每次取最新）' : seconds + ' 秒');

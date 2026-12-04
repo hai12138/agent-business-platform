@@ -230,6 +230,7 @@ class DatasetState:
     synced_type: bool
     definition: DatasetDefinition | None
     sync: TargetSync | None
+    live: bool = False
 
 
 class DataQaFacts(Protocol):
@@ -259,13 +260,15 @@ def evaluate_data_qa(blueprint: Blueprint, port: DataQaFacts | None) -> Readines
     add(
         "data_qa/datasets",
         bool(states)
-        and all(s is not None and s.confirmed and s.synced_type for s in states.values()),
-        "Referenced datasets have the pinned confirmed revision and are synced datasets",
+        and all(
+            s is not None and s.confirmed and (s.synced_type or s.live) for s in states.values()
+        ),
+        "Referenced datasets have the pinned confirmed revision and are synced or live datasets",
     )
     add(
         "data_qa/sync",
         all(s is not None and s.sync is not None for s in states.values()),
-        "Every referenced dataset has a completed sync with a key check",
+        "Synced datasets have a completed sync with a key check; live ones a structure read",
     )
     add(
         "data_qa/keys",

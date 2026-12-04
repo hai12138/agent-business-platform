@@ -8,7 +8,7 @@ from uuid import UUID
 
 from agent_platform_api.business.readiness import DatasetState
 from agent_platform_api.datasets.domain import DatasetError
-from agent_platform_api.datasets.relations import target_sync
+from agent_platform_api.datasets.relations import TargetSync, target_sync
 from agent_platform_api.datasets.repository import PostgresDatasetRepository
 from agent_platform_api.datasets.sync_repository import PostgresSyncRepository
 
@@ -26,17 +26,27 @@ class PostgresDataQaFacts:
         found = next((r for r in revisions if r.revision == revision), None)
         if found is None:
             return None
+        live = found.definition.fetch_mode == "live"
+        job = self._datasets.latest_job(dataset_id, "read_structure") if live else None
         return DatasetState(
             confirmed=found.state == "confirmed",
             synced_type=found.definition.fetch_mode == "synced",
             definition=found.definition,
-            sync=target_sync(self._sync, dataset_id),
+            sync=(
+                (TargetSync(0, live=True) if job is not None and job.state == "completed" else None)
+                if live
+                else target_sync(self._sync, dataset_id)
+            ),
+            live=live,
         )
 
-    def data_as_of(self, dataset_ids: Iterable[UUID]) -> datetime | None:
+    def data_as_of(self, dataset_ids: Iterable[UUID], live: Iterable[UUID] = ()) -> datetime | None:
         """The earliest latest-sync `data_as_of` among the referenced datasets."""
         stamps: list[datetime] = []
+        skip = set(live)
         for dataset_id in dataset_ids:
+            if dataset_id in skip:
+                continue
             run = self._sync.latest_completed_run(dataset_id)
             if run is None or run.get("data_as_of") is None:
                 return None

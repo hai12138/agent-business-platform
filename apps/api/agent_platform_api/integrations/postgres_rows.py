@@ -95,6 +95,58 @@ class PostgresRowReader(PostgresCatalogReader):
     ) -> Iterator[list[Row]]:
         return self.read_full(schema, relation, key_columns, batch)
 
+    def read_filtered(
+        self,
+        schema: str,
+        relation: str,
+        columns: Sequence[str],
+        predicates: Sequence[tuple[str, Sequence[Any]]],
+        max_rows: int,
+        timeout_ms: int | None = None,
+    ) -> list[Row]:
+        """Rows matching `column IN values` predicates, at most `max_rows + 1`."""
+        where = (
+            sql.SQL(" WHERE ")
+            + sql.SQL(" AND ").join(
+                sql.SQL("{} = ANY(%s)").format(sql.Identifier(column)) for column, _ in predicates
+            )
+            if predicates
+            else sql.SQL("")
+        )
+        statement = sql.SQL("SELECT {} FROM {}{} LIMIT %s").format(
+            self._columns(columns), sql.Identifier(schema, relation), where
+        )
+        params = [list(values) for _, values in predicates] + [max_rows + 1]
+        try:
+            with self._session(timeout_ms or STATEMENT_TIMEOUT_MS) as connection:
+                return list(connection.execute(statement, params).fetchall())
+        except (psycopg.Error, OSError):
+            raise CapabilityConflict("source_read_failed") from None
+
+    def key_is_unique(self, schema: str, relation: str, key_columns: Sequence[str]) -> bool:
+        """Bounded source-side uniqueness check: stops at the first duplicated key."""
+        keys = self._columns(key_columns)
+        statement = sql.SQL("SELECT 1 FROM {} GROUP BY {} HAVING count(*) > 1 LIMIT 1").format(
+            sql.Identifier(schema, relation), keys
+        )
+        try:
+            with self._session(15000) as connection:
+                return connection.execute(statement).fetchone() is None
+        except (psycopg.Error, OSError):
+            raise CapabilityConflict("source_read_failed") from None
+
+    def run_select(
+        self, statement: str, max_rows: int, timeout_ms: int = 15000
+    ) -> tuple[list[str], list[Row]]:
+        """A platform-built, already scoped SELECT on the source (read-only, bounded)."""
+        try:
+            with self._session(timeout_ms) as connection:
+                cursor = connection.execute(statement)
+                columns = [d.name for d in cursor.description or []]
+                return columns, list(cursor.fetchmany(max_rows + 1))
+        except (psycopg.Error, OSError):
+            raise CapabilityConflict("source_read_failed") from None
+
     def source_columns(self, schema: str, relation: str) -> dict[str, str]:
         structure = self.read_structure(schema, relation)
         return {column["name"]: column["type"] for column in structure["columns"]}

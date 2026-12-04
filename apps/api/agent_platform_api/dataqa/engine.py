@@ -13,7 +13,7 @@ import logging
 import re
 import textwrap
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -479,8 +479,16 @@ def scopes_for(
 
 class QaExecutor:
     def __init__(
-        self, reader_dsn: str, schema: str, timezone: str = "Asia/Shanghai", timeout: str = "15s"
+        self,
+        reader_dsn: str,
+        schema: str,
+        timezone: str = "Asia/Shanghai",
+        timeout: str = "15s",
+        *,
+        runner: Callable[[str, int], tuple[list[str], list[tuple[Any, ...]]]] | None = None,
+        sources: Mapping[str, Any] | None = None,
     ) -> None:
+        self._runner, self._sources = runner, dict(sources or {})
         self._dsn, self._schema, self._timezone, self._timeout = (
             reader_dsn,
             schema,
@@ -489,6 +497,11 @@ class QaExecutor:
         )
 
     def _run(self, rewritten: str, limit: int) -> tuple[list[str], list[tuple[Any, ...]]]:
+        if self._runner is not None:
+            columns, rows = self._runner(rewritten, limit)
+            if len(rows) > limit:
+                raise QaError("row_limit", "结果超过行数上限，请缩小范围或增加过滤")
+            return columns, [tuple(r) for r in rows]
         with psycopg.connect(self._dsn, options=f"-c TimeZone={self._timezone}") as connection:
             with connection.transaction():
                 connection.execute("SET TRANSACTION READ ONLY")
@@ -522,7 +535,13 @@ class QaExecutor:
         canonical_names = [canonical(g) for g in request.group_by]
         scopes = scopes_for(model, kinds, row_values or {}, request.filters)
         views = {flat_view(d.alias) for d in model.datasets}
-        injector = ScopeInjector(self._schema, views | {"time_spine"}, scopes, allowed_functions=())
+        injector = ScopeInjector(
+            self._schema,
+            views | {"time_spine"},
+            scopes,
+            allowed_functions=(),
+            sources=self._sources,
+        )
         groups: dict[str, list[str]] = {}
         for name in request.metrics:
             groups.setdefault(by_name[name].dataset, []).append(name)

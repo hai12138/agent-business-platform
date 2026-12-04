@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accuracyText, assemblableModels, dataQaToolError, isDataQaTool, toggleAssembled, publishGateState, caseLabel, decodeDraft, decodeEvaluation, describeItem, draftFailure, draftKeys, gateBlockers, mergeDraftItems, selectionText, type DraftItems,
+  accuracyText, cacheLabel, cacheSeconds, withCacheSeconds, assemblableModels, dataQaToolError, isDataQaTool, toggleAssembled, publishGateState, caseLabel, decodeDraft, decodeEvaluation, describeItem, draftFailure, draftKeys, gateBlockers, mergeDraftItems, selectionText, type DraftItems,
   aliasFor, candidateMetricsOf, captionText, decodeContent, decodePublication, decodeVersions, publishCandidates, publishVersion, decodeModel, decodeResult, dimensionReference, emptyContent, exampleGate, formatCell, metricNameFor, parseValues, qaStatus, queryDimensions,
   reachableAliases, reachableFields, readinessText, relationCodeText, removeDataset, ruleFields, runQuery, toInstant, validAlias, type QaContent, type QaMetric,
 } from './data-qa';
@@ -271,5 +271,28 @@ describe('agent assembly helpers', () => {
     expect(dataQaToolError('dataqa_invalid_selection：选择了无效的过滤字段 r.read_at__year')).toBe('选择了无效的过滤字段 r.read_at__year');
     expect(dataQaToolError('analytics_call_limit')).toBe('analytics_call_limit');
     expect(dataQaToolError(null)).toBe('问数查询未完成');
+  });
+});
+
+describe('live datasets and the result cache setting', () => {
+  it('keeps the default cache setting absent so existing models do not change', () => {
+    expect(cacheSeconds(content)).toBe(60);
+    expect('cache_seconds' in withCacheSeconds(content, 60)).toBe(false);
+    expect(withCacheSeconds(content, 0).cache_seconds).toBe(0);
+    expect(withCacheSeconds(content, 120.9).cache_seconds).toBe(120);
+    expect(withCacheSeconds(content, -5).cache_seconds).toBe(0);
+    expect(withCacheSeconds(content, 99999).cache_seconds).toBe(3600);
+    expect(withCacheSeconds(withCacheSeconds(content, 0), 60).cache_seconds).toBeUndefined();
+    expect(withCacheSeconds(content, Number.NaN).cache_seconds).toBeUndefined();
+    expect(cacheLabel(0)).toBe('关闭（每次取最新）');
+    expect(cacheLabel(30)).toBe('30 秒');
+    expect(decodeContent({ cache_seconds: 0 }).cache_seconds).toBe(0);
+    expect(decodeContent({}).cache_seconds).toBeUndefined();
+  });
+  it('marks live and cached results in the caption', () => {
+    const result = decodeResult({ columns: [], rows: [], row_count: 0, caption: { data_as_of_text: '2026年12月4日 10:00', preview: false, live: true, cached: true } });
+    expect(result.caption).toMatchObject({ live: true, cached: true });
+    expect(captionText(result)).toBe('共 0 行 · 数据截至 2026年12月4日 10:00 · 实时取数 · 来自结果缓存');
+    expect(captionText(decodeResult({ columns: [], rows: [], caption: {} }))).toBe('共 0 行');
   });
 });

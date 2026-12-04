@@ -60,6 +60,12 @@ def apply_roles(
                 sql.Identifier(database), sql.Identifier(writer), sql.Identifier(reader)
             )
         )
+        # live 问数 loads fetched source rows into session TEMP tables of the writer
+        connection.execute(
+            sql.SQL("GRANT TEMPORARY ON DATABASE {} TO {}").format(
+                sql.Identifier(database), sql.Identifier(writer)
+            )
+        )
     w, r = sql.Identifier(writer), sql.Identifier(reader)
     with psycopg.connect(database_dsn, autocommit=True) as connection:
         for statement in (

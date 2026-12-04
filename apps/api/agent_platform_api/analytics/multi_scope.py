@@ -100,7 +100,11 @@ class ScopeInjector:
         scopes: Mapping[str, Scope],
         relations: Sequence[Relation] = (),
         allowed_functions: Collection[str] = (),
+        sources: Mapping[str, exp.Select] | None = None,
     ) -> None:
+        # `sources` maps an allowed table to the platform-built SELECT that stands for it
+        # (source pushdown: the flattened relations as inline subqueries, no object in the source)
+        self.sources = dict(sources or {})
         self.schema, self.allowed = schema, frozenset(allowed)
         self.scopes, self.relations = dict(scopes), tuple(relations)
         self.functions = frozenset(f.lower() for f in allowed_functions)
@@ -172,10 +176,16 @@ class ScopeInjector:
             if table.name not in self.allowed or schema is None or schema.name != self.schema:
                 raise ScopeError("query_invalid")
             predicate = self.effective(table.name)
+            alias = table.alias or table.name
+            origin: exp.Expression = (
+                self.sources[table.name].subquery(table.name)
+                if table.name in self.sources
+                else self._table(table.name)
+            )
             if predicate is not None:
-                alias = table.alias or table.name
-                scoped = exp.select("*").from_(self._table(table.name)).where(predicate)
-                table.replace(scoped.subquery(alias))
+                table.replace(exp.select("*").from_(origin).where(predicate).subquery(alias))
+            elif table.name in self.sources:
+                table.replace(exp.select("*").from_(origin).subquery(alias))
         return tree.sql(dialect="postgres")
 
 

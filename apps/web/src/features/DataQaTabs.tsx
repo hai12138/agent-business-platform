@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  aliasFor, candidateMetricsOf, captionText, exampleGate, formatCell, loadSuggestions, metricKindLabels, newMetric, opLabels, parseValues, queryDimensions, reachableFields, relationCodeText,
+  aliasFor, cacheLabel, cacheSeconds, candidateMetricsOf, captionText, exampleGate, withCacheSeconds, formatCell, loadSuggestions, metricKindLabels, newMetric, opLabels, parseValues, queryDimensions, reachableFields, relationCodeText,
   removeDataset, ruleFields, ruleKindLabels, runQuery, validAlias, valuesText, type DimensionOption, type FilterOp, type MetricKind, type QaContent, type QaFilter, type QaMetric, type QaResult, type QaRowRule, type RelationSuggestions,
 } from '../data/data-qa';
 import { decodeProposal, loadLatestJob, listDatasets, loadRevisions, type DatasetDefinition, type DatasetRecord } from '../data/datasets';
@@ -18,7 +18,7 @@ const OPS = Object.entries(opLabels) as [FilterOp, string][];
 
 export function DatasetsTab({ content, setContent, disabled }: TabProps) {
   const [all, setAll] = useState<DatasetRecord[]>([]);
-  const [ready, setReady] = useState<Record<string, { revision: number; sync: SyncOverview | undefined }>>({});
+  const [ready, setReady] = useState<Record<string, { revision: number; sync: SyncOverview | undefined; live?: boolean; read?: boolean }>>({});
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -27,8 +27,10 @@ export function DatasetsTab({ content, setContent, disabled }: TabProps) {
       const found: typeof ready = {};
       for (const row of rows) {
         const revisions = await loadRevisions(row.id);
-        const confirmed = [...revisions].reverse().find(r => r.state === 'confirmed' && r.definition.fetch_mode === 'synced');
-        if (confirmed) found[row.id] = { revision: confirmed.revision, sync: await loadSync(row.id).catch(() => undefined) };
+        const confirmed = [...revisions].reverse().find(r => r.state === 'confirmed');
+        if (!confirmed) continue;
+        if (confirmed.definition.fetch_mode === 'live') found[row.id] = { revision: confirmed.revision, sync: undefined, live: true, read: (await loadLatestJob(row.id, 'read_structure').catch(() => undefined))?.state === 'completed' };
+        else found[row.id] = { revision: confirmed.revision, sync: await loadSync(row.id).catch(() => undefined) };
       }
       if (live) { setAll(rows); setReady(found); }
     })().catch(reason => { if (live) setError(message(reason)); });
@@ -46,14 +48,18 @@ export function DatasetsTab({ content, setContent, disabled }: TabProps) {
         <Table caption="已选数据集" rows={content.datasets} rowKey={row => row.alias} columns={[
           { key: 'alias', title: '别名（用于引用字段）', render: row => <><Input aria-label={'别名 ' + row.alias} value={row.alias} disabled={disabled} maxLength={30} onChange={event => rename(row.alias, event.target.value)} />{!validAlias(row.alias) && <span className="muted"> 只能用小写字母、数字和单下划线</span>}</> },
           { key: 'name', title: '数据集', render: row => name(row.dataset_id) + '（修订 ' + row.revision + '）' },
-          { key: 'sync', title: '同步', render: row => { const last = run(row.dataset_id); return last ? '数据截至 ' + (last.data_as_of ? formatDateTime(last.data_as_of) : '—') + ' · 主键重复 ' + (last.schema_check?.key_check?.duplicates ?? '—') : '尚未完成同步'; } },
+          { key: 'sync', title: '取数', render: row => { if (ready[row.dataset_id]?.live) return <><Badge tone="blue">实时</Badge> {ready[row.dataset_id].read ? '结构读取成功' : '尚无成功的结构读取'}</>; const last = run(row.dataset_id); return last ? '数据截至 ' + (last.data_as_of ? formatDateTime(last.data_as_of) : '—') + ' · 主键重复 ' + (last.schema_check?.key_check?.duplicates ?? '—') : '尚未完成同步'; } },
           { key: 'remove', title: '操作', render: row => <Button variant="secondary" disabled={disabled} onClick={() => setContent(removeDataset(content, row.alias))}>移除</Button> },
         ]} />}
     </Card>
+    <Card title="查询设置">
+      <Field label="结果缓存（秒；0 表示关闭，每次取最新）"><Input type="number" aria-label="结果缓存秒数" min={0} max={3600} value={String(cacheSeconds(content))} disabled={disabled} onChange={event => setContent(withCacheSeconds(content, Number(event.target.value)))} /></Field>
+      <p className="muted">当前：{cacheLabel(cacheSeconds(content))}。同一模型版本、同一选择、同一权限范围内才会复用结果，不会在不同权限的人之间共享。</p>
+    </Card>
     <Card title="可选用的数据集">
-      <Table caption="同步型数据集" rows={all.filter(row => ready[row.id] && !chosen.has(row.id))} rowKey={row => row.id} columns={[
+      <Table caption="可选用的数据集" rows={all.filter(row => ready[row.id] && !chosen.has(row.id))} rowKey={row => row.id} columns={[
         { key: 'name', title: '名称', render: row => row.name }, { key: 'rev', title: '最新已确认修订', render: row => ready[row.id].revision },
-        { key: 'sync', title: '同步', render: row => (ready[row.id].sync?.runs.some(r => r.state === 'completed') ? '已同步' : '尚未同步') },
+        { key: 'sync', title: '取数', render: row => (ready[row.id].live ? '实时（' + (ready[row.id].read ? '结构读取成功' : '尚无成功的结构读取') + '）' : ready[row.id].sync?.runs.some(r => r.state === 'completed') ? '已同步' : '尚未同步') },
         { key: 'add', title: '操作', render: row => <Button disabled={disabled} onClick={() => add(row)}>选用</Button> },
       ]} />
     </Card>

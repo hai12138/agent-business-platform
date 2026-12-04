@@ -12,6 +12,7 @@ from agent_platform_api.agent.session_egress import QueryResultEgress
 from agent_platform_api.business.application import ModelingApplication
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.dataqa.agent_tools import DataQaTools
+from agent_platform_api.dataqa.live_wiring import live_kwargs
 from agent_platform_api.dataqa.service import DataQaApplication
 
 from .tools import AnalyticsTools
@@ -75,6 +76,7 @@ def _data_qa_tools(app: FastAPI, results: object | None) -> DataQaTools | None:
             ledger,
             str(getattr(state, "dataqa_reader_dsn", "")),
             runs=getattr(state, "dataqa_runs", None),
+            **live_kwargs(state),
         )
 
     def names(model: UUID) -> str:

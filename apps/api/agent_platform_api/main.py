@@ -1049,6 +1049,7 @@ def _attach_dataqa_agent_testing(
         return
     from .business.application import ModelingApplication
     from .dataqa.agent_testing import AgentDataQaTesting, AgentTestEvidence
+    from .dataqa.live_wiring import live_kwargs
     from .dataqa.service import DataQaApplication
 
     publications: Any = parts[0]
@@ -1067,6 +1068,7 @@ def _attach_dataqa_agent_testing(
             ledger,
             str(getattr(state, "dataqa_reader_dsn", "")),
             runs=runs,
+            **live_kwargs(state),
         )
 
     state.agent_dataqa_testing = AgentDataQaTesting(

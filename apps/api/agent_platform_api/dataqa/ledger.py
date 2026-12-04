@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Ledger of 问数 queries (structure only)."""
 
 from __future__ import annotations
@@ -6,6 +7,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 
 class QueryLedger:
@@ -28,16 +30,19 @@ class QueryLedger:
         row_rules_applied: bool = False,
         error_code: str | None = None,
         conversation_id: UUID | None = None,
+        execution_path: str | None = None,
+        fetched_rows: dict[str, int] | None = None,
+        source_ms: int | None = None,
     ) -> UUID:
         entry = uuid4()
         with psycopg.connect(self._dsn) as c:
             c.execute(
                 "INSERT INTO platform_dataqa.query_ledger (id, business_id, version_id, preview,"
                 " caller_id, metrics, group_by, filter_fields, row_count, duration_ms, data_as_of,"
-                " row_rules_applied, error_code, conversation_id)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                " row_rules_applied, error_code, conversation_id, execution_path, fetched_rows, source_ms)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (entry, business_id, version_id, preview, caller, metrics, group_by, filter_fields,
                  row_count, duration_ms, data_as_of, row_rules_applied, error_code,
-                 conversation_id),
+                 conversation_id, execution_path, Jsonb(fetched_rows) if fetched_rows is not None else None, source_ms),
             )  # fmt: skip
         return entry

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Generated view sets of 问数 model versions: created through the `qa_` definer function,
 recorded in `platform_dataqa.view_set`, re-created when a referenced stored table evolves."""
 
@@ -13,10 +14,11 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
 from agent_platform_api.datasets.repository import PostgresDatasetRepository
-from agent_platform_api.datasets.storage import ExternalStorage
+from agent_platform_api.datasets.storage import ExternalStorage, TableInfo
 
 from .domain import DataQaModel
-from .engine import DatasetFacts, QaError, create_views, dataqa_schema
+from .engine import DatasetFacts, QaError, create_views, dataqa_schema, descendants
+from .live import restricted_model
 
 
 class ViewSets:
@@ -42,6 +44,11 @@ class ViewSets:
                 ),
                 None,
             )
+            if revision is not None and revision.definition.fetch_mode == "live":
+                found[item.alias] = DatasetFacts(
+                    item.alias, revision.definition, TableInfo("", "", revision.revision, {})
+                )
+                continue
             table = self._storage.table(item.dataset_id)
             if revision is None or table is None:
                 raise QaError("dataset_not_stored", "引用的数据集还没有落库数据")
@@ -59,6 +66,7 @@ class ViewSets:
                 ),
             ]
             for alias, item in sorted(facts.items())
+            if item.table.table
         }
         return hashlib.sha256(json.dumps(shape, sort_keys=True).encode()).hexdigest()
 
@@ -82,8 +90,18 @@ class ViewSets:
             current = self.recorded(key)
             if current is not None and current.get("signature") == signature:
                 return current["schema"], current["kinds"]
-        with psycopg.connect(self._writer, autocommit=True) as c:
-            kinds = create_views(c, schema, self._reader_role, model, facts)
+        below = descendants(model)
+        stored = {
+            a
+            for a, item in facts.items()
+            if item.table.table and all(facts[b].table.table for b in below[a])
+        }
+        kinds: dict[str, dict[str, str]] = {}
+        if stored:
+            with psycopg.connect(self._writer, autocommit=True) as c:
+                kinds = create_views(
+                    c, schema, self._reader_role, restricted_model(model, stored), facts
+                )
         if record:
             with psycopg.connect(self._platform) as c:
                 c.execute(

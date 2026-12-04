@@ -14,6 +14,7 @@ from agent_platform_api.analytics.isolation import run_outside_transaction
 from .domain import DataQaModel, row_rule_scopes
 from .drafting import draft_description, validate_proposal
 from .engine import (
+    QaError,
     QaExecutor,
     QueryFilter,
     QueryRequest,
@@ -32,6 +33,15 @@ from .evaluation import (
     validate_choice,
 )
 from .facts import PostgresDataQaFacts
+from .live import (
+    LiveDataset,
+    LiveReport,
+    LiveRunner,
+    choose_path,
+    restricted_model,
+    touched_aliases,
+)
+from .live_wiring import live_kwargs
 from .model_port import DataQaModelPort
 from .runs import QaRuns
 from .viewsets import ViewSets
@@ -51,7 +61,10 @@ class DataQaWorker:
         reader_dsn: str,
         port: Callable[[], DataQaModelPort | None],
         heartbeat_seconds: float = 10.0,
+        live: LiveRunner | None = None,
+        live_datasets: Callable[[DataQaModel], dict[str, LiveDataset]] | None = None,
     ) -> None:
+        self._live, self._live_datasets = live, live_datasets
         self._runs, self._service, self._facts = runs, service, facts
         self._names, self._viewsets, self._reader = dataset_names, viewsets, reader_dsn
         self._port, self._beat = port, heartbeat_seconds
@@ -147,8 +160,15 @@ class DataQaWorker:
             model: DataQaModel = version.blueprint.data_qa
             schema, kinds = self._viewsets.ensure(run["version_id"], model)
             facts = self._viewsets.facts(model)
-            engine = build_engine(
-                manifest_documents(schema, model, facts, kinds), [m.name for m in model.metrics]
+            live_map = self._live_datasets(model) if self._live_datasets else {}
+            stored_model = restricted_model(model, set(kinds)) if live_map else model
+            engine = (
+                build_engine(
+                    manifest_documents(schema, stored_model, facts, kinds),
+                    [m.name for m in stored_model.metrics],
+                )
+                if kinds
+                else None
             )
             executor = QaExecutor(self._reader, schema)
             references = _dimension_references(model, facts)
@@ -162,7 +182,26 @@ class DataQaWorker:
             }
 
             def execute(selection: Any) -> tuple[list[str], list[Any]]:
-                outcome = executor.query(engine, model, kinds, _request(selection))
+                request = _request(selection)
+                touched = touched_aliases(model, request)
+                path = choose_path(touched, live_map)
+                if path == "stored":
+                    outcome = executor.query(engine, stored_model, kinds, request)  # type: ignore[arg-type]
+                elif self._live is None:
+                    raise QaError("dataqa_unavailable", "实时取数未配置")
+                else:
+                    definitions = {a: facts[a].definition for a in touched}
+                    report = LiveReport(path=path)
+                    if path == "pushdown":
+                        outcome = self._live.run_pushdown(
+                            model, request, live_map, definitions, touched, {}, None, None, report
+                        )
+                    else:
+                        outcome = self._live.run_temp(
+                            model, request, live_map,
+                            {a: facts[a] for a in touched if a not in live_map},
+                            definitions, touched, {}, None, None, report,
+                        )  # fmt: skip
                 return outcome.columns, outcome.rows
 
             def choose(question: str) -> Choice:
@@ -177,6 +216,7 @@ class DataQaWorker:
                 model,
                 choose,
                 execute,
+                volatile=bool(live_map),
                 validate=lambda chosen: validate_choice(chosen, metric_names, references, fields),
                 labels=labels,
             )
@@ -192,6 +232,8 @@ class DataQaWorker:
                 )
                 if metric is None:
                     return [], []
+                if live_map or engine is None:
+                    return [], []  # permission cases run on stored datasets only
                 request = QueryRequest((metric.name,), (rule.field,))
                 outcome = executor.query(
                     engine, model, kinds, request,
@@ -282,6 +324,8 @@ def build_dataqa_worker(app: Any) -> DataQaWorker | None:
     if service is None or facts is None or runs is None or datasets is None:
         return None
 
+    extra = live_kwargs(state)
+
     def name_of(dataset_id: UUID) -> str:
         try:
             return str(datasets.get(dataset_id).name)
@@ -292,4 +336,6 @@ def build_dataqa_worker(app: Any) -> DataQaWorker | None:
         runs, service, facts, name_of, getattr(state, "dataqa_viewsets", None),
         str(getattr(state, "dataqa_reader_dsn", "")),
         lambda: getattr(state, "dataqa_model_port", None),
+        live=extra.get("live"),
+        live_datasets=extra.get("live_datasets"),
     )  # fmt: skip

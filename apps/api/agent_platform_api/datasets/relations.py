@@ -16,6 +16,7 @@ class TargetSync:
     """What the latest completed sync of the target says about its stored keys."""
 
     duplicates: int | None
+    live: bool = False  # a live target: key uniqueness is checked at query time
 
 
 def category(kind: str) -> str:

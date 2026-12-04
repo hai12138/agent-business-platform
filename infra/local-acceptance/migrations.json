@@ -509,6 +509,10 @@
     {
       "path": "migrations/platform/0131_dataqa_agent_test_evidence.up.sql",
       "sha256": "ca12730475afe0e420c5639834bc9db79af18d2b861a55237da515f71fe9af19"
+    },
+    {
+      "path": "migrations/platform/0132_dataqa_live_ledger.up.sql",
+      "sha256": "56be7fbf7c512f2052fa4586a2b8e822038435d8a63594e2c174a6ad3a8bdebd"
     }
   ]
 }

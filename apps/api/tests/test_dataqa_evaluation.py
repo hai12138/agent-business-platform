@@ -732,3 +732,35 @@ def test_case_details_name_what_differs() -> None:
         labels=labels,
     )[0].detail
     assert detail.startswith("指标不一致（期望 平均温度；选择 设备数）")
+
+
+def test_live_numeric_mismatch_caused_by_changing_source_data_is_not_an_error() -> None:
+    model = DataQaModel.model_validate(
+        {**BASE, "examples": [example("平均温度", metrics=["avg_temp"])]}
+    )
+    calls: list[Any] = []
+
+    def changing(selection: Any) -> tuple[list[str], list[Any]]:
+        calls.append(selection)
+        return ["avg_temp"], [[10.0 + len(calls)]]  # the source moves on with every execution
+
+    chosen = lambda q: Choice({"metrics": ["avg_temp"]})  # noqa: E731
+    live = evaluate_examples(model, chosen, changing, volatile=True)[0]
+    assert (
+        live.selection_ok
+        and live.numeric_ok is None
+        and live.detail == "源数据变化，数值未比较"
+        and len(calls) == 3
+    )
+    calls.clear()
+    stored = evaluate_examples(model, chosen, changing)[
+        0
+    ]  # stored data never changes: a mismatch stays an error
+    assert (
+        stored.numeric_ok is False and stored.detail == "选择一致但数值不一致" and len(calls) == 2
+    )
+    steady = iter(
+        [(["x"], [[1]]), (["x"], [[2]]), (["x"], [[1]])]
+    )  # a real mismatch: the expected query is stable
+    real = evaluate_examples(model, chosen, lambda s: next(steady), volatile=True)[0]
+    assert real.numeric_ok is False and real.detail == "选择一致但数值不一致"

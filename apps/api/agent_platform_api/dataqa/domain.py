@@ -106,6 +106,7 @@ class DataQaModel(Content):
     synonyms: tuple[Synonym, ...] = Field(default=(), max_length=200)
     examples: tuple[Example, ...] = Field(default=(), max_length=200)
     row_rules: tuple[RowRule, ...] = Field(default=(), max_length=200)
+    cache_seconds: int = Field(default=60, ge=0, le=3600, exclude_if=lambda value: value == 60)
 
     @model_validator(mode="after")
     def _consistent(self) -> DataQaModel:

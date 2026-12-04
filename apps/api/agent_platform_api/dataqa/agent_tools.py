@@ -216,6 +216,7 @@ class DataQaTools:
             "data_as_of": _plain(result["caption"].get("data_as_of")),
             "data_as_of_text": result["caption"].get("data_as_of_text"),
             "rows": result["row_count"],
+            "live": bool(result["caption"].get("live")),
         }
         del by_key
         stored = self._results.put(
@@ -250,6 +251,8 @@ class DataQaTools:
         }
         if caption["time_range"] is not None:
             scope["时间范围"] = caption["time_range"]
+        if caption["live"]:
+            scope["取数方式"] = "实时取数"
         for_model = {
             "结果编号": str(stored.result_id),
             "问数模型": caption["model"],

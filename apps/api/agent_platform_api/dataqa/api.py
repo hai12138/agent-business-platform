@@ -19,6 +19,7 @@ from .domain import DataQaModel
 from .engine import QaError
 from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
+from .live_wiring import live_kwargs
 from .publication import DataQaPublications
 from .service import DataQaApplication, QueryInput
 from .validation import describe
@@ -72,6 +73,7 @@ def get_dataqa(request: Request) -> DataQaApplication:
         ledger,
         str(getattr(state, "dataqa_reader_dsn", "")),
         runs=getattr(state, "dataqa_runs", None),
+        **live_kwargs(state),
     )
 
 

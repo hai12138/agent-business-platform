@@ -257,6 +257,7 @@ def evaluate_examples(
     execute: Execute,
     validate: Callable[[Mapping[str, Any]], str | None] | None = None,
     labels: Mapping[str, str] | None = None,
+    volatile: bool = False,
 ) -> list[CaseResult]:
     results: list[CaseResult] = []
     for example in model.examples:
@@ -292,6 +293,13 @@ def evaluate_examples(
                 expected_cols, expected_rows = execute(expected_body)
                 chosen_cols, chosen_rows = execute(chosen)
                 numeric = expected_cols == chosen_cols and rows_equal(expected_rows, chosen_rows)
+                if not numeric and volatile:
+                    # live data: when the expected query itself returns something else a moment
+                    # later, the source changed between the executions, so nothing is compared
+                    again_cols, again_rows = execute(expected_body)
+                    if again_cols != expected_cols or not rows_equal(expected_rows, again_rows):
+                        numeric = None
+                        detail = "源数据变化，数值未比较"
             except Exception as error:  # noqa: BLE001
                 numeric = False
                 detail = (

@@ -1,10 +1,13 @@
+# ruff: noqa: E501
 """问数 model management and queries: management reuses the business machinery; a query needs
 tenant membership, a matching data-permission subject ("who may use") and applies the caller's
 row rules (person / org unit with descendants / unit leader)."""
 
 from __future__ import annotations
 
+import copy
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -45,6 +48,7 @@ from .engine import (
     QaError,
     QaExecutor,
     QueryFilter,
+    QueryOutcome,
     QueryRequest,
     build_engine,
     canonical,
@@ -54,7 +58,16 @@ from .engine import (
 from .evaluation import gate_facts, gate_passed, parse_instant
 from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
+from .live import (
+    LiveDataset,
+    LiveReport,
+    LiveRunner,
+    choose_path,
+    restricted_model,
+    touched_aliases,
+)
 from .publication import DataQaPublications
+from .result_cache import ResultCache, cache_key
 from .runs import QaRuns
 from .validation import describe, reference_problems
 from .viewsets import ViewSets
@@ -118,8 +131,13 @@ class DataQaApplication:
         reader_dsn: str,
         clock: Any = None,
         runs: QaRuns | None = None,
+        live: LiveRunner | None = None,
+        live_datasets: Callable[[DataQaModel], dict[str, LiveDataset]] | None = None,
+        cache: ResultCache | None = None,
     ) -> None:
         self.runs = runs
+        self.live, self.live_datasets = live, live_datasets
+        self.cache = cache if cache is not None else ResultCache()
         self.access, self.modeling, self.publications = access, modeling, publications
         self.viewsets, self.facts, self.ledger, self.reader_dsn = (
             viewsets,
@@ -361,61 +379,89 @@ class DataQaApplication:
             grain = reference.partition("__")[2]
             if grain and grain not in GRAINS:
                 raise QaError("grain_invalid", "时间粒度不在允许范围内")
-        started_ids = [d.dataset_id for d in model.datasets]
-        data_as_of = self.facts.data_as_of(started_ids)
+        live_map = self.live_datasets(model) if self.live_datasets is not None else {}
+        data_as_of = self.facts.data_as_of(
+            [d.dataset_id for d in model.datasets],
+            [d.dataset_id for d in model.datasets if d.alias in live_map],
+        )
         row_rules_applied = bool(matching) or no_rows
+        request = QueryRequest(
+            tuple(selection.metrics),
+            tuple(selection.group_by),
+            tuple(QueryFilter(f.field, f.op, f.value) for f in selection.filters),
+            selection.start,
+            selection.end,
+            selection.limit,
+        )
+        row_values = row_rule_scopes(model, matching)
+        touched = touched_aliases(model, request)
+        path = choose_path(touched, live_map)
+        report = LiveReport(path=path)
+        cache_id: str | None = None
+        if not preview and version_id is not None and model.cache_seconds > 0:
+            cache_id = cache_key(
+                version_id,
+                {
+                    "metrics": selection.metrics,
+                    "group_by": selection.group_by,
+                    "filters": [f.model_dump(mode="json") for f in selection.filters],
+                    "start": selection.start,
+                    "end": selection.end,
+                    "limit": selection.limit,
+                },
+                self.modeling.service.repository.business_tenant(business_id),
+                row_values,
+                no_rows,
+            )
+            hit = self.cache.get(cache_id)
+            if hit is not None:
+                self._ledger(
+                    business_id, version_id, preview, caller, selection, hit["row_count"], 0,
+                    hit["caption"]["data_as_of"], row_rules_applied, None, session, "cache", {}, 0,
+                )  # fmt: skip
+                return copy.deepcopy({**hit, "caption": {**hit["caption"], "cached": True}})
         try:
             if self.viewsets is None:
                 raise QaError("dataqa_unavailable", "分析库未配置，不能查询问数模型")
             schema, kinds = self.viewsets.ensure(key, model, record=not preview)
             facts = self.viewsets.facts(model)
-            engine = self._engine(key, schema, model, facts, kinds)
-            outcome = QaExecutorFor(self.reader_dsn, schema).query(
-                engine,
-                model,
-                kinds,
-                QueryRequest(
-                    tuple(selection.metrics),
-                    tuple(selection.group_by),
-                    tuple(QueryFilter(f.field, f.op, f.value) for f in selection.filters),
-                    selection.start,
-                    selection.end,
-                    selection.limit,
-                ),
-                row_values=row_rule_scopes(model, matching),
-                no_rows=no_rows,
-                classifications=self._classifications(model, facts, selection),
-                data_as_of=data_as_of,
-            )
+            classifications = self._classifications(model, facts, selection)
+            if path == "stored":
+                sub = restricted_model(model, {a for a in kinds}) if live_map else model
+                engine = self._engine(key, schema, sub, facts, kinds)
+                outcome = QaExecutorFor(self.reader_dsn, schema).query(
+                    engine, sub, kinds, request, row_values=row_values, no_rows=no_rows,
+                    classifications=classifications, data_as_of=data_as_of,
+                )  # fmt: skip
+            else:
+                if self.live is None:
+                    raise QaError("dataqa_unavailable", "实时取数未配置，不能查询实时数据集")
+                if no_rows:
+                    outcome = QueryOutcome([], [], [], data_as_of, 0)
+                else:
+                    definitions = {a: facts[a].definition for a in touched}
+                    if path == "pushdown":
+                        outcome = self.live.run_pushdown(
+                            model, request, live_map, definitions, touched, row_values,
+                            classifications, data_as_of, report,
+                        )  # fmt: skip
+                    else:
+                        outcome = self.live.run_temp(
+                            model, request, live_map, {a: facts[a] for a in touched if a not in live_map},
+                            definitions, touched, row_values, classifications, data_as_of, report,
+                        )  # fmt: skip
+                data_as_of = _earliest(data_as_of, self._clock())
         except QaError as error:
             self._ledger(
-                business_id,
-                version_id,
-                preview,
-                caller,
-                selection,
-                0,
-                0,
-                data_as_of,
-                row_rules_applied,
-                error.code,
-                session,
-            )
+                business_id, version_id, preview, caller, selection, 0, 0, data_as_of,
+                row_rules_applied, error.code, session, path, report.fetched_rows, report.source_ms,
+            )  # fmt: skip
             raise
         self._ledger(
-            business_id,
-            version_id,
-            preview,
-            caller,
-            selection,
-            len(outcome.rows),
-            outcome.duration_ms,
-            data_as_of,
-            row_rules_applied,
-            None,
-            session,
-        )
-        return {
+            business_id, version_id, preview, caller, selection, len(outcome.rows), outcome.duration_ms,
+            data_as_of, row_rules_applied, None, session, path, report.fetched_rows, report.source_ms,
+        )  # fmt: skip
+        result = {
             "columns": self._columns(model, facts, selection),
             "rows": [list(r) for r in outcome.rows],
             "masked_columns": outcome.masked_columns,
@@ -426,8 +472,13 @@ class DataQaApplication:
                 "data_as_of_text": caption_time(data_as_of, "Asia/Shanghai"),
                 "preview": preview,
                 "model_version_id": None if version_id is None else str(version_id),
+                "live": path != "stored",
+                "execution_path": path,
             },
         }
+        if cache_id is not None:
+            self.cache.put(cache_id, copy.deepcopy(result), model.cache_seconds)
+        return result
 
     def _engine(self, key: UUID, schema: str, model: DataQaModel, facts: Any, kinds: Any) -> Any:
         signature = self.viewsets.signature(facts) if self.viewsets else ""
@@ -518,14 +569,19 @@ class DataQaApplication:
         self, business_id: UUID, version_id: UUID | None, preview: bool, caller: UUID,
         selection: QueryInput, rows: int, duration: int, data_as_of: datetime | None,
         rules: bool, error: str | None, session: UUID | None = None,
+        path: str | None = None, fetched: dict[str, int] | None = None, source_ms: int | None = None,
     ) -> None:  # fmt: skip
         self.ledger.record(
             business_id=business_id, version_id=version_id, preview=preview, caller=caller,
             metrics=list(selection.metrics), group_by=[column_of(g) for g in selection.group_by],
             filter_fields=[column_of(f.field) for f in selection.filters], row_count=rows,
             duration_ms=duration, data_as_of=data_as_of, row_rules_applied=rules, error_code=error,
-            conversation_id=session,
+            conversation_id=session, execution_path=path, fetched_rows=fetched, source_ms=source_ms,
         )  # fmt: skip
 
 
 QaExecutorFor = QaExecutor
+
+
+def _earliest(left: datetime | None, right: datetime) -> datetime:
+    return right if left is None else min(left, right)
