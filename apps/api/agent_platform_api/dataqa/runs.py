@@ -13,6 +13,10 @@ from psycopg.types.json import Jsonb
 from agent_platform_api.datasets.domain import DatasetError
 
 S = "platform_dataqa"
+EXPLORE = (
+    "id, business_id, draft, version_id, question, state, requested_by, created_at,"
+    " heartbeat_at, finished_at, result, raw_output, validation_errors, error_code"
+)
 DRAFT = (
     "id, business_id, revision, state, requested_by, created_at, heartbeat_at, finished_at,"
     " result, raw_output, validation_errors, error_code"
@@ -86,6 +90,69 @@ class QaRuns:
         with self._connect() as c:
             row = c.execute(
                 f"SELECT {DRAFT} FROM {S}.draft_request WHERE id = %s", (request_id,)
+            ).fetchone()
+        if row is None:
+            raise DatasetError("job_not_found", 404)
+        return row
+
+    # -- AI-assisted explore requests ---------------------------------------------------------
+    def enqueue_explore(
+        self, business_id: UUID, version_id: UUID | None, question: str, actor: UUID
+    ) -> dict[str, Any]:
+        try:
+            with self._connect() as c:
+                row = c.execute(
+                    f"INSERT INTO {S}.explore_request (id, business_id, draft, version_id, question,"
+                    f" state, requested_by) VALUES (%s,%s,%s,%s,%s,'queued',%s) RETURNING {EXPLORE}",
+                    (uuid4(), business_id, version_id is None, version_id, question, actor),
+                ).fetchone()
+        except psycopg.errors.UniqueViolation:
+            raise DatasetError("job_already_open") from None
+        assert row is not None
+        return row
+
+    def latest_explore(self, business_id: UUID, actor: UUID) -> dict[str, Any] | None:
+        with self._connect() as c:
+            return c.execute(
+                f"SELECT {EXPLORE} FROM {S}.explore_request WHERE business_id = %s AND requested_by = %s"
+                " ORDER BY created_at DESC, id LIMIT 1",
+                (business_id, actor),
+            ).fetchone()
+
+    def claim_explore(self) -> dict[str, Any] | None:
+        with self._connect() as c:
+            return c.execute(
+                f"UPDATE {S}.explore_request SET state = 'running', heartbeat_at = now() WHERE id = ("
+                f" SELECT id FROM {S}.explore_request WHERE state = 'queued'"
+                " ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1)"
+                f" RETURNING {EXPLORE}"
+            ).fetchone()
+
+    def beat_explore(self, request_id: UUID) -> None:
+        with self._connect() as c:
+            c.execute(
+                f"UPDATE {S}.explore_request SET heartbeat_at = now() WHERE id = %s AND state = 'running'",
+                (request_id,),
+            )
+
+    def finish_explore(
+        self, request_id: UUID, state: str, *, result: Any = None, raw: Any = None,
+        errors: Any = None, code: str | None = None,
+    ) -> None:  # fmt: skip
+        with self._connect() as c:
+            c.execute(
+                f"UPDATE {S}.explore_request SET state = %s, result = %s, raw_output = %s,"
+                " validation_errors = %s, error_code = %s, finished_at = now()"
+                " WHERE id = %s AND state = 'running'",
+                (state, Jsonb(result) if result is not None else None,
+                 Jsonb(raw) if raw is not None else None,
+                 Jsonb(errors) if errors is not None else None, code, request_id),
+            )  # fmt: skip
+
+    def explore_request(self, request_id: UUID) -> dict[str, Any]:
+        with self._connect() as c:
+            row = c.execute(
+                f"SELECT {EXPLORE} FROM {S}.explore_request WHERE id = %s", (request_id,)
             ).fetchone()
         if row is None:
             raise DatasetError("job_not_found", 404)
@@ -186,7 +253,11 @@ class QaRuns:
         """Running work without a recent heartbeat is failed as interrupted."""
         total = 0
         with self._connect() as c:
-            for table, extra in (("draft_request", ""), ("evaluation_run", "")):
+            for table, extra in (
+                ("draft_request", ""),
+                ("evaluation_run", ""),
+                ("explore_request", ""),
+            ):
                 total += c.execute(
                     f"UPDATE {S}.{table} SET state = 'failed', error_code = 'interrupted',"
                     " finished_at = now() WHERE state = 'running' AND coalesce(heartbeat_at, created_at)"

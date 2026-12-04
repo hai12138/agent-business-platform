@@ -33,16 +33,20 @@ class QueryLedger:
         execution_path: str | None = None,
         fetched_rows: dict[str, int] | None = None,
         source_ms: int | None = None,
+        explore_kind: str | None = None,
+        detail_rows: int | None = None,
     ) -> UUID:
         entry = uuid4()
         with psycopg.connect(self._dsn) as c:
             c.execute(
                 "INSERT INTO platform_dataqa.query_ledger (id, business_id, version_id, preview,"
                 " caller_id, metrics, group_by, filter_fields, row_count, duration_ms, data_as_of,"
-                " row_rules_applied, error_code, conversation_id, execution_path, fetched_rows, source_ms)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                " row_rules_applied, error_code, conversation_id, execution_path, fetched_rows, source_ms,"
+                " query_kind, explore_kind, detail_rows)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (entry, business_id, version_id, preview, caller, metrics, group_by, filter_fields,
                  row_count, duration_ms, data_as_of, row_rules_applied, error_code,
-                 conversation_id, execution_path, Jsonb(fetched_rows) if fetched_rows is not None else None, source_ms),
+                 conversation_id, execution_path, Jsonb(fetched_rows) if fetched_rows is not None else None, source_ms,
+                 "explore" if explore_kind else "query", explore_kind, detail_rows),
             )  # fmt: skip
         return entry

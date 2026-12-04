@@ -45,6 +45,7 @@ from .engine import (
 from .live_guard import MAX_ROWS_PER_DATASET, TOO_LARGE, Deadline, SourceGuard
 
 Path = Literal["stored", "pushdown", "temp"]
+StructuredJob = Callable[[QaExecutor, DataQaModel, dict[str, dict[str, str]]], QueryOutcome]
 PUSHDOWN_SCHEMA = "qa_live"
 
 
@@ -153,6 +154,16 @@ def needed_columns(
         add(reference)
     for query_filter in request.filters:
         add(query_filter.field)
+    return complete_needs(model, need, row_values, definitions)
+
+
+def complete_needs(
+    model: DataQaModel,
+    need: dict[str, set[str]],
+    row_values: Mapping[str, Mapping[str, list[Any]]],
+    definitions: Mapping[str, DatasetDefinition],
+) -> dict[str, set[str]]:
+    """Add row-rule fields, relation keys and the primary keys every flattened view needs."""
     for alias, fields in row_values.items():
         if alias in need:
             need[alias] |= set(fields)
@@ -340,10 +351,14 @@ class LiveRunner:
         classifications: Mapping[str, str] | None,
         data_as_of: datetime | None,
         report: LiveReport,
+        structured: StructuredJob | None = None,
+        needs: dict[str, set[str]] | None = None,
     ) -> QueryOutcome:
         deadline = Deadline(clock=self._clock)
-        need = needed_columns(model, touched, request, row_values, definitions)
-        sub = restricted_model(model, touched, wanted_metrics(model, request))
+        need = needs or needed_columns(model, touched, request, row_values, definitions)
+        sub = restricted_model(
+            model, touched, set() if structured else wanted_metrics(model, request)
+        )
         started = self._clock()
         with psycopg.connect(
             self._writer, options=f"-c TimeZone={self._timezone}", autocommit=True
@@ -382,9 +397,13 @@ class LiveRunner:
                     statement, kinds[alias] = view_sql("pg_temp", alias, sub, facts)
                     connection.execute(statement)
                 report.source_ms = int((self._clock() - started) * 1000)
-                engine = build_engine(
-                    manifest_documents("pg_temp", sub, facts, kinds),
-                    [m.name for m in sub.metrics] + sorted(touched),
+                engine = (
+                    None
+                    if structured
+                    else build_engine(
+                        manifest_documents("pg_temp", sub, facts, kinds),
+                        [m.name for m in sub.metrics] + sorted(touched),
+                    )
                 )
 
                 def runner(statement: str, limit: int) -> tuple[list[str], list[tuple[Any, ...]]]:
@@ -402,6 +421,9 @@ class LiveRunner:
                         )
 
                 executor = QaExecutor("", "pg_temp", self._timezone, runner=runner)
+                if structured:
+                    return structured(executor, sub, kinds)
+                assert engine is not None
                 return executor.query(
                     engine, sub, kinds, request,
                     row_values=row_values, classifications=classifications, data_as_of=data_as_of,
@@ -478,10 +500,14 @@ class LiveRunner:
         classifications: Mapping[str, str] | None,
         data_as_of: datetime | None,
         report: LiveReport,
+        structured: StructuredJob | None = None,
+        needs: dict[str, set[str]] | None = None,
     ) -> QueryOutcome:
         deadline = Deadline(clock=self._clock)
-        need = needed_columns(model, touched, request, row_values, definitions)
-        sub = restricted_model(model, touched, wanted_metrics(model, request))
+        need = needs or needed_columns(model, touched, request, row_values, definitions)
+        sub = restricted_model(
+            model, touched, set() if structured else wanted_metrics(model, request)
+        )
         facts = {
             a: DatasetFacts(
                 a,
@@ -517,12 +543,14 @@ class LiveRunner:
                     except CapabilityConflict:
                         raise QaError("source_failed", "数据源暂时不可用，实时取数失败") from None
 
+                executor = QaExecutor(
+                    "", PUSHDOWN_SCHEMA, self._timezone, runner=runner, sources=sources
+                )
+                if structured:
+                    return structured(executor, sub, kinds)
                 engine = build_engine(
                     manifest_documents(PUSHDOWN_SCHEMA, sub, facts, kinds),
                     [m.name for m in sub.metrics] + sorted(touched),
-                )
-                executor = QaExecutor(
-                    "", PUSHDOWN_SCHEMA, self._timezone, runner=runner, sources=sources
                 )
                 outcome = executor.query(
                     engine, sub, kinds, request,

@@ -515,6 +515,46 @@ class QaExecutor:
             raise QaError("row_limit", "结果超过行数上限，请缩小范围或增加过滤")
         return columns, [tuple(r) for r in rows]
 
+    def run_structured(
+        self,
+        model: DataQaModel,
+        kinds: Mapping[str, Mapping[str, str]],
+        base: str,
+        build: Callable[[str], Any],
+        *,
+        row_values: Mapping[str, Mapping[str, list[str | int]]] | None = None,
+        conditions: Sequence[Condition] = (),
+        limit: int,
+        strict_columns: Sequence[str] = (),
+        functions: Sequence[str] = (),
+    ) -> QueryOutcome:
+        """One platform-built SELECT over the flattened view of `base` (explore). Row rules and the
+        structured conditions are injected as scopes; the statement carries no caller text."""
+        scopes = scopes_for(model, kinds, row_values or {}, ())
+        view = flat_view(base)
+        if conditions:
+            scopes[view] = Scope((*scopes.get(view, Scope()).all_of, *conditions))
+        views = {flat_view(d.alias) for d in model.datasets}
+        injector = ScopeInjector(
+            self._schema, views | {"time_spine"}, scopes, allowed_functions=functions,
+            sources=self._sources,
+        )  # fmt: skip
+        try:
+            rewritten = injector.rewrite(build(self._schema).sql(dialect="postgres"))
+        except QaError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            raise QaError("query_invalid", "查询未通过安全检查或无法编译") from error
+        started = time.perf_counter()
+        columns, rows = self._run(rewritten, limit)
+        if strict_columns:
+            ScopeGuard.from_nullable({c: False for c in strict_columns if c in columns}).check(
+                columns, rows
+            )
+        return QueryOutcome(
+            columns, rows, [], None, int((time.perf_counter() - started) * 1000), rewritten
+        )
+
     def query(
         self,
         engine: MetricFlowEngine,

@@ -513,6 +513,10 @@
     {
       "path": "migrations/platform/0132_dataqa_live_ledger.up.sql",
       "sha256": "56be7fbf7c512f2052fa4586a2b8e822038435d8a63594e2c174a6ad3a8bdebd"
+    },
+    {
+      "path": "migrations/platform/0133_dataqa_explore.up.sql",
+      "sha256": "bbf46a6ab839b3406e4b0a4bca425aeef27dd298f234a537a7e26557ca830508"
     }
   ]
 }

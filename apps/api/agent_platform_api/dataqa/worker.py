@@ -32,6 +32,7 @@ from .evaluation import (
     tool_schema,
     validate_choice,
 )
+from .explore import assist_tool, validate_assist
 from .facts import PostgresDataQaFacts
 from .live import (
     LiveDataset,
@@ -76,6 +77,14 @@ class DataQaWorker:
             draft = self._runs.claim_draft()
             if draft is not None:
                 self._run_draft(draft)
+                handled += 1
+                continue
+            assist = self._runs.claim_explore()
+            if assist is not None:
+                self._guarded(
+                    lambda assist=assist: self._assist(assist),  # type: ignore[misc]
+                    lambda assist=assist: self._runs.beat_explore(assist["id"]),  # type: ignore[misc]
+                )
                 handled += 1
                 continue
             run = self._runs.claim_evaluation()
@@ -147,6 +156,54 @@ class DataQaWorker:
             "model": {"registry_id": str(registry) if registry else None, "revision": revision},
         }
         self._runs.finish_draft(request_id, "completed", result=result, raw=proposal)
+
+    # -- AI-assisted explore (translation only; the selection is never executed here) -----------
+    def _assist(self, request: dict[str, Any]) -> None:
+        request_id, business_id = request["id"], request["business_id"]
+        port = self._port()
+        if port is None or not hasattr(port, "explore"):
+            self._runs.finish_explore(request_id, "failed", code="dataqa_model_unavailable")
+            return
+        try:
+            if request["draft"]:
+                model = self._service.get(business_id).blueprint.data_qa
+            else:
+                model = self._service.version(business_id, request["version_id"]).blueprint.data_qa
+            states = {
+                d.alias: self._facts.dataset(d.dataset_id, d.revision) for d in model.datasets
+            }
+            definitions = {a: (s.definition if s else None) for a, s in states.items()}
+            names = {d.alias: self._names(d.dataset_id) for d in model.datasets}
+            description = draft_description(model, definitions, names)
+            tool = assist_tool(model, definitions)
+            question = request["question"]
+            actor = request["requested_by"]
+            choice = run_outside_transaction(
+                lambda: port.explore(question, tool, description, actor, business_id)
+            )
+        except Exception as error:  # noqa: BLE001 - stable code stored
+            code = str(getattr(error, "code", None) or error.args[0:1] or type(error).__name__)
+            self._runs.finish_explore(request_id, "failed", code=code[:120])
+            return
+        if choice.selection is None:
+            self._runs.finish_explore(
+                request_id, "failed", raw={"text": choice.text},
+                errors=[choice.text or "这句话无法转成探索选择"], code="not_translatable",
+            )  # fmt: skip
+            return
+        known = {a: d for a, d in definitions.items() if d is not None}
+        selection, reasons = validate_assist(model, known, choice.selection)
+        if selection is None:
+            self._runs.finish_explore(
+                request_id, "failed", raw=choice.selection, errors=reasons, code="proposal_invalid"
+            )
+            return
+        self._runs.finish_explore(
+            request_id,
+            "completed",
+            result={"selection": selection, "text": choice.text},
+            raw=choice.selection,
+        )
 
     # -- accuracy test -----------------------------------------------------------------------
     def _evaluate(self, run: dict[str, Any]) -> None:

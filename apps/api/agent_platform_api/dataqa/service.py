@@ -58,6 +58,7 @@ from .engine import (
     manifest_documents,
 )
 from .evaluation import gate_facts, gate_passed, parse_instant
+from .explore import ExploreInput, Plan
 from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
 from .live import (
@@ -65,6 +66,7 @@ from .live import (
     LiveReport,
     LiveRunner,
     choose_path,
+    complete_needs,
     restricted_model,
     touched_aliases,
 )
@@ -498,6 +500,261 @@ class DataQaApplication:
         if cache_id is not None:
             self.cache.put(cache_id, copy.deepcopy(result), model.cache_seconds)
         return result
+
+    def explore(
+        self,
+        business_id: UUID,
+        request: ExploreInput,
+        *,
+        draft: bool,
+        subject: Subject | None = None,
+    ) -> dict[str, Any]:
+        """A structured explore query inside one 问数 model. Published versions need the same
+        use permission, tenant and row rules as `query`; the draft needs model edit permission."""
+        version_id: UUID | None = None
+        if draft:
+            business = self.modeling.perform(
+                "update", business_id, lambda _a, _t: self.modeling.service.get(business_id)
+            )
+            model = self._model_of(business)
+            principal, everything = self.access.tenant_principal(
+                subject or self.access.current_subject()
+            )
+            key = uuid.uuid5(PREVIEW_NAMESPACE, str(business_id))
+        else:
+            published = self.publications.active(business_id)
+            if published is None:
+                raise QaError("not_published", "问数模型还没有发布")
+            version_id = published["version_id"]
+            principal, everything = self._caller(business_id, version_id, subject)
+            version = self.modeling.service.version(business_id, version_id)
+            if version.blueprint.data_qa is None:
+                raise QaError("not_a_data_qa_model", "这不是问数模型的版本")
+            model = version.blueprint.data_qa
+            key = version_id
+        caller = principal.subject.id
+        now = self._clock()
+        matching = [] if everything else [r for r in model.row_rules if _matches(principal, r, now)]
+        no_rows = bool(model.row_rules) and not matching and not everything
+        row_rules_applied = bool(matching) or no_rows
+        live_map = self.live_datasets(model) if self.live_datasets is not None else {}
+        data_as_of = self.facts.data_as_of(
+            [d.dataset_id for d in model.datasets],
+            [d.dataset_id for d in model.datasets if d.alias in live_map],
+        )
+        row_values = row_rule_scopes(model, matching)
+        path = "stored"
+        report = LiveReport()
+        plan: Plan | None = None
+        fields: dict[str, list[str]] = {"metrics": [], "group_by": [], "filters": []}
+        cache_id: str | None = None
+        try:
+            if self.viewsets is None:
+                raise QaError("dataqa_unavailable", "分析库未配置，不能查询问数模型")
+            schema, kinds = self.viewsets.ensure(key, model, record=not draft)
+            facts = self.viewsets.facts(model)
+            plan = Plan(model, {a: f.definition for a, f in facts.items()}, request)
+            fields = plan.ledger_fields()
+            touched = plan.touched()
+            path = choose_path(touched, live_map)
+            report = LiveReport(path=path)
+            if (
+                not draft
+                and version_id is not None
+                and model.cache_seconds > 0
+                and request.kind != "detail"
+            ):
+                cache_id = cache_key(
+                    version_id,
+                    {"explore": request.model_dump(mode="json")},
+                    self.modeling.service.repository.business_tenant(business_id),
+                    row_values,
+                    no_rows,
+                )
+                hit = self.cache.get(cache_id)
+                if hit is not None:
+                    self._ledger_explore(
+                        business_id,
+                        version_id,
+                        draft,
+                        caller,
+                        request,
+                        fields,
+                        hit["row_count"],
+                        0,
+                        hit["caption"]["data_as_of"],
+                        row_rules_applied,
+                        None,
+                        "cache",
+                        {},
+                        0,
+                    )
+                    return copy.deepcopy({**hit, "caption": {**hit["caption"], "cached": True}})
+            if path == "stored":
+                sub = restricted_model(model, set(kinds)) if live_map else model
+                executor = QaExecutorFor(self.reader_dsn, schema)
+                outcome = plan.run(executor, sub, kinds, row_values, no_rows)
+            else:
+                if self.live is None:
+                    raise QaError("dataqa_unavailable", "实时取数未配置，不能查询实时数据集")
+                runner = self.live
+                definitions = {a: facts[a].definition for a in touched}
+                shim = QueryRequest((), (), plan.filters())
+                needs = complete_needs(model, plan.needs(), row_values, definitions)
+                active = plan
+
+                def job(executor: Any, sub: DataQaModel, live_kinds: Any) -> QueryOutcome:
+                    return active.run(executor, sub, live_kinds, row_values, no_rows)
+
+                def run_live() -> QueryOutcome:
+                    if path == "pushdown":
+                        return runner.run_pushdown(
+                            model,
+                            shim,
+                            live_map,
+                            definitions,
+                            touched,
+                            row_values,
+                            None,
+                            data_as_of,
+                            report,
+                            structured=job,
+                            needs=needs,
+                        )
+                    synced = {a: facts[a] for a in touched if a not in live_map}
+                    return runner.run_temp(
+                        model,
+                        shim,
+                        live_map,
+                        synced,
+                        definitions,
+                        touched,
+                        row_values,
+                        None,
+                        data_as_of,
+                        report,
+                        structured=job,
+                        needs=needs,
+                    )
+
+                try:
+                    outcome = run_in_clean_thread(run_live)
+                except QaError:
+                    raise
+                except Exception as error:  # noqa: BLE001
+                    logger.exception("live explore failed: %s", type(error).__name__)
+                    raise QaError(
+                        "live_failed", "实时取数失败，请稍后再试或联系管理员查看服务日志"
+                    ) from error
+                data_as_of = _earliest(data_as_of, self._clock())
+            shaped = plan.shape(outcome)
+        except QaError as error:
+            self._ledger_explore(
+                business_id,
+                version_id,
+                draft,
+                caller,
+                request,
+                fields,
+                0,
+                0,
+                data_as_of,
+                row_rules_applied,
+                error.code,
+                path,
+                report.fetched_rows,
+                report.source_ms,
+            )
+            raise
+        self._ledger_explore(
+            business_id,
+            version_id,
+            draft,
+            caller,
+            request,
+            fields,
+            shaped["row_count"],
+            outcome.duration_ms,
+            data_as_of,
+            row_rules_applied,
+            None,
+            path,
+            report.fetched_rows,
+            report.source_ms,
+            shaped.get("detail_rows"),
+        )
+        result = {
+            "kind": request.kind,
+            **shaped,
+            "masked_columns": [],
+            "row_rules_applied": row_rules_applied,
+            "caption": {
+                "data_as_of": data_as_of,
+                "data_as_of_text": caption_time(data_as_of, "Asia/Shanghai"),
+                "preview": draft,
+                "model_version_id": None if version_id is None else str(version_id),
+                "live": path != "stored",
+                "execution_path": path,
+            },
+        }
+        if cache_id is not None:
+            self.cache.put(cache_id, copy.deepcopy(result), model.cache_seconds)
+        return result
+
+    def request_explore_assist(
+        self, business_id: UUID, question: str, *, draft: bool, subject: Subject | None = None
+    ) -> dict[str, Any]:
+        """Queue the translation of a sentence into a structured explore selection."""
+        if self.runs is None:
+            raise QaError("dataqa_unavailable", "问数后台任务未配置")
+        if draft:
+            self.modeling.perform("update", business_id, lambda _a, _t: None)
+            actor = (subject or self.access.current_subject()).id
+            version_id = None
+        else:
+            published = self.publications.active(business_id)
+            if published is None:
+                raise QaError("not_published", "问数模型还没有发布")
+            version_id = published["version_id"]
+            principal, _ = self._caller(business_id, version_id, subject)
+            actor = principal.subject.id
+        return self.runs.enqueue_explore(business_id, version_id, question.strip(), actor)
+
+    def latest_explore_assist(self, business_id: UUID) -> dict[str, Any] | None:
+        if self.runs is None:
+            return None
+        subject = self.access.current_subject()
+        tenant = self.modeling.service.repository.business_tenant(business_id)
+        principal, everything = self.access.tenant_principal(subject)
+        if tenant is None or (not everything and tenant not in principal.tenant_ids):
+            raise AccessDeniedError()
+        return self.runs.latest_explore(business_id, principal.subject.id)
+
+    def explore_metric(self, business_id: UUID, request: ExploreInput) -> dict[str, Any]:
+        """The aggregate as a draft metric (editors only); the page merges it and saves the draft."""
+        business = self.modeling.perform(
+            "update", business_id, lambda _a, _t: self.modeling.service.get(business_id)
+        )
+        model = self._model_of(business)
+        if self.viewsets is None:
+            raise QaError("dataqa_unavailable", "分析库未配置")
+        facts = self.viewsets.facts(model)
+        plan = Plan(model, {a: f.definition for a, f in facts.items()}, request)
+        return plan.metric_suggestion()
+
+    def _ledger_explore(
+        self, business_id: UUID, version_id: UUID | None, draft: bool, caller: UUID,
+        request: ExploreInput, fields: dict[str, Any], rows: int, duration: int,
+        data_as_of: datetime | None, rules: bool, error: str | None, path: str,
+        fetched: dict[str, int], source_ms: int | None, detail_rows: int | None = None,
+    ) -> None:  # fmt: skip
+        self.ledger.record(
+            business_id=business_id, version_id=version_id, preview=draft, caller=caller,
+            metrics=fields["metrics"], group_by=fields["group_by"], filter_fields=fields["filters"],
+            row_count=rows, duration_ms=duration, data_as_of=data_as_of, row_rules_applied=rules,
+            error_code=error, execution_path=path, fetched_rows=fetched, source_ms=source_ms,
+            explore_kind=request.kind, detail_rows=detail_rows,
+        )  # fmt: skip
 
     def _engine(self, key: UUID, schema: str, model: DataQaModel, facts: Any, kinds: Any) -> Any:
         signature = self.viewsets.signature(facts) if self.viewsets else ""

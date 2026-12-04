@@ -10,6 +10,7 @@ from agent_platform_api.provider_execution.dataqa_model import (
     RealDataQaModelProvider,
     choose_context,
     draft_context,
+    explore_context,
 )
 
 from .evaluation import Choice
@@ -28,6 +29,17 @@ class DataQaModelPort(Protocol):
         actor: UUID,
         business: UUID,
         run: UUID | None,
+    ) -> Choice: ...
+
+
+class ExploreAssistPort(Protocol):
+    def explore(
+        self,
+        question: str,
+        tool: dict[str, Any],
+        description: dict[str, Any],
+        actor: UUID,
+        business: UUID,
     ) -> Choice: ...
 
 
@@ -59,6 +71,22 @@ class ProviderDataQaModelPort:
         output = self._provider.complete(
             kind="choose", actor_id=actor, business_id=business, run_id=None,
             context=choose_context(question, tool, glossary),
+        )  # fmt: skip
+        tool_name: Any = output.tool_name
+        selection = output.arguments if tool_name == "query_data_qa" else None
+        return Choice(selection, output.text)
+
+    def explore(
+        self,
+        question: str,
+        tool: dict[str, Any],
+        description: dict[str, Any],
+        actor: UUID,
+        business: UUID,
+    ) -> Choice:
+        output = self._provider.complete(
+            kind="choose", actor_id=actor, business_id=business, run_id=None,
+            context=explore_context(question, tool, description),
         )  # fmt: skip
         tool_name: Any = output.tool_name
         selection = output.arguments if tool_name == "query_data_qa" else None

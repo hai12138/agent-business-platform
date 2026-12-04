@@ -17,6 +17,7 @@ from agent_platform_api.datasets.domain import DatasetError
 
 from .domain import DataQaModel
 from .engine import QaError
+from .explore import ExploreInput
 from .facts import PostgresDataQaFacts
 from .ledger import QueryLedger
 from .live_wiring import live_kwargs
@@ -172,6 +173,39 @@ def publication(business_id: UUID, app: Dependency) -> Any:
 @router.post("/{business_id}/query", response_model=None)
 def query(business_id: UUID, body: QueryInput, app: Dependency) -> Any:
     return _json(app.query(business_id, body, preview=False))
+
+
+class ExploreBody(ExploreInput):
+    draft: bool = False
+
+
+class AssistBody(_Body):
+    question: str = Field(min_length=1, max_length=500)
+    draft: bool = False
+
+
+def _explore_input(body: ExploreBody) -> ExploreInput:
+    return ExploreInput.model_validate(body.model_dump(exclude={"draft"}, exclude_unset=True))
+
+
+@router.post("/{business_id}/explore", response_model=None)
+def explore(business_id: UUID, body: ExploreBody, app: Dependency) -> Any:
+    return _json(app.explore(business_id, _explore_input(body), draft=body.draft))
+
+
+@router.post("/{business_id}/explore/metric", response_model=None)
+def explore_metric(business_id: UUID, body: ExploreBody, app: Dependency) -> Any:
+    return _json(app.explore_metric(business_id, _explore_input(body)))
+
+
+@router.post("/{business_id}/explore/assist", response_model=None, status_code=202)
+def explore_assist(business_id: UUID, body: AssistBody, app: Dependency) -> Any:
+    return _json(app.request_explore_assist(business_id, body.question, draft=body.draft))
+
+
+@router.get("/{business_id}/explore/assist/latest", response_model=None)
+def explore_assist_latest(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.latest_explore_assist(business_id))
 
 
 @router.post("/{business_id}/draft-query", response_model=None)

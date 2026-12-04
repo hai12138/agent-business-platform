@@ -45,6 +45,7 @@ def _normal(selection: Mapping[str, Any]) -> dict[str, Any]:
         "start": str(selection.get("start")) if selection.get("start") else None,
         "end": str(selection.get("end")) if selection.get("end") else None,
         "limit": selection.get("limit"),
+        "explore": selection.get("explore"),
     }
 
 
