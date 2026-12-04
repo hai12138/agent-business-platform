@@ -193,12 +193,44 @@ def test_distribution_top_n_with_share_and_numeric_buckets(lab: SimpleNamespace)
         and sum(r[1] for r in buckets["rows"]) == 50
         and len(buckets["rows"]) == 5
     )
-    low, high = 1.5, 75.0
+    truth = {
+        int(r[0]): int(r[1])
+        for r in direct(
+            lab,
+            "SELECT width_bucket(amount, 1.5, 75.0000001, 5), count(*) FROM public.orders GROUP BY 1",
+        )
+    }
+    sql_counts = {k: truth.get(k, 0) for k in range(1, 6)}
+    assert [r[1] for r in buckets["rows"]] == [sql_counts[k] for k in range(1, 6)]
+    labels = [r[0] for r in buckets["rows"]]
     assert (
-        buckets["rows"][0][0].startswith("1.5 –")
-        and buckets["rows"][-1][0].endswith(f"– {high:g}")
-        and low < high
+        labels[0] == "1.50 – 16.20" and labels[-1] == "60.30 – 75.00"
+    )  # boundaries, last one closed
+    assert [r[0].split(" – ")[1] for r in buckets["rows"][:-1]] == [
+        r[0].split(" – ")[0] for r in buckets["rows"][1:]
+    ]
+    assert sum(r[2] for r in buckets["rows"]) == pytest.approx(1.0)
+    sparse = ask(
+        app,
+        kind="distribution",
+        field="orders.amount",
+        buckets=10,
+        filters=[{"field": "orders.id", "op": "in", "value": [1, 2, 50]}],
     )
+    assert len(sparse["rows"]) == 10 and [r[1] for r in sparse["rows"]] == [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+    ]  # empty buckets stay, in order
+    assert sparse["rows"][0][0] == "1.50 – 8.85" and sparse["rows"][-1][0] == "67.65 – 75.00"
+    assert sum(r[2] for r in sparse["rows"]) == pytest.approx(1.0)
 
 
 # -- detail -------------------------------------------------------------------------------------
@@ -581,7 +613,7 @@ def test_explore_runs_on_the_live_paths_and_equals_direct_sql(
     with psycopg.connect(lab.syncing.stack.ext, autocommit=True) as c:
         c.execute("UPDATE public.orders SET amount = 7")
     flat = ask(app, kind="distribution", field="orders.amount", buckets=4)
-    assert flat["rows"] == [["7 – 7", 50, 1.0]]  # min = max stays one bucket
+    assert flat["rows"] == [["7.00 – 7.00", 50, 1.0]]  # min = max stays one bucket
     assert [r[7] for r in ledger(lab)][-6:] == [path] * 6
 
 
@@ -949,3 +981,31 @@ def test_migration_0133_extends_the_ledger_and_queues_requests(stack: SimpleName
 
 
 _ = (UTC,)
+
+
+def test_pivot_counts_fill_missing_combinations_with_zero_and_other_aggregates_stay_empty(
+    lab: SimpleNamespace,
+) -> None:
+    app, _, _ = explorer(lab)
+    for aggregation, measure, expected in (
+        ("count", None, 0),
+        ("count_distinct", "orders.id", 0),
+        ("sum", "orders.amount", None),
+        ("max", "orders.amount", None),
+        ("avg", "orders.amount", None),
+        ("min", "orders.amount", None),
+    ):
+        pivot = ask(
+            app,
+            kind="pivot",
+            aggregation=aggregation,
+            measure=measure,
+            group_by=["orders.region", "orders.id"],
+            filters=[{"field": "orders.id", "op": "lte", "value": 4}],
+        )
+        grid = {row[0]: row[1:] for row in pivot["rows"]}
+        assert len(pivot["columns"]) == 5 and set(grid) == {"north", "south"}
+        missing = [v for row in grid.values() for v in row if v in (None, 0)]
+        assert len(missing) == 4 and all(v == expected for v in missing), (
+            aggregation
+        )  # each region only has two of the four ids

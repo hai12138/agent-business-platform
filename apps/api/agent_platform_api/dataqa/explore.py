@@ -328,8 +328,8 @@ class Plan:
             c = exp.column(vcol(*split_field(r.field)), quoted=True).sql(dialect="postgres")
             n = r.buckets
             text = (
-                f"SELECT b, COUNT(*) AS n, MIN(v) AS lo, MAX(v) AS hi FROM ("
-                f"SELECT LEAST(WIDTH_BUCKET(v, mn, CASE WHEN mx = mn THEN mn + 1 ELSE mx END, {n}), {n}) AS b, v FROM ("
+                f"SELECT b, COUNT(*) AS n, MIN(mn) AS gmin, MAX(mx) AS gmax FROM ("
+                f"SELECT LEAST(WIDTH_BUCKET(v, mn, CASE WHEN mx = mn THEN mn + 1 ELSE mx END, {n}), {n}) AS b, v, mn, mx FROM ("
                 f"SELECT {c} AS v, MIN({c}) OVER () AS mn, MAX({c}) OVER () AS mx FROM {table.sql(dialect='postgres')} WHERE {c} IS NOT NULL"
                 f") AS t) AS u GROUP BY b ORDER BY b"
             )
@@ -430,7 +430,8 @@ class Plan:
                 }
                 for i, head in enumerate(heads)
             ]
-            table = [[line, *[cells.get((line, head)) for head in heads]] for line in lines]
+            empty = 0 if r.aggregation in ("count", "count_distinct") else None
+            table = [[line, *[cells.get((line, head), empty) for head in heads]] for line in lines]
             return {
                 "columns": columns,
                 "rows": table,
@@ -464,10 +465,7 @@ class Plan:
         assert r.field is not None
         if self.fields[r.field].type in NUMERIC and not _split(r.field)[2]:
             total = sum(int(row[1]) for row in rows) or 1
-            out: list[list[Any]] = [
-                [f"{_num(row[2])} – {_num(row[3])}", int(row[1]), int(row[1]) / total]
-                for row in rows
-            ]
+            out = _bucket_rows(rows, r.buckets, total)
             head = {
                 "key": "range",
                 "label": self.label(r.field) + "（分段）",
@@ -544,14 +542,6 @@ class Plan:
         return spec
 
 
-def _num(value: Any) -> str:
-    if isinstance(value, Decimal):
-        value = float(value)
-    if isinstance(value, float):
-        return f"{value:.6g}"
-    return str(value)
-
-
 def sequence_of(value: Sequence[Any] | None) -> list[Any]:
     return list(value or [])
 
@@ -604,3 +594,23 @@ def validate_assist(
         "kind": request.kind,
         "dataset": request.dataset,
     }, []
+
+
+def _bucket_rows(rows: Sequence[Sequence[Any]], buckets: int, total: int) -> list[list[Any]]:
+    """Every equal-width bucket in order, labelled by its boundaries [lower, upper) (the last one
+    closed), with its count (0 when empty) and share. A column of one single value is one bucket."""
+    if not rows:
+        return []
+    low, high = float(rows[0][2]), float(rows[0][3])
+    counts = {int(row[0]): int(row[1]) for row in rows}
+    if high == low:
+        return [[f"{low:.2f} – {high:.2f}", sum(counts.values()), 1.0]]
+    width = (high - low) / buckets
+    return [
+        [
+            f"{low + width * k:.2f} – {(high if k == buckets - 1 else low + width * (k + 1)):.2f}",
+            counts.get(k + 1, 0),
+            counts.get(k + 1, 0) / total,
+        ]
+        for k in range(buckets)
+    ]
