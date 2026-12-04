@@ -36,6 +36,7 @@ import {RealCapabilityState,realCapabilityState} from './features/RealCapability
 import {RealSecurityDirectories} from './features/RealSecurityDirectories';
 import {DatasetCreate,DatasetDetail,DatasetList} from './features/DatasetPages';
 import {DataQaDetail,DataQaList} from './features/DataQaPages';
+import {DataQaExplore} from './features/DataQaExplore';
 import { Businesses, BusinessInterview, BusinessDetail, BusinessWizard } from './features/Business';
 import { Agents, AgentDetail } from './features/Agents';
 import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalog, ResourceDetail } from './features/Resources';
@@ -68,6 +69,7 @@ function ProductRoutes() {
   const qaModel=matchRoute('/data-qa/models/:id',path);
   if(realAccessEnabled&&path==='/data-qa/models') return <AppShell><DataQaList/></AppShell>;
   if(realAccessEnabled&&qaModel) return <AppShell><DataQaDetail key={qaModel.id} id={qaModel.id}/></AppShell>;
+  if(realAccessEnabled&&path==='/data-qa/explore') return <AppShell><DataQaExplore/></AppShell>;
   if(realAccessEnabled&&path==='/data-qa/datasets') return <AppShell><DatasetList/></AppShell>;
   if(realAccessEnabled&&path==='/data-qa/datasets/new') return <AppShell><DatasetCreate/></AppShell>;
   const dataset=matchRoute('/data-qa/datasets/:id',path);

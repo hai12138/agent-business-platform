@@ -9,7 +9,11 @@ import { SubjectPicker } from './SubjectPicker';
 const failure = (reason: unknown) => reason instanceof DataError && reason.code === 'conflict' ? '规则已被他人修改，请刷新后重试' : reason instanceof Error ? reason.message : '保存失败，请稍后重试';
 
 /** 数据权限: who may see process data of this Business, over which processes and which node fields. */
-export function BusinessDataAccess({ businessId, readonly }: { businessId: string; readonly?: boolean }) {
+export const dataQaAccessNote = '默认：未添加规则时，只有管理员可以使用这个问数模型';
+export const dataQaAccessEmpty = { title: '暂无规则', description: '新增规则，让指定人员或部门可以使用这个问数模型。' };
+
+export function BusinessDataAccess({ businessId, readonly, variant = 'process' }: { businessId: string; readonly?: boolean; variant?: 'process' | 'data_qa' }) {
+  const qa = variant === 'data_qa';
   const read = useCallback(() => loadDataAccess(businessId), [businessId]);
   const state = useRuntimeRead(read);
   const [editing, setEditing] = useState<{ index: number; form: SubjectForm; scope: DataAccessScope; fields: DataAccessFields }>();
@@ -22,7 +26,7 @@ export function BusinessDataAccess({ businessId, readonly }: { businessId: strin
     catch (reason) { setError(failure(reason)); }
     finally { setSaving(false); }
   };
-  const add = () => { setError(''); setEditing({ index: -1, form: emptySubjectForm(), scope: 'participants', fields: 'own_nodes' }); };
+  const add = () => { setError(''); setEditing({ index: -1, form: emptySubjectForm(), scope: qa ? 'all' : 'participants', fields: qa ? 'all_nodes' : 'own_nodes' }); };
   const edit = (index: number) => {
     const rule = data!.rules[index]; const form = emptySubjectForm();
     if (rule.subject.kind === 'person') form.persons = [...rule.subject.user_ids];
@@ -41,13 +45,15 @@ export function BusinessDataAccess({ businessId, readonly }: { businessId: strin
   };
   const remove = (index: number) => void persist(data!.rules.filter((_, at) => at !== index));
   return <Card title="数据权限" actions={<Button disabled={readonly || !data || saving} onClick={add}>新增规则</Button>}>
-    <p className="muted">{defaultDataAccessNote}</p>
+    <p className="muted">{qa ? dataQaAccessNote : defaultDataAccessNote}</p>
     {error && !editing && <Alert tone="red">{error}</Alert>}
-    {state.loading && !data ? <Skeleton /> : state.error ? <Alert tone="red">{state.error}</Alert> : !data?.rules.length ? <Empty title="暂无自定义规则" description="可新增规则，让指定人员或部门查看更多流程数据。" /> :
+    {state.loading && !data ? <Skeleton /> : state.error ? <Alert tone="red">{state.error}</Alert> : !data?.rules.length ? <Empty title={qa ? dataQaAccessEmpty.title : '暂无自定义规则'} description={qa ? dataQaAccessEmpty.description : '可新增规则，让指定人员或部门查看更多流程数据。'} /> :
       <Table rows={data.rules.map((rule, index) => ({ rule, index }))} rowKey={row => ruleKey(row.rule)} columns={[
         { key: 'subject', title: '谁', render: row => describeSubjects([row.rule.subject]) },
-        { key: 'scope', title: '范围', render: row => scopeLabels[row.rule.scope] },
-        { key: 'fields', title: '字段', render: row => fieldLabels[row.rule.fields] },
+        ...(qa ? [] : [
+          { key: 'scope', title: '范围', render: (row: { rule: DataAccessRule }) => scopeLabels[row.rule.scope] },
+          { key: 'fields', title: '字段', render: (row: { rule: DataAccessRule }) => fieldLabels[row.rule.fields] },
+        ]),
         { key: 'actions', title: '操作', render: row => <><Button variant="secondary" disabled={readonly || saving} onClick={() => edit(row.index)}>编辑</Button> <Button variant="secondary" disabled={readonly || saving} onClick={() => remove(row.index)}>删除</Button></> },
       ]} />}
     {editing && <Modal open title={editing.index < 0 ? '新增数据权限规则' : '编辑数据权限规则'} scrollBody width={720} dismissible={!saving} onClose={() => setEditing(undefined)}
@@ -55,10 +61,12 @@ export function BusinessDataAccess({ businessId, readonly }: { businessId: strin
       <div className="stack">
         {error && <Alert tone="red">{error}</Alert>}
         <SubjectPicker form={editing.form} onChange={next => setEditing({ ...editing, form: next })} disabled={saving} />
-        <strong>范围</strong>
+        {!qa && <><strong>范围</strong>
         {(Object.keys(scopeLabels) as DataAccessScope[]).map(key => <Radio key={key} name="data-access-scope" label={scopeLabels[key]} checked={editing.scope === key} onChange={() => setEditing({ ...editing, scope: key })} />)}
-        <strong>字段</strong>
+        </>}
+        {!qa && <><strong>字段</strong>
         {(Object.keys(fieldLabels) as DataAccessFields[]).map(key => <Radio key={key} name="data-access-fields" label={fieldLabels[key]} checked={editing.fields === key} onChange={() => setEditing({ ...editing, fields: key })} />)}
+        </>}
       </div>
     </Modal>}
   </Card>;

@@ -32,6 +32,10 @@ from .worker import _dimension_references, _label
 
 TOOL_PREFIX = "query_data_"
 MAX_CALLS_PER_TURN = 6
+NO_DATA = "无数据"
+ROWS_FILTERED = "已按你的数据权限过滤（只包含你可查看的数据）"
+EMPTY_UNDER_RULES = "结果为空可能是因为数据权限限制，不代表数据不存在"
+LANGUAGE_TEXT = "请始终用中文回复，包括调用工具之前的简短说明。"
 RULE_TEXT = (
     "可以用多次查询回答查找类问题，但不得把多次查询得到的聚合结果（平均、合计、占比等）自行合并成新的统计量；"
     "回答中的数字必须来自查询结果，需要图表时用 show_chart 引用查询结果编号 result_id。"
@@ -146,7 +150,7 @@ class DataQaTools:
             declared.append(
                 {
                     "name": tool_name_of(model_id),
-                    "description": f"问数模型“{self._names(model_id)}”：按指标、分组、时间范围和过滤条件查询统计结果，不能写 SQL。指标：{metrics}。可用维度：{dimensions}。{TIME_RULE}{RULE_TEXT}{_live_note(model, facts)}",
+                    "description": f"问数模型“{self._names(model_id)}”：按指标、分组、时间范围和过滤条件查询统计结果，不能写 SQL。指标：{metrics}。可用维度：{dimensions}。{TIME_RULE}{RULE_TEXT}{LANGUAGE_TEXT}{_live_note(model, facts)}",
                     "parameters": parameters,
                 }
             )
@@ -242,7 +246,10 @@ class DataQaTools:
         )
         shown = rows[:MAX_ROWS_TO_MODEL]
         indexes = {i for i, c in enumerate(columns) if c["key"] in masked}
-        shown = [[WITHHELD if i in indexes else v for i, v in enumerate(row)] for row in shown]
+        shown = [
+            [WITHHELD if i in indexes else (NO_DATA if v is None else v) for i, v in enumerate(row)]
+            for row in shown
+        ]
         summary = {
             "result_id": str(stored.result_id),
             "business_id": str(model_id),
@@ -271,6 +278,12 @@ class DataQaTools:
             "数据": shown,
             "口径": scope,
             **({"已屏蔽列": withheld} if withheld else {}),
+            **({"数据权限": ROWS_FILTERED} if result.get("row_rules_applied") else {}),
+            **(
+                {"说明": EMPTY_UNDER_RULES}
+                if result.get("row_rules_applied") and not result["row_count"]
+                else {}
+            ),
             **(
                 {"未显示行数": result["row_count"] - len(shown)}
                 if len(shown) < result["row_count"]

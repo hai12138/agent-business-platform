@@ -312,6 +312,15 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
     )
     assert FORBIDDEN.isdisjoint(flat_keys(result))  # the model sees Chinese keys only
     assert (
+        result["数据权限"] == "已按你的数据权限过滤（只包含你可查看的数据）"
+        and "说明" not in result
+    )
+    assert "null" not in repr(result).lower() and "None" not in repr(result)
+    assert (
+        "请始终用中文回复，包括调用工具之前的简短说明。"
+        in tools.offer((BUSINESS,))[0]["description"]
+    )
+    assert (
         ledger["kind"] == "data_qa" and "data" not in ledger
     )  # the ledger summary never carries values
     stored = results.get(uuid.UUID(result["结果编号"]), user)
@@ -324,7 +333,11 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
     assert total == pytest.approx(truth[regions[0]])  # the user's row rule restricts rows
     other_tools, _, _ = tools_for(lab, {VERSION: blueprint}, other, allowed)
     nothing, _ = other_tools.run(name, args, user_subject(other), offered, 0, None, conversation)
-    assert nothing["数据"] == [] and nothing["行数"] == 0  # rules exist, none matches
+    assert nothing["数据"] == [] and nothing["行数"] == 0
+    assert nothing["数据权限"].startswith("已按你的数据权限过滤")
+    assert (
+        nothing["说明"] == "结果为空可能是因为数据权限限制，不代表数据不存在"
+    )  # rules exist, none matches
     with psycopg.connect(lab.meta) as c:
         entry = c.execute(
             "SELECT caller_id, conversation_id, error_code, row_rules_applied FROM platform_dataqa.query_ledger WHERE conversation_id = %s ORDER BY created_at",

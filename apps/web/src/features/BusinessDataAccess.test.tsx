@@ -23,6 +23,16 @@ it('lists the rules with the default explanation', async () => {
   expect(renderToStaticMarkup(<BusinessDataAccess businessId="a9000000-0000-4000-8000-000000000001" readonly />)).toContain('disabled');
 });
 
+it('uses 问数 wording for a data Q&A model: who and actions only, the real default', async () => {
+  const { BusinessDataAccess } = await import('./BusinessDataAccess');
+  const html = renderToStaticMarkup(<BusinessDataAccess businessId="a9000000-0000-4000-8000-000000000001" variant="data_qa" />);
+  expect(html).toContain('默认：未添加规则时，只有管理员可以使用这个问数模型');
+  expect(html).toContain('指定人员 1 人');
+  expect(html).toContain('>谁<');
+  expect(html).toContain('>操作<');
+  for (const process of ['流程数据', '范围', '字段', '本流程参与人', '仅本人节点', '发起人和经手人']) expect(html).not.toContain(process);
+});
+
 const summary = { id: 'a9000000-0000-4000-8000-0000000000aa', business_id: 'b', version_id: 'v', deployment_id: 'd', business_name: '报修流程', business_status_id: 's', business_status_label: '处理中', workflow_state: 'running' as const, integration_status: 'pending' as const, applicant_id: 'u', revision: 1, updated_at: 't' };
 
 it('shows the public header: title, current node and applicant name', () => {

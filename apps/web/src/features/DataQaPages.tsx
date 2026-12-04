@@ -114,7 +114,7 @@ export function DataQaDetail({ id }: { id: string }) {
     {tab === 'examples' && <><AiDraftCard modelId={id} content={content} onMerge={change} disabled={!content.datasets.length} /><ExamplesTab {...props} /></>}
     {tab === 'rules' && <RowRulesTab {...props} />}
     {tab === 'accuracy' && <AccuracyCard modelId={id} versions={versions} />}
-    {tab === 'access' && <><Alert>这里配置谁可以使用这个问数模型；使用时还要满足行级规则。</Alert><BusinessDataAccess businessId={id} /></>}
+    {tab === 'access' && <><Alert>这里配置谁可以使用这个问数模型；使用时还要满足行级规则。</Alert><BusinessDataAccess businessId={id} variant="data_qa" /></>}
     {tab === 'query' && <QueryTab {...props} published={!!publication} />}
     <PublishDialog open={publishing} modelId={id} candidates={candidates} pick={pickedId} busy={busy} onPick={setPick} onClose={() => setPublishing(false)} onPublish={() => { setPublishing(false); void run(() => publishVersion(id, pickedId || undefined), '已发布'); }} />
   </>;
