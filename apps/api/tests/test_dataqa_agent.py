@@ -171,6 +171,36 @@ def test_migration_0130_extends_the_ledger_check_and_reverses(stack: SimpleNames
         )  # the 0121 constraint again
 
 
+FORBIDDEN = {
+    "data_as_of",
+    "data_as_of_text",
+    "result_id",
+    "business_id",
+    "model_version_id",
+    "kind",
+    "rows",
+    "columns",
+    "labels",
+    "data",
+    "withheld",
+    "omitted_rows",
+    "caption",
+    "time_basis",
+    "dimensions",
+    "metrics",
+    "filters",
+}
+
+
+def flat_keys(value: Any) -> set[str]:
+    """Every dict key anywhere in a model-bound payload."""
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in flat_keys(v)}
+    if isinstance(value, list | tuple):
+        return {k for v in value for k in flat_keys(v)}
+    return set()
+
+
 def user_subject(user: uuid.UUID) -> Subject:
     return Subject(user, SubjectKind.HUMAN)
 
@@ -275,24 +305,26 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
     args = {"metrics": ["total"], "group_by": ["orders.created_at__month"]}
     result, ledger = tools.run(name, args, user_subject(user), offered, 0, None, conversation)
     assert (
-        result["rows"] == ledger["rows"]
-        and result["labels"]["total"] == "合计"
-        and result["caption"]["model"] == "订单问数"
+        result["行数"] == ledger["rows"]
+        and result["列"][-1] == {"列键": "total", "名称": "合计"}
+        and result["问数模型"] == "订单问数"
+        and result["口径"]["指标"] == ["合计"]
     )
+    assert FORBIDDEN.isdisjoint(flat_keys(result))  # the model sees Chinese keys only
     assert (
         ledger["kind"] == "data_qa" and "data" not in ledger
     )  # the ledger summary never carries values
-    stored = results.get(uuid.UUID(result["result_id"]), user)
+    stored = results.get(uuid.UUID(result["结果编号"]), user)
     assert (
         stored is not None
         and stored.result.caption["data_as_of_text"]
         and stored.result.caption["metrics"] == ["合计"]
     )
-    total = sum(float(r[-1]) for r in result["data"])
+    total = sum(float(r[-1]) for r in result["数据"])
     assert total == pytest.approx(truth[regions[0]])  # the user's row rule restricts rows
     other_tools, _, _ = tools_for(lab, {VERSION: blueprint}, other, allowed)
     nothing, _ = other_tools.run(name, args, user_subject(other), offered, 0, None, conversation)
-    assert nothing["data"] == [] and nothing["rows"] == 0  # rules exist, none matches
+    assert nothing["数据"] == [] and nothing["行数"] == 0  # rules exist, none matches
     with psycopg.connect(lab.meta) as c:
         entry = c.execute(
             "SELECT caller_id, conversation_id, error_code, row_rules_applied FROM platform_dataqa.query_ledger WHERE conversation_id = %s ORDER BY created_at",
@@ -323,10 +355,16 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
         )
     with pytest.raises(AgentError, match="dataqa_invalid_selection：选择了无效的指标 zzz"):
         tools.run(name, {"metrics": ["zzz"]}, user_subject(user), offered, 0, None, None)
-    with pytest.raises(AgentError, match="session_tool_target_unavailable"):
+    with pytest.raises(
+        AgentError, match="dataqa_model_unavailable：该问数模型不在当前智能体的装配范围内"
+    ):
         tools.run("query_data_00000000", args, user_subject(user), offered, 0, None, None)
-    with pytest.raises(AgentError, match="analytics_call_limit"):
+    with pytest.raises(AgentError, match="dataqa_call_limit：本轮问数查询次数已达上限"):
         tools.run(name, args, user_subject(user), offered, 6, None, None)
+    with pytest.raises(AgentError, match="dataqa_input_invalid：查询参数不符合要求"):
+        tools.run(
+            name, {"metrics": ["total"], "bogus": 5}, user_subject(user), offered, 0, None, None
+        )
     with psycopg.connect(lab.meta, autocommit=True) as c:
         c.execute("ALTER TABLE platform_dataqa.publication DISABLE TRIGGER publication_guard")
         c.execute("DELETE FROM platform_dataqa.publication")
@@ -334,18 +372,32 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
         tools.run(name, args, user_subject(user), offered, 0, None, None)
     chart, spec = tools.chart(
         {
-            "result_id": result["result_id"],
+            "result_id": result["结果编号"],
             "type": "bar",
             "x": "qa__orders_created_at__month",
             "y": ["total"],
         },
         user_subject(user),
     )
-    assert chart["type"] == "bar" and spec["y"] == ["total"]
-    with pytest.raises(AgentError, match="analytics_result_unavailable"):
+    assert chart == {
+        "图表": "图表已生成，页面将按查询结果绘制。",
+        "类型": "bar",
+        "横轴": "qa__orders_created_at__month",
+        "纵轴": ["total"],
+    }
+    assert spec["y"] == ["total"] and spec["type"] == "bar"  # the page keeps its own spec
+    assert FORBIDDEN.isdisjoint(flat_keys(chart))
+    with pytest.raises(AgentError, match="dataqa_chart_invalid：图表参数不正确"):
+        tools.chart(
+            {"result_id": result["结果编号"], "type": "pie", "x": "nope", "y": ["total"]},
+            user_subject(user),
+        )
+    with pytest.raises(
+        AgentError, match="dataqa_result_unavailable：查询结果已过期或不属于当前用户"
+    ):
         tools.chart(
             {
-                "result_id": result["result_id"],
+                "result_id": result["结果编号"],
                 "type": "bar",
                 "x": "qa__orders_created_at__month",
                 "y": ["total"],
@@ -408,9 +460,13 @@ def test_values_of_sensitive_columns_never_reach_the_model_and_cells_are_json_sa
         )
     finally:
         module.validate_choice = original  # type: ignore[attr-defined]
-    assert result["data"] == [["已屏蔽", 1.5], ["已屏蔽", 2]] and result["withheld"] == ["密级"]
+    assert result["数据"] == [["已屏蔽", 1.5], ["已屏蔽", 2]] and result["已屏蔽列"] == ["密级"]
     payload = repr(result) + repr(ledger)
-    assert "绝密" not in payload.replace("withheld", "")
+    assert "绝密" not in payload
+    assert FORBIDDEN.isdisjoint(flat_keys(result)) and "2026-12-03T00:00:00" not in repr(
+        result
+    )  # no ISO instant for the model
+    assert result["口径"]["数据截至"] == "2026年12月3日 08:00"
     assert ledger["caption"]["data_as_of"] == "2026-12-03T00:00:00+00:00"
 
 

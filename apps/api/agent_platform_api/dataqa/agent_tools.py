@@ -72,7 +72,25 @@ class DataQaTools:
     def chart(
         self, args: dict[str, Any], subject: Subject
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        return self._charts._chart(args, subject)  # noqa: SLF001
+        """The chart spec for the page; the model gets a Chinese-keyed confirmation."""
+        try:
+            _, spec = self._charts._chart(args, subject)  # noqa: SLF001
+        except AgentError as error:
+            if str(error) == "analytics_result_unavailable":
+                raise _failure(
+                    "result_unavailable", "查询结果已过期或不属于当前用户，请重新查询"
+                ) from error
+            raise _failure(
+                "chart_invalid", "图表参数不正确：结果编号、类型、横轴和纵轴必须来自查询结果"
+            ) from error
+        reply = {
+            "图表": "图表已生成，页面将按查询结果绘制。",
+            "类型": spec["type"],
+            "横轴": spec["x"],
+            "纵轴": spec["y"],
+            **({"分组": spec["series"]} if "series" in spec else {}),
+        }
+        return reply, spec
 
     def _published(self, model_id: UUID) -> tuple[UUID, DataQaModel] | None:
         app = self._application()
@@ -136,10 +154,10 @@ class DataQaTools:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """(result for the model, ledger summary without values)."""
         if calls >= MAX_CALLS_PER_TURN:
-            raise AgentError("analytics_call_limit")
+            raise _failure("call_limit", "本轮问数查询次数已达上限，请基于已有结果回答")
         model_id = offered.get(name)
         if model_id is None:
-            raise AgentError("session_tool_target_unavailable")
+            raise _failure("model_unavailable", "该问数模型不在当前智能体的装配范围内")
         published = self._published(model_id)
         if published is None:
             raise _failure("not_published", "这个问数模型已不再发布，不能查询")
@@ -153,7 +171,9 @@ class DataQaTools:
         try:
             selection = QueryInput.model_validate({k: v for k, v in args.items()})
         except ValidationError as error:
-            raise AgentError("session_tool_input_invalid") from error
+            raise _failure(
+                "input_invalid", "查询参数不符合要求，请只使用工具声明里列出的指标、维度和过滤方式"
+            ) from error
         app = self._application()
         try:
             result = app.query(
@@ -222,17 +242,26 @@ class DataQaTools:
             "kind": "data_qa",
         }
         withheld = [columns[i]["label"] for i in sorted(indexes)]
-        return (
-            {
-                **summary,
-                "labels": {c["key"]: c["label"] for c in columns},
-                "data": shown,
-                **({"withheld": withheld} if withheld else {}),
-                **(
-                    {"omitted_rows": result["row_count"] - len(shown)}
-                    if len(shown) < result["row_count"]
-                    else {}
-                ),
-            },
-            summary,
-        )
+        scope: dict[str, Any] = {
+            "指标": caption["metrics"],
+            "分组": caption["dimensions"],
+            "条件": caption["filters"],
+            "数据截至": caption["data_as_of_text"] or "尚无同步记录",
+        }
+        if caption["time_range"] is not None:
+            scope["时间范围"] = caption["time_range"]
+        for_model = {
+            "结果编号": str(stored.result_id),
+            "问数模型": caption["model"],
+            "行数": result["row_count"],
+            "列": [{"列键": c["key"], "名称": c["label"]} for c in columns],
+            "数据": shown,
+            "口径": scope,
+            **({"已屏蔽列": withheld} if withheld else {}),
+            **(
+                {"未显示行数": result["row_count"] - len(shown)}
+                if len(shown) < result["row_count"]
+                else {}
+            ),
+        }
+        return for_model, summary
