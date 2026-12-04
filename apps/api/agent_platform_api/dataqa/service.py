@@ -6,6 +6,7 @@ row rules (person / org unit with descendants / unit leader)."""
 from __future__ import annotations
 
 import copy
+import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from pydantic import (
 )
 
 from agent_platform_api.analytics.execution import caption_time
+from agent_platform_api.analytics.isolation import run_in_clean_thread
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import PrincipalFacts, Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
@@ -74,6 +76,8 @@ from .viewsets import ViewSets
 
 _SUBJECT: TypeAdapter[Any] = TypeAdapter(SubjectModel)
 PREVIEW_NAMESPACE = uuid.UUID("5d0f2d4e-8f3b-4b8e-9f43-0d1c1b6e7a11")
+
+logger = logging.getLogger(__name__)
 
 
 class FilterInput(BaseModel):
@@ -440,16 +444,31 @@ class DataQaApplication:
                     outcome = QueryOutcome([], [], [], data_as_of, 0)
                 else:
                     definitions = {a: facts[a].definition for a in touched}
-                    if path == "pushdown":
-                        outcome = self.live.run_pushdown(
-                            model, request, live_map, definitions, touched, row_values,
+                    runner = self.live
+                    synced = {a: facts[a] for a in touched if a not in live_map}
+
+                    def run_live() -> QueryOutcome:
+                        if path == "pushdown":
+                            return runner.run_pushdown(
+                                model, request, live_map, definitions, touched, row_values,
+                                classifications, data_as_of, report,
+                            )  # fmt: skip
+                        return runner.run_temp(
+                            model, request, live_map, synced, definitions, touched, row_values,
                             classifications, data_as_of, report,
                         )  # fmt: skip
-                    else:
-                        outcome = self.live.run_temp(
-                            model, request, live_map, {a: facts[a] for a in touched if a not in live_map},
-                            definitions, touched, row_values, classifications, data_as_of, report,
-                        )  # fmt: skip
+
+                    try:
+                        # Source access (governed readers, TEMP session) must start from a clean
+                        # context: the request holds the platform transaction and its latch.
+                        outcome = run_in_clean_thread(run_live)
+                    except QaError:
+                        raise
+                    except Exception as error:  # noqa: BLE001
+                        logger.exception("live query failed: %s", type(error).__name__)
+                        raise QaError(
+                            "live_failed", "实时取数失败，请稍后再试或联系管理员查看服务日志"
+                        ) from error
                 data_as_of = _earliest(data_as_of, self._clock())
         except QaError as error:
             self._ledger(

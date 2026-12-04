@@ -26,3 +26,11 @@ def run_outside_transaction[T](function: Callable[..., T], *args: Any, **kwargs:
     require_clean_context()
     with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(function, *args, **kwargs).result()
+
+
+def run_in_clean_thread[T](function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    """Like `run_outside_transaction`, but for a caller that deliberately holds the request's
+    transaction while its own work (read-only source access) needs a clean context: the work
+    starts in a fresh thread; authorization was already decided by the calling request."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(function, *args, **kwargs).result()

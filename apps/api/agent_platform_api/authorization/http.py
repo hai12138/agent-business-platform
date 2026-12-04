@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -112,6 +113,9 @@ class _Route:
     operation: Operation | None
     list_filter: _ListFilter | None = None
     extra: tuple[Operation, ...] = ()
+
+
+logger = logging.getLogger(__name__)
 
 
 class _RejectedResponse(AccessDeniedError):
@@ -257,6 +261,7 @@ class AccessMiddleware:
             await _error(scope, receive, send, 413, "request_too_large")
             return
         except Exception:
+            logger.exception("protected request failed: %s %s", scope["method"], scope["path"])
             await _error(scope, receive, send, 503, "access_unavailable")
             return
         for message in messages:

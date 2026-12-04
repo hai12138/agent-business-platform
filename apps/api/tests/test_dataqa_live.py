@@ -1138,3 +1138,61 @@ def test_agent_tool_description_mentions_live_fetching_and_the_cache() -> None:
     )
     short = DataQaModel.model_validate({**MODEL.model_dump(mode="json"), "cache_seconds": 15})
     assert "15 秒内重复提问可能复用结果" in _live_note(short, live_facts)
+
+
+# -- live queries inside a protected request (the request holds the platform transaction) ----------------
+import agent_platform_api.dataqa.service as service_module  # noqa: E402
+from agent_platform_api.persistence import connection as platform_state  # noqa: E402
+
+
+@pytest.mark.parametrize("path", ["pushdown", "temp"])
+def test_live_queries_work_inside_the_requests_platform_transaction(
+    lab: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:  # noqa: F811
+    user = uuid.uuid4()
+    lab.publications.publish(BUSINESS, VERSION, user)
+    app = live_app(lab, user)
+    if path == "temp":
+        monkeypatch.setattr(service_module, "choose_path", lambda touched, live: "temp")
+    truth = {
+        r[0]: float(r[1])
+        for r in psycopg.connect(lab.syncing.stack.ext)
+        .execute("SELECT region, sum(amount) FROM public.orders GROUP BY 1")
+        .fetchall()
+    }
+    selection = QueryInput(metrics=["total"], group_by=["orders.region"])
+    reader = app.live_datasets(None)["orders"].reader
+    token = platform_state._active.set(object())  # type: ignore[arg-type]  # the request's ambient platform transaction
+    try:
+        with pytest.raises(RuntimeError, match="standalone transaction boundary"):
+            reader.read_filtered(
+                "public", "orders", ["id"], [], 5
+            )  # the governed reader refuses it
+        for preview in (False, True):
+            result = app.query(BUSINESS, selection, preview=preview)
+            assert {r[0]: float(r[1]) for r in result["rows"]} == truth
+            assert result["caption"]["execution_path"] == path
+    finally:
+        platform_state._active.reset(token)
+
+
+def test_an_unexpected_live_failure_is_a_chinese_error_with_a_server_side_traceback(
+    lab: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:  # noqa: F811
+    user = uuid.uuid4()
+    lab.publications.publish(BUSINESS, VERSION, user)
+    app = live_app(lab, user)
+
+    def boom(*a: Any, **k: Any) -> Any:
+        raise RuntimeError("secret-host-should-not-leak")
+
+    app.live.run_pushdown = boom
+    with caplog.at_level("ERROR"), pytest.raises(QaError) as failed:
+        app.query(BUSINESS, QueryInput(metrics=["total"]), preview=False)
+    assert (
+        failed.value.code == "live_failed"
+        and "实时取数失败" in failed.value.message
+        and "secret" not in failed.value.message
+    )
+    assert any("live query failed" in r.getMessage() and r.exc_info for r in caplog.records)
+    assert ledger_rows(lab)[-1][4] == "live_failed"
