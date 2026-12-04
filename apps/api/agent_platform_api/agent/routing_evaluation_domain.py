@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from agent_platform_api.business.domain import Definition
 
@@ -26,6 +26,7 @@ type RoutingCategory = Literal[
     "not_recognized",
     "clarification",
     "wrong_capability",
+    "data_qa_mismatch",
     "negative_matched",
     "error",
 ]
@@ -55,6 +56,14 @@ class AgentRoutingEvaluationCase(Definition):
         StringConstraints(strip_whitespace=True, min_length=1, max_length=2000, pattern=r"[^\s]"),
     ]
     expected_publication_id: UUID | None = None
+    # A 问数 model as the expected target (mutually exclusive with a business capability).
+    expected_data_qa_model_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Where the case came from; absent means written or generated as before.
+    source: Literal["published_example"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     rewritten_from: (
         Annotated[
             str,
@@ -69,6 +78,12 @@ class AgentRoutingEvaluationCase(Definition):
         ]
         | None
     ) = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "AgentRoutingEvaluationCase":
+        if self.expected_publication_id is not None and self.expected_data_qa_model_id is not None:
+            raise ValueError("routing_case_single_target")
+        return self
 
 
 class AgentRoutingEvaluationRequest(Definition):
@@ -91,7 +106,8 @@ class AgentRoutingEvaluationRun(Definition):
     agent_id: UUID
     agent_version_id: UUID
     agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    capabilities: tuple[AssembledCapability, ...] = Field(min_length=1, max_length=100)
+    capabilities: tuple[AssembledCapability, ...] = Field(max_length=100)
+    data_qa_models: tuple[UUID, ...] = Field(default=(), max_length=20, exclude_if=lambda v: not v)
     model_evidence: AgentTestModelEvidence
     model_evidence_hash: str = Field(pattern="^[a-f0-9]{64}$")
     environment: Literal["TEST"] = "TEST"
@@ -103,6 +119,12 @@ class AgentRoutingEvaluationRun(Definition):
     trace_id: UUID
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def _some_target(self) -> "AgentRoutingEvaluationRun":
+        if not self.capabilities and not self.data_qa_models:
+            raise ValueError("routing_evaluation_targets_required")
+        return self
 
 
 class AgentRoutingEvaluationResult(Definition):
@@ -116,6 +138,7 @@ class AgentRoutingEvaluationResult(Definition):
     response_hash: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     outcome: RoutingOutcome | None = None
     selected_publication_ids: tuple[UUID, ...] = ()
+    selected_data_qa_model_ids: tuple[UUID, ...] = Field(default=(), exclude_if=lambda v: not v)
     tool_call_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     follow_up_tool_call_id: UUID | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -243,9 +266,10 @@ class AgentRoutingEvaluationEvent(Definition):
 
 
 class RoutingCapabilitySummary(Definition):
-    publication_id: UUID
+    publication_id: UUID  # a 问数 model id when `data_qa` is set
     total: int
     passed: int
+    data_qa: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class RoutingNegativeSummary(Definition):
@@ -278,6 +302,7 @@ def result_category(
     expected: UUID | None,
     result: AgentRoutingEvaluationResult,
     presented: tuple[UUID, ...],
+    data_qa: bool = False,
 ) -> RoutingCategory:
     if result.verdict == "error":
         return "error"
@@ -285,11 +310,14 @@ def result_category(
         return "passed"
     if expected is None:
         return "negative_matched"
+    if data_qa:
+        # A 问数 target is judged by tool choice only; instruction repair and diagnosis skip it.
+        return "data_qa_mismatch"
     if expected not in presented:
         return "capability_unavailable"
     if result.outcome == "clarification_required":
         return "clarification"
-    if not result.selected_publication_ids:
+    if not result.selected_publication_ids and not result.selected_data_qa_model_ids:
         return "not_recognized"
     return "wrong_capability"
 
@@ -321,12 +349,22 @@ class AgentRoutingEvaluationListItem(Definition):
 
 
 def routing_verdict(
-    expected: UUID | None, outcome: RoutingOutcome, selected: tuple[UUID, ...]
+    expected: UUID | None,
+    outcome: RoutingOutcome,
+    selected: tuple[UUID, ...],
+    expected_data_qa: UUID | None = None,
+    selected_data_qa: tuple[UUID, ...] = (),
 ) -> Literal["passed", "failed"]:
+    """The first tool must be exactly the expected business capability or 问数 model; a negative
+    case passes only when nothing was selected."""
     if expected is not None:
-        return "passed" if outcome == "single_match" and selected == (expected,) else "failed"
+        ok = outcome == "single_match" and selected == (expected,) and not selected_data_qa
+        return "passed" if ok else "failed"
+    if expected_data_qa is not None:
+        ok = outcome == "single_match" and selected_data_qa == (expected_data_qa,) and not selected
+        return "passed" if ok else "failed"
     negative_outcome = outcome in ("no_match", "clarification_required")
-    return "passed" if negative_outcome and not selected else "failed"
+    return "passed" if negative_outcome and not selected and not selected_data_qa else "failed"
 
 
 def follow_up_verdict(
@@ -354,11 +392,12 @@ def summarize(
     negatives = [0, 0]
     for index, case in enumerate(run.cases):
         passed = verdicts.get(index) in (*PASSING_VERDICTS, "manual_passed")
-        if case.expected_publication_id is None:
+        target = case.expected_publication_id or getattr(case, "expected_data_qa_model_id", None)
+        if target is None:
             negatives[0] += 1
             negatives[1] += int(passed)
         else:
-            totals = by_capability.setdefault(case.expected_publication_id, [0, 0])
+            totals = by_capability.setdefault(target, [0, 0])
             totals[0] += 1
             totals[1] += int(passed)
     values = list(verdicts.values())
@@ -371,7 +410,12 @@ def summarize(
         error=values.count("error"),
         pending=len(run.cases) - len(values),
         by_capability=tuple(
-            RoutingCapabilitySummary(publication_id=key, total=value[0], passed=value[1])
+            RoutingCapabilitySummary(
+                publication_id=key,
+                total=value[0],
+                passed=value[1],
+                data_qa=key in getattr(run, "data_qa_models", ()),
+            )
             for key, value in by_capability.items()
         ),
         negatives=RoutingNegativeSummary(total=negatives[0], passed=negatives[1]),
@@ -389,13 +433,19 @@ def routing_gate(
     """Pass rate >= threshold, every capability has a positive case, at least one negative."""
     summary = summarize(run, results, overrides)
     covered = {
-        case.expected_publication_id
+        case.expected_publication_id or getattr(case, "expected_data_qa_model_id", None)
         for case in run.cases
-        if case.expected_publication_id is not None
+        if (case.expected_publication_id or getattr(case, "expected_data_qa_model_id", None))
+        is not None
         and getattr(case, "rewritten_from", None) is None
     }
     uncovered = tuple(
-        item.publication_id for item in run.capabilities if item.publication_id not in covered
+        identifier
+        for identifier in (
+            *(item.publication_id for item in run.capabilities),
+            *getattr(run, "data_qa_models", ()),
+        )
+        if identifier not in covered
     )
     has_negative = summary.negatives.total > 0
     rate = summary.passed / summary.total if summary.total else 0.0

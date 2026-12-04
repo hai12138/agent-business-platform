@@ -75,7 +75,10 @@ class AgentRoutingEvaluations:
         request = AgentRoutingEvaluationRequest.model_validate(request.model_dump(mode="json"))
         if len({item.utterance for item in request.cases}) != len(request.cases):
             raise AgentError("routing_evaluation_duplicate_utterance")
-        if all(item.expected_publication_id is None for item in request.cases):
+        if all(
+            item.expected_publication_id is None and item.expected_data_qa_model_id is None
+            for item in request.cases
+        ):
             raise AgentError("routing_evaluation_positive_case_required")
         with (
             event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
@@ -99,16 +102,19 @@ class AgentRoutingEvaluations:
                 task="intent_classification",
                 environment=configuration.environment,
             )
-            if (
-                not version.capabilities
-                or tuple(item.publication_id for item in version.capabilities)
-                != version.configuration.publication_ids
-            ):
+            data_qa_models = tuple(version.configuration.data_qa_models)
+            if (not version.capabilities and not data_qa_models) or tuple(
+                item.publication_id for item in version.capabilities
+            ) != version.configuration.publication_ids:
                 raise AgentError("routing_evaluation_source_mismatch")
             allowed = set(version.configuration.publication_ids)
             if any(
                 item.expected_publication_id is not None
                 and item.expected_publication_id not in allowed
+                for item in request.cases
+            ) or any(
+                item.expected_data_qa_model_id is not None
+                and item.expected_data_qa_model_id not in data_qa_models
                 for item in request.cases
             ):
                 raise AgentError("routing_evaluation_expected_capability_invalid")
@@ -138,6 +144,7 @@ class AgentRoutingEvaluations:
                     or previous.agent_version_id != version.id
                     or previous.agent_hash != version.integrity_hash
                     or previous.capabilities != version.capabilities
+                    or previous.data_qa_models != data_qa_models
                     or previous.model_evidence != evidence
                     or previous.channel != request.channel
                     or previous.cases != request.cases
@@ -156,6 +163,7 @@ class AgentRoutingEvaluations:
                 agent_version_id=version.id,
                 agent_hash=version.integrity_hash,
                 capabilities=version.capabilities,
+                data_qa_models=data_qa_models,
                 model_evidence=evidence,
                 model_evidence_hash=snapshot_hash(evidence.model_dump(mode="json")),
                 channel=request.channel,
@@ -207,13 +215,24 @@ class AgentRoutingEvaluations:
             presented = tuple(item.publication_id for item in claim.allowed) if claim else ()
             if claim is None and result.response_id is None and result.turn_id is not None:
                 # Session turns have no routing claim; the run records the capabilities offered.
-                presented = tuple(item.publication_id for item in run.capabilities)
-            expected = run.cases[result.case_index].expected_publication_id
+                presented = (
+                    *(item.publication_id for item in run.capabilities),
+                    *getattr(run, "data_qa_models", ()),
+                )
+            case = run.cases[result.case_index]
+            expected = case.expected_publication_id or getattr(
+                case, "expected_data_qa_model_id", None
+            )
             views.append(
                 AgentRoutingEvaluationResultView(
                     **result.model_dump(),
                     presented_publication_ids=presented,
-                    category=result_category(expected, result, presented),
+                    category=result_category(
+                        expected,
+                        result,
+                        presented,
+                        getattr(case, "expected_data_qa_model_id", None) is not None,
+                    ),
                     verdict_effective=effective_verdict(
                         result.verdict, active.get(result.case_index)
                     ),

@@ -1,7 +1,8 @@
 import { formatDateTime } from '../ui/datetime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
-import { caseConversationError } from '../data/routing-evaluation';
+import { DATA_QA_PREFIX, caseConversationError, dataQaLabel, hasPositive, loadAutoCases, mergeAutoCases, selectedTargetText, sourceLabel, targetPatch, targetValue } from '../data/routing-evaluation';
+import { loadModel } from '../data/data-qa';
 import { AgentRuntimeTestClient, type AgentTestConfiguration } from '../data/agent-runtime-test';
 import type { CapabilityResultRow } from '../data/business-testing';
 import {
@@ -49,11 +50,19 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const client = useMemo(() => new RoutingEvaluationClient(platform.http), []);
   const capabilities = useMemo(() => seedCapabilities(version, rows), [version, rows]);
   const names = useMemo(() => new Map(capabilities.map(item => [item.publicationId, item.name])), [capabilities]);
+  const dataQaIds = useMemo(() => version.configuration.data_qa_models ?? [], [version]);
+  const [dataQaNames, setDataQaNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [autoNote, setAutoNote] = useState('');
+  useEffect(() => {
+    let live = true;
+    void Promise.all(dataQaIds.map(id => loadModel(id).then(model => [id, model.name] as const, () => [id, '未知问数模型'] as const))).then(found => { if (live) setDataQaNames(new Map(found)); });
+    return () => { live = false; };
+  }, [dataQaIds]);
   const [configuration, setConfiguration] = useState<AgentTestConfiguration | null | undefined>();
   const [cases, setCases] = useState<EvaluationCase[]>(() => seedCases(businessName, capabilities));
   const [confirmed, setConfirmed] = useState(false);
   const generator = useMemo(() => new RoutingCaseGenerationClient(platform.http), []);
-  const [perCapability, setPerCapability] = useState(() => fittingPositives(capabilities.length, NEGATIVES_RANGE.initial));
+  const [perCapability, setPerCapability] = useState(() => Math.min(fittingPositives(capabilities.length, NEGATIVES_RANGE.initial), fittingPositives(capabilities.length + dataQaIds.length, NEGATIVES_RANGE.initial)));
   const [negativeCount, setNegativeCount] = useState(NEGATIVES_RANGE.initial);
   const [generationConfirmed, setGenerationConfirmed] = useState(false);
   const [regenerateAsk, setRegenerateAsk] = useState(false);
@@ -213,7 +222,14 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
 
   const trimmed = cases.map(item => item.utterance.trim());
   const valid = cases.length > 0 && cases.length <= MAX_EVALUATION_CASES && trimmed.every(text => text && text.length <= 2000) &&
-    new Set(trimmed).size === trimmed.length && cases.some(item => item.expectedPublicationId !== null);
+    new Set(trimmed).size === trimmed.length && hasPositive(cases);
+  const addAuto = async (target: AgentTestConfiguration) => {
+    try {
+      const merged = mergeAutoCases(cases, await loadAutoCases(target.id, platform.http));
+      setCases(merged.cases);
+      setAutoNote(merged.added ? '已加入 ' + merged.added + ' 条来自已发布示例的用例（不调用模型）' + (merged.skipped ? '，跳过 ' + merged.skipped + ' 条重复或超出上限的' : '') + '。' : '没有可加入的新示例用例：问数模型需要已发布，且有正例示例；重复的问题已跳过。');
+    } catch (reason) { setAutoNote(reason instanceof Error ? reason.message : '读取示例用例失败'); }
+  };
   const update = (index: number, patch: Partial<EvaluationCase>) => setCases(list => list.map((item, position) => position === index ? { ...item, ...patch } : item));
   const execute = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
     setBusy(true); setError(''); setActive(undefined); setCleanup([]); setPreparation(undefined);
@@ -324,7 +340,8 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     } catch (reason) { if (mounted.current) setRollbackError(caseConversationError(reason, '撤销失败，请稍后重试')); }
     finally { if (mounted.current) setRollingBack(false); }
   };
-  const generationValid = generationCountValid(capabilities.length, perCapability, negativeCount);
+  const targetCount = capabilities.length + dataQaIds.length;
+  const generationValid = generationCountValid(targetCount, perCapability, negativeCount);
   const generate = async () => {
     setGenerating(true); setGenerationNotice(undefined); setRegenerateAsk(false);
     try {
@@ -338,6 +355,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : '读取测试失败'); }
   };
   const label = (id: string | null) => id === null ? '不应匹配任何能力' : (names.get(id) ?? '未知能力');
+  const caseLabel = (item: EvaluationCase) => item.expectedDataQaModelId ? dataQaLabel(dataQaNames.get(item.expectedDataQaModelId) ?? '未知问数模型') : label(item.expectedPublicationId);
   const resultRows = active ? [...active.results].sort((a, b) => a.caseIndex - b.caseIndex) : [];
 
   return <div className="stack">
@@ -348,9 +366,9 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         <Field label="每个能力的正例数（1–5）"><Input type="number" aria-label="每个能力的正例数" min={POSITIVES_RANGE.min} max={POSITIVES_RANGE.max} value={perCapability} onChange={event => setPerCapability(Number(event.target.value))} /></Field>
         <Field label="反例数（0–10）"><Input type="number" aria-label="反例数" min={NEGATIVES_RANGE.min} max={NEGATIVES_RANGE.max} value={negativeCount} onChange={event => setNegativeCount(Number(event.target.value))} /></Field>
       </div>
-      <p>将生成 {generationTotal(capabilities.length, perCapability, negativeCount)} 条用例{generationValid ? '' : '（需不超过 ' + MAX_EVALUATION_CASES + ' 条，且数量在允许范围内）'}。将调用一次业务分析模型（产生费用），生成结果会替换下面的用例表，仍可修改。</p>
+      <p>将生成 {generationTotal(targetCount, perCapability, negativeCount)} 条用例{generationValid ? '' : '（需不超过 ' + MAX_EVALUATION_CASES + ' 条，且数量在允许范围内）'}。将调用一次业务分析模型（产生费用），生成结果会替换下面的用例表，仍可修改。</p>
       <Checkbox label="我确认调用一次业务分析模型并接受产生的费用" checked={generationConfirmed} onChange={event => setGenerationConfirmed(event.target.checked)} />
-      {!generationValid && <Alert tone="amber">当前设置共 {generationTotal(capabilities.length, perCapability, negativeCount)} 条，超过 {MAX_EVALUATION_CASES} 条上限（共 {capabilities.length} 个能力）。请调低每个能力的正例数或反例数。</Alert>}
+      {!generationValid && <Alert tone="amber">当前设置共 {generationTotal(targetCount, perCapability, negativeCount)} 条，超过 {MAX_EVALUATION_CASES} 条上限（共 {targetCount} 个能力）。请调低每个能力的正例数或反例数。</Alert>}
       <Button variant="secondary" busy={generating} disabled={!generationConfirmed || !generationValid || anyRunning || regenerateAsk} onClick={() => setRegenerateAsk(true)}>{generating ? '生成中…' : cases.length ? '重新生成用例' : '由模型生成用例'}</Button>
       {regenerateAsk && !generating && <Alert tone="amber" title="确认重新生成">
         <p>将用新生成的用例替换当前用例表（当前的修改会丢失），并调用一次业务分析模型。</p>
@@ -361,14 +379,17 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     <Table caption="自动测试用例" rows={cases.map((item, index) => ({ ...item, index }))} rowKey={row => String(row.index)} columns={[
       { key: 'utterance', title: '用户话术', render: row => <Input aria-label={'话术 ' + (row.index + 1)} value={row.utterance} maxLength={2000} onChange={event => update(row.index, { utterance: event.target.value })} /> },
       { key: 'followUp', title: '补充（追问时发送）', render: row => <Input aria-label={'补充 ' + (row.index + 1)} value={row.followUp ?? ''} maxLength={2000} disabled={row.expectedPublicationId === null} onChange={event => update(row.index, { followUp: event.target.value || undefined })} /> },
-      { key: 'expected', title: '预期能力', render: row => <Select aria-label={'预期能力 ' + (row.index + 1)} value={row.expectedPublicationId ?? NONE} onChange={event => update(row.index, { expectedPublicationId: event.target.value || null })}>
-        {capabilities.map(item => <option key={item.publicationId} value={item.publicationId}>{item.name}</option>)}<option value={NONE}>不应匹配任何能力</option></Select> },
+      { key: 'source', title: '来源', render: row => sourceLabel(row) || '手写或生成' },
+      { key: 'expected', title: '预期能力', render: row => <Select aria-label={'预期能力 ' + (row.index + 1)} value={targetValue(row)} onChange={event => update(row.index, targetPatch(event.target.value))}>
+        {capabilities.map(item => <option key={item.publicationId} value={item.publicationId}>{item.name}</option>)}{dataQaIds.map(id => <option key={id} value={DATA_QA_PREFIX + id}>{dataQaLabel(dataQaNames.get(id) ?? '问数模型')}</option>)}<option value={NONE}>不应匹配任何能力</option></Select> },
       { key: 'remove', title: '操作', render: row => <Button variant="secondary" onClick={() => setCases(list => list.filter((_, position) => position !== row.index))}>删除</Button> },
     ]} />
     <div className="actions">
       <Button variant="secondary" disabled={cases.length >= MAX_EVALUATION_CASES} onClick={() => setCases(list => [...list, { utterance: '', expectedPublicationId: capabilities[0]?.publicationId ?? null }])}>添加用例</Button>
       <Button variant="secondary" onClick={() => setCases(seedCases(businessName, capabilities))}>恢复模板用例</Button>
+      {dataQaIds.length > 0 && configuration && <Button variant="secondary" onClick={() => void addAuto(configuration)}>加入问数示例用例</Button>}
     </div>
+    {autoNote && <Alert tone="blue">{autoNote}</Alert>}
     {!valid && <p className="muted">用例需非空且不重复（最多 {MAX_EVALUATION_CASES} 条），并且至少一条应匹配某个能力。</p>}
     {needsPlan.needs.length > 0 && <div className="stack">
       <h4>办理类用例的待办准备</h4>
@@ -436,8 +457,8 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       {resultRows.length > 0 && <Table caption="全部用例结果" rows={resultRows} rowKey={row => String(row.caseIndex)} columns={[
         { key: 'utterance', title: '用户话术', className: 'case-cell case-wide', render: row => active.run.cases[row.caseIndex].utterance },
         { key: 'verdict', title: '判定', className: 'case-cell case-verdict', render: row => <Status value={VERDICT_TEXT[effectiveVerdict(row)]} /> },
-        { key: 'expected', title: '预期', className: 'case-cell', render: row => label(active.run.cases[row.caseIndex].expectedPublicationId) },
-        { key: 'actual', title: '实际', className: 'case-cell case-wide', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.selectedPublicationIds.length ? '：' + row.selectedPublicationIds.map(label).join('、') : '') + (followRounds(active, row.caseIndex).length ? '；追问 ' + followRounds(active, row.caseIndex).length + ' 轮：' + followRounds(active, row.caseIndex).map(item => item.text).join(' / ') + ' → ' + (row.followUpSelectedPublicationIds?.length ? '选中 ' + row.followUpSelectedPublicationIds.map(label).join('、') : '仍未调用能力') : row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
+        { key: 'expected', title: '预期', className: 'case-cell', render: row => caseLabel(active.run.cases[row.caseIndex]) },
+        { key: 'actual', title: '实际', className: 'case-cell case-wide', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + ((row.selectedPublicationIds.length || row.selectedDataQaModelIds?.length) ? '：' + selectedTargetText(row, names, dataQaNames) : '') + (followRounds(active, row.caseIndex).length ? '；追问 ' + followRounds(active, row.caseIndex).length + ' 轮：' + followRounds(active, row.caseIndex).map(item => item.text).join(' / ') + ' → ' + (row.followUpSelectedPublicationIds?.length ? '选中 ' + row.followUpSelectedPublicationIds.map(label).join('、') : '仍未调用能力') : row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
         { key: 'reason', title: '原因与建议', className: 'case-cell case-wide', render: row => {
           const failing = ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed';
           return failing ? <><div>{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].reason}</div><div className="muted">{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].suggestion}</div></> : '—';

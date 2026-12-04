@@ -393,6 +393,23 @@ def read_routing_case_generation(
     return services.routing_case_generations.read(identifier, subject=actor, trace_id=uuid4())
 
 
+@router.get("/v1/agent-runtime-configurations/{identifier}/routing-auto-cases")
+def routing_auto_cases(identifier: UUID, services: Services, actor: Actor, request: Request) -> Any:
+    """Positive example questions of the assembled 问数 models (no model call)."""
+    trace = uuid4()
+    configuration = services.entry.administration.read(identifier, subject=actor, trace_id=trace)
+    services.entry.administration.authority.require_platform(
+        actor, "agent_test_runtime", "read", configuration.agent_version_id, trace
+    )
+    version = services.entry.administration.agents.version(
+        configuration.agent_id, configuration.agent_version_id
+    )
+    targets = getattr(request.app.state, "dataqa_routing_targets", None)
+    models = tuple(version.configuration.data_qa_models)
+    cases = targets.auto_cases(models) if targets is not None and models else []
+    return JSONResponse(content=jsonable_encoder(cases))
+
+
 @router.get(
     "/v1/agent-runtime-configurations/{identifier}/availability",
     response_model=AgentRuntimeAvailabilityState | None,

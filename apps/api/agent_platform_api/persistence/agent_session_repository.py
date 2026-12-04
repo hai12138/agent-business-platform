@@ -560,8 +560,32 @@ class PostgresAgentSessionRepository:
                 "WHERE c.run_id=%s ORDER BY c.seq",
                 (run[0],),
             ).fetchall()
+            first = connection.execute(
+                "SELECT min(created_at) FROM platform_conversation.session_tool_calls"
+                " WHERE run_id=%s",
+                (run[0],),
+            ).fetchone()
+            present = connection.execute(
+                "SELECT to_regclass('platform_conversation.session_attachment_calls')"
+            ).fetchone()
+            data_qa = (
+                []
+                if not present or present[0] is None
+                else connection.execute(
+                    "SELECT id, tool_name, status, created_at"
+                    " FROM platform_conversation.session_attachment_calls"
+                    " WHERE run_id=%s AND tool_name ~ '^query_data_[0-9a-f]{8}$'"
+                    " ORDER BY created_at, id",
+                    (run[0],),
+                ).fetchall()
+            )
         return {
             "ending": run[1],
+            "first_capability_call_at": first[0] if first else None,
+            "data_qa_calls": [
+                {"id": row[0], "tool_name": row[1], "status": row[2], "created_at": row[3]}
+                for row in data_qa
+            ],
             "calls": [
                 {
                     "id": row[0],

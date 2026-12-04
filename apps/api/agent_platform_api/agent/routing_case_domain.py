@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, JsonValue
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from agent_platform_api.business.domain import Definition
 
@@ -43,7 +43,8 @@ class AgentRoutingCaseGeneration(Definition):
     agent_id: UUID
     agent_version_id: UUID
     agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    capabilities: tuple[AssembledCapability, ...] = Field(min_length=1, max_length=100)
+    capabilities: tuple[AssembledCapability, ...] = Field(max_length=100)
+    data_qa_models: tuple[UUID, ...] = Field(default=(), max_length=20, exclude_if=lambda v: not v)
     environment: Literal["TEST"] = "TEST"
     channel: Literal["web", "h5"]
     positives_per_capability: int = Field(ge=1, le=5)
@@ -55,14 +56,27 @@ class AgentRoutingCaseGeneration(Definition):
     created_at: datetime
     integrity_hash: str = Field(pattern="^[a-f0-9]{64}$")
 
+    @model_validator(mode="after")
+    def _some_target(self) -> "AgentRoutingCaseGeneration":
+        if not self.capabilities and not self.data_qa_models:
+            raise ValueError("routing_case_generation_targets_required")
+        return self
+
 
 FOLLOW_UP_MAX = 2000
 
 
 class GeneratedPositive(Definition):
-    publication_id: UUID
+    publication_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    data_qa_model_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     utterance: str = Field(min_length=UTTERANCE_MIN, max_length=UTTERANCE_MAX)
     follow_up: str | None = Field(default=None, min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "GeneratedPositive":
+        if (self.publication_id is None) == (self.data_qa_model_id is None):
+            raise ValueError("routing_case_single_target")
+        return self
 
 
 class AgentRoutingCaseGenerationResult(Definition):
@@ -142,9 +156,12 @@ def check_generated(
     capabilities: tuple[AssembledCapability, ...],
     positives_per_capability: int,
     negative_count: int,
+    data_qa_models: tuple[UUID, ...] = (),
 ) -> tuple[tuple[GeneratedPositive, ...], tuple[str, ...]] | str:
-    """Platform validation; a returned string is the rejecting rule."""
-    allowed = [item.publication_id for item in capabilities]
+    """Platform validation; a returned string is the rejecting rule. A 问数 model is offered to
+    the provider as one more target with its model id in `publication_id`."""
+    allowed = [*(item.publication_id for item in capabilities), *data_qa_models]
+    models = set(data_qa_models)
     seen: set[str] = set()
     kept: dict[UUID, list[tuple[str, str | None]]] = {identifier: [] for identifier in allowed}
 
@@ -178,7 +195,15 @@ def check_generated(
     ):
         return "coverage"
     positives = tuple(
-        GeneratedPositive(publication_id=identifier, utterance=value, follow_up=follow_up)
+        GeneratedPositive(
+            **(
+                {"data_qa_model_id": identifier}
+                if identifier in models
+                else {"publication_id": identifier}
+            ),
+            utterance=value,
+            follow_up=None if identifier in models else follow_up,
+        )
         for identifier in allowed
         for value, follow_up in kept[identifier]
     )
@@ -190,6 +215,9 @@ def validate_generated(
     capabilities: tuple[AssembledCapability, ...],
     positives_per_capability: int,
     negative_count: int,
+    data_qa_models: tuple[UUID, ...] = (),
 ) -> tuple[tuple[GeneratedPositive, ...], tuple[str, ...]] | None:
-    checked = check_generated(output, capabilities, positives_per_capability, negative_count)
+    checked = check_generated(
+        output, capabilities, positives_per_capability, negative_count, data_qa_models
+    )
     return None if isinstance(checked, str) else checked

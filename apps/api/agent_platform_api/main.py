@@ -1078,3 +1078,8 @@ def _attach_dataqa_agent_testing(
         lambda model: str(modeling.get(model).blueprint.metadata.name),
     )
     services.availability.dataqa_evidence = evidence
+    from .dataqa.routing_targets import RoutingTargets
+
+    targets = RoutingTargets(modeling, publications, facts)
+    state.dataqa_routing_targets = targets
+    services.routing_case_generations.data_qa_targets = targets.describe

@@ -44,6 +44,7 @@ class AgentRoutingCaseGenerationWorker:
                 generation.capabilities,
                 generation.positives_per_capability,
                 generation.negative_count,
+                generation.data_qa_models,
             )
             if isinstance(checked, str):
                 return self._record(

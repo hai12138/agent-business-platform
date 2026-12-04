@@ -35,13 +35,13 @@ from .turn_domain import MessageRequest
 _FAILED = "routing_failed"
 
 
-
 def _step_and_action(name: str) -> tuple[str, str]:
     """Capability names of task actions read 办理「步骤」·动作; others have no action."""
     head, separator, action = name.rpartition("·")
     if not separator or not head.startswith("办理「"):
         return "", ""
     return head, action.strip()
+
 
 class AgentRoutingEvaluationWorker:
     """Operator composition owns the loop; run accepts only a persisted run ID."""
@@ -167,19 +167,34 @@ class AgentRoutingEvaluationWorker:
             **ids,
         }
 
-    def _session_outcome(self, turn_id: UUID) -> tuple[str, tuple[UUID, ...], UUID | None]:
-        """Outcome of one completed session turn by its first capability tool call."""
+    def _session_outcome(
+        self, turn_id: UUID, run: AgentRoutingEvaluationRun | None = None
+    ) -> tuple[str, tuple[UUID, ...], UUID | None, tuple[UUID, ...]]:
+        """Outcome of one completed session turn by its first tool call: a business capability
+        call, or a `query_data_<8 hex>` call mapped back to the assembled 问数 model."""
         assert self.sessions is not None
         evidence = self.sessions.repository.turn_evidence(turn_id)
         if evidence is None or evidence["ending"] != "completed":
             raise AgentError("routing_evaluation_session_not_completed")
+        models = {
+            model.hex[:8]: model for model in (getattr(run, "data_qa_models", ()) if run else ())
+        }
+        first_business = evidence.get("first_capability_call_at")
+        for call in evidence.get("data_qa_calls", ()):
+            if first_business is not None and call["created_at"] > first_business:
+                break
+            model = models.get(str(call["tool_name"]).removeprefix("query_data_"))
+            if model is None:
+                return "no_match", (), None, ()
+            return "single_match", (), UUID(str(call["id"])), (model,)
         for call in evidence["calls"]:
             return (
                 "single_match",
                 (UUID(str(call["capability"]["publication_id"])),),
                 UUID(str(call["id"])),
+                (),
             )
-        return "no_match", (), None
+        return "no_match", (), None, ()
 
     def _classify_session(
         self,
@@ -198,18 +213,26 @@ class AgentRoutingEvaluationWorker:
         if recorded != {"resource_id": str(expected.resource_id), "version": expected.version}:
             raise AgentError("routing_evaluation_model_mismatch")
         self.sessions.run(turn_id)
-        outcome, selected, call_id = self._session_outcome(turn_id)
+        outcome, selected, call_id, selected_data_qa = self._session_outcome(turn_id, run)
         case = run.cases[index]
-        verdict: str = routing_verdict(case.expected_publication_id, outcome, selected)  # type: ignore[arg-type]
+        verdict: str = routing_verdict(
+            case.expected_publication_id,
+            outcome,  # type: ignore[arg-type]
+            selected,
+            getattr(case, "expected_data_qa_model_id", None),
+            selected_data_qa,
+        )
         result: dict[str, object] = {
             "verdict": verdict,
             "outcome": outcome,
             "selected_publication_ids": selected,
+            **({"selected_data_qa_model_ids": selected_data_qa} if selected_data_qa else {}),
             **({"tool_call_id": call_id} if call_id else {}),
             **ids,
         }
         expected_id = case.expected_publication_id
-        if expected_id is None or selected:
+        # Follow-up rounds only exist for business targets; a 问数 target or selection ends here.
+        if expected_id is None or selected or selected_data_qa:
             return result
         sent: list[tuple[FollowUpKind, str]] = []
         current, current_text = turn_id, case.utterance
@@ -247,7 +270,7 @@ class AgentRoutingEvaluationWorker:
             self.sessions.run(follow.id)
             sent.append(message)
             self._record_follow_up(run, index, conversation_id, len(sent), follow.id, kind, text)
-            second, second_selected, second_call = self._session_outcome(follow.id)
+            second, second_selected, second_call, _ = self._session_outcome(follow.id, run)
             last = (follow.id, second, second_selected, second_call)
             current, current_text = follow.id, text
             if second_selected:

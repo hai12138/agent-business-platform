@@ -517,6 +517,10 @@
     {
       "path": "migrations/platform/0133_dataqa_explore.up.sql",
       "sha256": "bbf46a6ab839b3406e4b0a4bca425aeef27dd298f234a537a7e26557ca830508"
+    },
+    {
+      "path": "migrations/platform/0134_routing_data_qa_targets.up.sql",
+      "sha256": "8518133e32614b86a6af90c297234d439e2b5951faa390a6c40808284128fd33"
     }
   ]
 }

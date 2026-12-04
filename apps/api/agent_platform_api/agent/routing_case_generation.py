@@ -1,5 +1,7 @@
 """Exact-source TEST routing-case generation requests; one model call per request, never run."""
 
+import builtins
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -75,11 +77,10 @@ class AgentRoutingCaseGenerations:
                 self.knowledge.validate(
                     version.configuration.extra_knowledge, subject=subject, trace_id=trace_id
                 )
-            if (
-                not version.capabilities
-                or tuple(item.publication_id for item in version.capabilities)
-                != version.configuration.publication_ids
-            ):
+            data_qa_models = tuple(version.configuration.data_qa_models)
+            if (not version.capabilities and not data_qa_models) or tuple(
+                item.publication_id for item in version.capabilities
+            ) != version.configuration.publication_ids:
                 raise AgentError("routing_case_generation_source_mismatch")
             for reference in version.capabilities:
                 candidate = self.publications.resolve_available(reference.publication_id)
@@ -106,6 +107,7 @@ class AgentRoutingCaseGenerations:
                     or previous.agent_version_id != version.id
                     or previous.agent_hash != version.integrity_hash
                     or previous.capabilities != version.capabilities
+                    or previous.data_qa_models != data_qa_models
                     or previous.channel != request.channel
                     or previous.positives_per_capability != request.positives_per_capability
                     or previous.negative_count != request.negative_count
@@ -113,10 +115,8 @@ class AgentRoutingCaseGenerations:
                     raise AgentError("routing_case_generation_idempotency_conflict")
                 return previous
             if (
-                len(version.capabilities) * request.positives_per_capability
-                + request.negative_count
-                > MAX_GENERATED_CASES
-            ):
+                len(version.capabilities) + len(data_qa_models)
+            ) * request.positives_per_capability + request.negative_count > MAX_GENERATED_CASES:
                 raise AgentError("routing_case_generation_count_invalid")
             model = self.models.current() if self.models is not None else None
             if model is None:
@@ -132,6 +132,7 @@ class AgentRoutingCaseGenerations:
                 agent_version_id=version.id,
                 agent_hash=version.integrity_hash,
                 capabilities=version.capabilities,
+                data_qa_models=data_qa_models,
                 channel=request.channel,
                 positives_per_capability=request.positives_per_capability,
                 negative_count=request.negative_count,
@@ -207,6 +208,17 @@ class AgentRoutingCaseGenerations:
                 raise AgentError("routing_case_generation_source_mismatch")
             return generation
 
+    data_qa_targets: Callable[[tuple[UUID, ...]], builtins.list[dict[str, str]]] | None = None
+
+    def _data_qa_targets(self, models: tuple[UUID, ...]) -> builtins.list[dict[str, str]]:
+        """问数 models as capability-like prompt entries (name, metric and dimension labels,
+        synonyms); the model id travels in `publication_id`."""
+        if not models:
+            return []
+        if self.data_qa_targets is None:
+            raise AgentError("routing_case_generation_source_mismatch")
+        return self.data_qa_targets(models)
+
     def prompt(self, generation: AgentRoutingCaseGeneration) -> dict[str, JsonValue]:
         from agent_platform_api.provider_execution.routing_cases import routing_case_prompt
 
@@ -232,6 +244,7 @@ class AgentRoutingCaseGenerations:
                         "business_name": metadata.name,
                     }
                 )
+        capabilities.extend(self._data_qa_targets(generation.data_qa_models))
         return routing_case_prompt(
             list(businesses.values()),
             capabilities,

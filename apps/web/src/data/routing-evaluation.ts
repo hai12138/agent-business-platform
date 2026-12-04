@@ -12,18 +12,18 @@ export type EvaluationVerdict = 'passed' | 'passed_after_follow_up' | 'failed' |
 export type EffectiveVerdict = EvaluationVerdict | 'manual_passed';
 export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';
 export type EvaluationState = 'pending' | 'running' | 'completed';
-export type EvaluationCategory = 'passed' | 'capability_unavailable' | 'not_recognized' | 'clarification' | 'wrong_capability' | 'negative_matched' | 'error';
-export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; rewrittenFrom?: string; followUp?: string }
+export type EvaluationCategory = 'passed' | 'capability_unavailable' | 'not_recognized' | 'clarification' | 'wrong_capability' | 'data_qa_mismatch' | 'negative_matched' | 'error';
+export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; expectedDataQaModelId?: string; source?: 'published_example'; rewrittenFrom?: string; followUp?: string }
 export interface EvaluationOverride { id: string; caseIndex: number; reason: string; createdAt: string; actorId: string }
 export interface EvaluationResult {
-  caseIndex: number; verdict: EvaluationVerdict; outcome: EvaluationOutcome | null; selectedPublicationIds: string[]; errorCode: string | null;
+  caseIndex: number; verdict: EvaluationVerdict; outcome: EvaluationOutcome | null; selectedPublicationIds: string[]; selectedDataQaModelIds?: string[]; errorCode: string | null;
   presentedPublicationIds: string[]; category: EvaluationCategory;
   verdictEffective?: EffectiveVerdict; override?: EvaluationOverride | null;
   followUpOutcome?: EvaluationOutcome | null; followUpSelectedPublicationIds?: string[];
 }
 export interface EvaluationSummary {
   total: number; passed: number; failed: number; error: number; pending: number; passedAfterFollowUp?: number; manualPassed?: number;
-  byCapability: { publicationId: string; total: number; passed: number }[]; negatives: { total: number; passed: number };
+  byCapability: { publicationId: string; total: number; passed: number; dataQa?: boolean }[]; negatives: { total: number; passed: number };
 }
 export interface FollowUpRound { caseIndex: number; round: number; kind: 'candidate_choice' | 'supplement' | 'field_values' | 'action_choice'; text: string }
 export interface RepairRollbackChange { kind: 'capability_added' | 'capability_removed' | 'business_version_changed'; publicationId: string | null; businessVersionId: string | null }
@@ -45,7 +45,7 @@ const count = (value: unknown) => { if (!Number.isSafeInteger(value) || Number(v
 const states: EvaluationState[] = ['pending', 'running', 'completed'];
 const verdicts: EvaluationVerdict[] = ['passed', 'passed_after_follow_up', 'failed', 'error'];
 const effective: EffectiveVerdict[] = [...verdicts, 'manual_passed'];
-const categories: EvaluationCategory[] = ['passed', 'capability_unavailable', 'not_recognized', 'clarification', 'wrong_capability', 'negative_matched', 'error'];
+const categories: EvaluationCategory[] = ['passed', 'capability_unavailable', 'not_recognized', 'clarification', 'wrong_capability', 'data_qa_mismatch', 'negative_matched', 'error'];
 const outcomes: EvaluationOutcome[] = ['single_match', 'ambiguous', 'no_match', 'clarification_required'];
 
 export function decodeRun(value: unknown): EvaluationRun {
@@ -59,6 +59,8 @@ export function decodeRun(value: unknown): EvaluationRun {
       if (typeof entry.utterance !== 'string' || !entry.utterance.trim()) throw invalid();
       return {
         utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id),
+        ...(typeof entry.expected_data_qa_model_id === 'string' ? { expectedDataQaModelId: platformId(entry.expected_data_qa_model_id) } : {}),
+        ...(entry.source === 'published_example' ? { source: 'published_example' as const } : {}),
         ...(typeof entry.rewritten_from === 'string' ? { rewrittenFrom: entry.rewritten_from } : {}),
         ...(typeof entry.follow_up === 'string' ? { followUp: entry.follow_up } : {}),
       };
@@ -99,7 +101,8 @@ function decodeResult(value: unknown, run: EvaluationRun): EvaluationResult {
   if (row.follow_up_outcome !== undefined && !outcomes.includes(row.follow_up_outcome as EvaluationOutcome)) throw invalid();
   return {
     caseIndex: index, verdict: row.verdict as EvaluationVerdict, outcome: row.outcome as EvaluationOutcome | null,
-    selectedPublicationIds: row.selected_publication_ids.map(platformId), errorCode: typeof row.error_code === 'string' ? row.error_code : null,
+    selectedPublicationIds: row.selected_publication_ids.map(platformId),
+    ...(Array.isArray(row.selected_data_qa_model_ids) ? { selectedDataQaModelIds: row.selected_data_qa_model_ids.map(platformId) } : {}), errorCode: typeof row.error_code === 'string' ? row.error_code : null,
     presentedPublicationIds: row.presented_publication_ids.map(platformId), category: row.category as EvaluationCategory,
     verdictEffective, override: decodeOverride(row.override),
     followUpOutcome: (row.follow_up_outcome as EvaluationOutcome | undefined) ?? null,
@@ -126,11 +129,13 @@ export class RoutingEvaluationClient {
     const texts = cases.map(item => item.utterance.trim());
     if (!configuration.channels.includes(channel) || !cases.length || cases.length > MAX_EVALUATION_CASES || !/^[A-Za-z0-9.:-]{1,160}$/.test(key) ||
       texts.some(text => !text || text.length > 2000) || cases.some(item => (item.followUp?.trim().length ?? 0) > 2000) || new Set(texts).size !== texts.length ||
-      cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) || cases.every(item => item.expectedPublicationId === null)) throw invalid();
+      cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) ||
+      cases.some(item => item.expectedDataQaModelId !== undefined && (item.expectedPublicationId !== null || !(configuration.version.configuration.data_qa_models ?? []).includes(item.expectedDataQaModelId))) ||
+      cases.every(item => item.expectedPublicationId === null && item.expectedDataQaModelId === undefined)) throw invalid();
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
       ...(Object.keys(fieldValues).length ? { field_values: fieldValues } : {}),
-      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}), ...(item.followUp?.trim() ? { follow_up: item.followUp.trim() } : {}) })),
+      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.expectedDataQaModelId ? { expected_data_qa_model_id: item.expectedDataQaModelId } : {}), ...(item.source ? { source: item.source } : {}), ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}), ...(item.followUp?.trim() ? { follow_up: item.followUp.trim() } : {}) })),
     }));
     if (run.configurationId !== configuration.id || run.cases.length !== cases.length) throw invalid();
     return run;
@@ -157,7 +162,7 @@ export class RoutingEvaluationClient {
     const cases = row.cases.map(item => {
       const entry = object(item);
       if (typeof entry.utterance !== 'string') throw invalid();
-      return { utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id), ...(typeof entry.follow_up === 'string' ? { followUp: entry.follow_up } : {}) } as EvaluationCase;
+      return { utterance: entry.utterance, expectedPublicationId: entry.expected_publication_id === null ? null : platformId(entry.expected_publication_id), ...(typeof entry.expected_data_qa_model_id === 'string' ? { expectedDataQaModelId: platformId(entry.expected_data_qa_model_id) } : {}), ...(entry.source === 'published_example' ? { source: 'published_example' as const } : {}), ...(typeof entry.follow_up === 'string' ? { followUp: entry.follow_up } : {}) } as EvaluationCase;
     });
     return {
       agentVersionId: platformId(row.agent_version_id), agentRevision: count(row.agent_revision), configurationId: platformId(row.configuration_id), configurationRevision: count(row.configuration_revision), reused: row.reused === true,
@@ -234,6 +239,7 @@ export const CATEGORY_TEXT: Record<Exclude<EvaluationCategory, 'passed'>, { reas
   capability_unavailable: { reason: '当时没有向模型提供这个能力', suggestion: '当时没有可执行该动作的待办或缺少权限，请使用待办准备后重跑' },
   not_recognized: { reason: '模型没有选中任何能力', suggestion: '模型没有把这句话对应到预期能力，可补充智能体说明或调整能力描述' },
   clarification: { reason: '模型追问了补充信息', suggestion: '模型认为信息不足而追问，可在说明中写明默认处理当前待办' },
+  data_qa_mismatch: { reason: '没有选中预期的问数能力', suggestion: '模型没有用预期的问数模型回答这句话，可检查问数模型的名称、指标与同义词，或调整智能体说明' },
   wrong_capability: { reason: '选中了其他能力或同时选中多个', suggestion: '被识别成了其他能力，需要让相近能力的描述更有区分度' },
   negative_matched: { reason: '不相关的话被识别成了业务能力', suggestion: '不相关的话被识别成了业务能力，需要在说明中限定适用范围' },
   error: { reason: '识别过程出错', suggestion: '稍后重试；持续出错请检查模型配置' },
@@ -309,3 +315,44 @@ export const caseConversationError = (reason: unknown, fallback: string) => {
   if (/（409）/.test(message)) return '这条用例的对话暂时无法读取或发送，请稍后刷新重试';
   return message || fallback;
 };
+
+// -- 问数 targets ------------------------------------------------------------------------------------------
+export const DATA_QA_PREFIX = 'dataqa:';
+/** The select value of a case's expected target: a capability publication id, `dataqa:<model id>` or empty (none). */
+export const targetValue = (item: Pick<EvaluationCase, 'expectedPublicationId' | 'expectedDataQaModelId'>): string =>
+  item.expectedDataQaModelId ? DATA_QA_PREFIX + item.expectedDataQaModelId : (item.expectedPublicationId ?? '');
+export const targetPatch = (value: string): Pick<EvaluationCase, 'expectedPublicationId' | 'expectedDataQaModelId'> => {
+  if (value.startsWith(DATA_QA_PREFIX)) return { expectedPublicationId: null, expectedDataQaModelId: value.slice(DATA_QA_PREFIX.length) };
+  return { expectedPublicationId: value || null, expectedDataQaModelId: undefined };
+};
+export const dataQaLabel = (name: string): string => '问数：' + name;
+export const hasPositive = (cases: readonly EvaluationCase[]): boolean => cases.some(item => item.expectedPublicationId !== null || item.expectedDataQaModelId !== undefined);
+export const sourceLabel = (item: Pick<EvaluationCase, 'source'>): string => (item.source === 'published_example' ? '来自已发布示例' : '');
+export interface AutoCase { modelId: string; modelName: string; question: string }
+export function decodeAutoCases(value: unknown): AutoCase[] {
+  if (!Array.isArray(value)) throw invalid();
+  return value.map(item => {
+    const row = object(item);
+    if (typeof row.question !== 'string' || !row.question.trim() || typeof row.model_name !== 'string') throw invalid();
+    return { modelId: platformId(row.model_id), modelName: row.model_name, question: row.question };
+  });
+}
+/** Adds the automatic positives of the 问数 models: skips questions already present, keeps within the case cap. */
+export function mergeAutoCases(cases: readonly EvaluationCase[], auto: readonly AutoCase[]): { cases: EvaluationCase[]; added: number; skipped: number } {
+  const seen = new Set(cases.map(item => item.utterance.trim()));
+  const out = [...cases];
+  let added = 0, skipped = 0;
+  for (const item of auto) {
+    const text = item.question.trim();
+    if (seen.has(text) || out.length >= MAX_EVALUATION_CASES) { skipped += 1; continue; }
+    seen.add(text); added += 1;
+    out.push({ utterance: text, expectedPublicationId: null, expectedDataQaModelId: item.modelId, source: 'published_example' });
+  }
+  return { cases: out, added, skipped };
+}
+export const loadAutoCases = async (configurationId: string, transport: { request(path: string): Promise<unknown> }): Promise<AutoCase[]> =>
+  decodeAutoCases(await transport.request('/agent-runtime-configurations/' + platformId(configurationId) + '/routing-auto-cases'));
+
+export function selectedTargetText(result: Pick<EvaluationResult, 'selectedPublicationIds' | 'selectedDataQaModelIds'>, names: ReadonlyMap<string, string>, dataQaNames: ReadonlyMap<string, string>): string {
+  return [...result.selectedPublicationIds.map(id => names.get(id) ?? '未知能力'), ...(result.selectedDataQaModelIds ?? []).map(id => dataQaLabel(dataQaNames.get(id) ?? '未知问数模型'))].join('、');
+}

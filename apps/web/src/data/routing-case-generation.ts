@@ -10,7 +10,7 @@ export const POSITIVES_RANGE = { min: 1, max: 5, initial: 3 };
 export const NEGATIVES_RANGE = { min: 0, max: 10, initial: 4 };
 export type GenerationState = 'pending' | 'completed' | 'failed';
 export interface GenerationRun { id: string; configurationId: string; positivesPerCapability: number; negativeCount: number }
-export interface GeneratedCases { positives: { publicationId: string; utterance: string; followUp?: string }[]; negatives: string[] }
+export interface GeneratedCases { positives: { publicationId: string; dataQa?: boolean; utterance: string; followUp?: string }[]; negatives: string[] }
 export interface GenerationReadback { run: GenerationRun; state: GenerationState; cases: GeneratedCases | null; errorCode: string | null }
 
 const invalid = () => new DataError('validation', '用例生成返回的数据无效');
@@ -49,8 +49,10 @@ export function decodeGeneration(value: unknown, allowed: ReadonlySet<string>): 
   if (state === 'failed') return { run, state, cases: null, errorCode };
   const positives = result.positives.map(item => {
     const entry = object(item);
-    if (typeof entry.utterance !== 'string' || !entry.utterance.trim() || !allowed.has(platformId(entry.publication_id))) throw invalid();
-    return { publicationId: platformId(entry.publication_id), utterance: entry.utterance, ...(typeof entry.follow_up === 'string' && entry.follow_up.trim() ? { followUp: entry.follow_up } : {}) };
+    const dataQa = entry.data_qa_model_id !== undefined && entry.data_qa_model_id !== null;
+    const target = platformId(dataQa ? entry.data_qa_model_id : entry.publication_id);
+    if (typeof entry.utterance !== 'string' || !entry.utterance.trim() || !allowed.has(target)) throw invalid();
+    return { publicationId: target, ...(dataQa ? { dataQa: true } : {}), utterance: entry.utterance, ...(typeof entry.follow_up === 'string' && entry.follow_up.trim() ? { followUp: entry.follow_up } : {}) };
   });
   const negatives = result.negatives.map(item => { if (typeof item !== 'string' || !item.trim()) throw invalid(); return item; });
   if (!positives.length || positives.length + negatives.length > MAX_EVALUATION_CASES) throw invalid();
@@ -61,7 +63,7 @@ export class RoutingCaseGenerationClient {
   constructor(private readonly transport: Transport) {}
   async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', positives: number, negatives: number, key: string): Promise<GenerationRun> {
     if (!configuration.channels.includes(channel) || !/^[A-Za-z0-9.:-]{1,160}$/.test(key) ||
-      !generationCountValid(configuration.version.capabilities.length, positives, negatives)) throw invalid();
+      !generationCountValid(configuration.version.capabilities.length + (configuration.version.configuration.data_qa_models ?? []).length, positives, negatives)) throw invalid();
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-case-generations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, positives_per_capability: positives, negative_count: negatives, idempotency_key: key,
     }));
@@ -69,7 +71,7 @@ export class RoutingCaseGenerationClient {
     return run;
   }
   async read(id: string, configuration: AgentTestConfiguration): Promise<GenerationReadback> {
-    const readback = decodeGeneration(await this.transport.request('/routing-case-generations/' + platformId(id)), new Set(configuration.version.configuration.publication_ids));
+    const readback = decodeGeneration(await this.transport.request('/routing-case-generations/' + platformId(id)), new Set([...configuration.version.configuration.publication_ids, ...(configuration.version.configuration.data_qa_models ?? [])]));
     if (readback.run.id !== id || readback.run.configurationId !== configuration.id) throw invalid();
     return readback;
   }
@@ -77,7 +79,7 @@ export class RoutingCaseGenerationClient {
 
 export function casesFromGeneration(cases: GeneratedCases): EvaluationCase[] {
   return [
-    ...cases.positives.map(item => ({ utterance: item.utterance, expectedPublicationId: item.publicationId, ...(item.followUp ? { followUp: item.followUp } : {}) })),
+    ...cases.positives.map(item => ({ utterance: item.utterance, expectedPublicationId: item.dataQa ? null : item.publicationId, ...(item.dataQa ? { expectedDataQaModelId: item.publicationId } : {}), ...(item.followUp ? { followUp: item.followUp } : {}) })),
     ...cases.negatives.map(utterance => ({ utterance, expectedPublicationId: null })),
   ];
 }
