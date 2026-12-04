@@ -181,28 +181,41 @@ class DataQaWorker:
                 "synonyms": {s.term: s.target for s in model.synonyms},
             }
 
-            def execute(selection: Any) -> tuple[list[str], list[Any]]:
-                request = _request(selection)
+            def run_request(
+                request: QueryRequest,
+                row_values: dict[str, dict[str, list[Any]]] | None = None,
+                no_rows: bool = False,
+            ) -> tuple[list[str], list[Any]]:
+                """The published query path: stored views, source pushdown or temp tables."""
                 touched = touched_aliases(model, request)
                 path = choose_path(touched, live_map)
                 if path == "stored":
-                    outcome = executor.query(engine, stored_model, kinds, request)  # type: ignore[arg-type]
+                    outcome = executor.query(
+                        engine, stored_model, kinds, request,  # type: ignore[arg-type]
+                        row_values=row_values, no_rows=no_rows,
+                    )  # fmt: skip
                 elif self._live is None:
                     raise QaError("dataqa_unavailable", "实时取数未配置")
+                elif no_rows:
+                    return [], []
                 else:
                     definitions = {a: facts[a].definition for a in touched}
                     report = LiveReport(path=path)
                     if path == "pushdown":
                         outcome = self._live.run_pushdown(
-                            model, request, live_map, definitions, touched, {}, None, None, report
-                        )
+                            model, request, live_map, definitions, touched, row_values or {},
+                            None, None, report,
+                        )  # fmt: skip
                     else:
                         outcome = self._live.run_temp(
                             model, request, live_map,
                             {a: facts[a] for a in touched if a not in live_map},
-                            definitions, touched, {}, None, None, report,
+                            definitions, touched, row_values or {}, None, None, report,
                         )  # fmt: skip
                 return outcome.columns, outcome.rows
+
+            def execute(selection: Any) -> tuple[list[str], list[Any]]:
+                return run_request(_request(selection))
 
             def choose(question: str) -> Choice:
                 return run_outside_transaction(
@@ -232,15 +245,12 @@ class DataQaWorker:
                 )
                 if metric is None:
                     return [], []
-                if live_map or engine is None:
-                    return [], []  # permission cases run on stored datasets only
                 request = QueryRequest((metric.name,), (rule.field,))
-                outcome = executor.query(
-                    engine, model, kinds, request,
-                    row_values=row_rule_scopes(model, [rule]) if matching else None,
+                return run_request(
+                    request,
+                    row_rule_scopes(model, [rule]) if matching else None,
                     no_rows=not matching,
-                )  # fmt: skip
-                return outcome.columns, outcome.rows
+                )
 
             def value_column(rule: Any) -> int | None:
                 return 0 if rule.field else None

@@ -47,6 +47,16 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _live_note(model: DataQaModel, facts: dict[str, Any]) -> str:
+    """Live models answer from the source at the moment of the query; a cache may reuse results."""
+    if not any(item.definition.fetch_mode == "live" for item in facts.values()):
+        return ""
+    note = "该模型含实时取数的数据集：结果反映查询那一刻的源数据（实时取数）。"
+    if model.cache_seconds > 0:
+        note += f"{model.cache_seconds} 秒内重复提问可能复用结果。"
+    return note
+
+
 def tool_name_of(model_id: UUID) -> str:
     return TOOL_PREFIX + model_id.hex[:8]
 
@@ -136,7 +146,7 @@ class DataQaTools:
             declared.append(
                 {
                     "name": tool_name_of(model_id),
-                    "description": f"问数模型“{self._names(model_id)}”：按指标、分组、时间范围和过滤条件查询统计结果，不能写 SQL。指标：{metrics}。可用维度：{dimensions}。{TIME_RULE}{RULE_TEXT}",
+                    "description": f"问数模型“{self._names(model_id)}”：按指标、分组、时间范围和过滤条件查询统计结果，不能写 SQL。指标：{metrics}。可用维度：{dimensions}。{TIME_RULE}{RULE_TEXT}{_live_note(model, facts)}",
                     "parameters": parameters,
                 }
             )

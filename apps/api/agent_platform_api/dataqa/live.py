@@ -52,6 +52,7 @@ class LiveDataset:
     dataset: Dataset
     definition: DatasetDefinition
     reader: Any  # PostgresRowReader | RestRowReader
+    page_size: int = 100  # REST page size from the dataset's live / sync config
 
     @property
     def source_key(self) -> str:
@@ -146,14 +147,32 @@ def needed_columns(
     return need
 
 
-def restricted_model(model: DataQaModel, touched: set[str]) -> DataQaModel:
-    """The model reduced to the touched datasets (and what only refers to them)."""
+def wanted_metrics(model: DataQaModel, request: QueryRequest) -> set[str]:
+    """The requested metrics and the metrics a requested ratio is made of."""
+    by_name = {m.name: m for m in model.metrics}
+    wanted = set(request.metrics)
+    for name in list(wanted):
+        metric = by_name.get(name)
+        if metric is not None and metric.kind == "ratio":
+            wanted |= {metric.numerator or "", metric.denominator or ""}
+    return wanted
+
+
+def restricted_model(
+    model: DataQaModel, touched: set[str], metrics: set[str] | None = None
+) -> DataQaModel:
+    """The model reduced to the touched datasets (and what only refers to them); with `metrics`,
+    only those metrics, so no column is needed for a metric the query does not use."""
     data = model.model_dump(mode="json")
     data["datasets"] = [d for d in data["datasets"] if d["alias"] in touched]
     data["relations"] = [
         r for r in data["relations"] if r["from_alias"] in touched and r["to_alias"] in touched
     ]
-    data["metrics"] = [m for m in data["metrics"] if m["dataset"] in touched]
+    data["metrics"] = [
+        m
+        for m in data["metrics"]
+        if m["dataset"] in touched and (metrics is None or m["name"] in metrics)
+    ]
     data["synonyms"], data["examples"], data["row_rules"] = [], [], []
     return DataQaModel.model_validate(data)
 
@@ -238,7 +257,7 @@ class LiveRunner:
             columns,
             page_param=params.get("page"),
             page_size_param=params.get("page_size"),
-            page_size=100,
+            page_size=item.page_size,
             time_window=window,
         ):
             out.extend(
@@ -266,10 +285,7 @@ class LiveRunner:
         metrics = [
             m for m in model.metrics if m.dataset == item.alias and m.name in request.metrics
         ]
-        if not metrics or any(
-            (m.time_field or f"{item.alias}.{time_field}") != f"{item.alias}.{time_field}"
-            for m in metrics
-        ):
+        if not metrics or any(m.time_field != f"{item.alias}.{time_field}" for m in metrics):
             return (None, None)
         lo = (
             (params["time_from"], request.start.isoformat())
@@ -299,7 +315,7 @@ class LiveRunner:
     ) -> QueryOutcome:
         deadline = Deadline(clock=self._clock)
         need = needed_columns(model, touched, request, row_values, definitions)
-        sub = restricted_model(model, touched)
+        sub = restricted_model(model, touched, wanted_metrics(model, request))
         started = self._clock()
         with psycopg.connect(
             self._writer, options=f"-c TimeZone={self._timezone}", autocommit=True
@@ -437,7 +453,7 @@ class LiveRunner:
     ) -> QueryOutcome:
         deadline = Deadline(clock=self._clock)
         need = needed_columns(model, touched, request, row_values, definitions)
-        sub = restricted_model(model, touched)
+        sub = restricted_model(model, touched, wanted_metrics(model, request))
         facts = {
             a: DatasetFacts(
                 a,

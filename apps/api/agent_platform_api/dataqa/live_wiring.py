@@ -24,6 +24,7 @@ def live_kwargs(state: Any) -> dict[str, Any]:
         runner = state.dataqa_live = LiveRunner(writer, SourceGuard())
     services = getattr(state, "capability_services", None)
     datasets = getattr(state, "dataset_repository", None)
+    sync = getattr(state, "dataset_sync_repository", None)
     if runner is None or services is None or datasets is None:
         return {"cache": cache}
 
@@ -47,7 +48,14 @@ def live_kwargs(state: Any) -> dict[str, Any]:
                 if dataset.kind == "rest_endpoint"
                 else services.providers.row_reader(reference)
             )
-            found[item.alias] = LiveDataset(item.alias, dataset, revision.definition, reader)
+            page_size = 100
+            if dataset.kind == "rest_endpoint":
+                config = sync.config(item.dataset_id) if sync is not None else None
+                reader.bucket.rate = float((config or {}).get("requests_per_second") or 2)
+                page_size = int((config or {}).get("page_size") or 100)
+            found[item.alias] = LiveDataset(
+                item.alias, dataset, revision.definition, reader, page_size
+            )
         return found
 
     return {"cache": cache, "live": runner, "live_datasets": resolve}

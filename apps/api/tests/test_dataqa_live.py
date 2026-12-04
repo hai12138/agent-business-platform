@@ -732,3 +732,409 @@ def test_migration_0132_extends_the_ledger_and_reverses(stack: SimpleNamespace) 
         assert c.execute(
             "SELECT count(*) FROM information_schema.columns WHERE table_name='query_ledger' AND column_name IN ('execution_path','fetched_rows','source_ms')"
         ).fetchone() == (0,)
+
+
+# -- REST live datasets over a local HTTP fixture ---------------------------------------------------------
+from datetime import UTC, datetime  # noqa: E402
+
+import test_dataset_sync_rest as rest_fixtures  # noqa: E402
+from test_dataset_sync_rest import PARAMS, REST_FIELDS, Api  # noqa: E402
+from test_dataset_sync_rest import api as api  # noqa: E402, F401, PLC0414
+
+rest_binding = rest_fixtures.binding
+rest_item = rest_fixtures.item
+
+from agent_platform_api.integrations.rest_rows import RestRowReader, TokenBucket  # noqa: E402
+
+DS_R = uuid.uuid4()
+REST_DEFINITION = DatasetDefinition.model_validate(
+    {
+        "fields": REST_FIELDS,
+        "primary_key": ["id"],
+        "time_field": "updated_at",
+        "rest": {"params": PARAMS, "list_path": "data"},
+    }
+)
+REST_MODEL = DataQaModel.model_validate(
+    {
+        "datasets": [{"alias": "r", "dataset_id": str(DS_R), "revision": 1}],
+        "metrics": [
+            {
+                "name": "vsum",
+                "label": "值合计",
+                "kind": "sum",
+                "dataset": "r",
+                "field": "r.meta.v",
+                "time_field": "r.updated_at",
+            },
+            {"name": "rows", "label": "行数", "kind": "count", "dataset": "r"},
+        ],
+    }
+)
+MIXED_MODEL = DataQaModel.model_validate(
+    {
+        "datasets": [
+            {"alias": "o", "dataset_id": str(DS_O), "revision": 1},
+            {"alias": "r", "dataset_id": str(DS_R), "revision": 1},
+        ],
+        "relations": [{"from_alias": "o", "from_fields": ["id"], "to_alias": "r"}],
+        "metrics": [
+            {"name": "total", "label": "合计", "kind": "sum", "dataset": "o", "field": "o.amount"},
+            {"name": "vsum", "label": "值合计", "kind": "sum", "dataset": "r", "field": "r.meta.v"},
+        ],
+    }
+)
+
+
+def rest_item_live(
+    server: Api, reader: RestRowReader | None = None, page_size: int = 3
+) -> LiveDataset:
+    dataset = SimpleNamespace(
+        source_id=uuid.UUID(int=7),
+        binding_id=uuid.UUID(int=8),
+        kind="rest_endpoint",
+        locator={"path": "/orders"},
+    )
+    return LiveDataset(
+        "r",
+        dataset,  # type: ignore[arg-type]
+        REST_DEFINITION,
+        reader or RestRowReader(rest_binding(server), None, rate=1000),
+        page_size,
+    )
+
+
+def test_rest_live_uses_temp_tables_pages_and_the_time_window(
+    source: SimpleNamespace, api: Api
+) -> None:  # noqa: F811
+    api.items = [rest_item(i, 1 if i < 4 else 2) for i in range(1, 8)]
+    live = {"r": rest_item_live(api)}
+    assert choose_path({"r"}, live) == "temp"
+    report = LiveReport(path="temp")
+    everything = source.runner.run_temp(
+        REST_MODEL,
+        QueryRequest(("vsum", "rows")),
+        live,
+        {},
+        {"r": REST_DEFINITION},
+        {"r"},
+        {},
+        None,
+        None,
+        report,
+    )
+    assert [float(v) for v in everything.rows[0]] == [28.0, 7.0] and report.fetched_rows == {"r": 7}
+    assert [(c.get("page"), c.get("size")) for c in api.calls] == [
+        (["1"], ["3"]),
+        (["2"], ["3"]),
+        (["3"], ["3"]),
+    ]  # the configured page size
+    api.calls.clear()
+    window = LiveReport(path="temp")
+    start = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    recent = source.runner.run_temp(
+        REST_MODEL,
+        QueryRequest(("vsum",), start=start),
+        live,
+        {},
+        {"r": REST_DEFINITION},
+        {"r"},
+        {},
+        None,
+        None,
+        window,
+    )
+    assert float(recent.rows[0][0]) == 22.0 and window.fetched_rows == {
+        "r": 4
+    }  # only items after the start left the source
+    assert all(
+        c["from"] == [start.isoformat()] for c in api.calls
+    )  # the start went to the interface as its time_from
+    # a metric that is not about the declared time field gets no window (everything is fetched, the engine filters)
+    other = REST_MODEL.model_copy(update={"metrics": (REST_MODEL.metrics[1],)})
+    unwindowed = LiveReport(path="temp")
+    source.runner.run_temp(
+        other,
+        QueryRequest(("rows",), start=start),
+        live,
+        {},
+        {"r": REST_DEFINITION},
+        {"r"},
+        {},
+        None,
+        None,
+        unwindowed,
+    )
+    assert unwindowed.fetched_rows == {"r": 7}
+
+
+def test_rest_live_refuses_too_many_rows_and_a_failing_interface(
+    source: SimpleNamespace, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: F811
+    live = {"r": rest_item_live(api)}
+    monkeypatch.setattr(live_module, "MAX_ROWS_PER_DATASET", 5)
+    with pytest.raises(QaError) as big:
+        source.runner.run_temp(
+            REST_MODEL,
+            QueryRequest(("rows",)),
+            live,
+            {},
+            {"r": REST_DEFINITION},
+            {"r"},
+            {},
+            None,
+            None,
+            LiveReport(),
+        )
+    assert (
+        big.value.code == "live_too_large"
+        and big.value.message == "数据量过大，请将该数据集改为同步型"
+    )
+    monkeypatch.undo()
+    api.script = [(500, {})] * 5
+    with pytest.raises(QaError) as failed:
+        source.runner.run_temp(
+            REST_MODEL,
+            QueryRequest(("rows",)),
+            live,
+            {},
+            {"r": REST_DEFINITION},
+            {"r"},
+            {},
+            None,
+            None,
+            LiveReport(),
+        )
+    assert failed.value.code == "source_failed" and "数据源暂时不可用" in failed.value.message
+
+
+def test_rest_live_is_rate_limited_by_its_configured_rate(
+    source: SimpleNamespace, api: Api
+) -> None:  # noqa: F811
+    clock, waits = Clock(), []
+
+    def advance(seconds: float) -> None:
+        waits.append(seconds)
+        clock.now += seconds
+
+    reader = RestRowReader(
+        rest_binding(api),
+        None,
+        bucket=TokenBucket(
+            2.0,
+            clock=clock,
+            sleep=advance,
+        ),
+    )
+    live = {"r": rest_item_live(api, reader)}
+    source.runner.run_temp(
+        REST_MODEL,
+        QueryRequest(("rows",)),
+        live,
+        {},
+        {"r": REST_DEFINITION},
+        {"r"},
+        {},
+        None,
+        None,
+        LiveReport(),
+    )
+    assert waits == [
+        0.5,
+        0.5,
+    ]  # three pages at 2 requests per second: the first is free, the next two wait
+
+
+def test_rest_live_failure_drops_every_temp_table_and_the_target_key_is_checked(
+    source: SimpleNamespace, api: Api
+) -> None:  # noqa: F811
+    pg = source.make("o", "orders")
+    definitions = {"o": definition(), "r": REST_DEFINITION}
+    request_all = QueryRequest(("total", "vsum"))
+    live = {"o": pg, "r": rest_item_live(api)}
+    outcome = source.runner.run_temp(
+        MIXED_MODEL,
+        request_all,
+        live,
+        {},
+        definitions,
+        {"o", "r"},
+        {},
+        None,
+        None,
+        LiveReport(path="temp"),
+    )
+    assert outcome.rows  # PostgreSQL + REST in one query
+    api.script = [(500, {})] * 5  # the PostgreSQL table is loaded first, then the interface fails
+    with pytest.raises(QaError, match="source_failed"):
+        source.runner.run_temp(
+            MIXED_MODEL,
+            request_all,
+            live,
+            {},
+            definitions,
+            {"o", "r"},
+            {},
+            None,
+            None,
+            LiveReport(path="temp"),
+        )
+    with psycopg.connect(source.ns.writer) as c:
+        assert c.execute(
+            "SELECT count(*) FROM pg_class WHERE relname IN ('t_o','t_r')"
+        ).fetchone() == (0,)
+    api.script.clear()
+    grouped = QueryRequest(("total",), ("r.name",))
+    scope = {
+        "o": {"id": list(range(1, 8))}
+    }  # orders without an interface row would make a NULL group
+    scope = {
+        "o": {"id": list(range(1, 8))}
+    }  # orders without an interface row would make a NULL group
+    ok = source.runner.run_temp(
+        MIXED_MODEL,
+        grouped,
+        live,
+        {},
+        definitions,
+        {"o", "r"},
+        scope,
+        None,
+        None,
+        LiveReport(path="temp"),
+    )
+    assert {r[0] for r in ok.rows} >= {"n1", "n2"}
+    api.items.append(rest_item(3))  # a duplicated key in the live REST target
+    with pytest.raises(QaError, match="relation_target_not_unique"):
+        source.runner.run_temp(
+            MIXED_MODEL,
+            grouped,
+            live,
+            {},
+            definitions,
+            {"o", "r"},
+            {},
+            None,
+            None,
+            LiveReport(path="temp"),
+        )
+
+
+# -- accuracy permission cases through the live paths ------------------------------------------------------
+from test_dataqa_service import FakePort, qa_world  # noqa: E402
+
+import agent_platform_api.dataqa.worker as worker_module  # noqa: E402
+from agent_platform_api.dataqa.evaluation import Choice  # noqa: E402
+
+
+def permission_run(
+    lab: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, force: str | None
+) -> tuple[dict[str, Any], list[str]]:  # noqa: F811
+    stack_ns = lab.syncing.stack
+    regions = sorted(
+        {
+            r[0]
+            for r in psycopg.connect(stack_ns.ext)
+            .execute("SELECT DISTINCT region FROM public.orders")
+            .fetchall()
+        }
+    )
+    row_rule = {
+        "subject": {"kind": "person", "id": str(uuid.uuid4())},
+        "field": "orders.region",
+        "values": [regions[0]],
+    }
+    world = qa_world(
+        lab,
+        {
+            "row_rules": [row_rule],
+            "examples": [
+                {"question": "合计", "negative": False, "expected": {"metrics": ["total"]}}
+            ],
+        },
+        FakePort(chooser=lambda q: Choice({"metrics": ["total"]})),
+    )
+    reader = PostgresRowReader(stack_ns.pg_binding, Password(stack_ns.password))
+    dataset = SimpleNamespace(
+        source_id=stack_ns.source,
+        binding_id=uuid.uuid4(),
+        kind="postgresql_relation",
+        locator={"schema": "public", "relation": "orders"},
+    )
+    runner = LiveRunner(lab.syncing.writer, SourceGuard())
+    used: list[str] = []
+    for name in ("run_pushdown", "run_temp"):
+        original = getattr(runner, name)
+
+        def spy(*a: Any, _o: Any = original, _n: str = name, **k: Any) -> Any:
+            used.append(_n)
+            return _o(*a, **k)
+
+        setattr(runner, name, spy)
+    world.worker._live = runner  # noqa: SLF001
+    world.worker._live_datasets = lambda model: {
+        "orders": LiveDataset("orders", dataset, definition(), reader)  # type: ignore[arg-type]
+    }
+    if force:
+        monkeypatch.setattr(worker_module, "choose_path", lambda touched, live: force)
+    world.app.request_evaluation(BUSINESS, VERSION)
+    world.worker.run_once(1)
+    run = world.runs.latest_evaluation(VERSION)
+    assert run is not None
+    return run, used
+
+
+@pytest.mark.parametrize("path", [None, "temp"])
+def test_permission_cases_run_through_the_live_paths(
+    lab: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, path: str | None
+) -> None:  # noqa: F811
+    run, used = permission_run(lab, monkeypatch, path)
+    assert (
+        run["state"] == "completed"
+        and run["permission_ok"] is True
+        and run["permission_detail"] == []
+    )
+    expected = "run_temp" if path == "temp" else "run_pushdown"
+    assert expected in used and (path == "temp") == (
+        "run_pushdown" not in used
+    )  # A for live-only same-source, B when forced
+
+
+def test_a_live_model_whose_rule_leaks_fails_the_permission_cases(
+    lab: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: F811
+    import agent_platform_api.dataqa.live as live_mod
+
+    original = live_mod.predicates_for
+    monkeypatch.setattr(
+        worker_module, "row_rule_scopes", lambda model, rules: {}
+    )  # the matching caller is not restricted
+    run, _ = permission_run(lab, monkeypatch, "temp")
+    del original
+    assert run["permission_ok"] is False and any(
+        "规则之外的行" in d for d in run["permission_detail"]
+    )
+
+
+def test_agent_tool_description_mentions_live_fetching_and_the_cache() -> None:
+    from agent_platform_api.dataqa.agent_tools import _live_note
+
+    live_facts = {
+        "o": SimpleNamespace(
+            definition=DatasetDefinition.model_validate(
+                {**definition().model_dump(mode="json"), "fetch_mode": "live"}
+            )
+        )
+    }
+    stored_facts = {"o": SimpleNamespace(definition=definition())}
+    assert _live_note(MODEL, stored_facts) == ""  # synced models say nothing
+    cached = _live_note(MODEL, live_facts)
+    assert (
+        "实时取数" in cached and "查询那一刻" in cached and "60 秒内重复提问可能复用结果" in cached
+    )
+    off = DataQaModel.model_validate({**MODEL.model_dump(mode="json"), "cache_seconds": 0})
+    assert "实时取数" in _live_note(off, live_facts) and "复用结果" not in _live_note(
+        off, live_facts
+    )
+    short = DataQaModel.model_validate({**MODEL.model_dump(mode="json"), "cache_seconds": 15})
+    assert "15 秒内重复提问可能复用结果" in _live_note(short, live_facts)
