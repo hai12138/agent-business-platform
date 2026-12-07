@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   aliasFor, cacheLabel, cacheSeconds, candidateMetricsOf, captionText, exampleGate, withCacheSeconds, formatCell, loadSuggestions, metricKindLabels, newMetric, opLabels, parseValues, queryDimensions, reachableFields, relationCodeText,
-  removeDataset, ruleFields, ruleKindLabels, runQuery, validAlias, valuesText, type DimensionOption, type FilterOp, type MetricKind, type QaContent, type QaFilter, type QaMetric, type QaResult, type QaRowRule, type RelationSuggestions,
+  addProcess, modelAliases, processGrainLabels, loadProcessSources, removeDataset, ruleFields, ruleKindLabels, runQuery, validAlias, valuesText, type DimensionOption, type FilterOp, type MetricKind, type QaContent, type QaFilter, type QaMetric, type QaResult, type QaProcess, type QaProcessSource, type QaRowRule, type RelationSuggestions,
 } from '../data/data-qa';
 import { decodeProposal, loadLatestJob, listDatasets, loadRevisions, type DatasetDefinition, type DatasetRecord } from '../data/datasets';
 import { loadSync, type SyncOverview } from '../data/dataset-sync';
@@ -16,7 +16,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : '�
 const KINDS = Object.entries(metricKindLabels) as [MetricKind, string][];
 const OPS = Object.entries(opLabels) as [FilterOp, string][];
 
-export function DatasetsTab({ content, setContent, disabled }: TabProps) {
+export function DatasetsTab({ content, setContent, modelId, disabled }: TabProps) {
   const [all, setAll] = useState<DatasetRecord[]>([]);
   const [ready, setReady] = useState<Record<string, { revision: number; sync: SyncOverview | undefined; live?: boolean; read?: boolean }>>({});
   const [error, setError] = useState('');
@@ -56,6 +56,7 @@ export function DatasetsTab({ content, setContent, disabled }: TabProps) {
       <Field label="结果缓存（秒；0 表示关闭，每次取最新）"><Input type="number" aria-label="结果缓存秒数" min={0} max={3600} value={String(cacheSeconds(content))} disabled={disabled} onChange={event => setContent(withCacheSeconds(content, Number(event.target.value)))} /></Field>
       <p className="muted">当前：{cacheLabel(cacheSeconds(content))}。同一模型版本、同一选择、同一权限范围内才会复用结果，不会在不同权限的人之间共享。</p>
     </Card>
+    <ProcessSources content={content} setContent={setContent} modelId={modelId} disabled={disabled} />
     <Card title="可选用的数据集">
       <Table caption="可选用的数据集" rows={all.filter(row => ready[row.id] && !chosen.has(row.id))} rowKey={row => row.id} columns={[
         { key: 'name', title: '名称', render: row => row.name }, { key: 'rev', title: '最新已确认修订', render: row => ready[row.id].revision },
@@ -66,12 +67,52 @@ export function DatasetsTab({ content, setContent, disabled }: TabProps) {
   </>;
 }
 
+function ProcessSources({ content, setContent, modelId, disabled }: Pick<TabProps, 'content' | 'setContent' | 'modelId' | 'disabled'>) {
+  const [sources, setSources] = useState<QaProcessSource[]>([]);
+  const [error, setError] = useState('');
+  const [business, setBusiness] = useState('');
+  const [grain, setGrain] = useState<QaProcess['grain']>('instance');
+  const [picked, setPicked] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    loadProcessSources(modelId).then(rows => { if (live) setSources(rows); }).catch(reason => { if (live) setError(message(reason)); });
+    return () => { live = false; };
+  }, [modelId]);
+  const chosen = content.processes ?? [];
+  const source = sources.find(s => s.business_id === business);
+  const nameOf = (id: string) => sources.find(s => s.business_id === id)?.name ?? id.slice(0, 8);
+  const select = (id: string) => { setBusiness(id); setPicked(sources.find(s => s.business_id === id)?.fields.map(f => f.field_id) ?? []); };
+  const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter(x => x !== id) : [...picked, id]);
+  return <>
+    {error && <Alert tone="red">{error}</Alert>}
+    <Card title="已引用的流程数据">
+      {!chosen.length ? <Empty title="还没有引用流程数据" description="可引用本租户业务的流程数据，与数据集按字段关联；查询时仍按查询人的流程数据权限过滤。" /> :
+        <Table caption="已引用的流程数据" rows={chosen} rowKey={row => row.alias} columns={[
+          { key: 'alias', title: '别名（用于引用字段）', render: row => row.alias },
+          { key: 'name', title: '业务', render: row => nameOf(row.business_id) },
+          { key: 'grain', title: '粒度', render: row => processGrainLabels[row.grain] },
+          { key: 'fields', title: '表单字段', render: row => row.fields.map(f => f.label).join('、') || '—' },
+          { key: 'remove', title: '操作', render: row => <Button variant="secondary" disabled={disabled} onClick={() => setContent(removeDataset(content, row.alias))}>移除</Button> },
+        ]} />}
+    </Card>
+    <Card title="引用流程数据">
+      {!sources.length ? <p className="muted">本租户还没有可引用的流程数据（业务需要已冻结的版本并已产生流程投影）。</p> : <>
+        <Field label="业务"><Select aria-label="流程数据业务" value={business} disabled={disabled} onChange={event => select(event.target.value)}><option value="">请选择</option>{sources.map(s => <option key={s.business_id} value={s.business_id}>{s.name}</option>)}</Select></Field>
+        <Field label="粒度">{(Object.keys(processGrainLabels) as QaProcess['grain'][]).map(g => <Radio key={g} name="process-grain" label={processGrainLabels[g]} checked={grain === g} disabled={disabled} onChange={() => setGrain(g)} />)}</Field>
+        {source && <Field label="表单字段（发起人、状态、节点、时间等流程字段会自动带上）">{source.fields.length ? source.fields.map(f => <Checkbox key={f.field_id} label={f.label} checked={picked.includes(f.field_id)} disabled={disabled} onChange={() => toggle(f.field_id)} />) : <span className="muted">这个业务没有可引用的表单字段</span>}</Field>}
+        <p className="muted">查询时：只包含查询人有权查看的流程（默认是自己发起或办理过的），本人未办理节点的字段为空；业务“数据权限”规则放宽的按规则放宽。</p>
+        <Button disabled={disabled || !source} onClick={() => { if (source) { setContent(addProcess(content, source, grain, picked)); setBusiness(''); } }}>引用</Button>
+      </>}
+    </Card>
+  </>;
+}
+
 export function RelationsTab({ content, setContent, definitions, modelId, disabled }: TabProps) {
   const [suggestions, setSuggestions] = useState<RelationSuggestions>();
   const [error, setError] = useState('');
   const [draft, setDraft] = useState({ from: '', field: '', to: '' });
   const problems = suggestions?.problems ?? [];
-  const aliases = content.datasets.map(d => d.alias);
+  const aliases = modelAliases(content);
   const add = (relation: QaContent['relations'][number]) => {
     if (content.relations.some(r => r.from_alias === relation.from_alias && r.to_alias === relation.to_alias)) return;
     setContent({ ...content, relations: [...content.relations, relation] });
@@ -121,7 +162,7 @@ export function MetricsTab({ content, setContent, definitions, disabled }: TabPr
   return <>
     {error && <Alert tone="amber">{error}</Alert>}
     <Card title="指标" actions={<div className="actions">
-      <Button disabled={disabled || !content.datasets.length} onClick={() => { setContent({ ...content, metrics: [...content.metrics, newMetric(content.datasets[0].alias, names)] }); setEditing(content.metrics.length); }}>新增指标</Button>
+      <Button disabled={disabled || !modelAliases(content).length} onClick={() => { setContent({ ...content, metrics: [...content.metrics, newMetric(modelAliases(content)[0], names)] }); setEditing(content.metrics.length); }}>新增指标</Button>
       <Button variant="secondary" disabled={disabled || !content.datasets.length} onClick={() => void importCandidates()}>带入 AI 候选指标</Button></div>}>
       {!content.metrics.length ? <Empty title="还没有指标" /> : content.metrics.map((metric, index) => {
         const options = reachableFields(content, definitions, metric.dataset);
@@ -135,7 +176,7 @@ export function MetricsTab({ content, setContent, definitions, disabled }: TabPr
             <Field label="名称（小写字母、数字、下划线，至少 2 位）"><Input aria-label="指标名称" value={metric.name} disabled={disabled} onChange={event => update(index, { name: event.target.value })} /></Field>
             <Field label="显示名称"><Input aria-label="指标显示名称" value={metric.label} disabled={disabled} onChange={event => update(index, { label: event.target.value })} /></Field>
             <Field label="类型"><Select aria-label="指标类型" value={metric.kind} disabled={disabled} onChange={event => update(index, { kind: event.target.value as MetricKind, field: null, numerator: null, denominator: null })}>{KINDS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select></Field>
-            <Field label="所属数据集"><Select aria-label="指标数据集" value={metric.dataset} disabled={disabled} onChange={event => update(index, { dataset: event.target.value, field: null, time_field: null, filters: [] })}>{content.datasets.map(d => <option key={d.alias} value={d.alias}>{d.alias}</option>)}</Select></Field>
+            <Field label="所属数据集"><Select aria-label="指标数据集" value={metric.dataset} disabled={disabled} onChange={event => update(index, { dataset: event.target.value, field: null, time_field: null, filters: [] })}>{modelAliases(content).map(a => <option key={a} value={a}>{a}</option>)}</Select></Field>
             {metric.kind !== 'count' && metric.kind !== 'ratio' && <Field label="度量字段"><Select aria-label="度量字段" value={metric.field ?? ''} disabled={disabled} onChange={event => update(index, { field: event.target.value || null })}><option value="">请选择</option>{options.map(o => <option key={o.reference} value={o.reference}>{o.label}（{o.reference}）</option>)}</Select></Field>}
             {metric.kind === 'ratio' && <>
               <Field label="分子指标"><Select aria-label="分子指标" value={metric.numerator ?? ''} disabled={disabled} onChange={event => update(index, { numerator: event.target.value || null })}><option value="">请选择</option>{simple.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}</Select></Field>
@@ -165,7 +206,7 @@ export function DimensionsTab({ content, setContent, definitions, disabled }: Ta
   const [draft, setDraft] = useState({ term: '', kind: 'metric' as 'metric' | 'dimension', target: '' });
   const everyMetric = content.metrics.map(m => m.name);
   const dimensions: DimensionOption[] = queryDimensions(content, definitions, everyMetric.length ? [everyMetric[0]] : []);
-  const targets = draft.kind === 'metric' ? content.metrics.map(m => ({ value: m.name, label: m.label })) : content.datasets.flatMap(d => (definitions[d.alias]?.fields ?? []).map(f => ({ value: d.alias + '.' + f.source_name, label: d.alias + ' · ' + f.label })));
+  const targets = draft.kind === 'metric' ? content.metrics.map(m => ({ value: m.name, label: m.label })) : modelAliases(content).flatMap(a => (definitions[a]?.fields ?? []).map(f => ({ value: a + '.' + f.source_name, label: a + ' · ' + f.label })));
   return <>
     <Card title="可查询的维度（按指标所在数据集）">
       {content.metrics.length ? content.metrics.map(metric => <p key={metric.name}><strong>{metric.label}</strong>：{queryDimensions(content, definitions, [metric.name]).map(d => d.label + (d.kind === 'time' ? '（可按日/周/月/季/年）' : '')).join('、') || '无'}</p>) : <Empty title="先添加指标" />}

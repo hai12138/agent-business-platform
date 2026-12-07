@@ -13,7 +13,11 @@ export interface QaMetric { name: string; label: string; kind: MetricKind; datas
 export interface QaSynonym { term: string; target_kind: 'metric' | 'dimension'; target: string }
 export interface QaExample { question: string; negative: boolean; expected?: ExpectedSelection }
 export interface QaRowRule { subject: { kind: 'person' | 'org_unit' | 'unit_leader'; id: string; include_descendants: boolean }; field: string; values: (string | number)[] }
-export interface QaContent { datasets: QaDataset[]; relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: QaExample[]; row_rules: QaRowRule[]; /** Result cache seconds (0 = off); absent = the platform default of 60. */ cache_seconds?: number }
+export interface QaProcessField { field_id: string; column: string; label: string; type: 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'enum'; classification: 'Public' | 'Internal' | 'Sensitive' | 'Restricted' }
+/** Process data of a tenant business; columns, types, versions and fingerprint are re-pinned by the platform on save. */
+export interface QaProcess { alias: string; business_id: string; grain: 'instance' | 'node'; version_ids: string[]; fingerprint: string; fields: QaProcessField[] }
+export interface QaProcessSource { business_id: string; name: string; version_ids: string[]; fields: QaProcessField[] }
+export interface QaContent { datasets: QaDataset[]; relations: QaRelation[]; metrics: QaMetric[]; synonyms: QaSynonym[]; examples: QaExample[]; row_rules: QaRowRule[]; /** Result cache seconds (0 = off); absent = the platform default of 60. */ cache_seconds?: number; processes?: QaProcess[] }
 export interface QaModel { id: string; revision: number; name: string; purpose: string; content: QaContent; updated_at: string }
 export interface QaVersion { id: string; revision: number; frozen_at: string }
 export interface QaPublication { id: string; business_id: string | null; version_id: string; kind: string; published_by: string | null; published_at: string; retired_at: string | null }
@@ -50,6 +54,7 @@ export function decodeContent(value: unknown): QaContent {
     metrics: list<Record<string, unknown>>(body.metrics).map(m => ({ ...(m as unknown as QaMetric), field: (m.field as string | null) ?? null, numerator: (m.numerator as string | null) ?? null, denominator: (m.denominator as string | null) ?? null, time_field: (m.time_field as string | null) ?? null, filters: list<QaFilter>(m.filters), description: String(m.description ?? '') })),
     synonyms: list<QaSynonym>(body.synonyms), examples: list<QaExample>(body.examples), row_rules: list<QaRowRule>(body.row_rules),
     ...(typeof body.cache_seconds === 'number' ? { cache_seconds: body.cache_seconds } : {}),
+    ...(Array.isArray(body.processes) && body.processes.length ? { processes: list<QaProcess>(body.processes) } : {}),
   };
 }
 export function decodeModel(value: unknown): QaModel {
@@ -178,7 +183,7 @@ export const exampleGate = (content: QaContent) => ({
 export const emptyContent = (): QaContent => ({ datasets: [], relations: [], metrics: [], synonyms: [], examples: [], row_rules: [] });
 export const newMetric = (dataset: string, taken: readonly string[]): QaMetric => ({ name: metricNameFor('metric', taken), label: '新指标', kind: 'count', dataset, field: null, numerator: null, denominator: null, filters: [], time_field: null, description: '' });
 export const removeDataset = (content: QaContent, alias: string): QaContent => ({
-  ...content, datasets: content.datasets.filter(d => d.alias !== alias), relations: content.relations.filter(r => r.from_alias !== alias && r.to_alias !== alias),
+  ...content, datasets: content.datasets.filter(d => d.alias !== alias), ...(content.processes ? { processes: content.processes.filter(p => p.alias !== alias) } : {}), relations: content.relations.filter(r => r.from_alias !== alias && r.to_alias !== alias),
   metrics: content.metrics.filter(m => m.dataset !== alias), row_rules: content.row_rules.filter(r => !r.field.startsWith(alias + '.')),
 });
 export const candidateMetricsOf = (candidates: { name: string; kind: string; field?: string; description?: string }[], alias: string, existing: readonly string[]): QaMetric[] => {
@@ -296,3 +301,31 @@ export function withCacheSeconds(content: QaContent, value: number): QaContent {
   return seconds === DEFAULT_CACHE_SECONDS ? rest : { ...rest, cache_seconds: seconds };
 }
 export const cacheLabel = (seconds: number): string => (seconds === 0 ? '关闭（每次取最新）' : seconds + ' 秒');
+
+export const loadProcessSources = async (id: string, port: Port = lazy()): Promise<QaProcessSource[]> => {
+  const body = await port.request('/data-qa/models/' + platformId(id) + '/process-sources');
+  if (!isRecord(body)) throw invalid();
+  return list<QaProcessSource>(body.sources);
+};
+export const processGrainLabels: Record<QaProcess['grain'], string> = { instance: '流程实例（每个流程一行）', node: '节点办理（每个待办一行）' };
+const FIXED: Record<QaProcess['grain'], [string, string, QaProcessField['type']][]> = {
+  instance: [['instance_id', '流程实例编号', 'text'], ['applicant_id', '发起人', 'text'], ['applicant_unit_name', '发起部门', 'text'], ['status_label', '业务状态', 'text'], ['workflow_state', '流程状态', 'text'], ['current_node_name', '当前节点', 'text'], ['source', '发起来源', 'text'], ['started_at', '发起时间', 'datetime'], ['completed_at', '结束时间', 'datetime'], ['duration_seconds', '耗时（秒）', 'decimal']],
+  node: [['task_id', '待办编号', 'text'], ['instance_id', '流程实例编号', 'text'], ['node_id', '节点编号', 'text'], ['node_name', '节点', 'text'], ['state', '办理状态', 'text'], ['handler_id', '办理人', 'text'], ['started_at', '开始时间', 'datetime'], ['completed_at', '办结时间', 'datetime'], ['duration_seconds', '耗时（秒）', 'decimal'], ['return_count', '退回次数', 'integer'], ['transfer_count', '转交次数', 'integer']],
+};
+/** The virtual definition of a process alias: fixed process columns plus the pinned form fields. */
+export function processDefinition(process: QaProcess): DatasetDefinition {
+  const field = (source_name: string, label: string, type: QaProcessField['type'], classification: QaProcessField['classification'] = 'Internal') => ({ source_name, label, type, unit: null, enum_values: [], classification, row_permission: false, role: type === 'decimal' || type === 'integer' ? 'measure' as const : 'dimension' as const });
+  return {
+    fetch_mode: 'synced', time_semantics: 'event', primary_key: [process.grain === 'instance' ? 'instance_id' : 'task_id'], time_field: 'started_at', grain: null,
+    fields: [...FIXED[process.grain].map(([n, l, t]) => field(n, l, t)), ...process.fields.map(f => field(f.column, f.label, f.type, f.classification))],
+  };
+}
+export function addProcess(content: QaContent, source: QaProcessSource, grain: QaProcess['grain'], fieldIds: readonly string[]): QaContent {
+  const taken = [...content.datasets.map(d => d.alias), ...(content.processes ?? []).map(p => p.alias)];
+  const alias = aliasFor(grain === 'instance' ? 'p' : 'n', taken);
+  const process: QaProcess = { alias, business_id: source.business_id, grain, version_ids: source.version_ids, fingerprint: '0'.repeat(64), fields: source.fields.filter(f => fieldIds.includes(f.field_id)) };
+  return { ...content, processes: [...(content.processes ?? []), process] };
+}
+
+/** Every alias a model can reference: datasets, then process data. */
+export const modelAliases = (content: QaContent): string[] => [...content.datasets.map(d => d.alias), ...(content.processes ?? []).map(p => p.alias)];

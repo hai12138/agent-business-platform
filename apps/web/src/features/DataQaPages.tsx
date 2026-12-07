@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  createModel, emptyContent, freezeModel, listModels, loadModel, loadPublication, loadReadiness, loadVersions, publishCandidates, publishVersion, qaStatus, readinessText, saveModel,
+  createModel, emptyContent, freezeModel, listModels, loadModel, loadPublication, loadReadiness, loadVersions, processDefinition, publishCandidates, publishVersion, qaStatus, readinessText, saveModel,
   type QaContent, type QaModel, type QaPublication, type QaReadiness, type QaVersion,
 } from '../data/data-qa';
 import { personName } from '../data/dataset-sync';
@@ -69,12 +69,13 @@ export function DataQaDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const data = state.data;
   useEffect(() => { if (data && !dirty) { setContent(data.model.content); setExpected(data.model.revision); } }, [data, dirty]);
-  const datasetKey = JSON.stringify(content.datasets);
+  const datasetKey = JSON.stringify([content.datasets, content.processes ?? []]);
   useEffect(() => {
     let live = true;
     (async () => {
       const found: Definitions = {};
       for (const item of content.datasets) found[item.alias] = (await loadRevisions(item.dataset_id)).find(r => r.revision === item.revision)?.definition;
+      for (const item of content.processes ?? []) found[item.alias] = processDefinition(item);
       if (live) setDefinitions(found);
     })().catch(() => undefined);
     return () => { live = false; };
