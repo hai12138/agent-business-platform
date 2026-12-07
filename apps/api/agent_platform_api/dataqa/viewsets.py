@@ -94,7 +94,7 @@ class ViewSets:
         stored = {
             a
             for a, item in facts.items()
-            if item.table.table and all(facts[b].table.table for b in below[a])
+            if item.table.table and all(b in facts and facts[b].table.table for b in below[a])
         }
         kinds: dict[str, dict[str, str]] = {}
         if stored:

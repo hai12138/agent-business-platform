@@ -14,7 +14,7 @@ from agent_platform_api.datasets.domain import DatasetDefinition
 from agent_platform_api.datasets.storage import TableInfo
 
 from .domain import DataQaModel, ProcessSource, process_column_types, process_key
-from .engine import DatasetFacts, QaError, descendants, vcol, view_sql
+from .engine import DatasetFacts, QaError, descendants, vcol
 
 
 def process_definition(source: ProcessSource) -> DatasetDefinition:
@@ -48,9 +48,17 @@ def process_facts(source: ProcessSource) -> DatasetFacts:
 
 
 def kinds_for(alias: str, model: DataQaModel, facts: Mapping[str, DatasetFacts]) -> dict[str, str]:
-    """column -> kind of the flattened view of `alias` (the same map `view_sql` returns)."""
-    stored = {a: f for a, f in facts.items() if f.table.table}
-    return view_sql("qa_x", alias, model, stored)[1]
+    """column -> kind of the flattened view of `alias`, process members included (they are not
+    in the static views, so the kinds come from the facts)."""
+    kinds: dict[str, str] = {}
+    for member in [alias, *descendants(model)[alias]]:
+        item = facts[member]
+        for field in item.definition.fields:
+            entry = item.table.columns.get(field.source_name)
+            if entry is not None and entry.get("active", True):
+                kinds[vcol(member, field.source_name)] = field.type
+    kinds[alias + "_loadedat"] = "datetime"
+    return kinds
 
 
 def flatten_analytics_select(

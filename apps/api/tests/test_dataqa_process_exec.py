@@ -125,3 +125,11 @@ def test_row_rules_on_process_columns_are_injected_through_the_sources_mechanism
         "pr_f_device_no" in rewritten and "'D1'" in rewritten and "analytics_views.p_x" in rewritten
     )
     assert "qa_x" not in rewritten  # the static flat view is replaced by the platform-built select
+
+
+def test_kinds_include_process_members_from_the_facts() -> None:
+    model = content(PROCESS_BASE)
+    facts = {"pr": process_facts(model.processes[0]), "eq": EQUIPMENT}
+    kinds = kinds_for("pr", model, facts)
+    assert kinds["pr_f_cost"] == "decimal" and kinds["eq_site"] == "text"
+    assert kinds["pr_started_at"] == "datetime" and kinds["pr_loadedat"] == "datetime"
