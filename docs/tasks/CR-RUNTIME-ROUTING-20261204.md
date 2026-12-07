@@ -108,3 +108,9 @@
 - 暂缓（含运维或密钥材料，待用户决定）：`local-acceptance-input`、`local-acceptance-operations`、`keycloak-admin-recovery-20261031`、`s6-c5-runtime-20261008`。
 - 批次 4（提交见下）：删除页面不可达的 `ServiceAuthentication.tsx` / `ServiceIdentityManager.tsx` 与 8 个无引用的旧浏览器脚本；`security_directory/repository.py` 经核实被 `service.py` 引用，保留。前端 5367 项测试、类型检查、代码检查、构建与基线校验通过。
 - 结果：`.local` 32 GB → 6.3 GB，`tmp` 199 MB → 74 MB；平台运行正常，新运行环境引用的路径全部存在；切回旧启动器的锁定文件与前端依赖链校验通过；未合并或有改动的工作树、`gpt-handoffs`、`deliverables`、`demo` 未动。
+
+## 九、用户决定（2026-12-07）
+
+1. 暂缓的 4 个目录（`local-acceptance-input`、`local-acceptance-operations`、`keycloak-admin-recovery-20261031`、`s6-c5-runtime-20261008`）保留。
+2. 同意新运行环境稳定一段时间后执行批次 5（旧启动器相关目录，约 0.9 GB）；执行前再次列出清单并确认，届时切回旧启动器的回退命令将不再可用。
+3. 163 邮箱浏览器端到端实测暂不考虑。
