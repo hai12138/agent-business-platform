@@ -91,3 +91,10 @@
 - 移入仓库的旧代码（`tools/local_runtime/`）：`bounded_observer.py`、`rc2_runtime.py`（原 `rc2_current_runtime.py`）、`connector_runtime.py`（原 `local_connector_runtime.py`）、`approval_scope.py`（含原 `core_guard` 中的会话查询）、`egress_approval.py`（后两者原在 analyst-core-load 工作树）。
 - `tools/local_deploy.py build --out <dir> [--commit HEAD] [--no-install]`：从提交树生成 `api/` 与 `web/`，各带 `BUILD-MANIFEST.json`（提交与文件哈希），无符号链接；`serve.py` 启动时校验。
 - `tools/local_runtime/compare.py <旧启动器目录> <resolve.json>`：只读推导旧启动器的有效配置并与 `serve.py --resolve` 比对。
+
+## 七、6c-2 演练与切换（2026-12-07）
+
+- 演练：临时数据库容器（运行库备份副本，所有者与授权与运行库逐项一致）+ 从提交构建的运行目录 + 仓库启动器（备用端口、后台进程关闭、Keycloak 只用于令牌校验）。以管理员令牌比对：业务 / 问数模型 / 数据集列表逐字节一致，两次问数查询与一次探索透视结果一致。演练中修正：启动配置中写死的端口改为可配置；恢复顺序（先建账号、带授权恢复、补数据库级授权、比对）写入安装说明。演练环境已全部删除。
+- 部署流程改为构建模式：`local_deploy.py apply` 从提交构建新运行目录、执行迁移、切换并保留上一份；`rollback` 不动数据库切回上一份。
+- 切换：`local_deploy.py switch --apply`。第 1 次失败：先改写启动配置再停服务，停止步骤按新配置找不到旧服务，新启动器实际未启动；改为先停后写（`b77c6ee`）。第 2 次失败：新构建位于 `.local` 下，前端开发服务器的 `**/.local/**` 拒绝规则按绝对路径匹配，拒绝了整个应用；改为只在服务根目录内拒绝 `.local`，并输出去除路径 / 地址 / 长令牌的错误摘要（`086d9a2`）。两次失败均自动恢复旧启动器、重启检查通过。第 3 次（构建 `086d9a290c69-20261207T035049Z`）成功：重启检查与全部工作进程事件通过；浏览器工作台正常；测试对话“上海二厂有多少台设备在维修？”调用问数查询返回 5 台（与透视结果一致），回答全程中文。
+- 回退命令：`python tools/local_deploy.py switch --rollback --stamp 20261207T035049Z`（恢复旧启动器；数据库与容器不受影响）。旧启动器目录在稳定期内保留以便回退。
