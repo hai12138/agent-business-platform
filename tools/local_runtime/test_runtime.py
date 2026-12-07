@@ -237,8 +237,35 @@ def test_the_web_dependencies_are_installed_from_the_offline_lockfile(
         calls.append((list(args), cwd))
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
-    result = build.build(source, tmp_path / "out", "HEAD", run=runner, log=lambda _m: None)
+    result = build.build(
+        source, tmp_path / "out", "HEAD", run=runner, pnpm=["pnpm"], log=lambda _m: None
+    )
     assert calls == [(["pnpm", "install", "--frozen-lockfile", "--offline"], Path(result["web"]))]
+    stored: list[list[str]] = []
+
+    def keep(args, cwd):  # type: ignore[no-untyped-def]
+        stored.append(list(args))
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    build.build(
+        source,
+        tmp_path / "out3",
+        "HEAD",
+        run=keep,
+        pnpm=["pnpm"],
+        store_dir=tmp_path / "store",
+        log=lambda _m: None,
+    )
+    assert stored == [
+        [
+            "pnpm",
+            "install",
+            "--frozen-lockfile",
+            "--offline",
+            "--store-dir",
+            str(tmp_path / "store"),
+        ]
+    ]
     (tmp_path / "out/web/node_modules").mkdir()
     (tmp_path / "out/web/node_modules/dep.js").write_text("dep")
     assert (
@@ -246,7 +273,9 @@ def test_the_web_dependencies_are_installed_from_the_offline_lockfile(
     )  # installed packages are outside the manifest
     failing = lambda args, cwd: subprocess.CompletedProcess(args, 1, b"", b"offline store lacks x")  # noqa: E731
     with pytest.raises(build.BuildError, match="pnpm install failed: offline store lacks x"):
-        build.build(source, tmp_path / "out2", "HEAD", run=failing, log=lambda _m: None)
+        build.build(
+            source, tmp_path / "out2", "HEAD", run=failing, pnpm=["pnpm"], log=lambda _m: None
+        )
 
 
 def test_verification_catches_changed_missing_extra_and_linked_files(
@@ -406,3 +435,59 @@ def test_the_resolved_configuration_matches_the_running_launcher_except_for_just
     justified, unexplained = compare.compare(LEGACY, serve.resolve("candidate"))
     assert unexplained == []
     assert {line.split(":")[0] for line in justified} == set(compare.JUSTIFIED) - {"startup_record"}
+
+
+# -- rehearsal switches ------------------------------------------------------------------------------------------
+def test_workers_and_rehearsal_are_optional_and_validated(tmp_path: Path) -> None:
+    raw = sample(tmp_path)
+    assert profile.parse(raw).workers_enabled is True and profile.parse(raw).rehearsal is None
+    raw["workers"] = False
+    raw["rehearsal"] = {
+        "api_port": 19464,
+        "platform_database_port": 55440,
+        "api_profile": str(tmp_path / "launch.json"),
+    }
+    parsed = profile.parse(raw)
+    assert parsed.workers_enabled is False and parsed.rehearsal == raw["rehearsal"]
+    for change, message in (
+        ({"workers": "no"}, "workers must be"),
+        ({"rehearsal": {"api_port": 19464}}, "rehearsal must hold exactly"),
+        ({"rehearsal": {**raw["rehearsal"], "api_port": 0}}, "rehearsal.api_port"),
+        ({"rehearsal": {**raw["rehearsal"], "api_profile": "relative.json"}}, "absolute path"),
+    ):
+        with pytest.raises(profile.ProfileError, match=message):
+            profile.parse({**raw, **change})
+
+
+def test_a_rehearsal_profile_resolves_to_its_own_launch_profile_and_ports(tmp_path: Path) -> None:
+    raw = sample(tmp_path)
+    raw["workers"] = False
+    raw["rehearsal"] = {
+        "api_port": 19464,
+        "platform_database_port": 55440,
+        "api_profile": str(tmp_path / "launch.json"),
+    }
+    serve.configure(profile.parse(raw, tmp_path / "runtime-profile.json"))
+    resolved = serve.resolve("candidate")
+    assert resolved["workers_enabled"] is False and resolved["rehearsal"]["api_port"] == 19464
+    assert resolved["api_arguments"][resolved["api_arguments"].index("--profile") + 1] == str(
+        tmp_path / "launch.json"
+    )
+
+
+def test_the_port_override_moves_the_closed_api_checks_with_it() -> None:
+    from tools.local_acceptance import launch
+
+    before = (dict(launch.PORTS), dict(launch.ORIGINS))
+    try:
+        launch.override_ports(api=19464, platform_database=55440)
+        assert launch.PORTS["api"] == 19464 and launch.ORIGINS["api"] == "https://localhost:19464"
+        assert (
+            launch.PORTS["platform_database"] == 55440
+            and launch.ORIGINS["identity"] == before[1]["identity"]
+        )
+    finally:
+        launch.PORTS.clear()
+        launch.PORTS.update(before[0])
+        launch.ORIGINS.clear()
+        launch.ORIGINS.update(before[1])

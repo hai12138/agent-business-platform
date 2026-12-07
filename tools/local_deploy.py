@@ -894,7 +894,11 @@ def build_runtime(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve() if args.repo else ROOT
     try:
         result = builder.build(
-            repo, Path(args.out).resolve(), args.commit, install_web=not args.no_install
+            repo,
+            Path(args.out).resolve(),
+            args.commit,
+            install_web=not args.no_install,
+            store_dir=Path(args.pnpm_store).resolve() if args.pnpm_store else None,
         )
     except builder.BuildError as error:
         raise DeployError(str(error)) from None
@@ -916,6 +920,7 @@ def main(argv: list[str] | None = None) -> int:
     make.add_argument("--commit", default="HEAD")
     make.add_argument("--out", required=True)
     make.add_argument("--no-install", action="store_true")
+    make.add_argument("--pnpm-store", default=None, help="the offline pnpm store (store-dir)")
     fill = commands.add_parser("backfill")
     fill.add_argument("numbers", nargs="+")
     fill.add_argument("--apply", action="store_true")

@@ -98,12 +98,20 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def api_launch_profile() -> Path:
+    """The launch profile handed to the API: the build's, or a rehearsal profile with other ports."""
+    rehearsal = PROFILE.rehearsal
+    if rehearsal:
+        return Path(rehearsal["api_profile"])
+    return CANDIDATE / "infra/local-acceptance/profile.example.json"
+
+
 def api_arguments() -> list[str]:
     """The arguments handed to tools.local_acceptance.api.main (paths from the profile)."""
     return [
         "--serve",
         "--profile",
-        str(CANDIDATE / "infra/local-acceptance/profile.example.json"),
+        str(api_launch_profile()),
         "--local-state",
         "--operator-record",
         str(PROFILE.file("launch.operator_record")),
@@ -132,6 +140,8 @@ def resolve(mode: str) -> dict:
         "candidate_root": str(CANDIDATE),
         "installation_root": str(PROFILE.installation_root),
         "state_dir": str(HERE),
+        "workers_enabled": PROFILE.workers_enabled,
+        "rehearsal": PROFILE.rehearsal,
         "sys_path": [
             str(CANDIDATE),
             str(CANDIDATE / "apps/api"),
@@ -783,7 +793,7 @@ def main(argv: list[str] | None = None) -> int:
     from agent_platform_api.runtime.local_runtime import WorkflowRuntimeConfiguration
 
     BoundedObserver = load_observer_class()
-    from tools.local_acceptance import api, initialize, introspection
+    from tools.local_acceptance import api, initialize, introspection, launch
     from tools.local_runtime.approval_scope import install as install_approval_scope
     from tools.local_runtime.egress_approval import approval
     from workflow_adapter import WorkflowEngineAdapter
@@ -831,11 +841,14 @@ def main(argv: list[str] | None = None) -> int:
     def factory(*args, **kwargs):
         nonlocal preflight_valid
         adapter = WorkflowEngineAdapter(engine["base_url"], engine["username"], engine["password"])
-        kwargs["workflow_runtime"] = WorkflowRuntimeConfiguration(
-            os.environ["PLATFORM_DATABASE_URL"], adapter, adapter, adapter, adapter, adapter
-        )
+        if PROFILE.workers_enabled:
+            kwargs["workflow_runtime"] = WorkflowRuntimeConfiguration(
+                os.environ["PLATFORM_DATABASE_URL"], adapter, adapter, adapter, adapter, adapter
+            )
+        if not PROFILE.workers_enabled:
+            kwargs["notification_runtime_enabled"] = False  # it needs the workflow runtime
         kwargs["business_policy_management_enabled"] = True
-        kwargs["business_policy_runtime_enabled"] = True
+        kwargs["business_policy_runtime_enabled"] = PROFILE.workers_enabled
         from tools.local_runtime import connector_runtime as connector_module
         from tools.local_runtime import rc2_runtime as content_module
 
@@ -884,7 +897,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 os.environ[admin_key] = previous_admin_path
         app = server.config.app
-        connector_module.install(app, here=PROFILE.file("connector.dir"))
+        if PROFILE.workers_enabled:
+            connector_module.install(app, here=PROFILE.file("connector.dir"))
         from agent_platform_api.plugins.calendar_adapter import CalendarAdapter
 
         app.state.plugin_service.calendar = CalendarAdapter.from_artifacts(
@@ -892,12 +906,13 @@ def main(argv: list[str] | None = None) -> int:
             PROFILE.file("calendar.candidate_site"),
             PROFILE.file("calendar.pytz_wheel"),
         )
-        from agent_platform_api.automation.composition import install_sla
+        if PROFILE.workers_enabled:
+            from agent_platform_api.automation.composition import install_sla
 
-        install_sla(app)
-        from agent_platform_api.automation.trigger_composition import install_triggers
+            install_sla(app)
+            from agent_platform_api.automation.trigger_composition import install_triggers
 
-        install_triggers(app)
+            install_triggers(app)
         platform_main.install_release_center(app, os.environ["PLATFORM_DATABASE_URL"])
         app.state.configured_generation_service.catalog = content_catalog
         probe = app.state.manual_connection_probe
@@ -993,7 +1008,7 @@ def main(argv: list[str] | None = None) -> int:
             qualification, active = None, None
         gateway = None
         supervisor = None
-        if mode == "candidate":
+        if mode == "candidate" and PROFILE.workers_enabled:
             import psycopg
 
             dsn = os.environ["PLATFORM_DATABASE_URL"]
@@ -1074,11 +1089,18 @@ def main(argv: list[str] | None = None) -> int:
         if mode == "worker":
             server.run = lambda: worker_loop(app, worker_endpoint, worker_key, dsn)
             return server
+        if not PROFILE.workers_enabled:
+            return server  # API only: no content engine/broker listeners, Gateway or workers
         from agent_platform_api.content.live_network_runner import content_network_runner
 
         return content_network_runner(server, content_network)
 
     local_credential_server.configured_server = factory
+    if PROFILE.rehearsal:
+        launch.override_ports(
+            api=PROFILE.rehearsal["api_port"],
+            platform_database=PROFILE.rehearsal["platform_database_port"],
+        )
     result = api.main(api_arguments())
     if mode == "preflight":
         return 0 if preflight_valid and result == 2 else 1

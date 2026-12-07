@@ -31,6 +31,19 @@ ORIGINS = {
 ISSUER = ORIGINS["identity"] + "/realms/local-acceptance-manual"
 
 
+def override_ports(*, api: int | None = None, platform_database: int | None = None) -> None:
+    """Rehearsal only: moves the API listener and the platform database to other loopback ports.
+
+    The shared constants are changed in place, so the profile validation, the closed API
+    environment check and the database connection all follow. The launch profile file handed to the
+    API must carry the same ports and origins."""
+    if api is not None:
+        PORTS["api"] = api
+        ORIGINS["api"] = f"https://localhost:{api}"
+    if platform_database is not None:
+        PORTS["platform_database"] = platform_database
+
+
 def keycloak_user() -> str:
     uid = os.getuid()
     if type(uid) is not int or uid <= 0:

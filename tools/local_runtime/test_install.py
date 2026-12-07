@@ -292,3 +292,18 @@ def test_backfill_checks_hold_on_a_fresh_install_and_0139_repairs_only_the_inver
         c.execute(source.replace(marker, marker.replace(GENERIC_RULE, "OR true THEN")))
         with pytest.raises(psycopg.Error, match="not found in a known form"):
             c.execute(up)
+
+
+def test_the_plan_states_the_restore_order_roles_first_and_with_privileges(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    install.describe(make_plan([], None, False), [])
+    text = capsys.readouterr().out
+    assert "restoring a backup copy" in text and text.index(
+        "1. Create the roles first"
+    ) < text.index("2. Create the empty databases")
+    assert (
+        "WITH ownership and privileges" in text
+        and "never --no-owner" in text
+        and "apply_roles" in text
+    )

@@ -73,6 +73,14 @@ MANUAL_STEPS = (
 )
 
 
+RESTORE_STEPS = (
+    "1. Create the roles first: platform DB `local_platform` (owner, from the container), analytics DB roles `analytics_writer` and `analytics_reader` (same names as the source; any password).",
+    "2. Create the empty databases, then `pg_restore --exit-on-error` WITH ownership and privileges (never --no-owner / --no-privileges / --no-acl): runtime-created qa_*/ext_* schemas and views depend on those ACLs.",
+    "3. A single-database dump does not carry database-level grants: re-run `apply_roles` for the analytics database (CONNECT, TEMPORARY, role settings) with the new passwords.",
+    "4. Verify: compare pg_namespace/pg_class/pg_proc owners and ACLs, pg_default_acl and the database ACL between source and copy (they must be identical), then start the API.",
+)
+
+
 class InstallError(ValueError):
     pass
 
@@ -348,6 +356,11 @@ def describe(plan: Plan, analytics: Sequence[Step], out: Callable[[str], None] =
     )
     for problem in plan.problems:
         out(f"PROBLEM: {problem}")
+    out(
+        "restoring a backup copy instead of a fresh install (rehearsals, recovery) - order matters:"
+    )
+    for step in RESTORE_STEPS:
+        out(f"  {step}")
     out("manual steps this installer does not perform:")
     for title, command in MANUAL_STEPS:
         out(f"  - {title}: {command}")

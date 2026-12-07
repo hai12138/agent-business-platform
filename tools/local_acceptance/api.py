@@ -13,6 +13,7 @@ from typing import Any
 from .launch import (
     ISSUER,
     ORIGINS,
+    PORTS,
     ROOT,
     SafeParser,
     approval_for_action,
@@ -97,7 +98,7 @@ def validate_api_environment(
         or set(target)
         - {"host", "port", "dbname", "user", "password", "connect_timeout"}
         or target.get("host") != "127.0.0.1"
-        or target.get("port") != "55434"
+        or target.get("port") != str(PORTS["platform_database"])
         or target.get("dbname") != profile["resources"]["platform_database"]
         or target.get("user") != "local_platform"
         or not target.get("password")

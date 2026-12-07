@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -118,6 +119,8 @@ def build(
     *,
     install_web: bool = True,
     run: Runner = _run,
+    pnpm: Sequence[str] | None = None,
+    store_dir: Path | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, str]:
     """Writes `out/api` and `out/web`; returns their roots. `out` must not exist yet."""
@@ -149,7 +152,9 @@ def build(
     _manifest(web, "web", resolved, web_hashes)
     log(f"web: {len(web_files)} files")
     if install_web:
-        done = run(["pnpm", "install", "--frozen-lockfile", "--offline"], web)
+        tool = list(pnpm) if pnpm else (["pnpm"] if shutil.which("pnpm") else ["corepack", "pnpm"])
+        store = ["--store-dir", str(store_dir)] if store_dir else []
+        done = run([*tool, "install", "--frozen-lockfile", "--offline", *store], web)
         if done.returncode != 0:
             raise BuildError(
                 "pnpm install failed: " + done.stderr.decode("utf-8", "replace").strip()[-300:]

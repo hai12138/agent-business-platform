@@ -13,7 +13,7 @@ from psycopg.conninfo import make_conninfo
 
 from .identity_admin import HUMANS, KeycloakAdmin, create_realm_and_humans
 from .initialize_identity import initialize
-from .launch import ROOT, SafeParser, approval_for_action, parse_local_launch_profile
+from .launch import PORTS, ROOT, SafeParser, approval_for_action, parse_local_launch_profile
 from .local_state import read_private
 from .preflight import _unique_object
 
@@ -49,7 +49,7 @@ def new_service_configuration(profile: dict[str, Any]) -> dict[str, str]:
 def service_dsn(profile: dict[str, Any], values: dict[str, str]) -> str:
     return make_conninfo(
         host="127.0.0.1",
-        port=55434,
+        port=PORTS["platform_database"],
         user="local_platform",
         dbname=profile["resources"]["platform_database"],
         password=values["LOCAL_PLATFORM_PASSWORD"],

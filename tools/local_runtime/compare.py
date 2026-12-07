@@ -148,6 +148,8 @@ def derive(directory: Path) -> dict[str, Any]:
         "candidate_root": str(candidate),
         "installation_root": str(names["INSTALLATION"]),
         "state_dir": str(directory),
+        "workers_enabled": True,
+        "rehearsal": None,
         "sys_path": [
             str(candidate),
             str(candidate / "apps/api"),

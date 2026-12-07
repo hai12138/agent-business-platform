@@ -53,6 +53,8 @@ CONTENT_KEYS = {
 CONNECTOR_KEYS = {"dir", "api_port", "postgres_port", "postgres_database"}
 CALENDAR_KEYS = {"opening_hours_wheel", "candidate_site", "pytz_wheel"}
 AGENT_KEYS = {"model_policies", "litellm_policy_resource"}
+OPTIONAL_KEYS = {"workers", "rehearsal"}
+REHEARSAL_KEYS = {"api_port", "platform_database_port", "api_profile"}
 REQUIRED_PINS = ("content.facts_file", "content.normal_facts_file")
 PATH_FIELDS = (
     "installation_root",
@@ -134,6 +136,16 @@ class RuntimeProfile:
         return Path(self.get(dotted))
 
     @property
+    def workers_enabled(self) -> bool:
+        """False runs the API only: no Gateway, no worker process, no background runtime workers."""
+        return bool(self.raw.get("workers", True))
+
+    @property
+    def rehearsal(self) -> dict[str, Any] | None:
+        value = self.raw.get("rehearsal")
+        return dict(value) if value else None
+
+    @property
     def candidate_root(self) -> Path:
         return Path(self.raw["candidate_root"])
 
@@ -164,9 +176,17 @@ class RuntimeProfile:
 
 
 def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
-    if set(raw) != TOP_KEYS:
-        missing, extra = sorted(TOP_KEYS - set(raw)), sorted(set(raw) - TOP_KEYS)
+    present = set(raw) - OPTIONAL_KEYS
+    if present != TOP_KEYS:
+        missing, extra = sorted(TOP_KEYS - present), sorted(present - TOP_KEYS)
         raise ProfileError(f"profile fields differ: missing {missing}, unknown {extra}")
+    if "workers" in raw and not isinstance(raw["workers"], bool):
+        raise ProfileError("workers must be true or false")
+    if "rehearsal" in raw:
+        rehearsal = _section(raw, "rehearsal", REHEARSAL_KEYS)
+        _port(rehearsal["api_port"], "rehearsal.api_port")
+        _port(rehearsal["platform_database_port"], "rehearsal.platform_database_port")
+        _absolute(rehearsal["api_profile"], "rehearsal.api_profile")
     if raw["schema"] != SCHEMA:
         raise ProfileError("unknown profile schema")
     for name in PATH_FIELDS:
