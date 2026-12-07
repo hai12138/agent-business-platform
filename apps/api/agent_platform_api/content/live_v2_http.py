@@ -1,5 +1,6 @@
 """G3 additive finite /2 surface. No request or default app can install a trusted issuer."""
 
+import logging
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID, uuid4
@@ -44,6 +45,8 @@ V2Blocker = (
         "live_pending_command",
     ]
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SecurityAcceptance(ContractModel):
@@ -144,7 +147,11 @@ class LiveV2Route(APIRoute):
                 return JSONResponse(status_code=422, content={"code": "invalid_content_query"})
             try:
                 response = await original(request)
-            except BrokerError:
+            except BrokerError as error:
+                logger.warning(
+                    "live knowledge request refused: %s %s", request.url.path.rsplit("/", 1)[-1],
+                    str(error)[:80],
+                )  # fmt: skip
                 response = JSONResponse(
                     status_code=409, content={"code": "live_execution_unavailable"}
                 )
@@ -173,7 +180,10 @@ V2Service = Annotated[LivePublicationService, Depends(get_v2)]
 
 @router.get(BASE + "/capabilities", response_model=LiveCapabilitiesV2)
 def capabilities(
-    asset_id: UUID, request: Request, content: Service, actor: Actor,
+    asset_id: UUID,
+    request: Request,
+    content: Service,
+    actor: Actor,
     generation_id: UUID | None = None,
 ) -> LiveCapabilitiesV2:
     service = getattr(request.app.state, "content_live_v2_service", None)
@@ -198,7 +208,8 @@ def capabilities(
             )
         base = (
             service.commands.capabilities(asset_id, actor, trace, generation_id=generation_id)
-            if generation_id is not None else service.commands.capabilities(asset_id, actor, trace)
+            if generation_id is not None
+            else service.commands.capabilities(asset_id, actor, trace)
         )
         blockers: list[V2Blocker] = list(base.blockers)
         summary = None
