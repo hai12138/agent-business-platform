@@ -282,20 +282,33 @@ class AnalyticsTools:
             "caption": result.caption,
             "model_version_id": result.model_version_id,
         }
-        return (
-            {
-                **summary,
-                "labels": {c["key"]: c["label"] for c in result.columns},
-                "data": shown,
-                **({"withheld": withheld} if withheld else {}),
-                **(
-                    {"omitted_rows": len(result.rows) - len(shown)}
-                    if len(shown) < len(result.rows)
-                    else {}
-                ),
-            },
-            summary,
-        )
+        caption = result.caption
+        scope: dict[str, Any] = {
+            "指标": caption.get("metrics", []),
+            "分组": caption.get("dimensions", []),
+            "条件": caption.get("filters", []),
+            "数据截至": caption.get("data_as_of_text") or "尚无流程数据",
+        }
+        if caption.get("time_range") is not None:
+            scope["时间范围"] = caption["time_range"]
+            scope["时间依据"] = caption.get("time_basis")
+        if caption.get("grain_label"):
+            scope["时间粒度"] = caption["grain_label"]
+        # what the model reads: Chinese keys only (the page uses `summary`)
+        for_model = {
+            "结果编号": str(stored.result_id),
+            "行数": len(result.rows),
+            "列": [{"列键": c["key"], "名称": c["label"]} for c in result.columns],
+            "数据": shown,
+            "口径": scope,
+            **({"已屏蔽列": withheld} if withheld else {}),
+            **(
+                {"未显示行数": len(result.rows) - len(shown)}
+                if len(shown) < len(result.rows)
+                else {}
+            ),
+        }
+        return for_model, summary
 
     def _chart(
         self, args: dict[str, Any], subject: Subject
@@ -328,4 +341,4 @@ class AnalyticsTools:
             **({"series": series} if series else {}),
         }
         stored.chart = spec
-        return {"chart": "图表已生成，页面将按查询结果绘制。", **spec}, spec
+        return {"图表": "图表已生成，页面将按查询结果绘制。"}, spec

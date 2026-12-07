@@ -400,16 +400,18 @@ def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: An
         0,
     )
     assert (
-        model["rows"] == 1
-        and model["data"]
+        model["行数"] == 1
+        and model["数据"]
         and "data" not in ledger
         and "rows" in ledger
         and "caption" in ledger
     )
+    # the model reads Chinese keys only (no internal English field names to echo back)
+    assert not any(key.isascii() for key in model) and "数据截至" in model["口径"]
     spec_model, spec = tools.run(
         "show_chart",
         {
-            "result_id": model["result_id"],
+            "result_id": model["结果编号"],
             "type": "bar",
             "x": "instance__applicant_id",
             "y": ["instance_count"],
@@ -418,14 +420,15 @@ def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: An
         frozenset({BUSINESS}),
         1,
     )
-    assert spec["type"] == "bar" and spec_model["result_id"] == model["result_id"]
+    assert spec["type"] == "bar" and spec["result_id"] == model["结果编号"]
+    assert list(spec_model) == ["图表"]
     from agent_platform_api.agent.errors import AgentError
 
     with pytest.raises(AgentError):  # another caller cannot chart someone else's result
         tools.run(
             "show_chart",
             {
-                "result_id": model["result_id"],
+                "result_id": model["结果编号"],
                 "type": "bar",
                 "x": "instance__applicant_id",
                 "y": ["instance_count"],
@@ -463,8 +466,8 @@ def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: An
         frozenset({BUSINESS}),
         0,
     )
-    assert masked["data"] == [["已屏蔽", 1]] and masked["withheld"] == ["备注"]
-    shown = store.get(uuid.UUID(masked["result_id"]), CLAIMER)
+    assert masked["数据"] == [["已屏蔽", 1]] and masked["已屏蔽列"] == ["备注"]
+    shown = store.get(uuid.UUID(masked["结果编号"]), CLAIMER)
     assert shown is not None and shown.result.rows == [
         ["ok", 1]
     ]  # the user's table keeps the value
@@ -476,7 +479,7 @@ def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: An
         frozenset({BUSINESS}),
         0,
     )
-    assert open_data["data"] == [["ok", 1]] and "withheld" not in open_data
+    assert open_data["数据"] == [["ok", 1]] and "已屏蔽列" not in open_data
     unconfigured = AnalyticsTools(service(stack), ResultStore(), None)
     with pytest.raises(AgentError):  # field values never reach the model without an egress decision
         unconfigured.run(
@@ -499,8 +502,8 @@ def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: An
             6,
         )  # per-turn cap
     assert (
-        store.get(uuid.UUID(model["result_id"]), CLAIMER) is not None
-        and store.get(uuid.UUID(model["result_id"]), OTHER) is None
+        store.get(uuid.UUID(model["结果编号"]), CLAIMER) is not None
+        and store.get(uuid.UUID(model["结果编号"]), OTHER) is None
     )
 
 
