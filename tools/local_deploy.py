@@ -2,7 +2,8 @@
 
 Commands: `plan` (default, read-only), `apply`, `rollback <stamp>`, `ledger-init` and
 `backfill <numbers> [--apply]` (records hand-installed migrations after live object checks) and
-`build --out <dir> [--commit HEAD]` (a fresh runtime directory from a committed tree).
+`build --out <dir> [--commit HEAD]` (a fresh runtime directory from a committed tree) and
+`switch --plan|--apply|--rollback` (move the runtime to the repository launcher on verified builds).
 Everything machine specific lives in a local profile JSON (see
 infra/local-acceptance/deploy-profile.example.json); this file holds no paths or secrets. Only
 committed content is deployed: the source of every file is `git show HEAD:<path>`, never the working
@@ -37,6 +38,7 @@ LEDGER_UP = re.compile(r"^migrations/platform/0122_[A-Za-z0-9_]+\.up\.sql$")
 SAFE_PATH = re.compile(r"^[A-Za-z0-9_./-]{1,300}$")
 STAMP = re.compile(r"^[0-9]{8}T[0-9]{6}Z$")
 BAD_WORKER = ("agent_session_dispatch",)
+SWITCH_EXPECT = (("loop", "ok"),)
 GOOD_WORKER = ("ok", "started")
 
 
@@ -284,6 +286,7 @@ class Profile:
     user: str
     backup_dir: Path
     restart: dict[str, Any] | None
+    runtime: dict[str, Any] | None = None
 
 
 def load_profile(path: Path, repo: Path = ROOT) -> Profile:
@@ -309,6 +312,19 @@ def load_profile(path: Path, repo: Path = ROOT) -> Profile:
                 "expect_events": [tuple(e) for e in restart.get("expect_events", [])],
                 "settle_seconds": float(restart.get("settle_seconds", 20)),
             }
+        runtime = raw.get("runtime")
+        if runtime is not None:
+            if runtime.get("mode") != "build":
+                raise ValueError("runtime.mode")
+            store = runtime.get("pnpm_store")
+            runtime = {
+                "mode": "build",
+                "runtime_profile": resolve(runtime["runtime_profile"]),
+                "start_profile": resolve(runtime["start_profile"]),
+                "builds_dir": resolve(runtime["builds_dir"]),
+                "pnpm_store": resolve(store) if store else None,
+                "keep": int(runtime.get("keep", 3)),
+            }
         return Profile(
             api_root=resolve(raw["api_root"]),
             web_root=resolve(raw["web_root"]),
@@ -317,6 +333,7 @@ def load_profile(path: Path, repo: Path = ROOT) -> Profile:
             user=database["user"],
             backup_dir=resolve(raw["backup_dir"]),
             restart=restart,
+            runtime=runtime,
         )
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         raise DeployError(f"部署配置不可用：{path}（{type(error).__name__}）") from None
@@ -485,6 +502,8 @@ class Deployer:
         self.repo, self.profile, self.db, self.run = repo, profile, database, run
         self.sleep, self.now, self.out = sleep, now, out
         self.git = Git(repo)
+        self.build_fn: Callable[[Path, Path | None], dict[str, str]] = self.default_build
+        self.profile_path = profile_path_for(repo)
 
     def root(self, kind: str) -> Path:
         return self.profile.api_root if kind == "api" else self.profile.web_root
@@ -525,6 +544,8 @@ class Deployer:
 
     # -- plan -------------------------------------------------------------------------------------
     def plan(self) -> Plan:
+        if self.build_mode():
+            return self.plan_build()
         plan = Plan(head=self.git.head())
         dirty = self.git.dirty(lambda p: target_kind(p) is not None)
         if dirty:
@@ -596,6 +617,8 @@ class Deployer:
         ).encode()
 
     def apply(self) -> int:
+        if self.build_mode():
+            return self.apply_build()
         plan = self.plan()
         self.out(plan.render())
         if not plan.ok:
@@ -685,6 +708,8 @@ class Deployer:
             record = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise DeployError("找不到备份清单：" + str(directory)) from None
+        if record.get("build"):
+            return self.rollback_build(record)
         for item in record["files"]:
             target = self.root(item["kind"]) / item["path"]
             if item["action"] == "add":
@@ -705,7 +730,7 @@ class Deployer:
         return 0
 
     # -- restart ----------------------------------------------------------------------------------
-    def restart_and_check(self) -> bool:
+    def restart_and_check(self, extra_expect: tuple[tuple[str, str], ...] = ()) -> bool:
         restart = self.profile.restart
         assert restart is not None
         command: list[str] = restart["command"]
@@ -718,7 +743,9 @@ class Deployer:
             if extra == ["stop"]:
                 started = self.now()  # the stop's own worker exit record is not a failure
         self.sleep(restart["settle_seconds"])
-        problems = self.check_events(restart["events_file"], restart["expect_events"], started)
+        problems = self.check_events(
+            restart["events_file"], [*restart["expect_events"], *extra_expect], started
+        )
         for problem in problems:
             self.out("检查失败：" + problem)
         self.out("重启检查通过" if not problems else "重启检查未通过（不自动回滚）")
@@ -753,6 +780,362 @@ class Deployer:
             if item.get("kind") == "worker" and item.get("outcome") not in GOOD_WORKER:
                 problems.append(f"工作进程异常：{item.get('outcome')}")
         return problems
+
+    # -- build mode (after the switch to the repository launcher) ---------------------------
+    @staticmethod
+    def default_build(out: Path, store: Path | None) -> dict[str, str]:
+        from local_runtime import build as builder  # type: ignore[import-not-found]
+
+        return builder.build(ROOT, out, "HEAD", store_dir=store)  # type: ignore[no-any-return]
+
+    def build_mode(self) -> bool:
+        return self.profile.runtime is not None
+
+    def runtime(self) -> dict[str, Any]:
+        assert self.profile.runtime is not None
+        return self.profile.runtime
+
+    def plan_build(self) -> Plan:
+        """HEAD only, migrations as before; the runtime is a new build, so nothing is synced."""
+        plan = Plan(head=self.git.head())
+        dirty = self.git.dirty(lambda p: target_kind(p) is not None)
+        if dirty:
+            plan.problems.append("同步范围内有未提交改动，只部署已提交的 HEAD：" + "、".join(dirty))
+            return plan
+        paths = sorted(p for p in self.git.head_files() if target_kind(p))
+        blobs = self.git.blobs(sorted(set(paths) | {MANIFESTS["platform"], MANIFESTS["analytics"]}))
+        try:
+            self.pending_migrations(blobs, plan)
+        except DeployError as error:
+            plan.problems.append(str(error))
+        return plan
+
+    def new_build_dir(self, stamp: str) -> Path:
+        return self.runtime()["builds_dir"] / f"{self.git.head()[:12]}-{stamp}"
+
+    def repoint(self, api: Path, web: Path) -> None:
+        """Atomically points the runtime, start and deploy profiles at a build."""
+        from local_runtime import cutover  # type: ignore[import-not-found]
+
+        runtime = self.runtime()
+        start = json.loads(runtime["start_profile"].read_text(encoding="utf-8"))
+        profile = json.loads(runtime["runtime_profile"].read_text(encoding="utf-8"))
+        deploy = json.loads(self.profile_path.read_text(encoding="utf-8"))
+        new_start = cutover.rewrite_start_profile(start, new_web=web)
+        new_profile = cutover.rewrite_runtime_profile(profile, api)
+        new_deploy = cutover.rewrite_deploy_profile(deploy, api_root=api, web_root=web)
+        cutover.atomic_write_json(runtime["runtime_profile"], new_profile)
+        cutover.atomic_write_json(runtime["start_profile"], new_start)
+        cutover.atomic_write_json(self.profile_path, new_deploy)
+
+    def apply_build(self) -> int:
+        from local_runtime import build as builder  # type: ignore[import-not-found]
+        from local_runtime import cutover  # type: ignore[import-not-found]
+
+        plan = self.plan()
+        self.out(plan.render())
+        if not plan.ok:
+            return 1
+        runtime = self.runtime()
+        stamp, directory = self.stamp_dir()
+        builds = cutover.Builds(runtime["builds_dir"])
+        before = builds.load()["current"]
+        record: dict[str, Any] = {
+            "stamp": stamp,
+            "head": plan.head,
+            "files": [],
+            "migrations": [],
+            "dumps": [],
+            "status": "started",
+        }
+        manifest_path = directory / "manifest.json"
+
+        def save() -> None:
+            manifest_path.write_text(
+                json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+
+        save()
+        try:
+            if plan.pending:
+                databases = ["platform"] + (
+                    ["analytics"] if any(m.database == "analytics" for m in plan.pending) else []
+                )
+                record["dumps"] = self.dump_databases(directory, databases)
+                save()
+                blobs = self.git.blobs([m.path for m in plan.pending])
+                for entry in plan.pending:
+                    self.apply_migration(entry, blobs[entry.path])
+                    record["migrations"].append({"database": entry.database, "path": entry.path})
+                    save()
+            made = self.build_fn(self.new_build_dir(stamp), runtime["pnpm_store"])
+            api, web = Path(made["api"]), Path(made["web"])
+            builder.verify_build(api)
+            builder.verify_build(web)
+            previous = before or {
+                "api": str(self.profile.api_root),
+                "web": str(self.profile.web_root),
+            }
+            record["build"] = {"api": str(api), "web": str(web), "previous": previous}
+            self.repoint(api, web)
+            builds.record(Path(previous["api"]), Path(previous["web"])) if before is None else None
+            builds.record(api, web)
+            save()
+        except (
+            DeployError,
+            OSError,
+            ValueError,
+            KeyError,
+            cutover.CutoverError,
+            builder.BuildError,
+        ) as error:
+            record["status"] = "failed"
+            record["error"] = str(error)
+            save()
+            self.out(f"失败：{error}（清单 {manifest_path}；不自动回滚数据库）")
+            return 1
+        record["status"] = "build_applied"
+        save()
+        removed = builds.prune(runtime["keep"])
+        self.out(
+            f"已构建并切换到 {api.parent.name}；执行 {len(record['migrations'])} 个迁移；"
+            f"清单 {manifest_path}"
+        )
+        if removed:
+            self.out("已清理旧构建：" + "、".join(p.name for p in removed))
+        if self.profile.restart is not None:
+            passed = self.restart_and_check()
+            record["restart"] = "passed" if passed else "failed"
+            save()
+            return 0 if passed else 1
+        return 0
+
+    def rollback_build(self, record: dict[str, Any]) -> int:
+        """Repoints to the previous build; the databases are not touched."""
+        from local_runtime import build as builder  # type: ignore[import-not-found]
+        from local_runtime import cutover  # type: ignore[import-not-found]
+
+        previous = record["build"].get("previous")
+        if not previous:
+            raise DeployError("清单没有记录上一个构建")
+        api, web = Path(previous["api"]), Path(previous["web"])
+        try:
+            builder.verify_build(api)
+            builder.verify_build(web)
+        except builder.BuildError as error:
+            raise DeployError("上一个构建不可用：" + str(error)) from None
+        self.repoint(api, web)
+        cutover.Builds(self.runtime()["builds_dir"]).record(api, web)
+        self.out(f"已指回上一个构建 {api.parent.name}；数据库不会被改动")
+        if record.get("dumps"):
+            self.out("本次部署前的数据库备份（需手工恢复，先征得同意）：")
+            for dump in record["dumps"]:
+                self.out("  " + dump)
+        if self.profile.restart is not None:
+            return 0 if self.restart_and_check() else 1
+        return 0
+
+    # -- switch to the repository launcher ----------------------------------------------
+    def switch_paths(self, pnpm_store: Path | None = None) -> dict[str, Any]:
+        store = pnpm_store
+        if store is None:
+            from local_runtime import cutover  # type: ignore[import-not-found]
+
+            store = cutover.discover_store(self.repo)
+        return {
+            "runtime_profile": self.repo / ".local/runtime-profile.json",
+            "start_profile": self.repo / ".local/start-profile.json",
+            "builds_dir": self.repo / ".local/runtime/builds",
+            "pnpm_store": store,
+        }
+
+    def switch_plan(self, pnpm_store: Path | None = None) -> tuple[list[str], list[str]]:
+        """(plan lines, problems); reads only."""
+        from local_runtime import cutover  # type: ignore[import-not-found]
+        from local_runtime import profile as runtime_profile  # type: ignore[import-not-found]
+
+        paths = self.switch_paths(pnpm_store)
+        problems: list[str] = []
+        lines: list[str] = []
+        head = self.git.head()
+        stamp = self.now().strftime("%Y%m%dT%H%M%SZ")
+        target = paths["builds_dir"] / f"{head[:12]}-{stamp}"
+        dirty = self.git.dirty(
+            lambda p: target_kind(p) is not None or p.startswith("tools/local_runtime/")
+        )
+        if dirty:
+            problems.append("同步范围内有未提交改动，只构建已提交的 HEAD：" + "、".join(dirty))
+        if self.profile.runtime is not None:
+            problems.append("部署配置已经是构建模式，不需要再切换")
+        try:
+            start = json.loads(paths["start_profile"].read_text(encoding="utf-8"))
+            legacy = cutover.api_uses_legacy_launcher(start)
+            old_web = cutover.web_root_of(start)
+            api_service = cutover.service(start, "api")
+            if not legacy:
+                problems.append("start-profile 的 api 服务已经不是旧启动器")
+            if not Path(api_service["argv"][0]).exists():
+                problems.append("api 服务的 Python 解释器不存在：" + api_service["argv"][0])
+        except (OSError, ValueError, cutover.CutoverError) as error:
+            problems.append(f"start-profile 不可用：{error}")
+            start, old_web, api_service = {}, Path("?"), {"argv": ["?"]}
+        try:
+            current = runtime_profile.load(paths["runtime_profile"])
+            if current.rehearsal is not None or not current.workers_enabled:
+                problems.append("运行配置不是正式配置（演练开关或关闭了工作进程）")
+            old_api = current.candidate_root
+        except (OSError, ValueError) as error:
+            problems.append(f"运行配置不可用：{error}")
+            old_api = Path("?")
+        if not cutover.pnpm_available():
+            problems.append("找不到 pnpm 或 corepack")
+        if paths["pnpm_store"] is None or not Path(paths["pnpm_store"]).is_dir():
+            problems.append("找不到离线 pnpm 存储，请用 --pnpm-store 指定")
+        if self.profile.restart is None:
+            problems.append("部署配置没有重启检查（restart）")
+        new_api, new_web = target / "api", target / "web"
+        lines += [
+            f"提交 {head[:12]}（只构建已提交的内容）",
+            f"新构建：{target}",
+            f"  api：{new_api}",
+            f"  web：{new_web}（依赖用离线存储 {paths['pnpm_store']} 安装）",
+            "运行配置 .local/runtime-profile.json（工作进程开启，正式端口与数据库不变）：",
+            f"  candidate_root：{old_api} → {new_api}",
+            "启动配置 .local/start-profile.json：",
+            f"  api：{cutover.api_launcher(start) if start else '?'}",
+            f"    → {api_service['argv'][0]} -I -B {new_api}/tools/local_runtime/serve.py"
+            f" candidate --profile {paths['runtime_profile']}",
+            f"  web：{old_web} → {new_web}",
+            "部署配置 .local/deploy-profile.json：",
+            "  api_root、web_root 指向新构建；新增 runtime（构建模式，"
+            f"构建目录 {paths['builds_dir']}，保留 3 个）",
+            "备份：.local/runtime/switch-<时间>/ 下保存以上三个配置的原文件",
+            "步骤：构建并校验 → 写新配置 → ./start-platform.sh stop"
+            "（只停 api 与 web，容器不动）→ start → status",
+            "启动检查：健康地址与 TLS（start 内置）、工作进程事件（"
+            + "、".join(
+                f"{k}={o}"
+                for k, o in [
+                    *(self.profile.restart["expect_events"] if self.profile.restart else []),
+                    *SWITCH_EXPECT,
+                ]
+            )
+            + "）、无会话分发错误",
+            "失败时：自动恢复三个配置并重启旧启动器；`switch --rollback` 同样恢复；"
+            "数据库与容器不受影响",
+        ]
+        return lines, problems
+
+    def switch_apply(self, pnpm_store: Path | None = None) -> int:
+        from local_runtime import build as builder  # type: ignore[import-not-found]
+        from local_runtime import cutover  # type: ignore[import-not-found]
+
+        lines, problems = self.switch_plan(pnpm_store)
+        self.out("\n".join(lines))
+        if problems:
+            for problem in problems:
+                self.out("不能执行：" + problem)
+            return 1
+        paths = self.switch_paths(pnpm_store)
+        stamp = self.now().strftime("%Y%m%dT%H%M%SZ")
+        backup = self.repo / ".local/runtime" / f"switch-{stamp}"
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.mkdir(mode=0o700)
+        backup.chmod(0o700)
+        originals = {
+            "runtime-profile.json": paths["runtime_profile"],
+            "start-profile.json": paths["start_profile"],
+            "deploy-profile.json": self.profile_path,
+        }
+        for name, source in originals.items():
+            target = backup / name
+            target.write_bytes(source.read_bytes())
+            target.chmod(0o600)
+        self.out(f"已备份三个配置到 {backup}")
+        try:
+            target_dir = paths["builds_dir"] / f"{self.git.head()[:12]}-{stamp}"
+            made = self.build_fn(target_dir, paths["pnpm_store"])
+            api, web = Path(made["api"]), Path(made["web"])
+            builder.verify_build(api)
+            builder.verify_build(web)
+            start = json.loads(paths["start_profile"].read_text(encoding="utf-8"))
+            runtime_raw = json.loads(paths["runtime_profile"].read_text(encoding="utf-8"))
+            deploy = json.loads(self.profile_path.read_text(encoding="utf-8"))
+            runtime_entry = {
+                "mode": "build",
+                "runtime_profile": str(paths["runtime_profile"]),
+                "start_profile": str(paths["start_profile"]),
+                "builds_dir": str(paths["builds_dir"]),
+                "keep": 3,
+                **({"pnpm_store": str(paths["pnpm_store"])} if paths["pnpm_store"] else {}),
+            }
+            new_profile = cutover.rewrite_runtime_profile(runtime_raw, api)
+            new_start = cutover.rewrite_start_profile(
+                start,
+                new_web=web,
+                serve=api / "tools/local_runtime/serve.py",
+                runtime_profile=paths["runtime_profile"],
+            )
+            new_deploy = cutover.rewrite_deploy_profile(
+                deploy, api_root=api, web_root=web, runtime=runtime_entry
+            )
+        except (
+            DeployError,
+            OSError,
+            ValueError,
+            KeyError,
+            cutover.CutoverError,
+            builder.BuildError,
+        ) as error:
+            self.out(f"失败：{error}（尚未改动任何配置）")
+            return 1
+        cutover.atomic_write_json(paths["runtime_profile"], new_profile)
+        cutover.atomic_write_json(paths["start_profile"], new_start)
+        cutover.atomic_write_json(self.profile_path, new_deploy)
+        cutover.Builds(paths["builds_dir"]).record(api, web)
+        self.out("已写入新配置，重启…")
+        # the checks run against the new deploy profile's expectations
+        self.profile = load_profile(self.profile_path, self.repo)
+        if self.profile.restart is not None and self.restart_and_check(SWITCH_EXPECT):
+            self.out(f"切换完成；回退命令：local_deploy.py switch --rollback --stamp {stamp}")
+            return 0
+        self.out("启动检查未通过，恢复原配置并重启旧启动器…")
+        return self.switch_restore(backup, automatic=True)
+
+    def switch_restore(self, backup: Path, automatic: bool = False) -> int:
+        names = {
+            "runtime-profile.json": self.switch_paths()["runtime_profile"],
+            "start-profile.json": self.switch_paths()["start_profile"],
+            "deploy-profile.json": self.profile_path,
+        }
+        from local_runtime import cutover  # type: ignore[import-not-found]
+
+        for name, target in names.items():
+            saved = backup / name
+            if not saved.is_file():
+                raise DeployError("备份文件缺失：" + str(saved))
+            cutover.atomic_write_json(target, json.loads(saved.read_text(encoding="utf-8")))
+        self.profile = load_profile(self.profile_path, self.repo)
+        self.out(f"已恢复三个配置（来自 {backup}）")
+        passed = self.profile.restart is None or self.restart_and_check()
+        if not passed:
+            self.out("旧启动器重启检查未通过，请人工检查")
+        return 1 if automatic else (0 if passed else 1)
+
+    def switch_rollback(self, stamp: str | None) -> int:
+        base = self.repo / ".local/runtime"
+        if stamp is not None:
+            if not STAMP.match(stamp):
+                raise DeployError("备份编号格式不正确：" + stamp)
+            backup = base / f"switch-{stamp}"
+        else:
+            found = sorted(base.glob("switch-*")) if base.is_dir() else []
+            if not found:
+                raise DeployError("没有切换备份")
+            backup = found[-1]
+        if not backup.is_dir():
+            raise DeployError("找不到切换备份：" + str(backup))
+        return self.switch_restore(backup)
 
     # -- backfill ---------------------------------------------------------------------------------
     def backfill(self, numbers: list[str], apply: bool) -> int:
@@ -884,7 +1267,13 @@ def build(args: argparse.Namespace) -> Deployer:
         profile_path if profile_path.is_absolute() else repo / profile_path, repo
     )
     database = DockerDatabase(profile.container, profile.user, profile.names, subprocess_runner)
-    return Deployer(repo, profile, database)
+    deployer = Deployer(repo, profile, database)
+    deployer.profile_path = profile_path if profile_path.is_absolute() else repo / profile_path
+    return deployer
+
+
+def profile_path_for(repo: Path) -> Path:
+    return repo / DEFAULT_PROFILE
 
 
 def build_runtime(args: argparse.Namespace) -> int:
@@ -921,6 +1310,13 @@ def main(argv: list[str] | None = None) -> int:
     make.add_argument("--out", required=True)
     make.add_argument("--no-install", action="store_true")
     make.add_argument("--pnpm-store", default=None, help="the offline pnpm store (store-dir)")
+    switch = commands.add_parser("switch")
+    mode = switch.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--plan", action="store_true")
+    mode.add_argument("--apply", action="store_true")
+    mode.add_argument("--rollback", action="store_true")
+    switch.add_argument("--stamp", default=None)
+    switch.add_argument("--pnpm-store", default=None)
     fill = commands.add_parser("backfill")
     fill.add_argument("numbers", nargs="+")
     fill.add_argument("--apply", action="store_true")
@@ -945,6 +1341,18 @@ def main(argv: list[str] | None = None) -> int:
             return deployer.apply()
         if command == "rollback":
             return deployer.rollback(args.stamp)
+        if command == "switch":
+            store = Path(args.pnpm_store).resolve() if args.pnpm_store else None
+            if args.rollback:
+                return deployer.switch_rollback(args.stamp)
+            if args.apply:
+                return deployer.switch_apply(store)
+            lines, problems = deployer.switch_plan(store)
+            print("\n".join(lines))
+            for problem in problems:
+                print("不能执行：" + problem)
+            print("结果：可以执行" if not problems else "结果：不能执行")
+            return 0 if not problems else 1
         if command == "backfill":
             return deployer.backfill(args.numbers, args.apply)
         return deployer.ledger_init(args.platform_through, args.analytics_through)

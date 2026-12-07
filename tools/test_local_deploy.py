@@ -630,3 +630,391 @@ def test_backfill_refuses_what_must_be_run_and_inconsistent_ledgers(tmp_path: Pa
     )
     with pytest.raises(ld.DeployError, match="校验值与清单不一致"):
         changed.deployer().backfill(["0135"], apply=True)
+
+
+# -- build mode and the switch to the repository launcher -------------------------
+HEX40 = "c" * 40
+
+
+def fake_build(out: Path, store: Path | None) -> dict[str, str]:
+    from local_runtime import build as builder
+
+    for kind in ("api", "web"):
+        root = out / kind
+        root.mkdir(parents=True)
+        (root / "marker.txt").write_text(out.name)
+        builder._manifest(
+            root, kind, HEX40, {"marker.txt": hashlib.sha256(out.name.encode()).hexdigest()}
+        )
+    return {"commit": HEX40, "api": str(out / "api"), "web": str(out / "web")}
+
+
+class RuntimeFixture:
+    """A repository with the three runtime profile files, an old release and a fake build."""
+
+    def __init__(self, tmp_path: Path, build_mode: bool) -> None:
+        import sys
+
+        from tools.local_runtime.test_runtime import sample
+
+        self.fx = Fixture(tmp_path, ledger={})
+        commit(self.fx.repo, {"README.md": "r\n"} | manifests({}, {}))
+        local = self.fx.repo / ".local"
+        local.mkdir()
+        self.old_api = tmp_path / "old/api"
+        self.old_web = tmp_path / "old/web"
+        (self.old_web / "apps/web").mkdir(parents=True)
+        self.old_api.mkdir(parents=True)
+        from local_runtime import build as builder
+
+        for kind, root in (("api", self.old_api), ("web", self.old_web)):
+            (root / "marker.txt").write_text("old")
+            builder._manifest(root, kind, HEX40, {"marker.txt": hashlib.sha256(b"old").hexdigest()})
+        self.store = tmp_path / "store"
+        self.store.mkdir()
+        raw = sample(tmp_path)
+        raw["candidate_root"] = str(self.old_api)
+        self.runtime_path = local / "runtime-profile.json"
+        self.runtime_path.write_text(json.dumps(raw))
+        self.runtime_path.chmod(0o600)
+        self.start_path = local / "start-profile.json"
+        self.start_path.write_text(
+            json.dumps(
+                {
+                    "services": [
+                        {
+                            "name": "api",
+                            "argv": [
+                                sys.executable,
+                                "-I",
+                                "-B",
+                                "/old/serve_agent.py",
+                                "candidate",
+                            ],
+                            "cwd": str(self.fx.repo),
+                        },
+                        {
+                            "name": "web",
+                            "argv": [
+                                "node",
+                                f"{self.old_web}/apps/web/node_modules/vite/bin/vite.js",
+                                "--config",
+                                f"{self.old_web}/apps/web/vite.config.mjs",
+                            ],
+                            "cwd": f"{self.old_web}/apps/web",
+                            "env": {"set": {"KEY": f"{self.old_web}/x"}},
+                        },
+                    ]
+                }
+            )
+        )
+        self.events = tmp_path / "events.jsonl"
+        self.deploy_path = local / "deploy-profile.json"
+        deploy = {
+            "api_root": str(self.old_api),
+            "web_root": str(self.old_web),
+            "database": {"container": "c", "user": "u", "platform": "p", "analytics": "a"},
+            "backup_dir": str(tmp_path / "backups"),
+            "restart": {
+                "command": ["./start.sh"],
+                "events_file": str(self.events),
+                "expect_events": [["browser_sandbox", "enabled"]],
+                "settle_seconds": 1,
+            },
+        }
+        if build_mode:
+            deploy["runtime"] = {
+                "mode": "build",
+                "runtime_profile": str(self.runtime_path),
+                "start_profile": str(self.start_path),
+                "builds_dir": str(local / "runtime/builds"),
+                "pnpm_store": str(self.store),
+                "keep": 1,
+            }
+        self.deploy_path.write_text(json.dumps(deploy))
+        self.fx.profile = ld.load_profile(self.deploy_path, self.fx.repo)
+        self.healthy = True
+        self.fx.on_start = self.on_start
+
+    def on_start(self) -> None:
+        records = (
+            [("browser_sandbox", "enabled"), ("loop", "ok")]
+            if self.healthy
+            else [("worker", "exited")]
+        )
+        self.fx.write_events(*records, at=self.fx.clock + timedelta(seconds=1))
+
+    def deployer(self) -> ld.Deployer:
+        deployer = self.fx.deployer()
+        deployer.build_fn = fake_build
+        deployer.profile_path = self.deploy_path
+        return deployer
+
+    def runtime(self) -> dict[str, Any]:
+        return json.loads(self.runtime_path.read_text())
+
+    def start(self) -> dict[str, Any]:
+        return json.loads(self.start_path.read_text())
+
+    def deploy(self) -> dict[str, Any]:
+        return json.loads(self.deploy_path.read_text())
+
+
+def test_apply_in_build_mode_builds_repoints_every_profile_and_keeps_the_previous_build(
+    tmp_path: Path,
+) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=True)
+    assert rt.deployer().apply() == 0
+    state = json.loads((tmp_path / "repo/.local/runtime/builds/state.json").read_text())
+    first = Path(state["current"]["api"]).parent
+    assert first.name.startswith(rt.fx.deployer().git.head()[:12]) and state["previous"] == {
+        "api": str(rt.old_api),
+        "web": str(rt.old_web),
+    }
+    assert rt.runtime()["candidate_root"] == str(first / "api")
+    assert rt.deploy()["api_root"] == str(first / "api") and rt.deploy()["web_root"] == str(
+        first / "web"
+    )
+    web = next(s for s in rt.start()["services"] if s["name"] == "web")
+    assert (
+        web["cwd"] == f"{first}/web/apps/web"
+        and f"{first}/web/apps/web/node_modules/vite/bin/vite.js" in web["argv"][1]
+    )
+    assert web["env"]["set"]["KEY"] == f"{first}/web/x"
+    assert oct(rt.runtime_path.stat().st_mode & 0o777) == "0o600"
+    assert ["./start.sh", "stop"] in [c for c in rt.fx.calls] and [
+        "./start.sh",
+        "status",
+    ] in rt.fx.calls
+    record = json.loads(next((tmp_path / "backups").glob("*/manifest.json")).read_text())
+    assert (
+        record["status"] == "build_applied"
+        and record["build"]["previous"]["api"] == str(rt.old_api)
+        and record["restart"] == "passed"
+    )
+    rt.fx.tick(5)
+    assert (
+        rt.deployer().apply() == 0
+    )  # a second build; keep=1 removes nothing that is current or previous
+    second = json.loads((tmp_path / "repo/.local/runtime/builds/state.json").read_text())
+    assert second["previous"]["api"] == str(first / "api") and first.exists()
+
+
+def test_rollback_in_build_mode_repoints_to_the_previous_build_and_never_touches_the_databases(
+    tmp_path: Path,
+) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=True)
+    assert rt.deployer().apply() == 0
+    rt.fx.tick(5)
+    rt.db_before = len(rt.fx.db.applied)  # type: ignore[attr-defined]
+    stamp = next((tmp_path / "backups").glob("*")).name
+    assert rt.deployer().rollback(stamp) == 0
+    assert rt.runtime()["candidate_root"] == str(rt.old_api) and rt.deploy()["web_root"] == str(
+        rt.old_web
+    )
+    assert (
+        next(s for s in rt.start()["services"] if s["name"] == "web")["cwd"]
+        == f"{rt.old_web}/apps/web"
+    )
+    assert len(rt.fx.db.applied) == rt.db_before  # type: ignore[attr-defined]
+    assert any("数据库不会被改动" in m for m in rt.fx.messages)
+
+
+def test_build_mode_refuses_uncommitted_sources_and_a_build_that_fails_verification(
+    tmp_path: Path,
+) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=True)
+    (rt.fx.repo / "apps/api/agent_platform_api").mkdir(parents=True)
+    (rt.fx.repo / "apps/api/agent_platform_api/a.py").write_text("dirty\n")
+    assert rt.deployer().apply() == 1
+    assert rt.runtime()["candidate_root"] == str(rt.old_api)  # nothing was repointed
+    (rt.fx.repo / "apps/api/agent_platform_api/a.py").unlink()
+    deployer = rt.deployer()
+
+    def tampered(out: Path, store: Path | None) -> dict[str, str]:
+        made = fake_build(out, store)
+        (out / "api/marker.txt").write_text("tampered")
+        return made
+
+    deployer.build_fn = tampered
+    assert deployer.apply() == 1 and rt.runtime()["candidate_root"] == str(rt.old_api)
+    assert any("build file changed" in m for m in rt.fx.messages)
+
+
+def test_the_legacy_layout_keeps_syncing_files_until_the_switch(tmp_path: Path) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    assert rt.fx.profile.runtime is None
+    deployer = rt.deployer()
+    assert not deployer.build_mode() and deployer.plan().ok
+
+
+def test_the_switch_plan_names_every_change_and_refuses_what_cannot_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from local_runtime import cutover
+
+    monkeypatch.setattr(cutover, "pnpm_available", lambda: True)
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    lines, problems = rt.deployer().switch_plan(rt.store)
+    text = "\n".join(lines)
+    assert (
+        problems == []
+        and "candidate_root" in text
+        and "serve.py candidate --profile" in text
+        and "loop=ok" in text
+        and "容器不动" in text
+    )
+    assert str(rt.old_web) in text and "serve_agent.py" in text
+    assert rt.runtime()["candidate_root"] == str(rt.old_api)  # a plan changes nothing
+    _, missing = rt.deployer().switch_plan(tmp_path / "no-store")
+    assert any("离线 pnpm 存储" in p for p in missing)
+    raw = rt.runtime()
+    raw["workers"] = False
+    rt.runtime_path.write_text(json.dumps(raw))
+    assert any("不是正式配置" in p for p in rt.deployer().switch_plan(rt.store)[1])
+    switched = rt.start()
+    next(s for s in switched["services"] if s["name"] == "api")["argv"][3] = "/x/serve.py"
+    rt.start_path.write_text(json.dumps(switched))
+    assert any("已经不是旧启动器" in p for p in rt.deployer().switch_plan(rt.store)[1])
+
+
+def test_the_switch_builds_rewrites_the_profiles_restarts_and_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from local_runtime import cutover
+
+    monkeypatch.setattr(cutover, "pnpm_available", lambda: True)
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    assert rt.deployer().switch_apply(rt.store) == 0
+    api = next(s for s in rt.start()["services"] if s["name"] == "api")
+    assert (
+        api["argv"][1:3] == ["-I", "-B"]
+        and api["argv"][4:] == ["candidate", "--profile", str(rt.runtime_path)]
+        and api["argv"][3].endswith("/api/tools/local_runtime/serve.py")
+    )
+    assert (
+        rt.runtime()["candidate_root"] == str(Path(api["argv"][3]).parents[2])
+        and "workers" not in rt.runtime()
+    )
+    runtime = rt.deploy()["runtime"]
+    assert runtime["mode"] == "build" and runtime["runtime_profile"] == str(rt.runtime_path)
+    backup = next((tmp_path / "repo/.local/runtime").glob("switch-*"))
+    assert {p.name for p in backup.iterdir()} == {
+        "runtime-profile.json",
+        "start-profile.json",
+        "deploy-profile.json",
+    }
+    assert json.loads((backup / "runtime-profile.json").read_text())["candidate_root"] == str(
+        rt.old_api
+    )
+    assert oct(backup.stat().st_mode & 0o777) == "0o700" and ["./start.sh", "stop"] in rt.fx.calls
+    assert any("切换完成" in m for m in rt.fx.messages)
+    assert ld.load_profile(rt.deploy_path, rt.fx.repo).runtime is not None  # apply now builds
+
+
+def test_a_failed_switch_restores_the_old_profiles_and_restarts_the_old_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from local_runtime import cutover
+
+    monkeypatch.setattr(cutover, "pnpm_available", lambda: True)
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    originals = {p: p.read_bytes() for p in (rt.runtime_path, rt.start_path, rt.deploy_path)}
+    rt.healthy = False
+    assert rt.deployer().switch_apply(rt.store) == 1
+    assert {p: p.read_bytes() for p in originals} == originals or all(
+        json.loads(p.read_text()) == json.loads(b) for p, b in originals.items()
+    )
+    assert rt.runtime()["candidate_root"] == str(rt.old_api) and "runtime" not in rt.deploy()
+    assert any("恢复原配置并重启旧启动器" in m for m in rt.fx.messages)
+    assert (
+        sum(1 for c in rt.fx.calls if c == ["./start.sh"]) == 2
+    )  # the new launcher, then the old one
+
+
+def test_switch_rollback_restores_the_backed_up_profiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from local_runtime import cutover
+
+    monkeypatch.setattr(cutover, "pnpm_available", lambda: True)
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    assert rt.deployer().switch_apply(rt.store) == 0
+    assert rt.runtime()["candidate_root"] != str(rt.old_api)
+    rt.fx.tick(5)
+    assert rt.deployer().switch_rollback(None) == 0
+    assert rt.runtime()["candidate_root"] == str(rt.old_api) and "runtime" not in rt.deploy()
+    assert any(
+        "serve_agent.py" in part
+        for part in next(s for s in rt.start()["services"] if s["name"] == "api")["argv"]
+    )
+    with pytest.raises(ld.DeployError, match="备份编号"):
+        rt.deployer().switch_rollback("bad")
+    with pytest.raises(ld.DeployError, match="找不到切换备份"):
+        rt.deployer().switch_rollback("20200101T000000Z")
+
+
+def test_cutover_helpers_rewrite_without_touching_other_fields() -> None:
+    from local_runtime import cutover
+
+    start = {
+        "docker": {"containers": ["a"]},
+        "services": [
+            {
+                "name": "api",
+                "argv": ["py", "-I", "-B", "/x/serve_agent.py", "candidate"],
+                "cwd": "/r",
+            },
+            {"name": "web", "argv": ["node", "/w/apps/web/v.js"], "cwd": "/w/apps/web"},
+        ],
+    }
+    new = cutover.rewrite_start_profile(start, new_web=Path("/n/web"))
+    assert (
+        new["docker"] == start["docker"]
+        and new["services"][0] == start["services"][0]
+        and new["services"][1]["cwd"] == "/n/web/apps/web"
+    )
+    assert start["services"][1]["cwd"] == "/w/apps/web"  # the input is not modified
+    assert cutover.rewrite_start_profile(start, new_web=Path("/n/web"))["services"][1]["argv"] == [
+        "node",
+        "/n/web/apps/web/v.js",
+    ]
+    tricky = {
+        "services": [
+            {
+                "name": "web",
+                "argv": ["/web/apps/web/v.js", "--note", "/webcam"],
+                "cwd": "/web/apps/web",
+            }
+        ]
+    }
+    moved = cutover.rewrite_start_profile(tricky, new_web=Path("/x"))["services"][0]
+    assert (
+        moved["argv"] == ["/x/apps/web/v.js", "--note", "/webcam"] and moved["cwd"] == "/x/apps/web"
+    )  # no substring rewrite
+    with pytest.raises(cutover.CutoverError, match="runtime profile"):
+        cutover.rewrite_start_profile(start, new_web=Path("/n/web"), serve=Path("/n/serve.py"))
+    with pytest.raises(cutover.CutoverError, match="rehearsal"):
+        cutover.rewrite_runtime_profile({"rehearsal": {}}, Path("/n"))
+    assert cutover.rewrite_runtime_profile(
+        {"workers": False, "candidate_root": "/o"}, Path("/n")
+    ) == {"candidate_root": "/n"}
+    with pytest.raises(cutover.CutoverError, match="apps/web"):
+        cutover.web_root_of({"services": [{"name": "web", "cwd": "/somewhere"}]})
+    store = tmp_path_store = Path("/nonexistent")
+    assert cutover.discover_store(store) is None and tmp_path_store == store
+
+
+def test_old_builds_beyond_keep_are_pruned_but_current_and_previous_stay(tmp_path: Path) -> None:
+    from local_runtime import cutover
+
+    builds = cutover.Builds(tmp_path / "builds")
+    for name in ("a-1", "b-2", "c-3", "d-4"):
+        (tmp_path / "builds" / name / "api").mkdir(parents=True)
+        (tmp_path / "builds" / name / "web").mkdir()
+    builds.record(tmp_path / "builds/b-2/api", tmp_path / "builds/b-2/web")
+    builds.record(tmp_path / "builds/d-4/api", tmp_path / "builds/d-4/web")
+    removed = builds.prune(1)
+    assert sorted(p.name for p in removed) == ["a-1", "c-3"] and sorted(
+        p.name for p in (tmp_path / "builds").iterdir() if p.is_dir()
+    ) == ["b-2", "d-4"]
