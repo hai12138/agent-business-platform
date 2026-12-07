@@ -11,4 +11,6 @@ it('labels automatic processing for the current source revision', () => {
   expect(autoLabel(row('published'), 2, true)).toBe('可用');
   expect(autoLabel(row('failed', 'processing_failed'), 2, true)).toBe('处理失败（解析或建立索引失败）');
   expect(autoLabel(row('failed', 'odd_code'), 2, true)).toBe('处理失败（odd_code）');
+  expect(autoLabel(null, 2, true, 2)).toBe('可用');
+  expect(autoLabel(row('processing'), 2, true, 2)).toBe('处理中');
 });

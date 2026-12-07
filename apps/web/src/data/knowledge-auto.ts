@@ -16,8 +16,9 @@ export const loadAutoProcess = async (asset: string): Promise<AutoProcess | null
 
 const ERRORS: Record<string, string> = { no_configuration: '知识库没有可用的模型配置', processing_failed: '解析或建立索引失败' };
 /** 处理中 / 可用 / 处理失败（原因） for the current source revision. */
-export function autoLabel(auto: AutoProcess | null, revision: number, hasSources: boolean): string {
+export function autoLabel(auto: AutoProcess | null, revision: number, hasSources: boolean, publishedRevision?: number): string {
   if (!hasSources) return '等待上传';
+  if (publishedRevision === revision && (!auto || auto.source_revision !== revision || auto.state !== 'processing')) return '可用';
   if (!auto || auto.source_revision !== revision) return '等待处理';
   if (auto.state === 'processing') return '处理中';
   if (auto.state === 'published') return '可用';
