@@ -1,5 +1,6 @@
 """Open the currently bound version, retaining the original Conversation on retries."""
 
+import logging
 from typing import Literal
 from uuid import UUID
 
@@ -16,6 +17,8 @@ from agent_platform_api.request_scope import request_read_memo
 
 from .domain import Candidate, Channel, ReleaseError
 from .service import ReleaseService
+
+logger = logging.getLogger(__name__)
 
 
 class RoutedConversationRequest(Definition):
@@ -84,7 +87,12 @@ class ReleasedConversationService:
                         continue
                     try:
                         candidate = self.released_candidate(channel, subject, trace)
-                    except (AccessDeniedError, ReleaseError):
+                    except (AccessDeniedError, ReleaseError) as error:
+                        cause = error.__cause__ if error.__cause__ is not None else error
+                        logger.info(
+                            "my-agents channel %s not openable: %s %s",
+                            channel.id, type(cause).__name__, str(cause)[:80],
+                        )  # fmt: skip
                         continue
                     version, configuration = (
                         candidate.source.version,
