@@ -231,20 +231,26 @@ export function DimensionsTab({ content, setContent, definitions, disabled }: Ta
 export function ExamplesTab({ content, setContent, definitions, disabled }: TabProps) {
   const [question, setQuestion] = useState(''), [negative, setNegative] = useState(false);
   const [metrics, setMetrics] = useState<string[]>([]), [groups, setGroups] = useState<string[]>([]);
+  const [filters, setFilters] = useState<QaFilter[]>([]), [start, setStart] = useState(''), [end, setEnd] = useState('');
   const dimensions = queryDimensions(content, definitions, metrics);
+  const firstDataset = content.metrics.find(m => m.name === metrics[0])?.dataset;
+  const filterOptions = firstDataset ? reachableFields(content, definitions, firstDataset) : [];
+  const reset = () => { setQuestion(''); setNegative(false); setMetrics([]); setGroups([]); setFilters([]); setStart(''); setEnd(''); };
   const gate = exampleGate(content);
   return <>
     <Alert>准确性门槛在后续阶段启用，这里仅供参考：示例问答 {gate.total.have}/{gate.total.need}；反例 {gate.negative.have}/{gate.negative.need}；{gate.uncovered.length ? '尚无示例的指标：' + gate.uncovered.join('、') : '每个指标都有示例'}。</Alert>
     <Card title="示例问答">
       <Table caption="示例问答" rows={content.examples} rowKey={row => row.question} columns={[
-        { key: 'q', title: '问题', render: row => row.question }, { key: 'n', title: '类型', render: row => (row.negative ? '无法回答（反例）' : row.expected ? '可回答（期望：' + row.expected.metrics.join('、') + (row.expected.group_by.length ? ' 按 ' + row.expected.group_by.join('、') : '') + '）' : '可回答（未设置期望选择）') },
+        { key: 'q', title: '问题', render: row => row.question }, { key: 'n', title: '类型', render: row => (row.negative ? '无法回答（反例）' : row.expected ? '可回答（期望：' + row.expected.metrics.join('、') + (row.expected.group_by.length ? ' 按 ' + row.expected.group_by.join('、') : '') + (row.expected.filters.length ? '；条件 ' + row.expected.filters.map(f => f.field + ' ' + (opLabels[f.op] ?? f.op) + ' ' + (Array.isArray(f.value) ? f.value.join('、') : String(f.value))).join('，') : '') + (row.expected.start || row.expected.end ? '；时间 ' + (row.expected.start ?? '…') + ' 至 ' + (row.expected.end ?? '…') : '') + '）' : '可回答（未设置期望选择）') },
         { key: 'remove', title: '操作', render: row => <Button variant="secondary" disabled={disabled} onClick={() => setContent({ ...content, examples: content.examples.filter(e => e !== row) })}>删除</Button> },
       ]} />
       <div className="stack"><div className="actions"><Input aria-label="示例问题" value={question} maxLength={300} onChange={event => setQuestion(event.target.value)} /><Checkbox label="反例（无法回答）" checked={negative} onChange={event => setNegative(event.target.checked)} /></div>
         {!negative && <><strong>期望选择（准确性测试按它评分）</strong>
           <div className="actions">{content.metrics.map(m => <Checkbox key={m.name} label={m.label} checked={metrics.includes(m.name)} onChange={() => { setMetrics(metrics.includes(m.name) ? metrics.filter(x => x !== m.name) : [...metrics, m.name]); setGroups([]); }} />)}</div>
-          <div className="actions">{dimensions.map(d => <Checkbox key={d.reference} label={d.label + (d.kind === 'time' ? '（按月）' : '')} checked={groups.includes(d.kind === 'time' ? d.reference + '__month' : d.reference)} onChange={() => { const ref = d.kind === 'time' ? d.reference + '__month' : d.reference; setGroups(groups.includes(ref) ? groups.filter(x => x !== ref) : [...groups, ref]); }} />)}</div></>}
-        <div><Button disabled={disabled || !question.trim() || (!negative && !metrics.length)} onClick={() => { setContent({ ...content, examples: [...content.examples, { question: question.trim(), negative, ...(negative ? {} : { expected: { metrics, group_by: groups, filters: [] } }) }] }); setQuestion(''); setNegative(false); setMetrics([]); setGroups([]); }}>添加</Button></div></div>
+          <div className="actions">{dimensions.map(d => <Checkbox key={d.reference} label={d.label + (d.kind === 'time' ? '（按月）' : '')} checked={groups.includes(d.kind === 'time' ? d.reference + '__month' : d.reference)} onChange={() => { const ref = d.kind === 'time' ? d.reference + '__month' : d.reference; setGroups(groups.includes(ref) ? groups.filter(x => x !== ref) : [...groups, ref]); }} />)}</div>
+          {metrics.length > 0 && <><span className="muted">期望的过滤条件（可选）</span><FiltersEditor filters={filters} options={filterOptions} disabled={disabled} onChange={setFilters} /></>}
+          <div className="actions"><Field label="期望时间范围：开始（可选）"><Input type="date" aria-label="期望开始日期" value={start} disabled={disabled} onChange={event => setStart(event.target.value)} /></Field><Field label="结束（可选）"><Input type="date" aria-label="期望结束日期" value={end} disabled={disabled} onChange={event => setEnd(event.target.value)} /></Field></div></>}
+        <div><Button disabled={disabled || !question.trim() || (!negative && !metrics.length) || (!!start && !!end && start > end)} onClick={() => { setContent({ ...content, examples: [...content.examples, { question: question.trim(), negative, ...(negative ? {} : { expected: { metrics, group_by: groups, filters, ...(start ? { start } : {}), ...(end ? { end } : {}) } }) }] }); reset(); }}>添加</Button></div></div>
     </Card>
   </>;
 }
