@@ -7,19 +7,21 @@ import {
   AGENT_TEST_STATE_TEXT, capabilityResults, loadAgentTestFacts, newestVersion, type AgentTestSummary, type CapabilityResultRow,
 } from '../data/business-testing';
 import { BusinessTestPublicationClient } from '../data/business-test-publication';
-import { existingAgentsWithBusiness } from '../data/generate-agent';
+import { loadModel } from '../data/data-qa';
+import { existingAgentsWithBusiness, existingAgentsWithDataQa } from '../data/generate-agent';
 import { platform } from '../data/service';
 import { Alert, Button, Card, ErrorState, Field, PageHeader, Select, Skeleton, Status, Table } from '../ui/components';
 import { Link } from '../ui/router';
 import { GenerateAgentFromBusiness } from './GenerateAgentFromBusiness';
 import { PreReleaseChecklist } from './PreReleaseChecklist';
 import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
+import { AgentRoutingPanel } from './AgentRoutingPanel';
 import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
 import { UnfinishedTestInstances } from './TerminateTestInstances';
 
 const formatTime = formatDateTime;
 
-interface Loaded { businessVersion?: BusinessVersion; name: string; versionId?: string; revision?: number; caps: CapabilityResultRow[]; agents: AgentTestSummary[]; drafts: AgentDraft[] }
+interface Loaded { dataQa?: boolean; businessVersion?: BusinessVersion; name: string; versionId?: string; revision?: number; caps: CapabilityResultRow[]; agents: AgentTestSummary[]; drafts: AgentDraft[] }
 
 export function BusinessTestingDetail({ businessId }: { businessId: string }) {
   const [state, setState] = useState<Loaded>();
@@ -32,6 +34,15 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
   useEffect(() => {
     (async () => {
       try {
+        const dataQa = await loadModel(businessId).catch(() => undefined);
+        if (dataQa) {
+          const facts = await loadAgentTestFacts(new AgentAssemblyClient(platform.http), new AgentRuntimeTestClient(platform.http));
+          const related = existingAgentsWithDataQa(facts.agents, facts.agentVersions, businessId);
+          if (!mounted.current) return;
+          setState({ dataQa: true, name: dataQa.name, caps: [], agents: related.map(agent => facts.agentTests[agent.id]), drafts: facts.agents });
+          setError('');
+          return;
+        }
         const [record, versions] = await Promise.all([platform.http.businesses.get(businessId), platform.http.businesses.versions(businessId)]);
         const version = newestVersion(versions);
         const items = version ? await new BusinessTestPublicationClient(platform.http).list(version) : [];
@@ -51,9 +62,9 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
   if (error) return <ErrorState message={error} onRetry={() => setReload(value => value + 1)} />;
   if (!state) return <Skeleton />;
   const chosen = state.agents.find(agent => agent.agentId === selected) ?? [...state.agents].filter(agent => agent.latestVersion).sort((a, b) => (b.latestVersion?.revision ?? 0) - (a.latestVersion?.revision ?? 0))[0];
-  return <><PageHeader title={state.name + ' · 业务测试'} description={state.versionId ? '最新冻结版本：修订 ' + state.revision : '这个业务还没有冻结版本'} actions={<Link href={'/businesses/' + businessId + '/capabilities'}>前往能力页重新运行发布测试</Link>} />
+  return <><PageHeader title={state.name + ' · 业务测试'} description={state.dataQa ? '问数模型：准确性测试与发布在问数模型页；这里通过装配了它的智能体做路由评估与对话测试' : state.versionId ? '最新冻结版本：修订 ' + state.revision : '这个业务还没有冻结版本'} actions={state.dataQa ? <Link href={'/data-qa/models/' + businessId}>前往问数模型页</Link> : <Link href={'/businesses/' + businessId + '/capabilities'}>前往能力页重新运行发布测试</Link>} />
     <div className="stack">
-      <Card title="能力测试结果">
+      {state.dataQa ? <Alert tone="blue">这是问数模型，没有业务能力的发布测试。请先在问数模型页完成准确性测试并发布，再把它装配到智能体里测试。</Alert> : <Card title="能力测试结果">
         {!state.caps.length ? <Alert tone="amber">尚无已冻结版本的能力，请先在业务向导完成并生成测试版本。</Alert> : <Table caption="能力测试结果" rows={state.caps} rowKey={row => row.capabilityId} columns={[
           { key: 'name', title: '能力', render: row => row.name },
           { key: 'kind', title: '类型', render: row => row.kind === 'Query' ? '查询' : '操作' },
@@ -62,7 +73,7 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
           { key: 'flow', title: '测试流程', render: row => row.testId ? '测试 ' + row.testId.slice(0, 8) : '—' },
         ]} />}
         <p className="muted">仅显示通过测试并发布的结果；失败的测试不会保留为发布记录。</p>
-      </Card>
+      </Card>}
 
       <Card title="关联智能体">
         {state.agents.length ? <Table caption="关联智能体" rows={state.agents} rowKey={row => row.agentId} columns={[
@@ -72,11 +83,11 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
           { key: 'result', title: '对话测试', render: row => AGENT_TEST_STATE_TEXT[row.state] },
           { key: 'avail', title: '测试环境', render: row => row.availabilityEnabled ? '已启用' : '未启用' },
           { key: 'action', title: '操作', render: row => <span className="actions"><Button variant="secondary" disabled={!row.latestVersion} onClick={() => setSelected(row.agentId)}>对话测试</Button><Link href={'/agents/' + row.agentId}>查看智能体</Link></span> },
-        ]} /> : <Alert tone="blue">还没有包含这个业务能力的智能体。</Alert>}
+        ]} /> : <Alert tone="blue">{state.dataQa ? '还没有装配这个问数模型的智能体。请在智能体装配页的“问数能力”里添加它。' : '还没有包含这个业务能力的智能体。'}</Alert>}
       </Card>
-      {!state.agents.length && <GenerateAgentFromBusiness businessId={businessId} />}
+      {!state.agents.length && !state.dataQa && <GenerateAgentFromBusiness businessId={businessId} />}
 
-      {chosen?.latestVersion && <PreReleaseChecklist key={chosen.latestVersion.id} version={chosen.latestVersion} rows={state.caps} onOpenAutomaticTest={() => document.getElementById('auto-test-card')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />}
+      {chosen?.latestVersion && !state.dataQa && <PreReleaseChecklist key={chosen.latestVersion.id} version={chosen.latestVersion} rows={state.caps} onOpenAutomaticTest={() => document.getElementById('auto-test-card')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} />}
 
       <Card title="对话测试">
         {chosen?.latestVersion ? <>
@@ -88,6 +99,6 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
       <Card title="未结束的测试流程"><UnfinishedTestInstances businessId={businessId} /></Card>
 
       <div id="auto-test-card"><Card title="自动测试">
-        {chosen?.latestVersion ? <RoutingEvaluationPanel key={chosen.latestVersion.id} businessName={state.name} version={chosen.latestVersion} rows={state.caps} businessVersion={state.businessVersion} /> : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
+        {chosen?.latestVersion ? (state.dataQa ? <AgentRoutingPanel key={chosen.latestVersion.id} name={chosen.name} version={chosen.latestVersion} /> : <RoutingEvaluationPanel key={chosen.latestVersion.id} businessName={state.name} version={chosen.latestVersion} rows={state.caps} businessVersion={state.businessVersion} />) : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
       </Card></div></div></>;
 }

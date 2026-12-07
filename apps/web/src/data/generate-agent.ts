@@ -32,6 +32,16 @@ export function existingAgentsWithBusiness(
   return result;
 }
 
+/** Agents whose current draft or latest frozen version assembles this 问数 model. */
+export function existingAgentsWithDataQa(
+  agents: readonly AgentDraft[], versions: Readonly<Record<string, readonly FrozenAgentVersion[]>>, modelId: string,
+): ExistingAgent[] {
+  return agents.filter(agent => {
+    const latest = [...(versions[agent.id] ?? [])].sort((a, b) => b.revision - a.revision)[0];
+    return [...(agent.configuration.data_qa_models ?? []), ...(latest?.configuration.data_qa_models ?? [])].includes(modelId);
+  }).map(agent => ({ id: agent.id, name: agent.configuration.name }));
+}
+
 export interface ModelCheck { ok: boolean; reason: string; registryId: string | null; registryRevision: number | null; name: string | null; linkToModel: boolean }
 export function checkAgentModel(
   item: ModelDefaultItem | undefined, registryRevision: number | undefined, approval: ModelApproval | undefined,

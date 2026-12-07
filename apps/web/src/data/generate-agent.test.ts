@@ -125,3 +125,21 @@ describe('generate agent orchestration', () => {
     expect(g.deps.freeze).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('agents that assemble a 问数 model', () => {
+  const draft = (id: string, name: string, models: string[]) => ({ id, configuration: { name, data_qa_models: models } }) as never;
+  const frozen = (revision: number, models: string[]) => ({ revision, configuration: { data_qa_models: models } }) as never;
+  it('relates agents by the draft or the latest frozen version', async () => {
+    const { existingAgentsWithDataQa } = await import('./generate-agent');
+    const agents = [draft('a1', '草稿含', ['m1']), draft('a2', '版本含', []), draft('a3', '旧版本含', []), draft('a4', '都不含', ['m2'])];
+    const versions = { a2: [frozen(1, []), frozen(2, ['m1'])], a3: [frozen(1, ['m1']), frozen(2, [])], a4: [] };
+    expect(existingAgentsWithDataQa(agents, versions, 'm1').map(agent => agent.name)).toEqual(['草稿含', '版本含']);
+    expect(existingAgentsWithDataQa(agents, versions, 'none')).toEqual([]);
+  });
+  it('offers routing targets for business capabilities and/or 问数 models', async () => {
+    const { hasRoutingTargets } = await import('../features/AgentRoutingPanel');
+    expect(hasRoutingTargets({ capabilities: [], configuration: { data_qa_models: ['m1'] } } as never)).toBe(true);
+    expect(hasRoutingTargets({ capabilities: [{}], configuration: {} } as never)).toBe(true);
+    expect(hasRoutingTargets({ capabilities: [], configuration: {} } as never)).toBe(false);
+  });
+});

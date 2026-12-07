@@ -1,4 +1,5 @@
 import { DataQaTestAndChat } from './AgentDataQaTest';
+import { AgentRoutingPanel, hasRoutingTargets } from './AgentRoutingPanel';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
@@ -62,6 +63,7 @@ function AgentTestSession({ agentId, forcedVersion, embedded = false, scopedTabs
         <Field label="智能体版本"><Select value={version?.id ?? ''} disabled={!!retainedId || embedded} onChange={event => { setSelected(event.target.value); if (!embedded) navigate(testingHref(agentId, 'version=' + event.target.value)); }}><option value="">请选择精确冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version && <Alert tone="amber">当前草稿尚未冻结，请先完成版本配置。</Alert>}</>}
     </Card>{version && state.data ? <ConfiguredTest key={version.id + ':' + retainedId} version={version} draft={state.data.draft} ownerId={state.data.ownerId} client={client} retainedId={retainedId} advancedCollapsed={embedded} /> : <Card title="调试工作台"><Empty title="等待精确智能体版本" description="核对智能体版本与入口状态。" /></Card>}</div>
+    {!embedded && version && state.data && hasRoutingTargets(version) && <div className="stack"><Card title="自动测试（路由评估）"><AgentRoutingPanel key={version.id} name={state.data.draft.configuration.name} version={version} /></Card></div>}
   </>;
 }
 
