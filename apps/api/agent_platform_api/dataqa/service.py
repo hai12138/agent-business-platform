@@ -601,7 +601,7 @@ class DataQaApplication:
                 "data_as_of_text": caption_time(data_as_of, "Asia/Shanghai"),
                 "preview": preview,
                 "model_version_id": None if version_id is None else str(version_id),
-                "live": path != "stored",
+                "live": path in ("pushdown", "temp"),
                 "execution_path": path,
             },
         }
@@ -801,7 +801,7 @@ class DataQaApplication:
                 "data_as_of_text": caption_time(data_as_of, "Asia/Shanghai"),
                 "preview": draft,
                 "model_version_id": None if version_id is None else str(version_id),
-                "live": path != "stored",
+                "live": path in ("pushdown", "temp"),
                 "execution_path": path,
             },
         }
