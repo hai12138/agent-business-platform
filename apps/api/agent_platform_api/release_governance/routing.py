@@ -89,7 +89,7 @@ class ReleasedConversationService:
                         candidate = self.released_candidate(channel, subject, trace)
                     except (AccessDeniedError, ReleaseError) as error:
                         cause = error.__cause__ if error.__cause__ is not None else error
-                        logger.info(
+                        logger.warning(
                             "my-agents channel %s not openable: %s %s",
                             channel.id, type(cause).__name__, str(cause)[:80],
                         )  # fmt: skip
