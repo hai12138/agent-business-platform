@@ -221,6 +221,32 @@ class DataQaModel(Content):
         return self
 
 
+_FIXED_TYPES = {
+    "instance": {
+        "instance_id": "text", "applicant_id": "text", "applicant_unit_name": "text",
+        "status_label": "text", "workflow_state": "text", "current_node_name": "text",
+        "source": "text", "started_at": "datetime", "completed_at": "datetime",
+        "duration_seconds": "decimal",
+    },
+    "node": {
+        "task_id": "text", "instance_id": "text", "node_id": "text", "node_name": "text",
+        "state": "text", "handler_id": "text", "started_at": "datetime",
+        "completed_at": "datetime", "duration_seconds": "decimal", "return_count": "integer",
+        "transfer_count": "integer",
+    },
+}  # fmt: skip
+
+
+def process_column_types(source: ProcessSource) -> dict[str, str]:
+    """column -> field type of the virtual definition of a process alias (pinned fields + the
+    fixed instance / node columns); the key is `instance_id` (instance) or `task_id` (node)."""
+    return _FIXED_TYPES[source.grain] | {f.column: f.type for f in source.fields}
+
+
+def process_key(source: ProcessSource) -> str:
+    return "instance_id" if source.grain == "instance" else "task_id"
+
+
 def split_field(reference: str) -> tuple[str, str]:
     alias, _, name = reference.partition(".")
     return alias, name
@@ -256,6 +282,16 @@ def suggest_relations(
             continue
         key = target_definition.primary_key[0]
         key_type = category(next(f.type for f in target_definition.fields if f.source_name == key))
+        for process in model.processes:
+            if (process.alias, target.alias) in existing:
+                continue
+            for column, kind in process_column_types(process).items():
+                if column.removeprefix("f_") == key and category(kind) == key_type:
+                    found.append(
+                        ModelRelation(
+                            from_alias=process.alias, from_fields=(column,), to_alias=target.alias
+                        )
+                    )
         for source in model.datasets:
             if source.alias == target.alias or (source.alias, target.alias) in existing:
                 continue
@@ -272,6 +308,48 @@ def suggest_relations(
     return found
 
 
+def _process_relation_codes(
+    relation: ModelRelation,
+    processes: Mapping[str, ProcessSource],
+    definitions: Mapping[str, DatasetDefinition],
+) -> list[str]:
+    """A process form field may equal a dataset's primary key (process is the "many" side); a
+    dataset field may equal a process instance id. Type categories must match."""
+    if relation.to_alias in processes:
+        field = next(
+            (
+                f
+                for f in definitions.get(relation.from_alias, _NO_DEFINITION).fields
+                if f.source_name == relation.from_fields[0]
+            ),
+            None,
+        )
+        if field is None:
+            return ["relation_field_unknown"]
+        return [] if category(field.type) == category("text") else ["relation_type_mismatch"]
+    source = processes[relation.from_alias]
+    target = definitions.get(relation.to_alias)
+    if target is None or not target.primary_key:
+        return ["target_without_primary_key"]
+    if len(relation.from_fields) != len(target.primary_key):
+        return ["relation_arity_mismatch"]
+    types = process_column_types(source)
+    keys = {f.source_name: f.type for f in target.fields}
+    for column, key in zip(relation.from_fields, target.primary_key, strict=True):
+        if column not in types:
+            return ["relation_field_unknown"]
+        if category(types[column]) != category(keys[key]):
+            return ["relation_type_mismatch"]
+    return []
+
+
+class _NoDefinition:
+    fields: tuple[()] = ()
+
+
+_NO_DEFINITION = _NoDefinition()
+
+
 def relation_problems(
     model: DataQaModel,
     definitions: Mapping[str, DatasetDefinition],
@@ -279,7 +357,13 @@ def relation_problems(
 ) -> dict[tuple[str, str], list[str]]:
     """Invalid relations by (from alias, to alias) with their reason codes (validate_relation)."""
     problems: dict[tuple[str, str], list[str]] = {}
+    processes = {p.alias: p for p in model.processes}
     for relation in model.relations:
+        if relation.from_alias in processes or relation.to_alias in processes:
+            codes = _process_relation_codes(relation, processes, definitions)
+            if codes:
+                problems[(relation.from_alias, relation.to_alias)] = codes
+            continue
         source = definitions.get(relation.from_alias)
         target = definitions.get(relation.to_alias)
         codes = (

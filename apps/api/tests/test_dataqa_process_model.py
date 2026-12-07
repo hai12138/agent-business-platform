@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """STAGE-E6 model content: process sources are additive, pinned, and follow the relation rules."""
 
 from __future__ import annotations
@@ -140,3 +141,71 @@ def test_every_new_code_has_chinese_copy() -> None:
         "process_target_by_instance_id_only",
     ):
         assert any("\u4e00" <= c <= "\u9fff" for c in MESSAGES[name])
+
+
+# -- virtual definitions of process aliases: reference, relation and type checks ----------------------
+def definition(fields: list[tuple[str, str]], key: list[str]) -> Any:
+    from agent_platform_api.datasets.domain import DatasetDefinition
+
+    return DatasetDefinition.model_validate(
+        {
+            "fields": [{"source_name": n, "label": n, "type": t} for n, t in fields],
+            "primary_key": key,
+        }
+    )
+
+
+EQUIPMENT = definition([("device_no", "text"), ("site", "text")], ["device_no"])
+ORDERS = definition(
+    [("order_no", "text"), ("instance_ref", "text"), ("qty", "integer")], ["order_no"]
+)
+
+
+def test_relation_problems_use_the_virtual_definition_of_the_process_alias() -> None:
+    from agent_platform_api.dataqa.domain import relation_problems
+
+    link = {"from_alias": "pr", "from_fields": ["f_device_no"], "to_alias": "eq"}
+    assert (
+        relation_problems(
+            DataQaModel.model_validate(model(relations=[link])), {"eq": EQUIPMENT}, {}
+        )
+        == {}
+    )
+    wrong = link | {"from_fields": ["f_cost"]}  # decimal against a text key
+    problems = relation_problems(
+        DataQaModel.model_validate(model(relations=[wrong])), {"eq": EQUIPMENT}, {}
+    )
+    assert problems == {("pr", "eq"): ["relation_type_mismatch"]}
+    by_instance = {"from_alias": "eq", "from_fields": ["instance_ref"], "to_alias": "pr"}
+    ok = DataQaModel.model_validate(model(relations=[by_instance]))
+    assert relation_problems(ok, {"eq": ORDERS}, {}) == {}
+    number = {"eq": definition([("instance_ref", "integer"), ("k", "text")], ["k"])}
+    assert relation_problems(ok, number, {}) == {("eq", "pr"): ["relation_type_mismatch"]}
+
+
+def test_reference_problems_know_process_columns_and_reachability() -> None:
+    from agent_platform_api.dataqa.validation import reference_problems
+
+    metric = {
+        "name": "cost_total",
+        "label": "费用",
+        "kind": "sum",
+        "dataset": "pr",
+        "field": "pr.f_cost",
+    }
+    link = {"from_alias": "pr", "from_fields": ["f_device_no"], "to_alias": "eq"}
+    good = DataQaModel.model_validate(model(metrics=[metric], relations=[link]))
+    assert reference_problems(good, {"eq": EQUIPMENT}) == []
+    reach = metric | {"name": "sites", "dataset": "eq", "field": "pr.f_cost"}
+    bad = DataQaModel.model_validate(model(metrics=[reach], relations=[link]))
+    assert reference_problems(bad, {"eq": EQUIPMENT}) == ["metric_field_unreachable:sites"]
+
+
+def test_suggestions_propose_process_field_to_dataset_key_by_name_and_type() -> None:
+    from agent_platform_api.dataqa.domain import suggest_relations
+
+    content = DataQaModel.model_validate(model())
+    found = suggest_relations(content, {"eq": EQUIPMENT})
+    assert [(r.from_alias, r.from_fields, r.to_alias) for r in found] == [
+        ("pr", ("f_device_no",), "eq")
+    ]

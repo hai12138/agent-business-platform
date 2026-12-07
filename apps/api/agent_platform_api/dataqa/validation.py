@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from agent_platform_api.datasets.domain import DatasetDefinition
 
-from .domain import DataQaModel, split_field
+from .domain import DataQaModel, process_column_types, split_field
 from .engine import QaError, descendants
 
 MESSAGES = {
@@ -14,6 +14,8 @@ MESSAGES = {
     "duplicate_metric": "指标名称重复",
     "relation_alias_unknown": "引用关系里的数据集别名不存在，或指向了自己",
     "process_source_duplicate": "同一个业务的同一种流程数据只能引用一次",
+    "relation_type_mismatch": "关联字段的类型与被引用的键不一致",
+    "relation_arity_mismatch": "关联字段的个数与被引用数据集的主键不一致",
     "process_field_unknown": "引用的流程字段不在已固定的字段清单里",
     "process_relation_unsupported": "流程数据之间不能直接建立引用关系",
     "process_target_by_instance_id_only": (
@@ -63,7 +65,11 @@ def reference_problems(
         return [error.code]
     problems: list[str] = []
 
+    process_columns = {p.alias: set(process_column_types(p)) for p in model.processes}
+
     def names(alias: str) -> set[str] | None:
+        if alias in process_columns:
+            return process_columns[alias]
         found = definitions.get(alias)
         return None if found is None else {f.source_name for f in found.fields}
 
