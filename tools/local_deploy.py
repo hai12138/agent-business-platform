@@ -880,7 +880,16 @@ class Deployer:
         start = json.loads(runtime["start_profile"].read_text(encoding="utf-8"))
         profile = json.loads(runtime["runtime_profile"].read_text(encoding="utf-8"))
         deploy = json.loads(self.profile_path.read_text(encoding="utf-8"))
-        new_start = cutover.rewrite_start_profile(start, new_web=web)
+        api_argv = cutover.service(start, "api")["argv"]
+        launcher = any(str(a).endswith("tools/local_runtime/serve.py") for a in api_argv)
+        # The api service runs the launcher of the build itself: it must move with the build, or
+        # pruning removes the file the next start needs.
+        new_start = cutover.rewrite_start_profile(
+            start,
+            new_web=web,
+            serve=api / "tools" / "local_runtime" / "serve.py" if launcher else None,
+            runtime_profile=runtime["runtime_profile"] if launcher else None,
+        )
         new_profile = cutover.rewrite_runtime_profile(profile, api)
         new_deploy = cutover.rewrite_deploy_profile(deploy, api_root=api, web_root=web)
         cutover.atomic_write_json(runtime["runtime_profile"], new_profile)

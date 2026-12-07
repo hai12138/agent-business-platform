@@ -1186,3 +1186,24 @@ def test_missing_worker_events_fail_only_after_the_timeout_and_a_dead_worker_fai
         deployer.start_and_check() is False and waits == []
     )  # a worker that exited is not waited out
     assert any("工作进程异常：exited" in m for m in rt.fx.messages)
+
+
+def test_build_mode_apply_moves_the_api_launcher_with_the_build(tmp_path: Path) -> None:
+    # After the switch the api runs `<build>/api/tools/local_runtime/serve.py`; a build-mode apply
+    # that left this path behind made the next start fail once pruning removed the old build.
+    rt = RuntimeFixture(tmp_path, build_mode=True)
+    start = json.loads(rt.start_path.read_text())
+    old_serve = rt.old_api / "tools/local_runtime/serve.py"
+    start["services"][0]["argv"] = [
+        start["services"][0]["argv"][0], "-I", "-B", str(old_serve),
+        "candidate", "--profile", str(rt.runtime_path),
+    ]  # fmt: skip
+    rt.start_path.write_text(json.dumps(start))
+    recording_run(rt, [])
+    assert rt.deployer().apply() == 0
+    argv = json.loads(rt.start_path.read_text())["services"][0]["argv"]
+    serve = Path(argv[3])
+    api = Path(rt.runtime()["candidate_root"])
+    assert serve == api / "tools/local_runtime/serve.py"
+    assert argv[4:] == ["candidate", "--profile", str(rt.runtime_path)]
+    assert str(rt.old_api) not in json.dumps(json.loads(rt.start_path.read_text()))
