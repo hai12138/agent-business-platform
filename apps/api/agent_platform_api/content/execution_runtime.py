@@ -137,6 +137,18 @@ def install_normal_knowledge_execution(
     )
     state.knowledge_execution_service = service
     state.knowledge_execution_publications = publications
+    from .autopilot import KnowledgeAutopilot, start_ticker
+
+    autopilot = KnowledgeAutopilot(
+        configurations.repository.dsn,
+        lambda: getattr(state, "configured_generation_service", None),
+        service,
+        publications,
+    )
+    state.knowledge_autopilot = autopilot
+    ticker = start_ticker(autopilot)
+    application.router.add_event_handler("startup", ticker.start)
+    application.router.add_event_handler("shutdown", ticker.stop)
     state.knowledge_execution_runtime = runtime
     online = OnlineAgentKnowledge(
         LocalAgentKnowledge(PlatformPublishedKnowledge(configurations.content)),

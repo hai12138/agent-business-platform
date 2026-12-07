@@ -6,6 +6,7 @@ normal-path services as the person who requested it; no step is skipped, none ne
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -32,9 +33,16 @@ class KnowledgeAutopilot:
             publications,
         )
 
+    def _configurations(self) -> Any:
+        found = self.configurations() if callable(self.configurations) else self.configurations
+        if found is None:
+            raise RuntimeError("knowledge_configuration_unavailable")
+        return found
+
     def request(self, asset_id: UUID, actor: Subject) -> dict[str, Any]:
         """Capture + start for the asset's current source revision (idempotent per revision)."""
-        revision, choices = self.configurations.options(asset_id, actor, uuid4())
+        configurations = self._configurations()
+        revision, choices = configurations.options(asset_id, actor, uuid4())
         existing = self._row(asset_id, revision)
         if existing is not None and existing["state"] in ("processing", "published"):
             return existing
@@ -42,7 +50,7 @@ class KnowledgeAutopilot:
             return self._save(
                 asset_id, revision, actor.id, state="failed", error="no_configuration"
             )
-        generation = self.configurations.capture(
+        generation = configurations.capture(
             asset_id,
             CaptureConfiguredGeneration(
                 expected_revision=revision,
@@ -175,3 +183,32 @@ def _as_dict(row: Any) -> dict[str, Any]:
         "publication_id", "state", "error_code",
     )  # fmt: skip
     return dict(zip(keys, row, strict=True))
+
+
+class _Ticker:
+    def __init__(self, autopilot: KnowledgeAutopilot, seconds: float) -> None:
+        self._autopilot, self._seconds = autopilot, seconds
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(
+                target=self._run, name="knowledge-autopilot", daemon=True
+            )
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._seconds):
+            try:
+                self._autopilot.tick()
+            except Exception as error:  # noqa: BLE001 - the loop must survive one bad tick
+                logger.warning("knowledge auto-process tick failed: %s", type(error).__name__)
+
+
+def start_ticker(autopilot: KnowledgeAutopilot, seconds: float = 5.0) -> _Ticker:
+    """A daemon thread outside any request transaction; started and stopped with the app."""
+    return _Ticker(autopilot, seconds)
