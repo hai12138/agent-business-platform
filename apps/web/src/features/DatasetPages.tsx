@@ -213,7 +213,7 @@ function ProposalReview({ proposal, definition, accepted, onToggle, onApply, onC
   const keys = proposalKeys(proposal);
   const current = (name: unknown) => definition.fields.find(field => field.source_name === name);
   return <Card title="AI 提议" actions={<div className="actions"><Button disabled={!keys.length} onClick={() => onApply(new Set(keys))}>全部接受</Button><Button variant="secondary" disabled={!accepted.size} onClick={() => onApply(accepted)}>合并已选项</Button><Button variant="secondary" onClick={onClose}>忽略</Button></div>}>
-    <p className="muted">本次发送了取值统计的字段：{proposal.analyzed_fields.length ? proposal.analyzed_fields.join('、') : '无'}。提议只是建议，合并后还需保存草稿才生效。</p>
+    <p className="muted">本次发送了取值统计的字段：{proposal.analyzed_fields.length ? proposal.analyzed_fields.map(name => { const label = current(name)?.label; return label && label !== name ? label + '（' + name + '）' : name; }).join('、') : '无'}。提议只是建议，合并后还需保存草稿才生效。</p>
     {proposal.items.fields.map((change, index) => {
       const key = 'field:' + index + ':' + String(change.source_name);
       const existing = current(change.source_name);
