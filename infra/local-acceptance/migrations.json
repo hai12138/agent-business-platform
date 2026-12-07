@@ -529,6 +529,10 @@
     {
       "path": "migrations/platform/0139_provider_generic_seam_receipt_rule.up.sql",
       "sha256": "703e7790b1c4f82ed3f2a3ae13c332b4e42f8ee87bc8fd4807d2d68c561aa2b7"
+    },
+    {
+      "path": "migrations/platform/0140_dataqa_process_ledger_path.up.sql",
+      "sha256": "4b36842137dc357920980861033ede1eadae88430948bc9c6ce81bdd8d059d05"
     }
   ],
   "chain": [
@@ -1146,6 +1150,10 @@
     {
       "path": "migrations/platform/0139_provider_generic_seam_receipt_rule.up.sql",
       "sha256": "703e7790b1c4f82ed3f2a3ae13c332b4e42f8ee87bc8fd4807d2d68c561aa2b7"
+    },
+    {
+      "path": "migrations/platform/0140_dataqa_process_ledger_path.up.sql",
+      "sha256": "4b36842137dc357920980861033ede1eadae88430948bc9c6ce81bdd8d059d05"
     }
   ],
   "excluded": [

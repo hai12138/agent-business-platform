@@ -44,7 +44,7 @@ from .engine import (
 )
 from .live_guard import MAX_ROWS_PER_DATASET, TOO_LARGE, Deadline, SourceGuard
 
-Path = Literal["stored", "pushdown", "temp"]
+Path = Literal["stored", "pushdown", "temp", "process"]
 StructuredJob = Callable[[QaExecutor, DataQaModel, dict[str, dict[str, str]]], QueryOutcome]
 PUSHDOWN_SCHEMA = "qa_live"
 

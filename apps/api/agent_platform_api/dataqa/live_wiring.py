@@ -25,8 +25,9 @@ def live_kwargs(state: Any) -> dict[str, Any]:
     services = getattr(state, "capability_services", None)
     datasets = getattr(state, "dataset_repository", None)
     sync = getattr(state, "dataset_sync_repository", None)
+    process = getattr(state, "process_analytics", None)
     if runner is None or services is None or datasets is None:
-        return {"cache": cache}
+        return {"cache": cache, "process": process}
 
     def resolve(model: DataQaModel) -> dict[str, LiveDataset]:
         found: dict[str, LiveDataset] = {}
@@ -58,4 +59,4 @@ def live_kwargs(state: Any) -> dict[str, Any]:
             )
         return found
 
-    return {"cache": cache, "live": runner, "live_datasets": resolve}
+    return {"cache": cache, "live": runner, "live_datasets": resolve, "process": process}

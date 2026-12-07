@@ -55,6 +55,7 @@ from .engine import (
     build_engine,
     canonical,
     column_of,
+    flat_view,
     manifest_documents,
 )
 from .evaluation import gate_facts, gate_passed, parse_instant
@@ -70,6 +71,8 @@ from .live import (
     restricted_model,
     touched_aliases,
 )
+from .process_exec import flatten_analytics_select, kinds_for, process_facts
+from .process_sql import scoped_process_sql
 from .publication import DataQaPublications
 from .result_cache import ResultCache, cache_key
 from .runs import QaRuns
@@ -140,8 +143,11 @@ class DataQaApplication:
         live: LiveRunner | None = None,
         live_datasets: Callable[[DataQaModel], dict[str, LiveDataset]] | None = None,
         cache: ResultCache | None = None,
+        process: Any | None = None,
     ) -> None:
         self.runs = runs
+        # process analytics (`ProcessAnalytics`): scope resolver, catalog, participation facts
+        self.process = process
         self.live, self.live_datasets = live, live_datasets
         self.cache = cache if cache is not None else ResultCache()
         self.access, self.modeling, self.publications = access, modeling, publications
@@ -402,9 +408,19 @@ class DataQaApplication:
         row_values = row_rule_scopes(model, matching)
         touched = touched_aliases(model, request)
         path = choose_path(touched, live_map)
+        process_aliases = touched & {p.alias for p in model.processes}
+        if process_aliases:
+            if touched & set(live_map):
+                raise QaError("process_live_unsupported", "暂不支持实时数据集与流程数据同时使用")
+            path = "process"
         report = LiveReport(path=path)
         cache_id: str | None = None
-        if not preview and version_id is not None and model.cache_seconds > 0:
+        if (
+            not preview
+            and version_id is not None
+            and model.cache_seconds > 0
+            and not model.processes
+        ):
             cache_id = cache_key(
                 version_id,
                 {
@@ -430,9 +446,24 @@ class DataQaApplication:
             if self.viewsets is None:
                 raise QaError("dataqa_unavailable", "分析库未配置，不能查询问数模型")
             schema, kinds = self.viewsets.ensure(key, model, record=not preview)
-            facts = self.viewsets.facts(model)
+            facts: dict[str, Any] = {
+                **self.viewsets.facts(model),
+                **{p.alias: process_facts(p) for p in model.processes},
+            }
             classifications = self._classifications(model, facts, selection)
-            if path == "stored":
+            if path == "process":
+                if no_rows:
+                    outcome = QueryOutcome([], [], [], data_as_of, 0)
+                else:
+                    asked = subject or self.access.current_subject()
+                    process_sql, process_as_of = self._process_sql(model, process_aliases, asked)
+                    outcome = self._run_process(
+                        model, schema, facts, touched, process_sql, request, row_values,
+                        classifications, data_as_of,
+                    )  # fmt: skip
+                    if process_as_of is not None:
+                        data_as_of = _earliest(data_as_of, process_as_of)
+            elif path == "stored":
                 sub = restricted_model(model, {a for a in kinds}) if live_map else model
                 engine = self._engine(key, schema, sub, facts, kinds)
                 outcome = QaExecutorFor(self.reader_dsn, schema).query(
@@ -756,6 +787,64 @@ class DataQaApplication:
             explore_kind=request.kind, detail_rows=detail_rows,
         )  # fmt: skip
 
+    def _process_sql(
+        self, model: DataQaModel, aliases: set[str], subject: Subject
+    ) -> tuple[dict[str, str], datetime | None]:
+        """Caller-scoped SQL per touched process alias (the audited process analytics scope),
+        and the projection's data-as-of time."""
+        if self.process is None:
+            raise QaError("dataqa_unavailable", "流程数据分析未配置，不能查询流程数据")
+        found: dict[str, str] = {}
+        for source in model.processes:
+            if source.alias not in aliases:
+                continue
+            try:
+                scope = self.process._scopes.resolve(subject, source.business_id)
+            except AccessDeniedError:
+                raise QaError("process_forbidden", "你没有查看该业务流程数据的权限") from None
+            try:
+                catalog = self.process.load_catalog(source.business_id)
+            except Exception as error:  # noqa: BLE001
+                raise QaError("process_not_ready", "流程数据还没有准备好，请稍后再试") from error
+            handled, applicant = self.process._handled(scope)
+            columns = [
+                {"field_id": f.field_id, "column": f.column, "field_type": f.field_type}
+                for f in catalog.fields
+            ]
+            found[source.alias] = scoped_process_sql(
+                source, scope, catalog, handled, applicant, columns
+            )
+        as_of, _error = self.process.data_as_of()
+        return found, as_of
+
+    def _run_process(
+        self,
+        model: DataQaModel,
+        schema: str,
+        facts: dict[str, Any],
+        touched: set[str],
+        process_sql: dict[str, str],
+        request: QueryRequest,
+        row_values: Any,
+        classifications: dict[str, str],
+        data_as_of: datetime | None,
+    ) -> QueryOutcome:
+        """A query touching process data: every touched flat view is a platform-built SELECT
+        (scoped process subqueries + stored datasets), injected as `sources`."""
+        executable = restricted_model(as_datasets(model), touched)
+        kinds = {a: kinds_for(a, executable, facts) for a in touched}
+        sources = {
+            flat_view(a): flatten_analytics_select(a, model, facts, process_sql) for a in touched
+        }
+        engine = build_engine(
+            manifest_documents(schema, executable, facts, kinds),
+            [m.name for m in executable.metrics] + sorted(touched),
+        )
+        return QaExecutor(self.reader_dsn, schema, sources=sources).query(
+            engine, executable, kinds, request, row_values=row_values,
+            classifications=classifications, data_as_of=data_as_of,
+        )  # fmt: skip
+
     def _engine(self, key: UUID, schema: str, model: DataQaModel, facts: Any, kinds: Any) -> Any:
         signature = self.viewsets.signature(facts) if self.viewsets else ""
         cached = self._engines.get((str(key), signature))
@@ -857,6 +946,21 @@ class DataQaApplication:
 
 
 QaExecutorFor = QaExecutor
+
+
+def as_datasets(model: DataQaModel) -> DataQaModel:
+    """For execution only: process sources join the dataset list (their facts are virtual), so
+    the engine's per-alias machinery (manifest, scopes, kinds) covers them unchanged."""
+    data = model.model_dump(mode="json")
+    data["datasets"] = [
+        *data["datasets"],
+        *(
+            {"alias": p["alias"], "dataset_id": p["business_id"], "revision": 1}
+            for p in data.get("processes", [])
+        ),
+    ]
+    data["processes"] = []
+    return DataQaModel.model_validate(data)
 
 
 def _earliest(left: datetime | None, right: datetime) -> datetime:
