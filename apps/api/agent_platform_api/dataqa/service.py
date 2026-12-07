@@ -228,6 +228,7 @@ class DataQaApplication:
             raise QaError("process_not_ready", "流程数据还没有准备好，请稍后再试") from error
         business = self.modeling.service.get(business_id)
         classes = {str(f.id): f.classification for f in business.blueprint.fields}
+        kinds = PROCESS_PIN_TYPES
         return {
             "business_id": str(business_id),
             "name": business.blueprint.metadata.name,
@@ -237,11 +238,11 @@ class DataQaApplication:
                     "field_id": f.field_id,
                     "column": f.column,
                     "label": f.label,
-                    "type": f.field_type,
+                    "type": kinds.get(f.field_type, f.field_type),
                     "classification": classes.get(f.field_id, "Internal"),
                 }
                 for f in catalog.fields
-                if not f.deprecated
+                if not f.deprecated and kinds.get(f.field_type, f.field_type) is not None
             ],
         }
 
@@ -884,7 +885,11 @@ class DataQaApplication:
                 raise QaError("process_not_ready", "流程数据还没有准备好，请稍后再试") from error
             handled, applicant = self.process._handled(scope)
             columns = [
-                {"field_id": f.field_id, "column": f.column, "field_type": f.field_type}
+                {
+                    "field_id": f.field_id,
+                    "column": f.column,
+                    "field_type": PROCESS_PIN_TYPES.get(f.field_type, f.field_type) or "",
+                }
                 for f in catalog.fields
             ]
             found[source.alias] = scoped_process_sql(
@@ -1026,6 +1031,8 @@ class DataQaApplication:
 
 
 QaExecutorFor = QaExecutor
+# business form field types as a 问数 model pins them (`file` fields are never offered)
+PROCESS_PIN_TYPES: dict[str, str | None] = {"choice": "enum", "file": None}
 
 
 def as_datasets(model: DataQaModel) -> DataQaModel:
