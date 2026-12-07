@@ -650,6 +650,8 @@ def _knowledge_execution_route(method: str, path: str) -> bool:
         or method == "POST"
         and re.fullmatch(root + r"/(?:budgets|commands|publications|commands/[^/]+/resume)", path)
         is not None
+        or method in ("GET", "POST")
+        and re.fullmatch(r"/v1/knowledge-assets/[^/]+/auto-process", path) is not None
     )
 
 

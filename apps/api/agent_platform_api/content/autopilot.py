@@ -39,6 +39,10 @@ class KnowledgeAutopilot:
             raise RuntimeError("knowledge_configuration_unavailable")
         return found
 
+    def authorize(self, asset_id: UUID, actor: Subject) -> None:
+        """The person may read the asset's processing configuration (same check as the page)."""
+        self._configurations().options(asset_id, actor, uuid4())
+
     def request(self, asset_id: UUID, actor: Subject) -> dict[str, Any]:
         """Capture + start for the asset's current source revision (idempotent per revision)."""
         configurations = self._configurations()

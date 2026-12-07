@@ -92,6 +92,7 @@ from .content.admission import KnowledgeProfiles
 from .content.api import content_error
 from .content.api import router as content_router
 from .content.attachment_api import router as attachment_router
+from .content.autopilot_api import router as knowledge_autopilot_router
 from .content.configuration import LocalKnowledgeConfiguration
 from .content.configuration_api import router as content_configuration_router
 from .content.configuration_service import build_configured_generation_service
@@ -421,6 +422,7 @@ def create_app(
     application.include_router(content_router)
     application.include_router(content_configuration_router)
     application.include_router(knowledge_execution_router)
+    application.include_router(knowledge_autopilot_router)
     application.include_router(content_live_router)
     application.include_router(content_processing_router)
     application.include_router(attachment_router)
