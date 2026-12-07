@@ -47,7 +47,7 @@ from agent_platform_api.analytics.semantic import _PlanOnlyClient
 from agent_platform_api.datasets.domain import DatasetDefinition
 from agent_platform_api.datasets.storage import TableInfo
 
-from .domain import DataQaModel, ModelMetric, split_field
+from .domain import DataQaModel, ModelDataset, ModelMetric, ProcessSource, split_field
 
 logger = logging.getLogger(__name__)
 KIND_SQL = {
@@ -107,7 +107,8 @@ def descendants(model: DataQaModel) -> dict[str, list[str]]:
     edges: dict[str, list[str]] = {}
     for relation in model.relations:
         edges.setdefault(relation.from_alias, []).append(relation.to_alias)
-    for dataset in model.datasets:
+    holders: list[ModelDataset | ProcessSource] = [*model.datasets, *model.processes]
+    for dataset in holders:
         order: list[str] = []
         stack = list(reversed(edges.get(dataset.alias, [])))
         while stack:
