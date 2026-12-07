@@ -74,6 +74,9 @@ from .live import (
     restricted_model,
     touched_aliases,
 )
+from .live import (
+    Path as LivePath,
+)
 from .process_exec import flatten_analytics_select, kinds_for, process_facts
 from .process_sql import scoped_process_sql
 from .publication import DataQaPublications
@@ -660,7 +663,7 @@ class DataQaApplication:
             [d.dataset_id for d in model.datasets if d.alias in live_map],
         )
         row_values = row_rule_scopes(model, matching)
-        path = "stored"
+        path: LivePath = "stored"
         report = LiveReport()
         plan: Plan | None = None
         fields: dict[str, list[str]] = {"metrics": [], "group_by": [], "filters": []}
@@ -670,10 +673,19 @@ class DataQaApplication:
                 raise QaError("dataqa_unavailable", "分析库未配置，不能查询问数模型")
             schema, kinds = self.viewsets.ensure(key, model, record=not draft)
             facts = self.viewsets.facts(model)
-            plan = Plan(model, {a: f.definition for a, f in facts.items()}, request)
+            facts.update({p.alias: process_facts(p) for p in model.processes})
+            planned = as_datasets(model) if model.processes else model
+            plan = Plan(planned, {a: f.definition for a, f in facts.items()}, request)
             fields = plan.ledger_fields()
             touched = plan.touched()
             path = choose_path(touched, live_map)
+            process_aliases = touched & {p.alias for p in model.processes}
+            if process_aliases:
+                if touched & set(live_map):
+                    raise QaError(
+                        "process_live_unsupported", "暂不支持实时数据集与流程数据同时使用"
+                    )
+                path = "process"
             report = LiveReport(path=path)
             if (
                 not draft
@@ -707,7 +719,19 @@ class DataQaApplication:
                         0,
                     )
                     return copy.deepcopy({**hit, "caption": {**hit["caption"], "cached": True}})
-            if path == "stored":
+            if path == "process":
+                asked = subject or self.access.current_subject()
+                process_sql, process_as_of = self._process_sql(model, process_aliases, asked)
+                executable, process_kinds, sources = self._process_plan(
+                    model, schema, facts, touched, process_sql
+                )
+                executor = QaExecutor(self.reader_dsn, schema, sources=sources)
+                outcome = plan.run(
+                    executor, executable, process_kinds, row_values, no_rows, null_groups=True
+                )
+                if process_as_of is not None:
+                    data_as_of = _earliest(data_as_of, process_as_of)
+            elif path == "stored":
                 sub = restricted_model(model, set(kinds)) if live_map else model
                 executor = QaExecutorFor(self.reader_dsn, schema)
                 outcome = plan.run(executor, sub, kinds, row_values, no_rows)
@@ -921,10 +945,29 @@ class DataQaApplication:
     ) -> QueryOutcome:
         """A query touching process data: every touched flat view is a platform-built SELECT
         (scoped process subqueries + stored datasets), injected as `sources`."""
-        executable = restricted_model(as_datasets(model), touched)
-        # stored datasets are read through the model's own `qa_` views (reader rights), never
-        # their `ext_` tables
-        facts = {
+        executable, kinds, sources = self._process_plan(model, schema, facts, touched, process_sql)
+        engine = build_engine(
+            manifest_documents(
+                schema, executable, self._process_facts(schema, facts, process_sql), kinds
+            ),
+            [m.name for m in executable.metrics] + sorted(touched),
+        )
+        return QaExecutor(self.reader_dsn, schema, sources=sources).query(
+            engine, executable, kinds, request, row_values=row_values,
+            classifications=classifications, data_as_of=data_as_of,
+            # Out-of-scope process rows are excluded by the scoped subquery and dataset row rules
+            # are pushed into every flat view carrying the column, so a NULL group here is a
+            # hidden field, an empty form value or an unmatched key, not an out-of-scope leak.
+            null_groups=True,
+        )  # fmt: skip
+
+    @staticmethod
+    def _process_facts(
+        schema: str, facts: dict[str, Any], process_sql: dict[str, str]
+    ) -> dict[str, Any]:
+        """Stored datasets are read through the model's own `qa_` views (reader rights), never
+        their `ext_` tables."""
+        return {
             alias: (
                 DatasetFacts(
                     alias,
@@ -936,22 +979,23 @@ class DataQaApplication:
             )
             for alias, item in facts.items()
         }
-        kinds = {a: kinds_for(a, executable, facts) for a in touched}
+
+    def _process_plan(
+        self,
+        model: DataQaModel,
+        schema: str,
+        facts: dict[str, Any],
+        touched: set[str],
+        process_sql: dict[str, str],
+    ) -> tuple[DataQaModel, dict[str, dict[str, str]], dict[str, Any]]:
+        """(executable model, kinds, flat-view sources) for a query or explore over process data."""
+        executable = restricted_model(as_datasets(model), touched)
+        readable = self._process_facts(schema, facts, process_sql)
+        kinds = {a: kinds_for(a, executable, readable) for a in touched}
         sources = {
-            flat_view(a): flatten_analytics_select(a, model, facts, process_sql) for a in touched
+            flat_view(a): flatten_analytics_select(a, model, readable, process_sql) for a in touched
         }
-        engine = build_engine(
-            manifest_documents(schema, executable, facts, kinds),
-            [m.name for m in executable.metrics] + sorted(touched),
-        )
-        return QaExecutor(self.reader_dsn, schema, sources=sources).query(
-            engine, executable, kinds, request, row_values=row_values,
-            classifications=classifications, data_as_of=data_as_of,
-            # Out-of-scope process rows are excluded by the scoped subquery and dataset row rules
-            # are pushed into every flat view carrying the column, so a NULL group here is a
-            # hidden field, an empty form value or an unmatched key, not an out-of-scope leak.
-            null_groups=True,
-        )  # fmt: skip
+        return executable, kinds, sources
 
     def _engine(self, key: UUID, schema: str, model: DataQaModel, facts: Any, kinds: Any) -> Any:
         signature = self.viewsets.signature(facts) if self.viewsets else ""

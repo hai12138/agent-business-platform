@@ -324,3 +324,48 @@ def test_node_grain_counts_only_the_tasks_the_caller_may_see(world: dict[str, An
     )
     assert own and run_nodes(world, scope(APPLICANT)) == {k: int(v) for k, v in own}
     assert run_nodes(world, scope(STRANGER)) == {}
+
+
+def explore(world: dict[str, Any], who: ProcessScope, request: Any) -> list[tuple[Any, ...]]:
+    from agent_platform_api.dataqa.engine import QaExecutor
+    from agent_platform_api.dataqa.explore import Plan
+    from agent_platform_api.dataqa.service import as_datasets
+
+    content = model()
+    app = DataQaApplication.__new__(DataQaApplication)
+    app.process = ProcessAnalytics(world["dst"], Resolver(who))  # type: ignore[arg-type]
+    app.reader_dsn = world["dst"]
+    facts = {"pe": world["facts"]["pe"], **{p.alias: process_facts(p) for p in content.processes}}
+    plan = Plan(as_datasets(content), {a: f.definition for a, f in facts.items()}, request)
+    process_sql, _ = app._process_sql(content, {"pr"}, Subject(who.subject_id, SubjectKind.HUMAN))
+    executable, kinds, sources = app._process_plan(
+        content, SCHEMA, facts, plan.touched(), process_sql
+    )
+    outcome = plan.run(
+        QaExecutor(world["dst"], SCHEMA, sources=sources),
+        executable,
+        kinds,
+        {},
+        False,
+        null_groups=True,
+    )
+    return outcome.rows
+
+
+def test_explore_over_process_data_applies_the_same_scope(world: dict[str, Any]) -> None:
+    from agent_platform_api.dataqa.explore import ExploreInput
+
+    aggregate = ExploreInput(
+        kind="aggregate", dataset="pr", aggregation="count", group_by=["pe.region"]
+    )
+    assert counts(explore(world, scope(APPLICANT), aggregate)) == {"华东": 1}
+    assert counts(explore(world, scope(STRANGER), aggregate)) == {}
+    detail = ExploreInput(
+        kind="detail", dataset="pr", fields=["pr.f_applicant_name", "pr.f_note", "pe.region"]
+    )
+    applicant_rows = explore(world, scope(APPLICANT), detail)
+    assert [tuple(r[:3]) for r in applicant_rows] == [
+        ("张三", None, "华东")
+    ]  # the review note stays hidden
+    admin_rows = explore(world, scope(STRANGER, admin=True), detail)
+    assert len(admin_rows) == 2 and ("张三", "ok", "华东") in [tuple(r[:3]) for r in admin_rows]

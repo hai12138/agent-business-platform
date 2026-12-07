@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { loadPublication, loadVersions, listModels, loadModel, saveModel, type QaModel, type QaPublication, type QaVersion } from '../data/data-qa';
+import { loadPublication, loadVersions, listModels, loadModel, processDefinition, saveModel, type QaModel, type QaPublication, type QaVersion } from '../data/data-qa';
 import {
   aggregationChoices, aggregationLabels, assistText, baseOptions, buildRequest, canNextPage, captionText, cellText, chartOf, chartable, emptyForm, formFromSelection, formProblem, grainLabels, groupGrains,
   kindLabels, latestAssist, mergeMetric, metricNote, opLabels, pageLabel, reachable, requestAssist, runExplore, suggestMetric, timeOptions,
@@ -54,7 +54,8 @@ export function DataQaExplore() {
       setModel(found); setPublication(published); setVersions(history); setAssist(last); setDraft(!published);
       const defs: Definitions = {};
       await Promise.all(found.content.datasets.map(async item => { const revisions = await loadRevisions(item.dataset_id).catch(() => []); defs[item.alias] = revisions.find(r => r.revision === item.revision)?.definition; }));
-      if (live) { setDefinitions(defs); setForm(emptyForm(found.content.datasets[0]?.alias ?? '')); }
+      for (const item of found.content.processes ?? []) defs[item.alias] = processDefinition(item);
+      if (live) { setDefinitions(defs); setForm(emptyForm(baseOptions(found.content)[0]?.alias ?? '')); }
     }, reason => { if (live) setError(message(reason)); });
     return () => { live = false; };
   }, [modelId]);
@@ -184,7 +185,7 @@ export function DataQaExplore() {
         </Card>
         <Card title="探索条件">
           <div className="stack">
-            {content.datasets.length > 1 && <Field label="基准数据集（统计的是它的行）"><Select aria-label="基准数据集" value={form.dataset} onChange={event => setForm({ ...emptyForm(event.target.value), kind: form.kind })}>{baseOptions(content).map(d => <option key={d.alias} value={d.alias}>{d.alias}</option>)}</Select></Field>}
+            {baseOptions(content).length > 1 && <Field label="基准数据集（统计的是它的行）"><Select aria-label="基准数据集" value={form.dataset} onChange={event => setForm({ ...emptyForm(event.target.value), kind: form.kind })}>{baseOptions(content).map(d => <option key={d.alias} value={d.alias}>{d.alias}</option>)}</Select></Field>}
             <Tabs tabs={TABS} value={form.kind} onChange={id => patch({ kind: id as ExploreKind })} />
             {builder[form.kind]}
             {filtersEditor}

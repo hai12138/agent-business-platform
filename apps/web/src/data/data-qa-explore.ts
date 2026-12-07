@@ -42,7 +42,7 @@ type Definitions = Record<string, DatasetDefinition | undefined>;
 const NUMERIC = ['integer', 'decimal'];
 const ORDERED = ['integer', 'decimal', 'date', 'datetime'];
 export const reachable = (content: QaContent, definitions: Definitions, dataset: string): FieldOption[] => (dataset ? reachableFields(content, definitions, dataset) : []);
-export const baseOptions = (content: QaContent): { alias: string }[] => content.datasets.map(d => ({ alias: d.alias }));
+export const baseOptions = (content: QaContent): { alias: string }[] => [...content.datasets.map(d => ({ alias: d.alias })), ...(content.processes ?? []).map(p => ({ alias: p.alias }))];
 export const measureOptions = (options: FieldOption[], dataset: string, aggregation: Aggregation): FieldOption[] =>
   options.filter(o => o.alias === dataset && (aggregation === 'count' || aggregation === 'count_distinct' ? true : aggregation === 'sum' || aggregation === 'avg' ? NUMERIC.includes(o.type) : ORDERED.includes(o.type)));
 export const timeOptions = (options: FieldOption[]): FieldOption[] => options.filter(o => o.type === 'date' || o.type === 'datetime');

@@ -367,12 +367,15 @@ class Plan:
         kinds: Mapping[str, Mapping[str, str]],
         row_values: Mapping[str, Mapping[str, list[Any]]],
         no_rows: bool,
+        *,
+        null_groups: bool = False,
     ) -> QueryOutcome:
         if no_rows:
             return QueryOutcome([], [], [], None, 0)
         outcome: QueryOutcome = executor.run_structured(
             model, kinds, self.base, self.select, row_values=row_values, conditions=self.conditions(),
-            limit=self.row_limit, strict_columns=self.strict(), functions=FUNCTIONS,
+            limit=self.row_limit, strict_columns=() if null_groups else self.strict(),
+            functions=FUNCTIONS,
         )  # fmt: skip
         return outcome
 
