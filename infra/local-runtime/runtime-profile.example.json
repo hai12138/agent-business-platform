@@ -1,0 +1,49 @@
+{
+  "schema": "runtime-profile/1",
+  "installation_root": "<dir that contains .local/local-acceptance/<project>/services.env>",
+  "candidate_root": "<runtime dir built by `local_deploy.py build`>",
+  "state_dir": "<private dir for worker events, gateway runs and startup records>",
+  "launch": {
+    "operator_record": "<start-api.json>",
+    "certificate": "<server.pem>",
+    "private_key": "<server-key.pem>",
+    "credential_master_key_file": "<model-credentials.key.json>",
+    "dsh_artifact_manifest": "<dsh-artifact.json>"
+  },
+  "node": "<node binary>",
+  "gateway_dir": "<dir holding gateway.mjs>",
+  "agent_session_manifest": "<agent-session-artifact.json>",
+  "provider_stages_file": "<provider-stages.jsonl>",
+  "workflow_engine_file": "<workflow-engine.json>",
+  "agent": {
+    "model_policies": [["<policy resource id>", "<version>"]],
+    "litellm_policy_resource": "<policy resource id served by the LiteLLM adapter>"
+  },
+  "content": {
+    "facts_file": "<rc2-current-facts.json>",
+    "normal_facts_file": "<normal-knowledge-facts.json>",
+    "ca_bundle": "<python-ca-bundle.pem>",
+    "engine_token_file": "<engine API token file>",
+    "engine_origin": "https://localhost:<engine port>",
+    "broker_origin": "https://localhost:<broker port>"
+  },
+  "connector": {
+    "dir": "<dir with connector-facts.json, connector-material.json>",
+    "api_port": 0,
+    "postgres_port": 0,
+    "postgres_database": "<connector specimen database>"
+  },
+  "account_label_reader_file": "<account-label-reader.json>",
+  "identity_admin_file": "<platform-identity-admin.json>",
+  "calendar": {
+    "opening_hours_wheel": "<opening_hours_py wheel>",
+    "candidate_site": "<site-packages dir>",
+    "pytz_wheel": "<pytz wheel>"
+  },
+  "pins": {
+    "launch.operator_record": "<sha256>",
+    "launch.dsh_artifact_manifest": "<sha256>",
+    "content.facts_file": "<sha256>",
+    "content.normal_facts_file": "<sha256>"
+  }
+}

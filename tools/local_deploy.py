@@ -1,7 +1,8 @@
 """One-command local deployment of the committed HEAD (stdlib only; shells out to git and docker).
 
 Commands: `plan` (default, read-only), `apply`, `rollback <stamp>`, `ledger-init` and
-`backfill <numbers> [--apply]` (records hand-installed migrations after live object checks).
+`backfill <numbers> [--apply]` (records hand-installed migrations after live object checks) and
+`build --out <dir> [--commit HEAD]` (a fresh runtime directory from a committed tree).
 Everything machine specific lives in a local profile JSON (see
 infra/local-acceptance/deploy-profile.example.json); this file holds no paths or secrets. Only
 committed content is deployed: the source of every file is `git show HEAD:<path>`, never the working
@@ -886,6 +887,21 @@ def build(args: argparse.Namespace) -> Deployer:
     return Deployer(repo, profile, database)
 
 
+def build_runtime(args: argparse.Namespace) -> int:
+    """Builds a fresh runtime directory (api/, web/, each with a build manifest) from a commit."""
+    from local_runtime import build as builder  # type: ignore[import-not-found]
+
+    repo = Path(args.repo).resolve() if args.repo else ROOT
+    try:
+        result = builder.build(
+            repo, Path(args.out).resolve(), args.commit, install_web=not args.no_install
+        )
+    except builder.BuildError as error:
+        raise DeployError(str(error)) from None
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", default=str(DEFAULT_PROFILE))
@@ -896,6 +912,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("apply")
     rollback = commands.add_parser("rollback")
     rollback.add_argument("stamp")
+    make = commands.add_parser("build")
+    make.add_argument("--commit", default="HEAD")
+    make.add_argument("--out", required=True)
+    make.add_argument("--no-install", action="store_true")
     fill = commands.add_parser("backfill")
     fill.add_argument("numbers", nargs="+")
     fill.add_argument("--apply", action="store_true")
@@ -905,6 +925,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     command = args.command or "plan"
     try:
+        if command == "build":
+            return build_runtime(args)
         deployer = build(args)
         if command == "plan":
             plan = deployer.plan()

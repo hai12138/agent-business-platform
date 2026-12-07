@@ -1,0 +1,240 @@
+# ruff: noqa: E501
+"""The private runtime profile (`.local/runtime-profile.json`): every machine path and secret-file
+location the local launcher needs. The repository holds only the secret-free template
+(infra/local-runtime/runtime-profile.example.json); secret values are never read here."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SCHEMA = "runtime-profile/1"
+DEFAULT_PROFILE = ".local/runtime-profile.json"
+
+TOP_KEYS = {
+    "schema",
+    "installation_root",
+    "candidate_root",
+    "state_dir",
+    "launch",
+    "node",
+    "gateway_dir",
+    "agent_session_manifest",
+    "provider_stages_file",
+    "workflow_engine_file",
+    "agent",
+    "content",
+    "connector",
+    "account_label_reader_file",
+    "identity_admin_file",
+    "calendar",
+    "pins",
+}
+LAUNCH_KEYS = {
+    "operator_record",
+    "certificate",
+    "private_key",
+    "credential_master_key_file",
+    "dsh_artifact_manifest",
+}
+CONTENT_KEYS = {
+    "facts_file",
+    "normal_facts_file",
+    "ca_bundle",
+    "engine_token_file",
+    "engine_origin",
+    "broker_origin",
+}
+CONNECTOR_KEYS = {"dir", "api_port", "postgres_port", "postgres_database"}
+CALENDAR_KEYS = {"opening_hours_wheel", "candidate_site", "pytz_wheel"}
+AGENT_KEYS = {"model_policies", "litellm_policy_resource"}
+REQUIRED_PINS = ("content.facts_file", "content.normal_facts_file")
+PATH_FIELDS = (
+    "installation_root",
+    "candidate_root",
+    "state_dir",
+    "node",
+    "gateway_dir",
+    "agent_session_manifest",
+    "provider_stages_file",
+    "workflow_engine_file",
+    "account_label_reader_file",
+    "identity_admin_file",
+)
+SECRET_FILES = (
+    "launch.private_key",
+    "launch.credential_master_key_file",
+    "content.engine_token_file",
+    "connector.dir",
+    "workflow_engine_file",
+    "identity_admin_file",
+    "account_label_reader_file",
+)
+
+
+class ProfileError(ValueError):
+    pass
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ProfileError(f"duplicate field {key}")
+        result[key] = value
+    return result
+
+
+def _section(raw: dict[str, Any], name: str, keys: set[str]) -> dict[str, Any]:
+    value = raw.get(name)
+    if not isinstance(value, dict) or set(value) != keys:
+        raise ProfileError(f"{name} must hold exactly: {', '.join(sorted(keys))}")
+    return value
+
+
+def _absolute(value: Any, where: str) -> Path:
+    if not isinstance(value, str) or not value or value.startswith("<") or not os.path.isabs(value):
+        raise ProfileError(f"{where} must be an absolute path")
+    return Path(value)
+
+
+def _origin(value: Any, where: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not value.startswith("https://localhost:")
+        or not value[18:].isdigit()
+    ):
+        raise ProfileError(f"{where} must be https://localhost:<port>")
+    return value
+
+
+def _port(value: Any, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+        raise ProfileError(f"{where} must be a port number")
+    return value
+
+
+@dataclass(frozen=True)
+class RuntimeProfile:
+    path: Path
+    raw: dict[str, Any]
+
+    def get(self, dotted: str) -> Any:
+        value: Any = self.raw
+        for part in dotted.split("."):
+            value = value[part]
+        return value
+
+    def file(self, dotted: str) -> Path:
+        return Path(self.get(dotted))
+
+    @property
+    def candidate_root(self) -> Path:
+        return Path(self.raw["candidate_root"])
+
+    @property
+    def installation_root(self) -> Path:
+        return Path(self.raw["installation_root"])
+
+    @property
+    def state_dir(self) -> Path:
+        return Path(self.raw["state_dir"])
+
+    @property
+    def pins(self) -> dict[str, str]:
+        return dict(self.raw["pins"])
+
+    def verify_pins(self) -> None:
+        """Data files named by `pins` must still hash to the recorded value."""
+        for dotted, expected in self.raw["pins"].items():
+            if hashlib.sha256(self.file(dotted).read_bytes()).hexdigest() != expected:
+                raise ProfileError(f"pinned file changed: {dotted}")
+
+    def redacted(self) -> dict[str, Any]:
+        """Paths stay (they are what an operator compares); nothing in the profile is a secret value,
+        but pins and file contents are never echoed."""
+        view = json.loads(json.dumps(self.raw))
+        view["pins"] = sorted(view["pins"])
+        return view
+
+
+def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
+    if set(raw) != TOP_KEYS:
+        missing, extra = sorted(TOP_KEYS - set(raw)), sorted(set(raw) - TOP_KEYS)
+        raise ProfileError(f"profile fields differ: missing {missing}, unknown {extra}")
+    if raw["schema"] != SCHEMA:
+        raise ProfileError("unknown profile schema")
+    for name in PATH_FIELDS:
+        _absolute(raw[name], name)
+    launch = _section(raw, "launch", LAUNCH_KEYS)
+    for name, value in launch.items():
+        _absolute(value, "launch." + name)
+    content = _section(raw, "content", CONTENT_KEYS)
+    for name in ("facts_file", "normal_facts_file", "ca_bundle", "engine_token_file"):
+        _absolute(content[name], "content." + name)
+    _origin(content["engine_origin"], "content.engine_origin")
+    _origin(content["broker_origin"], "content.broker_origin")
+    connector = _section(raw, "connector", CONNECTOR_KEYS)
+    _absolute(connector["dir"], "connector.dir")
+    _port(connector["api_port"], "connector.api_port")
+    _port(connector["postgres_port"], "connector.postgres_port")
+    if not isinstance(connector["postgres_database"], str) or not connector["postgres_database"]:
+        raise ProfileError("connector.postgres_database is required")
+    for name, value in _section(raw, "calendar", CALENDAR_KEYS).items():
+        _absolute(value, "calendar." + name)
+    agent = _section(raw, "agent", AGENT_KEYS)
+    policies = agent["model_policies"]
+    if (
+        not isinstance(policies, list)
+        or not policies
+        or not all(
+            isinstance(item, list)
+            and len(item) == 2
+            and all(isinstance(part, str) and part for part in item)
+            for item in policies
+        )
+    ):
+        raise ProfileError("agent.model_policies must list [resource id, version] pairs")
+    if (
+        not isinstance(agent["litellm_policy_resource"], str)
+        or not agent["litellm_policy_resource"]
+    ):
+        raise ProfileError("agent.litellm_policy_resource is required")
+    pins = raw["pins"]
+    if not isinstance(pins, dict):
+        raise ProfileError("pins must be an object")
+    for dotted, digest in pins.items():
+        try:
+            RuntimeProfile(path, raw).get(dotted)
+        except (KeyError, TypeError):
+            raise ProfileError(f"pin names an unknown field: {dotted}") from None
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)
+        ):
+            raise ProfileError(f"pin is not a sha256: {dotted}")
+    for dotted in REQUIRED_PINS:
+        if dotted not in pins:
+            raise ProfileError(f"pin required: {dotted}")
+    return RuntimeProfile(path, raw)
+
+
+def load(path: Path) -> RuntimeProfile:
+    """Reads the profile; it must be an owner-only regular file (it names secret-file locations)."""
+    info = os.lstat(path)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or stat.S_IMODE(info.st_mode) & 0o077
+        or info.st_uid != os.getuid()
+    ):
+        raise ProfileError("the runtime profile must be an owner-only (0600) regular file")
+    raw: Any = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
+    if not isinstance(raw, dict):
+        raise ProfileError("the runtime profile must be an object")
+    return parse(raw, path)

@@ -84,3 +84,10 @@
 - 清单：`migrations`（部署用）不变，仅追加 0138；新增 `chain` 与 `excluded`。`0060` 纳入（运行库已有 `platform_plugins`）；`0068` 排除并写明理由（运行库未安装、运行时不使用）。
 - 新增迁移：`0135_release_center`（取自 `docs/proposals/release-center-v1.up.sql`，运行库手工安装过）、`0136`（RAGFlow 绑定与发布表、资产版本的向量/重排模型引用，运行库上存在但仓库无 DDL）、`0137`（`dashscope-compatible/1` 协议在 `provider_execution.source_guard` 中的分支，运行库手工补丁）、`0138`（部署记录来源允许 `fresh_install`）。运行库已有 0135–0137 的对象：按“已安装”补记部署记录即可，不要再执行。
 - 目录对比（临时库全新安装 vs 运行库，只读）：平台库 37 个 schema、386 张表、2747 列、2676 约束、785 索引、308 函数、820 触发器逐项一致，授权在归一化属主角色后一致；差异仅两处：(1) 0138 的来源约束尚未在运行库上；(2) `platform_provider_execution.source_guard()` 运行库一行不同——通用通道收据分支写成 `IS NOT DISTINCT FROM c.reserved_minor_units`（仓库为 `IS DISTINCT FROM`），疑为手工补丁时误改，未复制到链中，待确认。分析库：静态对象一致（运行时创建的视图除外）。
+
+## 六、6c-1 B：仓库内启动器与构建（2026-12-07）
+
+- 启动器 `tools/local_runtime/serve.py {candidate|preflight|worker} [--profile] [--resolve]` 复现私有 `serve_agent.py candidate`（逻辑逐行沿用，仅把路径与密钥文件位置改读 `.local/runtime-profile.json`，模板见 `infra/local-runtime/runtime-profile.example.json`；用构建清单校验运行目录，取代 prepared.json 哈希钉）。
+- 移入仓库的旧代码（`tools/local_runtime/`）：`bounded_observer.py`、`rc2_runtime.py`（原 `rc2_current_runtime.py`）、`connector_runtime.py`（原 `local_connector_runtime.py`）、`approval_scope.py`（含原 `core_guard` 中的会话查询）、`egress_approval.py`（后两者原在 analyst-core-load 工作树）。
+- `tools/local_deploy.py build --out <dir> [--commit HEAD] [--no-install]`：从提交树生成 `api/` 与 `web/`，各带 `BUILD-MANIFEST.json`（提交与文件哈希），无符号链接；`serve.py` 启动时校验。
+- `tools/local_runtime/compare.py <旧启动器目录> <resolve.json>`：只读推导旧启动器的有效配置并与 `serve.py --resolve` 比对。
