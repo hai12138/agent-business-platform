@@ -18,11 +18,11 @@ class RoutingTargets:
         published = self._publications.active(model_id)
         if published is None:
             return None
-        version = self._modeling.service.version(model_id, published["version_id"])
+        version = self._modeling.version(model_id, published["version_id"])
         content = version.blueprint.data_qa
         if content is None:
             return None
-        return str(self._modeling.service.get(model_id).blueprint.metadata.name), content
+        return str(self._modeling.get(model_id).blueprint.metadata.name), content
 
     def describe(self, models: tuple[UUID, ...]) -> list[dict[str, str]]:
         """Capability-like prompt entries; the model id stands in for the publication id."""

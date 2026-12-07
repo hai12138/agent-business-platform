@@ -388,14 +388,12 @@ def routing_targets() -> RoutingTargets:
     )
     published = {M1: {"version_id": uuid.uuid4()}, M2: None}
     modeling = SimpleNamespace(
-        service=SimpleNamespace(
-            version=lambda b, v: SimpleNamespace(blueprint=SimpleNamespace(data_qa=content)),
-            get=lambda b: SimpleNamespace(
-                blueprint=SimpleNamespace(
-                    metadata=SimpleNamespace(name="订单问数" if b == M1 else "其他")
-                )
-            ),
-        )
+        version=lambda b, v: SimpleNamespace(blueprint=SimpleNamespace(data_qa=content)),
+        get=lambda b: SimpleNamespace(
+            blueprint=SimpleNamespace(
+                metadata=SimpleNamespace(name="订单问数" if b == M1 else "其他")
+            )
+        ),
     )
     definition = SimpleNamespace(
         time_field="created_at",
