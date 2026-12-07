@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 
 from agent_platform_api.datasets.domain import DatasetDefinition
 
-from .domain import DataQaModel, process_column_types, split_field
+from .domain import DataQaModel, ProcessSource, process_column_types, split_field
 from .engine import QaError, descendants
 
 MESSAGES = {
@@ -98,3 +100,22 @@ def reference_problems(
         if synonym.target_kind == "dimension":
             check(synonym.target.partition("__")[0], None, "synonym_field", synonym.term)
     return problems
+
+
+def process_fingerprint(source: ProcessSource) -> str:
+    """The pin of a process source: grain, business version set and pinned field columns/types."""
+    shape = {
+        "grain": source.grain,
+        "versions": sorted(str(v) for v in source.version_ids),
+        "fields": sorted((f.field_id, f.column, f.type) for f in source.fields),
+    }
+    return hashlib.sha256(json.dumps(shape, sort_keys=True).encode()).hexdigest()
+
+
+def check_process_structure(source: ProcessSource, current: list[dict[str, str]]) -> None:
+    """`current` are the process view's columns (`view_catalog.columns`): every pinned field must
+    still exist with the same column and type, or the model must be updated."""
+    now = {c["field_id"]: (c["column"], c["field_type"]) for c in current}
+    for field in source.fields:
+        if now.get(field.field_id) != (field.column, field.type):
+            raise QaError("process_structure_changed", "流程数据结构已变化，请更新问数模型")

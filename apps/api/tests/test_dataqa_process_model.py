@@ -209,3 +209,30 @@ def test_suggestions_propose_process_field_to_dataset_key_by_name_and_type() -> 
     assert [(r.from_alias, r.from_fields, r.to_alias) for r in found] == [
         ("pr", ("f_device_no",), "eq")
     ]
+
+
+def test_structure_changes_of_the_pinned_process_fields_are_refused() -> None:
+    from agent_platform_api.dataqa.engine import QaError
+    from agent_platform_api.dataqa.validation import check_process_structure, process_fingerprint
+
+    source = DataQaModel.model_validate(model()).processes[0]
+    current = [
+        {"field_id": "fld-1", "column": "f_device_no", "field_type": "text"},
+        {"field_id": "fld-2", "column": "f_cost", "field_type": "decimal"},
+        {"field_id": "fld-3", "column": "f_new", "field_type": "text"},
+    ]
+    check_process_structure(source, current)  # added fields do not matter
+    for broken in (
+        current[:1],
+        [current[0], current[1] | {"field_type": "text"}],
+        [current[0], current[1] | {"column": "f_amount"}],
+    ):
+        with pytest.raises(QaError) as caught:
+            check_process_structure(source, broken)
+        assert (
+            caught.value.code == "process_structure_changed"
+            and "流程数据结构已变化" in caught.value.message
+        )
+    assert len(process_fingerprint(source)) == 64 and process_fingerprint(
+        source
+    ) == process_fingerprint(source)
