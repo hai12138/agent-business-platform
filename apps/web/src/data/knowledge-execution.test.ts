@@ -67,3 +67,15 @@ describe('normal knowledge receipts',()=>{
   const request=vi.fn().mockResolvedValueOnce(human).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));const client=new KnowledgeExecutionClient({request},token,saved),started=client.start(asset,generation,budgetId,'process');await vi.waitFor(()=>expect(client.pending()).not.toBeNull());const key=client.pending()!.key;token.accept('next-session',60);finish(command(key));await expect(started).rejects.toThrow('会话');expect(client.pending()?.key).toBe(key);
  });
 });
+
+it('accepts the budget the platform assigns when the request names none', async () => {
+  const assigned = '99999999-9999-4999-8999-999999999999', id = '55555555-5555-4555-8555-555555555555';
+  const request = vi.fn(async (path: string, _method?: string, body?: Record<string, unknown>) => {
+    if (!path.endsWith('/commands')) return human;
+    return { command: { id, actor_id: actor, asset_id: asset, source_revision: 2, generation_id: generation, source_digest: hash, configuration_digest: hash, budget_id: assigned, kind: 'process', engine_id: '66666666-6666-4666-8666-666666666666', publication_id: null, query: null, limit: 5, idempotency_key: body?.idempotency_key, trace_id: '77777777-7777-4777-8777-777777777777', created_at: date }, state: { command_id: id, revision: 1, status: 'queued', diagnostic_code: null, result: null, created_at: date } };
+  });
+  const client = new KnowledgeExecutionClient({ request }, new MemoryAccessToken(), storage());
+  const receipt = await client.start(asset, generation, undefined, 'process');
+  expect(receipt.command.budget_id).toBe(assigned);
+  expect(client.pending()).toBeNull();
+});

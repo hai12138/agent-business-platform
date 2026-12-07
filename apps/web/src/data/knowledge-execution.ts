@@ -80,7 +80,7 @@ export class KnowledgeExecutionClient {
    const expected=limits(p.body.limit);if(Object.keys(expected).some(k=>b.limit[k as keyof KnowledgeLimits]!==expected[k as keyof KnowledgeLimits]))throw invalid();return {operation:'budget',value:b};
   }
   if(p.operation==='command'){
-   const r=receipt(value,p.asset,p.generation),c=r.command;if(c.actor_id!==p.actor||c.idempotency_key!==p.key||c.budget_id!==p.body.budget_id||c.kind!==p.body.kind||c.query!==(p.body.query??null)||c.publication_id!==(p.body.publication_id??null)||c.limit!==(p.body.limit??5))throw invalid();
+   const r=receipt(value,p.asset,p.generation),c=r.command;if(c.actor_id!==p.actor||c.idempotency_key!==p.key||(p.body.budget_id!==undefined&&c.budget_id!==p.body.budget_id)||c.kind!==p.body.kind||c.query!==(p.body.query??null)||c.publication_id!==(p.body.publication_id??null)||c.limit!==(p.body.limit??5))throw invalid();
    this.storage?.setItem(ACTIVE+p.actor+':'+p.asset+':'+p.generation+':'+c.kind,c.id);return {operation:'command',value:r};
   }
   const v=publication(value,p.asset,Number(p.body.expected_revision));if(v.actor_id!==p.actor||v.idempotency_key!==p.key||v.generation_id!==p.generation||v.command_id!==p.body.command_id||v.report_digest!==p.body.report_digest)throw invalid();return {operation:'publication',value:v};
