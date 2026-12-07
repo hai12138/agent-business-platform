@@ -1169,7 +1169,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if path == "/v1/data-qa/models" and method in ("GET", "POST"):
         return _Route(None)
     if method == "GET" and re.fullmatch(
-        r"/v1/data-qa/models/[^/]+(?:/(?:draft|readiness|suggested-relations|versions|publication"
+        r"/v1/data-qa/models/[^/]+(?:/(?:draft|readiness|suggested-relations|process-sources|versions|publication"
         r"|draft-requests/latest|evaluations/latest|gate|explore/assist/latest))?",
         path,
     ):

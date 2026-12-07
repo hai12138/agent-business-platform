@@ -518,6 +518,7 @@ def test_routes_end_to_end_and_mapping(lab: SimpleNamespace) -> None:
     for method, path in (
         ("GET", "/v1/data-qa/models"), ("POST", "/v1/data-qa/models"), ("GET", f"/v1/data-qa/models/{one}"), ("GET", f"/v1/data-qa/models/{one}/draft"),
         ("PUT", f"/v1/data-qa/models/{one}/draft"), ("GET", f"/v1/data-qa/models/{one}/readiness"), ("GET", f"/v1/data-qa/models/{one}/suggested-relations"),
+        ("GET", f"/v1/data-qa/models/{one}/process-sources"),
         ("POST", f"/v1/data-qa/models/{one}/versions"), ("GET", f"/v1/data-qa/models/{one}/versions"), ("POST", f"/v1/data-qa/models/{one}/publish"),
         ("GET", f"/v1/data-qa/models/{one}/publication"), ("POST", f"/v1/data-qa/models/{one}/query"), ("POST", f"/v1/data-qa/models/{one}/draft-query"),
     ):  # fmt: skip

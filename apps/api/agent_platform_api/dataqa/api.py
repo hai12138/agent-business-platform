@@ -125,6 +125,11 @@ def suggested_relations(business_id: UUID, app: Dependency) -> Any:
     return _json(app.suggestions(business_id))
 
 
+@router.get("/{business_id}/process-sources", response_model=None)
+def process_sources(business_id: UUID, app: Dependency) -> Any:
+    return _json(app.process_sources(business_id))
+
+
 @router.post("/{business_id}/versions", status_code=201, response_model=None)
 def freeze(business_id: UUID, body: Revision, app: Dependency) -> Any:
     return _json(app.freeze(business_id, body.expected_revision), 201)

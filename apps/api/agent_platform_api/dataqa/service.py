@@ -41,6 +41,7 @@ from .domain import (
     GRAINS,
     DataQaModel,
     ModelRelation,
+    ProcessSource,
     RowRule,
     relation_problems,
     row_rule_scopes,
@@ -76,7 +77,7 @@ from .process_sql import scoped_process_sql
 from .publication import DataQaPublications
 from .result_cache import ResultCache, cache_key
 from .runs import QaRuns
-from .validation import describe, reference_problems
+from .validation import describe, process_fingerprint, reference_problems
 from .viewsets import ViewSets
 
 _SUBJECT: TypeAdapter[Any] = TypeAdapter(SubjectModel)
@@ -201,9 +202,10 @@ class DataQaApplication:
                 if name is None
                 else Metadata(name=name, purpose=current.blueprint.metadata.purpose)
             )
-            self._check_references(content)
+            pinned = self._pin_processes(business_id, content)
+            self._check_references(pinned)
             blueprint = current.blueprint.model_copy(
-                update={"data_qa": content, "metadata": metadata}
+                update={"data_qa": pinned, "metadata": metadata}
             )
             return self.modeling.service.save(
                 business_id,
@@ -214,6 +216,80 @@ class DataQaApplication:
             )
 
         return self.modeling.perform("update", business_id, command)
+
+    def _process_catalog(self, business_id: UUID) -> dict[str, Any]:
+        """Fields of a business's process data as the 问数 model pins them (Chinese labels, types,
+        classification from the latest version), with the version set the views cover."""
+        if self.process is None:
+            raise QaError("dataqa_unavailable", "流程数据分析未配置，不能引用流程数据")
+        try:
+            catalog = self.process.load_catalog(business_id)
+        except Exception as error:  # noqa: BLE001
+            raise QaError("process_not_ready", "流程数据还没有准备好，请稍后再试") from error
+        business = self.modeling.service.get(business_id)
+        classes = {str(f.id): f.classification for f in business.blueprint.fields}
+        return {
+            "business_id": str(business_id),
+            "name": business.blueprint.metadata.name,
+            "version_ids": [str(v) for v in catalog.version_ids],
+            "fields": [
+                {
+                    "field_id": f.field_id,
+                    "column": f.column,
+                    "label": f.label,
+                    "type": f.field_type,
+                    "classification": classes.get(f.field_id, "Internal"),
+                }
+                for f in catalog.fields
+                if not f.deprecated
+            ],
+        }
+
+    def process_sources(self, business_id: UUID) -> dict[str, Any]:
+        """Businesses of the model's tenant that have process data, with their fields."""
+
+        def read(_actor: UUID, _trace: UUID) -> dict[str, Any]:
+            self._model_of(self.modeling.service.get(business_id))
+            tenant = self.modeling.service.repository.business_tenant(business_id)
+            found: list[dict[str, Any]] = []
+            for other in self.modeling.service.list_businesses(100, 0, "process"):
+                if self.modeling.service.repository.business_tenant(other.id) != tenant:
+                    continue
+                try:
+                    found.append(self._process_catalog(other.id))
+                except QaError:
+                    continue
+            return {"sources": found}
+
+        return self.modeling.perform("read", business_id, read)
+
+    def _pin_processes(self, business_id: UUID, content: DataQaModel) -> DataQaModel:
+        """Re-pin every process source from the current process catalog: only businesses of the
+        model's tenant, only existing fields; columns, types, labels, versions and fingerprint
+        always come from the platform, never from the client."""
+        if not content.processes:
+            return content
+        tenant = self.modeling.service.repository.business_tenant(business_id)
+        data = content.model_dump(mode="json")
+        pinned: list[dict[str, Any]] = []
+        for source in content.processes:
+            if self.modeling.service.repository.business_tenant(source.business_id) != tenant:
+                raise QaError("process_tenant_mismatch", "只能引用本租户业务的流程数据")
+            catalog = self._process_catalog(source.business_id)
+            by_id = {f["field_id"]: f for f in catalog["fields"]}
+            missing = [f.field_id for f in source.fields if f.field_id not in by_id]
+            if missing:
+                raise QaError("process_field_unknown", "引用了流程数据中不存在的字段")
+            item = {
+                **source.model_dump(mode="json"),
+                "version_ids": catalog["version_ids"],
+                "fields": [by_id[f.field_id] for f in source.fields],
+            }
+            draft = ProcessSource.model_validate({**item, "fingerprint": "0" * 64})
+            item["fingerprint"] = process_fingerprint(draft)
+            pinned.append(item)
+        data["processes"] = pinned
+        return DataQaModel.model_validate(data)
 
     def _check_references(self, content: DataQaModel) -> None:
         states = {d.alias: self.facts.dataset(d.dataset_id, d.revision) for d in content.datasets}
