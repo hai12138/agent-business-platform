@@ -1,6 +1,6 @@
-import {expect,it} from 'vitest';
+import {describe,expect,it} from 'vitest';
 import {realBlueprint} from './business-api';
-import {capabilityFields,capabilityInterview,type CapabilityDraftInput} from './business-capability-authoring';
+import {canonicalCapabilityValue,capabilityFields,capabilityInterview,type CapabilityDraftInput} from './business-capability-authoring';
 import {fixture,id} from './business-capability-authoring.fixture';
 it('creates only a typed capability proposal while preserving the existing Business and all other sections',()=>{
  const f=fixture(),before=structuredClone(f.record),interview=capabilityInterview(f.record,f.input,f.roles),op=interview.operations[0];
@@ -39,4 +39,14 @@ it('rejects silent legacy upgrade and retains existing unrelated declarations',(
 
 it('keeps readonly UI fields out of Action input while retaining them in visible Query output',()=>{
  const f=fixture();f.blueprint.ui_fields[0].editable=false;expect(capabilityFields(f.blueprint,'start','','input').map(field=>field.id)).not.toContain(id(4));expect(capabilityFields(f.blueprint,'instance','','output').map(field=>field.id)).toContain(id(4));
+});
+
+describe('canonical capability comparison', () => {
+  it('treats empty role and subject lists as omitted, as the platform echoes them', () => {
+    const sent = { authorization_requirement: { resource_type: 'business_capability', action: 'action', any_of_roles: [], scope: 'all', resource_ids: [] } };
+    const echoed = { authorization_requirement: { resource_type: 'business_capability', action: 'action', scope: 'all', resource_ids: [] } };
+    expect(canonicalCapabilityValue(sent)).toBe(canonicalCapabilityValue(echoed));
+    const withRole = { authorization_requirement: { ...echoed.authorization_requirement, any_of_roles: [{ resource_id: 'r', version: '1' }] } };
+    expect(canonicalCapabilityValue(withRole)).not.toBe(canonicalCapabilityValue(echoed));
+  });
 });

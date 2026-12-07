@@ -45,8 +45,11 @@ export function capabilityInterview(record:RecordModel,input:CapabilityDraftInpu
  const target=node&&['task','task_action'].includes(operation)?'；节点 '+(blueprint.workflow?.nodes.find(n=>n.id===node.node_id)?.name??node.node_id)+'（'+node.node_id+'）'+(operation==='task_action'?'；动作 '+input.taskAction:''):'';
  return {statement:'明确声明业务能力：'+name+'；拟测试映射 '+capabilityOperationLabels[operation]+target+'。发布时另行确认精确映射；不授予执行权限。',operations:[{kind:'set_capabilities',value}]};
 }
+// The platform omits empty role / subject lists in what it echoes back; an empty list and an
+// omitted one are the same requirement.
+const omittedWhenEmpty=new Set(['any_of_roles','any_of_subjects']);
 export function canonicalCapabilityValue(value:unknown):string {
  if(Array.isArray(value))return '['+value.map(canonicalCapabilityValue).join(',')+']';
- if(value&&typeof value==='object')return '{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonicalCapabilityValue(Reflect.get(value,key))).join(',')+'}';
+ if(value&&typeof value==='object')return '{'+Object.keys(value).filter(key=>!(omittedWhenEmpty.has(key)&&Array.isArray(Reflect.get(value,key))&&(Reflect.get(value,key) as unknown[]).length===0)).sort().map(key=>JSON.stringify(key)+':'+canonicalCapabilityValue(Reflect.get(value,key))).join(',')+'}';
  return JSON.stringify(value);
 }
