@@ -1,5 +1,5 @@
 {
-  "source_commit": "73ab52a890ec024cd7ca9155eef16369e64f2173",
+  "source_commit": "d18f2182c367888238623107f8b3ca93ddc98a6b",
   "text_encoding": "utf-8-lf",
   "migrations": [
     {
@@ -521,6 +521,629 @@
     {
       "path": "migrations/platform/0134_routing_data_qa_targets.up.sql",
       "sha256": "8518133e32614b86a6af90c297234d439e2b5951faa390a6c40808284128fd33"
+    },
+    {
+      "path": "migrations/platform/0138_deploy_ledger_fresh_install.up.sql",
+      "sha256": "84ace7ef85de9b715b2fb1c0ec5e7962dfcba5ac790f6834eeefcc9318dc1a18"
+    }
+  ],
+  "chain": [
+    {
+      "path": "migrations/platform/0001_identity.up.sql",
+      "sha256": "e5e6a26dbf50faff16cea881b939e3e0b184eb4c610c5306a8a235d25765b915"
+    },
+    {
+      "path": "migrations/platform/0002_organization.up.sql",
+      "sha256": "fdb085f9d9b3d980b0393cfd1e3842e4b4ceab9a4439a14b3f52b14da46fb7c1"
+    },
+    {
+      "path": "migrations/platform/0003_role_catalog.up.sql",
+      "sha256": "af307fdb88cbd3b2034b1689703c8c0a32f12168e458d606dc2846bd186a5009"
+    },
+    {
+      "path": "migrations/platform/0004_access_control.up.sql",
+      "sha256": "942ce7d5c9e338efa8c5133a1f08e452c33d86b0865eaf2f5b11d7b81d6f51ae"
+    },
+    {
+      "path": "migrations/platform/0005_business_modeling.up.sql",
+      "sha256": "09764e674cfa19394d0c4f25b964ae27f11f65f920c8edd7909686462b20925f"
+    },
+    {
+      "path": "migrations/platform/0006_business_proposal_rejection.up.sql",
+      "sha256": "79c19989b6955e86e414adf3060dbc0584b19e54e357d5648a2fb6373fa6b5a9"
+    },
+    {
+      "path": "migrations/platform/0007_business_dependency_guard.up.sql",
+      "sha256": "f8de04f85dd2aabf64bab47a69a6dfbc8d0c2ea95b23438191c0d89c9068f592"
+    },
+    {
+      "path": "migrations/platform/0008_workflow_runtime.up.sql",
+      "sha256": "d190110d369ebfb28573ab9308f6b42d0ba2ca2e2e94f835d8e2c3977257df12"
+    },
+    {
+      "path": "migrations/platform/0009_runtime_fact_guards.up.sql",
+      "sha256": "178c9fb593318042e9d0d48d10a774a0bde75ec6c7e645a027b1bc86c5221fed"
+    },
+    {
+      "path": "migrations/platform/0010_human_task_facts.up.sql",
+      "sha256": "2210777d92e64575583b1303fb3c397f9d67869ebdff244b4c81ed36e0fffcdb"
+    },
+    {
+      "path": "migrations/platform/0011_task_commands.up.sql",
+      "sha256": "e4e4a82c94b4460b186578ade53b18253a2f07b9d156fdfa89493cd18f21a3c7"
+    },
+    {
+      "path": "migrations/platform/0012_runtime_event_context.up.sql",
+      "sha256": "2c25f262e8e982f2cd12ab6dce37f9c6f8184ce9ed7b8f64fc6b1813650e500d"
+    },
+    {
+      "path": "migrations/platform/0013_runtime_diagnostics.up.sql",
+      "sha256": "786f20712c8ce0166e06ff21fbc68a478e2808bf4dea15c15bb6abf0fd0cb748"
+    },
+    {
+      "path": "migrations/platform/0014_capability_registry.up.sql",
+      "sha256": "3a1d92c0fcb70491d971690ad893fd100f47160525b939c4338ee5f4918cc3f1"
+    },
+    {
+      "path": "migrations/platform/0015_integration_sources.up.sql",
+      "sha256": "00f8285b36cde566c60285c82d98d8792f3577a4fcb0e8c77716939ca2cde75c"
+    },
+    {
+      "path": "migrations/platform/0016_capability_invocations.up.sql",
+      "sha256": "5d8fc7239d46089200cd095b420eee108b7076644b78ee3c3206c14fdbdac4e2"
+    },
+    {
+      "path": "migrations/platform/0017_egress_policies.up.sql",
+      "sha256": "fbe9b42917c1e857268b059ddff525229087a7f6c7c4561f439ecee606d89801"
+    },
+    {
+      "path": "migrations/platform/0018_capability_discovery.up.sql",
+      "sha256": "5b7b7f35db6efe25311f1523653044a881fd141271cb20ab50923dfc24fc3738"
+    },
+    {
+      "path": "migrations/platform/0019_identity_organization_outbox.up.sql",
+      "sha256": "5ea1101948062c0ecc70999358b88c1370519cfa487157e96dea40df842c138b"
+    },
+    {
+      "path": "migrations/platform/0020_event_delivery.up.sql",
+      "sha256": "86800c49ff55a52f0a22725052568f0d99be8bf062914d992b3c0a147cf5bf6f"
+    },
+    {
+      "path": "migrations/platform/0021_event_journal.up.sql",
+      "sha256": "0552b363739aa4b101d8c7bc4b861059c94c06ffaf66a441833b3d1c2622727d"
+    },
+    {
+      "path": "migrations/platform/0022_capability_contract_tests.up.sql",
+      "sha256": "9a542123818436816a178dff99cf9b036d815952108b240328f53e90fa18bd0c"
+    },
+    {
+      "path": "migrations/platform/0023_capability_callbacks.up.sql",
+      "sha256": "750e28a8e02f2e5fcf87b77d98b953425df64d2dd841e3657dcfe57827d073a9"
+    },
+    {
+      "path": "migrations/platform/0024_capability_workflow.up.sql",
+      "sha256": "661475bebf061c7f85d15da5824a6a95fec0e795f0291b4003cd93b84a52c5fb"
+    },
+    {
+      "path": "migrations/platform/0025_capability_operations.up.sql",
+      "sha256": "00f7709e69951b713df872552f64b9bfdf2bf3374096c4f6f408d91a79d25f45"
+    },
+    {
+      "path": "migrations/platform/0026_discovery_jobs.up.sql",
+      "sha256": "96b442479bdc3ae59ff2b7b96878ac1ad119fc5093016da81b9d230ed2ed1b24"
+    },
+    {
+      "path": "migrations/platform/0027_business_publication.up.sql",
+      "sha256": "9a7e28b4b5f7a4f99e9162a4e04de73398fdc75b1dce3aaf681d336a8ad54baf"
+    },
+    {
+      "path": "migrations/platform/0028_dispatch_admission.up.sql",
+      "sha256": "f79f36269ee5cbb3e4dc361e235b417ce7a0cf1641b2b3ab04fe839d4ea606f8"
+    },
+    {
+      "path": "migrations/platform/0029_capability_action_intents.up.sql",
+      "sha256": "f6081df7a83e35eeccb7a0b91e6f6351cfa9a40b4baa23abc626a216b2aba591"
+    },
+    {
+      "path": "migrations/platform/0030_capability_action_evidence.up.sql",
+      "sha256": "c3a852d411c6900345b9a45eb7151708e188088b20225d1c174182659e68a4bc"
+    },
+    {
+      "path": "migrations/platform/0031_agent_assembly.up.sql",
+      "sha256": "e5d413324344be4908526f33e1ce2e6b39f40d44fa9274f8d4554a00c579fc30"
+    },
+    {
+      "path": "migrations/platform/0032_agent_entry_configuration.up.sql",
+      "sha256": "d49ce0d3fcb4ffa36ca196ff1d4d4f096ad7fcc41c775037cf5c33b594d3b25a"
+    },
+    {
+      "path": "migrations/platform/0033_conversation.up.sql",
+      "sha256": "2ffefc18498111491204bd1f82d092fee35f152890ea2de319c0562b3948f418"
+    },
+    {
+      "path": "migrations/platform/0034_conversation_turn.up.sql",
+      "sha256": "1911a74cb9a2c891eb4c6e06e851b58f306e0b6d9c1df6542c2d20e63f751e11"
+    },
+    {
+      "path": "migrations/platform/0035_analyst_conversation.up.sql",
+      "sha256": "1daac3a2ee39bb867af4fa6694dee6956296ab63c7759ffedb987e8dc5fd75b0"
+    },
+    {
+      "path": "migrations/platform/0036_conversation_routing.up.sql",
+      "sha256": "ac9f6d91f6c88612526c19f8c581ce14145cea7d428f84ed391a6d32c2ce351c"
+    },
+    {
+      "path": "migrations/platform/0037_agent_invocation.up.sql",
+      "sha256": "4bcf007fddba9de03d43ec250cc195fc68ec0d0bc8c23098e793615b276a95ec"
+    },
+    {
+      "path": "migrations/platform/0038_conversation_action_confirmation.up.sql",
+      "sha256": "b4170e2710a5d4fcba2f5844936ed13fd4b24c038ba17504fe5f084e61fede61"
+    },
+    {
+      "path": "migrations/platform/0039_conversation_action_execution.up.sql",
+      "sha256": "9c161d514283f0e6099ecad2f4404e8d3d1cf04a3d16d08a5a798995abef9d3c"
+    },
+    {
+      "path": "migrations/platform/0040_agent_runtime_evidence.up.sql",
+      "sha256": "e1d9172025e02f26b3eaa1378ce48f4edebd860bcae5312b23f8979285b2e44d"
+    },
+    {
+      "path": "migrations/platform/0041_analyst_lifecycle.up.sql",
+      "sha256": "2873a7ee6901846394649374a1989581a7a6c9e01be9f3726f4bef025ea2bf87"
+    },
+    {
+      "path": "migrations/platform/0042_conversation_task_action.up.sql",
+      "sha256": "38e684dcd47cd6f90c682b08cbef60be0a54e6d4250d49071c354ed7f36d8d89"
+    },
+    {
+      "path": "migrations/platform/0043_targeted_query_invocation.up.sql",
+      "sha256": "e120b9ad52e4280fd418d1ad77a95e51a1d78aba3b1f5633b4b5ec665a760492"
+    },
+    {
+      "path": "migrations/platform/0044_agent_runtime_availability.up.sql",
+      "sha256": "b4c1d87119bfd3033b1677418e651deb71108ac40d022c2b47bf99cfdfc521cf"
+    },
+    {
+      "path": "migrations/platform/0045_agent_runtime_action_test.up.sql",
+      "sha256": "aa6970ce442d71b40d897311986d848ea1a4a641a453333c2648da967ee20ab5"
+    },
+    {
+      "path": "migrations/platform/0046_runtime_evidence_linux_target.up.sql",
+      "sha256": "6b7a2876dfc72be8c76003837576e73a75ebe2e800391581b814f627022e6551"
+    },
+    {
+      "path": "migrations/platform/0047_action_test_linux_target.up.sql",
+      "sha256": "0ff0a13e892a4bb4de401f3937cd67c236cdf1e10369439204530e29381b2486"
+    },
+    {
+      "path": "migrations/platform/0048_model_registry.up.sql",
+      "sha256": "2d3cd69e4b4131fe2f2042cc24e671a5075b52427fb376a18646e86b29758fb2"
+    },
+    {
+      "path": "migrations/platform/0049_model_policy.up.sql",
+      "sha256": "067c7dc804a0dda018a9836f180af8719640209bf1306f23f6aaac1a273ff001"
+    },
+    {
+      "path": "migrations/platform/0050_content_files.up.sql",
+      "sha256": "389a3c2e839325a2dadc15b6ddf8adb65abcbb0f8e02bf9b245e50cd05eea892"
+    },
+    {
+      "path": "migrations/platform/0051_knowledge_drafts.up.sql",
+      "sha256": "a6a306d9d2206e45afb46bb5c57e2939c6e38defeeb841751c6a91b696b93281"
+    },
+    {
+      "path": "migrations/platform/0052_knowledge_processing.up.sql",
+      "sha256": "c016a75a1a40631978ab5a3248340fb5662e9b31471f7b5e97f481d9f02f3579"
+    },
+    {
+      "path": "migrations/platform/0053_content_processing_journal.up.sql",
+      "sha256": "39e892f3abe6874cf68ebe0c1662df83a3fd1e2c98b71e40fa20d8063d9fcf09"
+    },
+    {
+      "path": "migrations/platform/0054_content_configured_generation.up.sql",
+      "sha256": "515ab0e3528ed3997508d20018831d9672cded3a99976ab1c2c06d9b16e74405"
+    },
+    {
+      "path": "migrations/platform/0055_content_processing_targets.up.sql",
+      "sha256": "0264da795c83aee74814b2396d42f17f699bcc37ede6194d0da9a27f23d5b7e5"
+    },
+    {
+      "path": "migrations/platform/0056_conversation_attachments.up.sql",
+      "sha256": "69a5c27b08595a560201156a54eb6fd2612411d1e37e2e1d9d9812d8e66f7c18"
+    },
+    {
+      "path": "migrations/platform/0057_instance_attachments.up.sql",
+      "sha256": "f92f8038c7a81133f8d8548844fbd8a4e3292c1d7a62f67742e77c285a08de79"
+    },
+    {
+      "path": "migrations/platform/0058_plugin_manifest_journal.up.sql",
+      "sha256": "5f5c52b70c23bbc03f8b0392d22ffaea9316edb47402f5cd839807383e3b1ff5"
+    },
+    {
+      "path": "migrations/platform/0059_notification_channel.up.sql",
+      "sha256": "a59d152b483346a5718d33485dd6c8f9e9f7db85b7d1b3b085a25a2dd422de9f"
+    },
+    {
+      "path": "migrations/platform/0060_local_notification_runtime.up.sql",
+      "sha256": "918e4a77fa82973e270bdd74f69c2434d24a822e88564039d4da38994e175488"
+    },
+    {
+      "path": "migrations/platform/0061_model_credentials.up.sql",
+      "sha256": "75bd37fe942f7fea24669dd7677a88256cccfa0327f7c99cee140c7043599874"
+    },
+    {
+      "path": "migrations/platform/0062_provider_execution.up.sql",
+      "sha256": "4962a8c94bee94a5e83e3cb8590484fc0dc262351b47b866052239fd61c3df97"
+    },
+    {
+      "path": "migrations/platform/0063_analyst_provider_receipts.up.sql",
+      "sha256": "c66ebf47baa93e30d5f12272e7cc10bf327adddcc215de823aa8c093343bcfb5"
+    },
+    {
+      "path": "migrations/platform/0064_connection_provider_receipts.up.sql",
+      "sha256": "e93b27f26ef62d93aaf90034f27bee328b7d8b82d701f95c2389a277e9f43ffc"
+    },
+    {
+      "path": "migrations/platform/0065_human_profile_metadata_revision.up.sql",
+      "sha256": "605457a5e42b6e29afcfbda1d012467339fe9872ca811f540515b0d767dfa4c9"
+    },
+    {
+      "path": "migrations/platform/0069_model_registry_enable.up.sql",
+      "sha256": "bcfbff4561510c70d4b0cb3ac660ded40570615685b095dc6da193e56afe076d"
+    },
+    {
+      "path": "migrations/platform/0070_installation_admin.up.sql",
+      "sha256": "584e5380cdadc615b40b65cdaffaf1b02f45e9726ac09384c313786eedc2f515"
+    },
+    {
+      "path": "migrations/platform/0071_model_configuration_binding.up.sql",
+      "sha256": "71f9b4fd14b9d7f0a17c503dd0b01fc6920014ceb3fc3c3179dbdbcf302f0483"
+    },
+    {
+      "path": "migrations/platform/0072_encrypted_model_credentials.up.sql",
+      "sha256": "85ad1fc045b9c9cc0f2161770a1383c3e2f14d78c2b74ffedb1ff9110678f0d0"
+    },
+    {
+      "path": "migrations/platform/0073_agent_intent_real_provider.up.sql",
+      "sha256": "4cc5f8b4823a81b3f0b376da4bc25af43ea5020732d33d028497813245e20d54"
+    },
+    {
+      "path": "migrations/platform/0074_analyst_failed_turn_feedback.up.sql",
+      "sha256": "458e26cd2d1d5a271847b9821e65275ea36d244601763096f0fe924e18b9b06a"
+    },
+    {
+      "path": "migrations/platform/0075_business_permission_policy.up.sql",
+      "sha256": "2a91f3c333ce95d9e32d0fe749a684ae38b2e971c9c0d8eb1c3705fd8ce857a5"
+    },
+    {
+      "path": "migrations/platform/0076_business_policy_commands.up.sql",
+      "sha256": "4c4e47342f5b3f62be73a15998076caac1a8d385ebc99739b94c3ce3b2523d63"
+    },
+    {
+      "path": "migrations/platform/0077_business_policy_runtime_audit.up.sql",
+      "sha256": "4fda055776ddb330d484927f7a77721fafe991dd0f478f6bfbdb8df43723b03f"
+    },
+    {
+      "path": "migrations/platform/0078_agent_published_knowledge_guard.up.sql",
+      "sha256": "9f5672eaae17ffb95284b624030375aebbe850c61ac8e3f843e7e078e2dd6f93"
+    },
+    {
+      "path": "migrations/proposals/0079_content_live_rc2.up.sql",
+      "sha256": "766d7183c4e027216024171bf27ffdcf88f3d595c87b4fe0bda0ea8546f197bc"
+    },
+    {
+      "path": "migrations/proposals/content_provider_broker_f.up.sql",
+      "sha256": "58f2ff591e7fba22e541bdb00b4e608cc4ee1a9c8d3f3c4c7513ccac250c4e27"
+    },
+    {
+      "path": "migrations/proposals/content_provider_workload_g.up.sql",
+      "sha256": "8cda803e6535094ae9135c0b2949c4cdb262bf8772695870580bcdaf90f44e9f"
+    },
+    {
+      "path": "migrations/proposals/content_publication_g.up.sql",
+      "sha256": "08c6656fd5fb2275996b117dcfc474379aa19ff8e971b531b7822a601d9365c5"
+    },
+    {
+      "path": "migrations/proposals/content_test_security_waiver.up.sql",
+      "sha256": "909c1e3bb9735fefb0d16b1e633059c1c17cbaf1ea59dc5029ce96bca913bb50"
+    },
+    {
+      "path": "migrations/proposals/content_provider_shared_egress.up.sql",
+      "sha256": "2f54f9303907d3ddda10c2eae01f8dd0116e2b76961ebbd5b88979828cc26dbc"
+    },
+    {
+      "path": "migrations/proposals/content_workload_revalidation.up.sql",
+      "sha256": "c95380ea1bbdb338a0308e3708f7fb534cd28c049ddbfa559ca781ce4d419c25"
+    },
+    {
+      "path": "migrations/proposals/model_policy_exact_execution.up.sql",
+      "sha256": "c2198e7fad2303f4b00fc1c64cdfa7df3cd3be818fcdb20d373fbad548dc7dd4"
+    },
+    {
+      "path": "migrations/proposals/content_document_formats.up.sql",
+      "sha256": "aad12db1646a6d454292bef5dfd439ded7665ce18e59923266954139603e77fe"
+    },
+    {
+      "path": "migrations/proposals/knowledge_execution.up.sql",
+      "sha256": "58ade2495ab28c6bd98e88f085da4eb7a158619f5d34d56d99fccc3fd5d4e9e4"
+    },
+    {
+      "path": "migrations/proposals/content_web_sources.up.sql",
+      "sha256": "c90918c8e79d9a7a66de0285f4a239caa9189e7976fdf14df45772bd40076356"
+    },
+    {
+      "path": "migrations/proposals/task_knowledge_reads.up.sql",
+      "sha256": "1b48b2994dd0a8591dc4502ce9ff11a7966dcfc2a4837da52f93531a67f5436a"
+    },
+    {
+      "path": "migrations/proposals/local_notification_controls.up.sql",
+      "sha256": "e88321198264c8b7e3919a530cbb0eef6608f8d4cbd8bb13d2b0fdf3f2741f6f"
+    },
+    {
+      "path": "migrations/proposals/local_notification_mixed_sla.up.sql",
+      "sha256": "97ff0cce854c85f35ee96220e48e3f81219f0139df43f67b713b0ecd4d4ae549"
+    },
+    {
+      "path": "migrations/proposals/local_sla_runtime.up.sql",
+      "sha256": "4830867fd51fbd8f42627b4ffdbafe79de801812f3a8f816b30176b144eccdef"
+    },
+    {
+      "path": "migrations/proposals/local_sla_subscription_source_fix.up.sql",
+      "sha256": "6095e814560b27a706bd39a8ac8d2439dfde7bd828205b57581f99d4975d0ba4"
+    },
+    {
+      "path": "migrations/proposals/local_trigger_runtime.up.sql",
+      "sha256": "e48dff740c1c8ce46a4625fe9051de5216cf05ccc0bcb3ec9b17a169e4df23b3"
+    },
+    {
+      "path": "migrations/platform/0079_credential_test_requester.up.sql",
+      "sha256": "175476761578b22a2f893c6e7fa77592817d3f6e6e6b49e18be813bf8c27215a"
+    },
+    {
+      "path": "migrations/platform/0080_model_purpose_defaults.up.sql",
+      "sha256": "17e4c42e7c1132ff70a0670bfdb0e43a676e0b924e53a00710c8c3bbedb6a7ed"
+    },
+    {
+      "path": "migrations/platform/0081_model_usage_approvals.up.sql",
+      "sha256": "9cd7ca4d268230604f19c695ea333441fed5d5a5ac38563821433abdbac43a76"
+    },
+    {
+      "path": "migrations/platform/0082_admission_guard_shared_credentials.up.sql",
+      "sha256": "493361530ec963469f2b60f732a2901d7651e97b009079e642655f926d313f6c"
+    },
+    {
+      "path": "migrations/platform/0083_agent_routing_evaluation.up.sql",
+      "sha256": "126da2ea0c5b4d77e33cfb69cc921e610258b4a2ce7111803b7a057f3ba3c376"
+    },
+    {
+      "path": "migrations/platform/0084_agent_routing_case_generation.up.sql",
+      "sha256": "e3cb8abbaf4c24206adfb8bb80783f7868fa0d5ef62c1603b61e5db9d2a91c7c"
+    },
+    {
+      "path": "migrations/platform/0085_runtime_test_instance_terminate.up.sql",
+      "sha256": "3fe2c85d29376bbefdb5645722c34b60f052238eb8ffe44a209fec8e277c3020"
+    },
+    {
+      "path": "migrations/platform/0086_agent_instruction_repair.up.sql",
+      "sha256": "e38f7ae7e3972dbf22898f87ccc1cb997d0f112e54615575dbc30aac1c9265aa"
+    },
+    {
+      "path": "migrations/platform/0087_agent_failure_diagnosis.up.sql",
+      "sha256": "161e18d00de1cf5db002efa452f3b141f39b555edb8b51da1831e5c08b1c2b55"
+    },
+    {
+      "path": "migrations/platform/0088_agent_routing_follow_up.up.sql",
+      "sha256": "c059107e3bfef231db32bcd1c67a137ab8732a2b2d0abc3536891501795ff710"
+    },
+    {
+      "path": "migrations/platform/0089_agent_session_runs.up.sql",
+      "sha256": "880357e19a2f9da9f85ea13edb4ca2a7c77489878ba0509606635c520acd5bd9"
+    },
+    {
+      "path": "migrations/platform/0090_agent_session_offers.up.sql",
+      "sha256": "9c2ddd719ef756e4388958103aec24ee5430e76d34de9fd8128155d3aa2d5b66"
+    },
+    {
+      "path": "migrations/platform/0091_agent_session_evidence.up.sql",
+      "sha256": "7dae5b1124657161344a79673d1fef9ce5c6f684ddf8b5fb032beccca8f940a3"
+    },
+    {
+      "path": "migrations/platform/0092_agent_session_message_length.up.sql",
+      "sha256": "b014c09930310fb95ffff1cb87e996892f4a303f7243681dfdbe944e19c23081"
+    },
+    {
+      "path": "migrations/platform/0093_agent_routing_follow_ups.up.sql",
+      "sha256": "d6ff0e594289fb6f0ca0caff053fdac199211cf0951f9650d7d007b10d6220f8"
+    },
+    {
+      "path": "migrations/platform/0094_agent_routing_follow_up_field_values.up.sql",
+      "sha256": "7f61e42d345f7ef6f0de4744c014ce35feb498f78e2a4d137cc92060d882ef6d"
+    },
+    {
+      "path": "migrations/platform/0095_agent_routing_follow_up_action_choice.up.sql",
+      "sha256": "6f898c8b5924970563119eb418f664c2442ee90ccd0fa190619fdfda75fe3f75"
+    },
+    {
+      "path": "migrations/platform/0096_content_open_attachment_formats.up.sql",
+      "sha256": "ccacf4a7d3c6714b237ce06aee2ba2909d2022d323f2fb83f108f7579d7f4a07"
+    },
+    {
+      "path": "migrations/platform/0097_agent_session_attachment_calls.up.sql",
+      "sha256": "2224b000fe7be9865a73273d0faef14f52b21e4094dabf48b03198e29b65ab0e"
+    },
+    {
+      "path": "migrations/platform/0098_agent_session_current_time_calls.up.sql",
+      "sha256": "7b162c0195693454f1f092945b94ff024375ea9e22f6598ff89b3055cb82db07"
+    },
+    {
+      "path": "migrations/platform/0099_agent_session_search_knowledge_calls.up.sql",
+      "sha256": "f18ea329b1cf216e8644442cebfa65be3add228e1dd0cc6b22f4a6a784e635e7"
+    },
+    {
+      "path": "migrations/platform/0100_knowledge_command_installation_admin.up.sql",
+      "sha256": "76124a51abf20ad70f41a8af60f4ca2571767a45a3e5ff12ab922ba15fd2575f"
+    },
+    {
+      "path": "migrations/platform/0101_enterprise_action_evidence.up.sql",
+      "sha256": "62f20f22fe784a6ea7a283c04de2df2439fb1e3b387fb751393426fa5b979cf5"
+    },
+    {
+      "path": "migrations/platform/0102_enterprise_action_offers.up.sql",
+      "sha256": "77faea1b8ba75c96e0803ee9080d196ce7660144ca144c29bc39a88aaa802fbe"
+    },
+    {
+      "path": "migrations/platform/0103_person_org_removal.up.sql",
+      "sha256": "b9e4725cd95ffb86d00e5ea70c4eb3acf4d001e7274a2c98f3d2d336fb213ffe"
+    },
+    {
+      "path": "migrations/platform/0104_node_notifications.up.sql",
+      "sha256": "f243196f3d6dee196308505ad4b09fb13f393c90c27b821d5502ba00a45a1fb5"
+    },
+    {
+      "path": "migrations/platform/0105_remove_model_limits.up.sql",
+      "sha256": "b8b2a424a4371bb8076bb7b0339b9fa8d317905ed21182baafae41365f668237"
+    },
+    {
+      "path": "migrations/platform/0106_unit_leader.up.sql",
+      "sha256": "c78171adedb50d28cf180f091be4e019664a5ab9882da2d9567025bba1ec36c1"
+    },
+    {
+      "path": "migrations/platform/0107_super_admin.up.sql",
+      "sha256": "952bd405a6aa82d246afab31d965f4b54a90ec43ce9440a2b448b1bb66eee33e"
+    },
+    {
+      "path": "migrations/platform/0108_business_subject_policies.up.sql",
+      "sha256": "1bab1324e7e9d7aec90929268d6ebe162b1ff2b5dc82e57c04aa336d81bd5c58"
+    },
+    {
+      "path": "migrations/platform/0109_policy_subjects_without_roles.up.sql",
+      "sha256": "663d40ed233c8fb8c2cea8ef5715cbbe58e85764cfafcd4bfd52b10cff69e8e5"
+    },
+    {
+      "step": "bootstrap_organization"
+    },
+    {
+      "path": "migrations/platform/0110_resource_tenants.up.sql",
+      "sha256": "ac5a4286dbf5282f969adfaf9930014d444a2bc51aa73c5a00939630c9b32e82"
+    },
+    {
+      "path": "migrations/platform/0111_resource_tenant_defaults.up.sql",
+      "sha256": "e604a4367688b103eab52e43d630bba974596ddc512a8c47d48b03c4bdc70b43"
+    },
+    {
+      "path": "migrations/platform/0112_session_analytics_calls.up.sql",
+      "sha256": "82764875e00c53b55b3954bd3560b40b8953ece3edef46dc21600c205155e518"
+    },
+    {
+      "path": "migrations/platform/0113_process_analytics_models.up.sql",
+      "sha256": "88cd65fa8116310ada8820cba316fec5b296d974ea367bd4b917bb3b40f2db6f"
+    },
+    {
+      "path": "migrations/platform/0114_analytics_model_execution.up.sql",
+      "sha256": "8c159a04e3cc63b33ba9675fbdadd9aaced6cc8eb3ce117fdabc5aa5996f3799"
+    },
+    {
+      "path": "migrations/platform/0115_analytics_model_draft_requests.up.sql",
+      "sha256": "8d2c2802620a93da53713ed1be73d78f27e0d00ae60a26dc2d2c0497469ab5c1"
+    },
+    {
+      "path": "migrations/platform/0116_analytics_draft_diagnostics.up.sql",
+      "sha256": "3b7c6729c9509d20a85637831d0a72237a0880e7386443e2ac99b3957f1d0802"
+    },
+    {
+      "path": "migrations/platform/0117_browser_steps.up.sql",
+      "sha256": "2c6829e9ea171e2d7e5f2299f50b29d7d56740bf22b119e9d17d7337f9b296de"
+    },
+    {
+      "path": "migrations/platform/0118_browser_site_accounts_actions.up.sql",
+      "sha256": "7a6218079cd775aca4eff27a7f1937a3c2e52b6b04fc837f599d6d99ab209d67"
+    },
+    {
+      "path": "migrations/platform/0119_browser_session_calls.up.sql",
+      "sha256": "39cd4cb8a1ff5721c72e9ea8b23e4fa5631ba1aa0db6ac24e190a48bb131fa47"
+    },
+    {
+      "path": "migrations/platform/0120_browser_takeover.up.sql",
+      "sha256": "0f8c7791d76b54586dcd4ca1a84ada72dfbbdcc40a05294e9754a584f3c76032"
+    },
+    {
+      "path": "migrations/platform/0121_browser_task_grant.up.sql",
+      "sha256": "1d066564b60aec99042cd9a2e6fc2361cfd08d50d2b5b47af0e21163f58c8a04"
+    },
+    {
+      "path": "migrations/platform/0122_deploy_migration_ledger.up.sql",
+      "sha256": "a20f16652fd7b9584405138f88cf3230ed1d2d66ae969e816f133fe6a7863a52"
+    },
+    {
+      "path": "migrations/platform/0138_deploy_ledger_fresh_install.up.sql",
+      "sha256": "84ace7ef85de9b715b2fb1c0ec5e7962dfcba5ac790f6834eeefcc9318dc1a18"
+    },
+    {
+      "path": "migrations/platform/0123_datasets.up.sql",
+      "sha256": "ec3dac6aac53ba3456767884408dcdad441c20db76e7769c4bc9f10c7595b2fe"
+    },
+    {
+      "path": "migrations/platform/0124_dataset_analysis_execution.up.sql",
+      "sha256": "c7cd630085a6e497016aa413355cfeff349a8af1ed77689bc8bf264045e6287a"
+    },
+    {
+      "path": "migrations/platform/0125_dataset_sync.up.sql",
+      "sha256": "a52c5b222fdc110cdc1c4f310533ae155ef52fda4af1d9adf79bce02d0a5a2e2"
+    },
+    {
+      "path": "migrations/platform/0126_dataset_sync_rest.up.sql",
+      "sha256": "77050fc04005a7b88d48567b901518d64f7af48b134ec8b00296a181b374d6b9"
+    },
+    {
+      "path": "migrations/platform/0127_dataqa_publication.up.sql",
+      "sha256": "772cf58c4216ce007a3464d71927b138fe963f1bfcd9dbbfbaf931e585dcda83"
+    },
+    {
+      "path": "migrations/platform/0128_dataqa_query_ledger.up.sql",
+      "sha256": "372775c7d34c3b02a3fcdf984032572cd49b773766a32007e9f41f702acbb44f"
+    },
+    {
+      "path": "migrations/platform/0129_dataqa_model_execution.up.sql",
+      "sha256": "5e7413806ab881131f7bcb40bb1341e1f184f4134aea57596252d5c1d037eeee"
+    },
+    {
+      "path": "migrations/platform/0130_dataqa_agent_tools.up.sql",
+      "sha256": "4955dac25bcf1de3bd2f83d5046bf91380ffbd1cf2017c655909aff97d573dd1"
+    },
+    {
+      "path": "migrations/platform/0131_dataqa_agent_test_evidence.up.sql",
+      "sha256": "ca12730475afe0e420c5639834bc9db79af18d2b861a55237da515f71fe9af19"
+    },
+    {
+      "path": "migrations/platform/0132_dataqa_live_ledger.up.sql",
+      "sha256": "56be7fbf7c512f2052fa4586a2b8e822038435d8a63594e2c174a6ad3a8bdebd"
+    },
+    {
+      "path": "migrations/platform/0133_dataqa_explore.up.sql",
+      "sha256": "bbf46a6ab839b3406e4b0a4bca425aeef27dd298f234a537a7e26557ca830508"
+    },
+    {
+      "path": "migrations/platform/0134_routing_data_qa_targets.up.sql",
+      "sha256": "8518133e32614b86a6af90c297234d439e2b5951faa390a6c40808284128fd33"
+    },
+    {
+      "path": "migrations/platform/0135_release_center.up.sql",
+      "sha256": "e2cf297f0efead2149d6f5b30145639693000fe21c36407746ba26737a72a4da"
+    },
+    {
+      "path": "migrations/platform/0136_content_engine_publication_and_model_pins.up.sql",
+      "sha256": "ff5ea4ecba71001f67d5ae14f2b3786cb53ffed8288db87a9007a2afb2aae1f9"
+    },
+    {
+      "path": "migrations/platform/0137_dashscope_provider_protocol.up.sql",
+      "sha256": "34ae92ecd678b57b842bc3d3e4bbf46515832b7b5d41b58cb24218a1dae627a1"
+    }
+  ],
+  "excluded": [
+    {
+      "path": "migrations/platform/0068_agent_delivery.up.sql",
+      "reason": "Agent delivery facts are not installed on the reference installation and nothing in the runtime composes AgentDeliveryRepository (docs/tasks/BACKEND-CLOSURE-20261015.md keeps the 0068 draft excluded; 0066/0067 are reserved numbers)."
     }
   ]
 }

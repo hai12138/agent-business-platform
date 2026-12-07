@@ -77,3 +77,10 @@
   - 第 2 次评估：7/7 通过（问数：设备运行问数 5/5，反例 2/2）；
   - 由模型生成用例（1 次调用）：3 条问数正例 + 4 条反例。
 - 限制：失败修复与失败诊断不处理问数用例；结果写入与守卫只在运行库上实测，测试中由替身与外键文本覆盖（全量迁移链在临时库上无法从清单执行完整，属 6c-1 要解决的全新安装问题）。
+
+## 六、6c-1 A：全新安装 执行记录（2026-12-07）
+
+- 安装器：`tools/local_runtime/install.py`（`plan` 默认只读，`apply` 执行；`--resume` 从部署记录续装；非空平台库一律拒绝）。步骤顺序以 `infra/local-acceptance/migrations.json` 的 `chain` 为准（共 153 步，含 `migrations/proposals/` 中在编号序列之外安装的 17 个文件与声明步骤 `bootstrap_organization`），逐文件校验哈希，每步一个事务并写入 `platform_deploy.applied_migration`（来源 `fresh_install`）。分析库：建库、5 个迁移、角色与授权（含写入角色 TEMPORARY），同样记录。`tools/local_acceptance/migrate.py` 委托给它，不再写死 75。
+- 清单：`migrations`（部署用）不变，仅追加 0138；新增 `chain` 与 `excluded`。`0060` 纳入（运行库已有 `platform_plugins`）；`0068` 排除并写明理由（运行库未安装、运行时不使用）。
+- 新增迁移：`0135_release_center`（取自 `docs/proposals/release-center-v1.up.sql`，运行库手工安装过）、`0136`（RAGFlow 绑定与发布表、资产版本的向量/重排模型引用，运行库上存在但仓库无 DDL）、`0137`（`dashscope-compatible/1` 协议在 `provider_execution.source_guard` 中的分支，运行库手工补丁）、`0138`（部署记录来源允许 `fresh_install`）。运行库已有 0135–0137 的对象：按“已安装”补记部署记录即可，不要再执行。
+- 目录对比（临时库全新安装 vs 运行库，只读）：平台库 37 个 schema、386 张表、2747 列、2676 约束、785 索引、308 函数、820 触发器逐项一致，授权在归一化属主角色后一致；差异仅两处：(1) 0138 的来源约束尚未在运行库上；(2) `platform_provider_execution.source_guard()` 运行库一行不同——通用通道收据分支写成 `IS NOT DISTINCT FROM c.reserved_minor_units`（仓库为 `IS DISTINCT FROM`），疑为手工补丁时误改，未复制到链中，待确认。分析库：静态对象一致（运行时创建的视图除外）。

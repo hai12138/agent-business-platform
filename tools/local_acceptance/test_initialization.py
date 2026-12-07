@@ -1,5 +1,6 @@
 """Synthetic Admin API and verified migration preparation; never opens a service."""
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -117,26 +118,15 @@ def test_default_initialization_plan_cannot_read_service_passwords(
 
 def test_manifest_names_and_bytes_are_all_verified() -> None:
     plan = migrate.migration_plan()
-    assert len(plan) == 75
-    assert [int(Path(name).name[:4]) for name, _ in plan] == [
-        *range(1, 60),
-        61,
-        62,
-        63,
-        64,
-        65,
-        69,
-        70,
-        71,
-        72,
-        73,
-        74,
-        75,
-        76,
-        77,
-        78,
-        79,
-    ]
+    manifest = json.loads(migrate.MANIFEST.read_text())
+    assert len(plan) == len(manifest["chain"])
+    for entry, (name, text) in zip(manifest["chain"], plan, strict=True):
+        if "path" in entry:
+            assert name == entry["path"] and text == (ROOT / name).read_text()
+            assert hashlib.sha256(text.encode()).hexdigest() == entry["sha256"]
+    # the original 75-migration baseline keeps its pins and relative order inside the full chain
+    baseline = [row["path"] for row in manifest["migrations"][:75]]
+    assert [name for name, _ in plan if name in baseline] == baseline
 
 
 @pytest.mark.parametrize(
@@ -156,47 +146,61 @@ def test_approved_followup_migrations_cannot_be_omitted(
     omitted: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     value = json.loads(migrate.MANIFEST.read_text())
-    value["migrations"] = [
-        row for row in value["migrations"] if Path(row["path"]).name[:4] not in omitted
+    value["chain"] = [
+        row for row in value["chain"] if Path(row.get("path", "")).name[:4] not in omitted
     ]
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(value))
     monkeypatch.setattr(
         psycopg, "connect", lambda *args: pytest.fail("unverified connection")
     )
-    with pytest.raises(ValueError, match="fixed_migration_manifest_required"):
+    with pytest.raises(ValueError, match="migration_chain_incomplete"):
         migrate.migration_plan(manifest=path)
 
 
 @pytest.mark.parametrize(
-    "fault", ["missing", "extra", "0060", "0068", "hash", "policy-hash", "order"]
+    ("fault", "message"),
+    [
+        ("missing", "migration_chain_incomplete"),
+        ("extra", "migration_duplicate"),
+        ("0060", "migration_chain_incomplete|No such file"),
+        ("0068", "migration_excluded_file_in_chain"),
+        ("hash", "migration_checksum_mismatch"),
+        ("policy-hash", "migration_checksum_mismatch"),
+        ("order", "migration_chain_out_of_order"),
+    ],
 )
 def test_invalid_migration_snapshot_fails_before_connect(
-    fault: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    fault: str, message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     value = json.loads(migrate.MANIFEST.read_text())
+    chain = value["chain"]
+    rows = [row for row in chain if "path" in row]
     if fault == "missing":
-        value["migrations"].pop()
+        chain.remove(rows[-1])
     elif fault == "extra":
-        value["migrations"].append(value["migrations"][-1])
+        chain.append(rows[-1])
     elif fault == "0060":
-        value["migrations"][-2]["path"] = "migrations/platform/0060_unqualified.up.sql"
+        rows[-2]["path"] = "migrations/platform/0060_unqualified.up.sql"
     elif fault == "0068":
-        value["migrations"][-4]["path"] = (
-            "migrations/platform/0068_agent_delivery.up.sql"
-        )
+        rows[-4]["path"] = "migrations/platform/0068_agent_delivery.up.sql"
     elif fault == "order":
-        value["migrations"][-2:] = reversed(value["migrations"][-2:])
+        first = next(
+            i
+            for i, row in enumerate(chain)
+            if row.get("path", "").endswith("0003_role_catalog.up.sql")
+        )
+        chain[first], chain[first + 1] = chain[first + 1], chain[first]
     elif fault == "policy-hash":
-        value["migrations"][-1]["sha256"] = "0" * 64
+        rows[-1]["sha256"] = "0" * 64
     else:
-        value["migrations"][0]["sha256"] = "0" * 64
+        rows[0]["sha256"] = "0" * 64
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(value))
     monkeypatch.setattr(
         psycopg, "connect", lambda *a: pytest.fail("unverified connection")
     )
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, FileNotFoundError), match=message):
         migrate.migration_plan(manifest=path)
 
 
