@@ -150,7 +150,7 @@ class LiveV2Route(APIRoute):
             except BrokerError as error:
                 logger.warning(
                     "live knowledge request refused: %s %s", request.url.path.rsplit("/", 1)[-1],
-                    str(error)[:80],
+                    str(error)[:80], exc_info=True,
                 )  # fmt: skip
                 response = JSONResponse(
                     status_code=409, content={"code": "live_execution_unavailable"}
