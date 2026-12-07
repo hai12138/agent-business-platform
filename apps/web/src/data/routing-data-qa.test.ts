@@ -55,3 +55,12 @@ describe('问数 targets of routing cases', () => {
     expect(selectedTargetText({ selectedPublicationIds: [other] }, names, dataQa)).toBe('未知能力');
   });
 });
+
+describe('per-target summary of a run', () => {
+  it('keeps the 问数 flag so the page can name the model', async () => {
+    const { decodeSummary } = await import('./routing-evaluation');
+    const run = decodeRun({ id, configuration_id: id, channel: 'web', created_at: 't', cases: [{ utterance: '各区域合计', expected_publication_id: null, expected_data_qa_model_id: model }] });
+    const summary = decodeSummary({ total: 1, passed: 0, failed: 0, error: 1, pending: 0, by_capability: [{ publication_id: model, total: 5, passed: 0, data_qa: true }, { publication_id: id, total: 1, passed: 1 }], negatives: { total: 0, passed: 0 } }, run);
+    expect(summary.byCapability).toEqual([{ publicationId: model, total: 5, passed: 0, dataQa: true }, { publicationId: id, total: 1, passed: 1 }]);
+  });
+});

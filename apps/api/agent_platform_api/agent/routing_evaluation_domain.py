@@ -140,6 +140,7 @@ class AgentRoutingEvaluationResult(Definition):
     selected_publication_ids: tuple[UUID, ...] = ()
     selected_data_qa_model_ids: tuple[UUID, ...] = Field(default=(), exclude_if=lambda v: not v)
     tool_call_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    data_qa_call_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     follow_up_tool_call_id: UUID | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

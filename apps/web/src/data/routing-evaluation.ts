@@ -75,7 +75,7 @@ export function decodeSummary(value: unknown, run: EvaluationRun): EvaluationSum
     total: count(row.total), passed: count(row.passed), failed: count(row.failed), error: count(row.error), pending: count(row.pending),
     passedAfterFollowUp: row.passed_after_follow_up === undefined ? 0 : count(row.passed_after_follow_up),
     manualPassed: row.manual_passed === undefined ? 0 : count(row.manual_passed),
-    byCapability: row.by_capability.map(item => { const entry = object(item); return { publicationId: platformId(entry.publication_id), total: count(entry.total), passed: count(entry.passed) }; }),
+    byCapability: row.by_capability.map(item => { const entry = object(item); return { publicationId: platformId(entry.publication_id), total: count(entry.total), passed: count(entry.passed), ...(entry.data_qa === true ? { dataQa: true } : {}) }; }),
     negatives: { total: count(negatives.total), passed: count(negatives.passed) },
   };
   if (summary.total !== run.cases.length || summary.passed + summary.failed + summary.error + summary.pending !== summary.total) throw invalid();

@@ -1,5 +1,6 @@
 """Trusted batch intent-classification worker; never prepares a Query or offers an Action."""
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -32,6 +33,7 @@ from .routing_evaluation_domain import (
 )
 from .turn_domain import MessageRequest
 
+logger = logging.getLogger(__name__)
 _FAILED = "routing_failed"
 
 
@@ -74,6 +76,23 @@ class AgentRoutingEvaluationWorker:
         try:
             self._record(run, index, **self._classify(run, index, ids))
         except Exception as error:  # noqa: BLE001 -- finite code only, never provider text
+            if not isinstance(error, AgentError):
+                tail = error.__traceback__
+                while tail is not None and tail.tb_next is not None:
+                    tail = tail.tb_next
+                where = (
+                    f"{tail.tb_frame.f_code.co_filename.rsplit('/', 1)[-1]}:{tail.tb_lineno}"
+                    if tail
+                    else "?"
+                )
+                logger.error(
+                    "routing evaluation case %s of run %s failed: %s at %s",
+                    index,
+                    run.id,
+                    type(error).__name__,
+                    where,
+                    exc_info=True,
+                )
             code = str(error) if isinstance(error, AgentError) and str(error) else _FAILED
             self._record(run, index, verdict="error", error_code=code[:120], **ids)
 
@@ -227,7 +246,15 @@ class AgentRoutingEvaluationWorker:
             "outcome": outcome,
             "selected_publication_ids": selected,
             **({"selected_data_qa_model_ids": selected_data_qa} if selected_data_qa else {}),
-            **({"tool_call_id": call_id} if call_id else {}),
+            # A 问数 call lives in the session attachment-call ledger, not in `session_tool_calls`,
+            # which the result's tool_call_id references: keep its id in the payload instead.
+            **(
+                {"data_qa_call_id": call_id}
+                if call_id and selected_data_qa
+                else {"tool_call_id": call_id}
+                if call_id
+                else {}
+            ),
             **ids,
         }
         expected_id = case.expected_publication_id

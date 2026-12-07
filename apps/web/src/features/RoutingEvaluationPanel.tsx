@@ -434,7 +434,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       <p><strong>正在查看：{formatTime(active.run.createdAt)}</strong></p>
       <h4>{active.state === 'completed' ? '测试结果' : '测试进行中：已完成 ' + (active.summary.total - active.summary.pending) + ' / ' + active.summary.total}</h4>
       <p>总体通过率 {passRate(active.summary)}%（通过 {active.summary.passed}{(active.summary.passedAfterFollowUp ?? 0) > 0 && '，其中补充后通过 ' + active.summary.passedAfterFollowUp}{(active.summary.manualPassed ?? 0) > 0 && '，人工通过 ' + active.summary.manualPassed}，未通过 {active.summary.failed}，出错 {active.summary.error}，等待 {active.summary.pending}）</p>
-      <Table caption="按能力通过率" rows={[...active.summary.byCapability.map(item => ({ key: item.publicationId, name: label(item.publicationId), total: item.total, passed: item.passed })), ...(active.summary.negatives.total ? [{ key: 'negatives', name: '反例（不应匹配）', total: active.summary.negatives.total, passed: active.summary.negatives.passed }] : [])]} rowKey={row => row.key} columns={[
+      <Table caption="按能力通过率" rows={[...active.summary.byCapability.map(item => ({ key: item.publicationId, name: item.dataQa ? dataQaLabel(dataQaNames.get(item.publicationId) ?? '未知问数模型') : label(item.publicationId), total: item.total, passed: item.passed })), ...(active.summary.negatives.total ? [{ key: 'negatives', name: '反例（不应匹配）', total: active.summary.negatives.total, passed: active.summary.negatives.passed }] : [])]} rowKey={row => row.key} columns={[
         { key: 'name', title: '能力', render: row => row.name },
         { key: 'passed', title: '通过', render: row => row.passed + ' / ' + row.total },
       ]} />

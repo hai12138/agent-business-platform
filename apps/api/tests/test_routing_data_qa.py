@@ -895,3 +895,94 @@ def test_the_automatic_cases_route_is_mapped_for_reading_only() -> None:
             ).operation
             is not None
         )
+
+
+# -- the result of a 问数 first call must not reference session_tool_calls ---------------------------------
+def test_a_data_qa_call_is_kept_in_the_payload_not_in_the_tool_call_reference(
+    stack: SimpleNamespace,
+) -> None:
+    case = AgentRoutingEvaluationCase(utterance="各区域合计", expected_data_qa_model_id=M1)
+    run = only_data_qa_run((case,))
+    result: dict[str, Any] = worker_for(evidence(data_qa=(name_of(M1),)))._classify_session(
+        run, 0, {}, uuid.uuid4(), uuid.uuid4(), "key"
+    )
+    assert (
+        result["verdict"] == "passed"
+        and "tool_call_id" not in result
+        and result["data_qa_call_id"] == uuid.UUID(int=100)
+    )
+    business = worker_for(evidence(business=True))._classify_session(
+        only_data_qa_run(
+            (AgentRoutingEvaluationCase(utterance="查进度", expected_publication_id=A),)
+        ),
+        0,
+        {},
+        uuid.uuid4(),
+        uuid.uuid4(),
+        "key",
+    )
+    assert (
+        business["tool_call_id"] == uuid.UUID(int=200) and "data_qa_call_id" not in business
+    )  # business calls keep the reference
+    stored = AgentRoutingEvaluationResult.model_validate(
+        {
+            **result,
+            "id": uuid.uuid4(),
+            "run_id": uuid.uuid4(),
+            "run_hash": "a" * 64,
+            "case_index": 0,
+            "actor_id": uuid.uuid4(),
+            "trace_id": uuid.uuid4(),
+            "created_at": datetime.now(UTC),
+            "integrity_hash": "b" * 64,
+        }
+    )
+    assert (
+        stored.tool_call_id is None
+        and stored.data_qa_call_id == uuid.UUID(int=100)
+        and stored.selected_data_qa_model_ids == (M1,)
+    )
+    assert (
+        stored.tool_call_id is None
+    )  # the repository then inserts without the session tool-call columns
+    ddl = (ROOT / "migrations/platform/0091_agent_session_evidence.up.sql").read_text()
+    clause = re.search(
+        r"ADD COLUMN IF NOT EXISTS tool_call_id uuid REFERENCES (platform_conversation\.session_tool_calls\(id\)) ON DELETE RESTRICT",
+        ddl,
+    )
+    assert clause
+    with psycopg.connect(stack.meta, autocommit=True) as c:
+        c.execute(
+            "CREATE SCHEMA platform_conversation; CREATE TABLE platform_conversation.session_tool_calls (id uuid PRIMARY KEY)"
+        )
+        c.execute(
+            f"CREATE TABLE results (id uuid PRIMARY KEY, tool_call_id uuid REFERENCES {clause.group(1)})"
+        )
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            c.execute(
+                "INSERT INTO results VALUES (gen_random_uuid(), %s)", (uuid.UUID(int=100),)
+            )  # the original failure: a 问数 call id is no session tool call
+        c.execute("INSERT INTO results VALUES (gen_random_uuid(), NULL)")
+
+
+def test_an_unexpected_failure_is_logged_with_type_and_location_before_routing_failed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    worker = worker_for(None)
+    recorded: list[dict[str, Any]] = []
+
+    def explode(*args: Any, **kwargs: Any) -> dict[str, object]:
+        raise RuntimeError("secret-material")
+
+    worker._classify = explode  # type: ignore[method-assign]
+    worker._record = lambda run, index, **fields: recorded.append(fields)  # type: ignore[method-assign]
+    run = SimpleNamespace(id=uuid.uuid4())
+    with caplog.at_level("ERROR"):
+        worker._case(run, 3)  # type: ignore[arg-type]
+    assert recorded == [{"verdict": "error", "error_code": "routing_failed"}]
+    line = next(r for r in caplog.records if "routing evaluation case 3" in r.getMessage())
+    assert (
+        "RuntimeError at test_routing_data_qa.py:" in line.getMessage()
+        and "secret-material" not in line.getMessage()
+        and line.exc_info
+    )
