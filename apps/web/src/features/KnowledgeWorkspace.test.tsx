@@ -76,8 +76,10 @@ it.each([['file.create','上传文件'],['file.disable','停用文件'],['knowle
 it('keeps authorized drafts readable when capabilities return 403 and keeps unadmitted processing controls disabled',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
  for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限'])expect(html).toContain(text);
- for(const label of ['上传文档','添加常见问题','添加网页','解析并建立索引','更换向量模型 / 重建索引'])expect(button(node,label).props.disabled).toBe(true);
- expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain("选择知识库与版本。");expect(find(node,ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false,historical:false});
+ for(const label of ['上传文档','添加常见问题','添加网页','开始处理'])expect(button(node,label).props.disabled).toBe(true);
+ expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain("选择知识库与版本。");
+ // CR-KNOWLEDGE-SIMPLIFY-20261207: no manual processing / publication review on the detail page
+ expect(()=>find(node,ContentPublicationReview)).toThrow('Expected component missing');expect(html).toContain('平台自动解析、建立索引并生效');
 });
 it('retains the exact TEST command payload when creating an API draft',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const command=vi.spyOn(ContentClient.prototype,'command').mockResolvedValue(receipt('knowledge_asset.create')),view=()=>workspace(Knowledge);await mount(view);click(view(),'新建知识库');fill(view(),'知识库名称','Original FAQ library');fill(view(),'说明','  Original body  ');expect(button(view(),'创建知识库').props.disabled).toBe(false);await submit(view());await flush();
@@ -90,19 +92,22 @@ it('adds a Chinese explanation to an unknown recovery code while retaining the p
 });
 
 it('does not issue engine reads or writes when the authoritative capabilities remain unadmitted',async()=>{
- vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const command=vi.spyOn(ContentClient.prototype,'command');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);click(view(),'解析并建立索引');await flush();expect(button(view(),'解析并建立索引').props.disabled).toBe(true);expect(command).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>String(call[0]).includes('/engine-'))).toHaveLength(0);
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const command=vi.spyOn(ContentClient.prototype,'command');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);
+ // automatic processing uses the normal path (CR-KNOWLEDGE-SIMPLIFY-20261207), never the unadmitted legacy engine
+ click(view(),'开始处理');await flush();expect(command).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>String(call[0]).includes('/engine-'))).toHaveLength(0);
 });
 it('uses the independently guarded live component and never calls legacy engine retrieval on selection',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);await mount(view);expect(find(view(),ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
 });
 
 function fillText(node:ReactNode,label:string,value:string){find<Parameters<typeof Textarea>[0]>(field(node,label),Textarea).props.onChange?.({target:{value}} as ChangeEvent<HTMLTextAreaElement>);}
-it('saves FAQ source through the real upload/association path, preserving input and avoiding automatic processing',async()=>{
- vi.mocked(platform.modeFor).mockReturnValue('api');const upload=vi.spyOn(ContentClient.prototype,'uploadSource').mockResolvedValue(receipt('knowledge_asset.update')),command=vi.spyOn(ContentClient.prototype,'command'),preview=vi.spyOn(resources,'createKnowledgeSource'),view=()=>workspace(()=>KnowledgeDetail({id}));
+it('saves FAQ source through the real upload/association path, preserving input and starting automatic processing',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockResolvedValue({source_revision:4,state:'processing',error_code:null,publication_id:null});const upload=vi.spyOn(ContentClient.prototype,'uploadSource').mockResolvedValue(receipt('knowledge_asset.update')),command=vi.spyOn(ContentClient.prototype,'command'),preview=vi.spyOn(resources,'createKnowledgeSource'),view=()=>workspace(()=>KnowledgeDetail({id}));
  await mount(view);click(view(),'添加常见问题');expect(button(view(),'保存常见问题').props.disabled).toBe(true);
  fill(view(),'来源名称',' 报修流程 ');fillText(view(),'问题','  提交后谁处理？  ');fillText(view(),'答案','调度人员转交。\n处理后关闭。');await submit(view());await flush();
  expect(upload).toHaveBeenCalledOnce();const [file,limits,target]=upload.mock.calls[0];expect(file.name).toBe('报修流程.txt');expect(file.type).toBe('text/plain');expect(await file.text()).toBe('问题：\n  提交后谁处理？  \n\n答案：\n调度人员转交。\n处理后关闭。');expect(limits).toBe(caps);expect(target).toBe(id);
- expect(command).not.toHaveBeenCalled();expect(preview).not.toHaveBeenCalled();expect(renderToStaticMarkup(view())).toContain('常见问题已保存并关联');
+ expect(command).not.toHaveBeenCalled();expect(preview).not.toHaveBeenCalled();expect(renderToStaticMarkup(view())).toContain('常见问题已保存，正在自动处理');
+ expect(request.mock.calls.filter(call=>call[0]==='/knowledge-assets/'+id+'/auto-process'&&call[1]==='POST')).toHaveLength(1);
 });
 it('retains a lost FAQ upload and recovers its original receipt without resubmitting text',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');let pending=false;vi.mocked(ContentClient.prototype.pending).mockImplementation(()=>pending);const upload=vi.spyOn(ContentClient.prototype,'uploadSource').mockImplementation(async()=>{pending=true;throw new Error('CONTENT_RESULT_UNKNOWN');}),recover=vi.spyOn(ContentClient.prototype,'recover').mockImplementation(async()=>{pending=false;return receipt('file.create');}),view=()=>workspace(()=>KnowledgeDetail({id}));
@@ -115,24 +120,21 @@ it('clears FAQ text after current authority is denied and does not treat saved d
  h.states=[];h.effects=[];const list=()=>workspace(Knowledge);await mount(list);expect(renderToStaticMarkup(list())).not.toContain('草稿 · 未发布');
 });
 
-it('retains an explicit normal processing selection in the URL and hides obsolete engine state',async()=>{
+it('shows automatic processing state instead of processing selection and hides obsolete engine state',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);
- find<Parameters<typeof ContentConfigurationPanel>[0]>(view(),ContentConfigurationPanel).props.onSelect(other);
- const next=view(),panel=find<Parameters<typeof KnowledgeExecutionPanel>[0]>(next,KnowledgeExecutionPanel);
- expect(panel.props).toMatchObject({assetId:id,revision:3,generationId:other});
- expect(window.history.replaceState).toHaveBeenCalledWith(null,'','/resources/knowledge/'+id+'?processing='+other);
- const html=renderToStaticMarkup(next);expect(html).not.toContain('向量模型：未配置');expect(html).not.toContain('尚未解析 / 建立索引');
+ const next=view();expect(()=>find(next,ContentConfigurationPanel)).toThrow('Expected component missing');expect(()=>find(next,KnowledgeExecutionPanel)).toThrow('Expected component missing');
+ const html=renderToStaticMarkup(next);expect(html).toContain('状态');expect(html).not.toContain('尚未解析 / 建立索引');expect(html).not.toContain('处理版本');
 });
-it('reloads a chosen processing generation without selecting another draft generation',async()=>{
+it('ignores a legacy processing selection in the URL',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');window.location.search='?processing='+other;
  const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);
- expect(find<Parameters<typeof KnowledgeExecutionPanel>[0]>(view(),KnowledgeExecutionPanel).props.generationId).toBe(other);
+ expect(()=>find(view(),KnowledgeExecutionPanel)).toThrow('Expected component missing');expect(renderToStaticMarkup(view())).toContain('Original File.md');
 });
-it('opens the exact normal publication after reload and exposes its original report',async()=>{
+it('shows the exact normal publication in effect after reload',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(KnowledgeExecutionClient.prototype.publication).mockResolvedValue({id:other,asset_id:id,source_revision:3,generation_id:other,command_id:other,report_digest:'a'.repeat(64),actor_id:other,idempotency_key:other,created_at:'2026-11-04T00:00:00Z'});
  const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);await mount(view);
- expect(find<Parameters<typeof KnowledgeExecutionPanel>[0]>(view(),KnowledgeExecutionPanel).props).toMatchObject({assetId:id,revision:3,generationId:other});
- expect(renderToStaticMarkup(view())).toContain('已发布修订 3');
+ expect(()=>find(view(),KnowledgeExecutionPanel)).toThrow('Expected component missing');
+ expect(renderToStaticMarkup(view())).toContain('当前生效：修订 3');
 });
 it('standalone retrieval opens exact published normal generation in query mode without dispatch',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');window.location.search='?library='+id+'&revision=3';
