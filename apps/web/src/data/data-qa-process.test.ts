@@ -26,7 +26,9 @@ describe('问数 process data', () => {
     expect(instance.primary_key).toEqual(['instance_id']);
     expect(instance.fields.find(f => f.source_name === 'status_label')?.label).toBe('业务状态');
     expect(instance.fields.find(f => f.source_name === 'f_cost')).toMatchObject({ label: '费用', type: 'decimal', role: 'measure', classification: 'Sensitive' });
-    const node = processDefinition(addProcess(emptyContent(), source, 'node', []).processes![0]);
+    const nodeProcess = addProcess(emptyContent(), source, 'node', ['f1']).processes![0];
+    expect(nodeProcess.fields).toEqual([]);
+    const node = processDefinition(nodeProcess);
     expect(node.primary_key).toEqual(['task_id']);
     expect(node.fields.some(f => f.source_name === 'handler_id')).toBe(true);
   });

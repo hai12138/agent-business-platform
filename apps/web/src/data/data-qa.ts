@@ -323,7 +323,7 @@ export function processDefinition(process: QaProcess): DatasetDefinition {
 export function addProcess(content: QaContent, source: QaProcessSource, grain: QaProcess['grain'], fieldIds: readonly string[]): QaContent {
   const taken = [...content.datasets.map(d => d.alias), ...(content.processes ?? []).map(p => p.alias)];
   const alias = aliasFor(grain === 'instance' ? 'p' : 'n', taken);
-  const process: QaProcess = { alias, business_id: source.business_id, grain, version_ids: source.version_ids, fingerprint: '0'.repeat(64), fields: source.fields.filter(f => fieldIds.includes(f.field_id)) };
+  const process: QaProcess = { alias, business_id: source.business_id, grain, version_ids: source.version_ids, fingerprint: '0'.repeat(64), fields: grain === 'node' ? [] : source.fields.filter(f => fieldIds.includes(f.field_id)) };
   return { ...content, processes: [...(content.processes ?? []), process] };
 }
 

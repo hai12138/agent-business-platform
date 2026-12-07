@@ -99,7 +99,8 @@ function ProcessSources({ content, setContent, modelId, disabled }: Pick<TabProp
       {!sources.length ? <p className="muted">本租户还没有可引用的流程数据（业务需要已冻结的版本并已产生流程投影）。</p> : <>
         <Field label="业务"><Select aria-label="流程数据业务" value={business} disabled={disabled} onChange={event => select(event.target.value)}><option value="">请选择</option>{sources.map(s => <option key={s.business_id} value={s.business_id}>{s.name}</option>)}</Select></Field>
         <Field label="粒度">{(Object.keys(processGrainLabels) as QaProcess['grain'][]).map(g => <Radio key={g} name="process-grain" label={processGrainLabels[g]} checked={grain === g} disabled={disabled} onChange={() => setGrain(g)} />)}</Field>
-        {source && <Field label="表单字段（发起人、状态、节点、时间等流程字段会自动带上）">{source.fields.length ? source.fields.map(f => <Checkbox key={f.field_id} label={f.label} checked={picked.includes(f.field_id)} disabled={disabled} onChange={() => toggle(f.field_id)} />) : <span className="muted">这个业务没有可引用的表单字段</span>}</Field>}
+        {source && grain === 'node' && <p className="muted">节点办理：每个待办一行，自动带上节点、办理人、办理状态、耗时、退回 / 转交次数；不含表单字段（需要表单字段请用流程实例）。</p>}
+        {source && grain === 'instance' && <Field label="表单字段（发起人、状态、节点、时间等流程字段会自动带上）">{source.fields.length ? source.fields.map(f => <Checkbox key={f.field_id} label={f.label} checked={picked.includes(f.field_id)} disabled={disabled} onChange={() => toggle(f.field_id)} />) : <span className="muted">这个业务没有可引用的表单字段</span>}</Field>}
         <p className="muted">查询时：只包含查询人有权查看的流程（默认是自己发起或办理过的），本人未办理节点的字段为空；业务“数据权限”规则放宽的按规则放宽。</p>
         <Button disabled={disabled || !source} onClick={() => { if (source) { setContent(addProcess(content, source, grain, picked)); setBusiness(''); } }}>引用</Button>
       </>}

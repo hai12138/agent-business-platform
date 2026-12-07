@@ -271,3 +271,56 @@ def test_a_changed_process_structure_is_refused(world: dict[str, Any]) -> None:
     with pytest.raises(QaError) as caught:
         run(world, scope(STRANGER, admin=True), BY_NAME, changed)
     assert caught.value.code == "process_structure_changed"
+
+
+def node_model() -> DataQaModel:
+    return DataQaModel.model_validate(
+        {
+            "processes": [
+                {
+                    "alias": "n",
+                    "business_id": str(BUSINESS),
+                    "grain": "node",
+                    "version_ids": [str(V1)],
+                    "fingerprint": "a" * 64,
+                    "fields": [],
+                }
+            ],
+            "metrics": [{"name": "tasks", "label": "待办数", "kind": "count", "dataset": "n"}],
+        }
+    )
+
+
+def run_nodes(world: dict[str, Any], who: ProcessScope) -> dict[Any, int]:
+    content = node_model()
+    app = DataQaApplication.__new__(DataQaApplication)
+    app.process = ProcessAnalytics(world["dst"], Resolver(who))  # type: ignore[arg-type]
+    app.reader_dsn = world["dst"]
+    facts = {p.alias: process_facts(p) for p in content.processes}
+    process_sql, _ = app._process_sql(content, {"n"}, Subject(who.subject_id, SubjectKind.HUMAN))
+    request = QueryRequest(("tasks",), ("n.node_name",), (), None, None, 100)
+    outcome = app._run_process(content, SCHEMA, facts, {"n"}, process_sql, request, {}, {}, None)
+    return counts(outcome.rows)
+
+
+def test_node_grain_counts_only_the_tasks_the_caller_may_see(world: dict[str, Any]) -> None:
+    nf = sql.Identifier("nf_" + BUSINESS.hex)
+    every = direct(
+        world["dst"],
+        sql.SQL("SELECT node_name, count(*) FROM analytics_views.{} GROUP BY 1")
+        .format(nf)
+        .as_string(),
+    )
+    assert run_nodes(world, scope(STRANGER, admin=True)) == {k: int(v) for k, v in every}
+    assert run_nodes(world, scope(STRANGER, "all", "all_nodes")) == {k: int(v) for k, v in every}
+    own = direct(
+        world["dst"],
+        sql.SQL(
+            "SELECT node_name, count(*) FROM analytics_views.{} WHERE handler_id = %s GROUP BY 1"
+        )
+        .format(nf)
+        .as_string(),
+        APPLICANT,
+    )
+    assert own and run_nodes(world, scope(APPLICANT)) == {k: int(v) for k, v in own}
+    assert run_nodes(world, scope(STRANGER)) == {}
