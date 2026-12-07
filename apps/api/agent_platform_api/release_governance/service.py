@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
@@ -29,6 +30,8 @@ from .domain import (
     UpdateChannel,
 )
 from .repository import Kind, Repository
+
+logger = logging.getLogger(__name__)
 
 
 class Authority(Protocol):
@@ -362,6 +365,10 @@ class ReleaseService:
             raise ReleaseError("release_source_mismatch")
         checks = self.sources.inspect(candidate, subject, trace)
         if not checks or not all(check.passed for check in checks):
+            logger.warning(
+                "release preflight blocked for deployment %s: %s",
+                deployment.id, ",".join(c.code for c in checks if not c.passed) or "no checks",
+            )  # fmt: skip
             raise ReleaseError("release_preflight_blocked")
         return candidate
 
