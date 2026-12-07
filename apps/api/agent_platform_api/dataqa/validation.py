@@ -13,6 +13,12 @@ MESSAGES = {
     "duplicate_alias": "数据集别名重复",
     "duplicate_metric": "指标名称重复",
     "relation_alias_unknown": "引用关系里的数据集别名不存在，或指向了自己",
+    "process_source_duplicate": "同一个业务的同一种流程数据只能引用一次",
+    "process_field_unknown": "引用的流程字段不在已固定的字段清单里",
+    "process_relation_unsupported": "流程数据之间不能直接建立引用关系",
+    "process_target_by_instance_id_only": (
+        "数据集只能按流程实例编号关联到流程实例，流程表单字段不能作为被引用的一方"
+    ),
     "metric_dataset_unknown": "指标所属的数据集别名不存在",
     "metric_field_invalid": "指标的字段必须写成“数据集别名.字段源名称”，且数据集已选用",
     "time_field_invalid": "指标的时间字段必须写成“数据集别名.字段源名称”，且数据集已选用",

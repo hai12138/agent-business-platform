@@ -1,0 +1,142 @@
+"""STAGE-E6 model content: process sources are additive, pinned, and follow the relation rules."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from agent_platform_api.dataqa.domain import DataQaModel, ProcessSource
+from agent_platform_api.dataqa.validation import MESSAGES
+
+BUSINESS = uuid4()
+VERSION = uuid4()
+FINGERPRINT = "a" * 64
+
+
+def process(alias: str = "pr", grain: str = "instance", **extra: Any) -> dict[str, Any]:
+    return {
+        "alias": alias,
+        "business_id": str(BUSINESS if grain == "instance" else uuid4()),
+        "grain": grain,
+        "version_ids": [str(VERSION)],
+        "fields": [
+            {"field_id": "fld-1", "column": "f_device_no", "label": "设备编号", "type": "text"},
+            {
+                "field_id": "fld-2",
+                "column": "f_cost",
+                "label": "费用",
+                "type": "decimal",
+                "classification": "Sensitive",
+            },
+        ],
+        "fingerprint": FINGERPRINT,
+    } | extra
+
+
+def model(**parts: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "datasets": [{"alias": "eq", "dataset_id": str(uuid4()), "revision": 1}],
+        "processes": [process()],
+    }
+    return base | parts
+
+
+def code(content: dict[str, Any]) -> str:
+    with pytest.raises(ValidationError) as caught:
+        DataQaModel.model_validate(content)
+    return str(caught.value.errors()[0]["ctx"]["error"])
+
+
+def test_a_model_without_processes_serialises_exactly_as_before() -> None:
+    content = DataQaModel.model_validate({"datasets": model()["datasets"]})
+    assert (
+        "processes" not in content.model_dump(mode="json", exclude_defaults=False)
+        or not content.processes
+    )
+    assert "processes" not in content.model_dump(mode="json", exclude_none=True)
+
+
+def test_a_process_source_is_pinned_and_round_trips() -> None:
+    content = DataQaModel.model_validate(model())
+    source = content.processes[0]
+    assert isinstance(source, ProcessSource) and source.fields[1].classification == "Sensitive"
+    assert DataQaModel.model_validate(content.model_dump(mode="json")) == content
+
+
+def test_relations_follow_the_direction_rules() -> None:
+    ok = model(relations=[{"from_alias": "pr", "from_fields": ["f_device_no"], "to_alias": "eq"}])
+    assert (
+        DataQaModel.model_validate(ok).relations[0].to_alias == "eq"
+    )  # process is the "many" side
+    by_instance = model(
+        relations=[{"from_alias": "eq", "from_fields": ["process_no"], "to_alias": "pr"}]
+    )
+    assert DataQaModel.model_validate(by_instance)  # dataset -> process only by instance id
+    assert (
+        code(model(relations=[{"from_alias": "eq", "from_fields": ["a", "b"], "to_alias": "pr"}]))
+        == "process_target_by_instance_id_only"
+    )
+    node = model(
+        processes=[process(grain="node")],
+        relations=[{"from_alias": "eq", "from_fields": ["x"], "to_alias": "pr"}],
+    )
+    assert code(node) == "process_target_by_instance_id_only"
+    two = model(
+        processes=[process(), process("pr2", "node")],
+        relations=[{"from_alias": "pr", "from_fields": ["f_device_no"], "to_alias": "pr2"}],
+    )
+    assert code(two) == "process_relation_unsupported"
+    assert (
+        code(
+            model(relations=[{"from_alias": "pr", "from_fields": ["f_nowhere"], "to_alias": "eq"}])
+        )
+        == "process_field_unknown"
+    )
+
+
+def test_references_may_use_process_columns_and_nothing_else() -> None:
+    metric = {
+        "name": "cost_total",
+        "label": "费用合计",
+        "kind": "sum",
+        "dataset": "pr",
+        "field": "pr.f_cost",
+    }
+    assert DataQaModel.model_validate(model(metrics=[metric])).metrics[0].dataset == "pr"
+    assert code(model(metrics=[metric | {"field": "pr.f_missing"}])) == "process_field_unknown"
+    node_metric = metric | {"name": "handled", "kind": "count", "field": None, "dataset": "pn"}
+    nodes = model(processes=[process("pn", "node")], metrics=[node_metric])
+    assert DataQaModel.model_validate(nodes)
+    rule = {
+        "subject": {"kind": "person", "id": str(uuid4())},
+        "field": "pr.f_device_no",
+        "values": ["D1"],
+    }
+    assert DataQaModel.model_validate(
+        model(row_rules=[rule])
+    )  # row rules may target process columns
+
+
+def test_aliases_and_sources_are_unique() -> None:
+    assert code(model(processes=[process("eq")])) == "duplicate_alias"
+    assert code(model(processes=[process(), process("other")])) == "process_source_duplicate"
+
+
+def test_pins_are_required_and_malformed_pins_are_refused() -> None:
+    with pytest.raises(ValidationError):
+        DataQaModel.model_validate(model(processes=[process(version_ids=[])]))
+    with pytest.raises(ValidationError):
+        DataQaModel.model_validate(model(processes=[process(fingerprint="xyz")]))
+
+
+def test_every_new_code_has_chinese_copy() -> None:
+    for name in (
+        "process_source_duplicate",
+        "process_field_unknown",
+        "process_relation_unsupported",
+        "process_target_by_instance_id_only",
+    ):
+        assert any("\u4e00" <= c <= "\u9fff" for c in MESSAGES[name])

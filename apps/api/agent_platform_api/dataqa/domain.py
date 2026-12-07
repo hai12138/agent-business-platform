@@ -99,6 +99,41 @@ class RowRule(Content):
     values: tuple[str | int, ...] = Field(min_length=1, max_length=500)
 
 
+PROCESS_INSTANCE_COLUMNS = (
+    "instance_id", "applicant_id", "applicant_unit_name", "status_label", "workflow_state",
+    "current_node_name", "source", "started_at", "completed_at", "duration_seconds",
+)  # fmt: skip
+PROCESS_NODE_COLUMNS = (
+    "task_id", "instance_id", "node_id", "node_name", "state", "handler_id", "started_at",
+    "completed_at", "duration_seconds", "return_count", "transfer_count",
+)  # fmt: skip
+
+
+class ProcessField(Content):
+    """One pinned form field of a Business, as a column of the process view (never a value)."""
+
+    field_id: str = Field(min_length=1, max_length=80)
+    column: str = Field(pattern=r"^f_[a-z0-9_]{1,60}$", max_length=63)
+    label: str = Field(min_length=1, max_length=80)
+    type: Literal["text", "integer", "decimal", "boolean", "date", "datetime", "enum"]
+    classification: Literal["Public", "Internal", "Sensitive", "Restricted"] = "Internal"
+
+
+class ProcessSource(Content):
+    """Optional reference to a tenant Business's process data, pinned when the model is frozen."""
+
+    alias: str = Field(pattern=ALIAS, max_length=30)
+    business_id: UUID
+    grain: Literal["instance", "node"]
+    version_ids: tuple[UUID, ...] = Field(min_length=1, max_length=50)
+    fields: tuple[ProcessField, ...] = Field(default=(), max_length=200)
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def columns(self) -> set[str]:
+        fixed = PROCESS_INSTANCE_COLUMNS if self.grain == "instance" else PROCESS_NODE_COLUMNS
+        return set(fixed) | {f.column for f in self.fields}
+
+
 class DataQaModel(Content):
     datasets: tuple[ModelDataset, ...] = Field(default=(), max_length=20)
     relations: tuple[ModelRelation, ...] = Field(default=(), max_length=40)
@@ -106,13 +141,23 @@ class DataQaModel(Content):
     synonyms: tuple[Synonym, ...] = Field(default=(), max_length=200)
     examples: tuple[Example, ...] = Field(default=(), max_length=200)
     row_rules: tuple[RowRule, ...] = Field(default=(), max_length=200)
+    processes: tuple[ProcessSource, ...] = Field(
+        default=(), max_length=5, exclude_if=lambda value: not value
+    )
     cache_seconds: int = Field(default=60, ge=0, le=3600, exclude_if=lambda value: value == 60)
 
     @model_validator(mode="after")
     def _consistent(self) -> DataQaModel:
-        aliases = {d.alias for d in self.datasets}
-        if len(aliases) != len(self.datasets):
+        dataset_aliases = {d.alias for d in self.datasets}
+        process_by_alias = {p.alias: p for p in self.processes}
+        aliases = dataset_aliases | set(process_by_alias)
+        if len(dataset_aliases) != len(self.datasets) or len(aliases) != len(self.datasets) + len(
+            self.processes
+        ):
             raise ValueError("duplicate_alias")
+        businesses = [(p.business_id, p.grain) for p in self.processes]
+        if len(set(businesses)) != len(businesses):
+            raise ValueError("process_source_duplicate")
         names = [m.name for m in self.metrics]
         if len(set(names)) != len(names):
             raise ValueError("duplicate_metric")
@@ -121,12 +166,25 @@ class DataQaModel(Content):
             alias, dot, name = (value or "").partition(".")
             if not dot or not name or alias not in aliases:
                 raise ValueError(code)
+            process = process_by_alias.get(alias)
+            if process is not None and name not in process.columns():
+                raise ValueError("process_field_unknown")
 
         for relation in self.relations:
             if relation.from_alias not in aliases or relation.to_alias not in aliases:
                 raise ValueError("relation_alias_unknown")
             if relation.from_alias == relation.to_alias:
                 raise ValueError("relation_alias_unknown")
+            target = process_by_alias.get(relation.to_alias)
+            if target is not None:
+                if relation.from_alias in process_by_alias:
+                    raise ValueError("process_relation_unsupported")
+                if target.grain != "instance" or len(relation.from_fields) != 1:
+                    raise ValueError("process_target_by_instance_id_only")
+            elif relation.from_alias in process_by_alias:
+                source = process_by_alias[relation.from_alias]
+                if not set(relation.from_fields) <= source.columns():
+                    raise ValueError("process_field_unknown")
         simple = {m.name: m for m in self.metrics if m.kind != "ratio"}
         for metric in self.metrics:
             if metric.dataset not in aliases:
