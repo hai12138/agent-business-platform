@@ -1,5 +1,6 @@
 """Read exact platform facts; no provider requests or release qualification from client flags."""
 
+import logging
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -21,6 +22,8 @@ from .domain import (
     TestReleaseItem,
     TestReleasePage,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class PlatformReleaseSource:
@@ -52,6 +55,11 @@ class PlatformReleaseSource:
             config = availability.administration.repository.get(source.configuration.id)
             state = availability.repository.find(config.id)
             matches = config == source.configuration and state == source.availability
+            if not matches:
+                logger.warning(
+                    "test availability differs from the release snapshot: configuration=%s state=%s",
+                    config == source.configuration, state == source.availability,
+                )  # fmt: skip
             if matches:
                 availability.require(config)
             checks.append(
@@ -62,7 +70,8 @@ class PlatformReleaseSource:
                     source_hash=source.availability.integrity_hash,
                 )
             )
-        except (AgentError, PublicationError, AccessDeniedError):
+        except (AgentError, PublicationError, AccessDeniedError) as error:
+            logger.warning("test availability check failed: %s %s", type(error).__name__, error)
             checks.append(Check(code="test_availability_current", passed=False))
         publications = availability.publications
         for reference in source.version.capabilities:
