@@ -30,8 +30,10 @@ class RuntimeSummary(Definition):
     ]
     integration_status: Literal["pending", "succeeded", "failed", "outcome_unknown"]
     applicant_id: UUID
-    applicant_name: str | None = None
-    current_node_name: str | None = None
+    # Absent when unknown: summaries recorded before these fields existed are hash-pinned in
+    # query receipts, so an explicit null would change their serialization.
+    applicant_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    current_node_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
     revision: int
     created_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
     updated_at: datetime
