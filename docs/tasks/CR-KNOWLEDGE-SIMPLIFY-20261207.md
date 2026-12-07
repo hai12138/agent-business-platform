@@ -45,3 +45,12 @@
   - 接口 `POST /v1/knowledge-assets/{id}/auto-process`（上传 / 添加常见问题成功后由页面调用，也可手动重试）：以当前人员身份 options → capture → start process（不带预算），记录队列行。
   - 工作进程循环：处理命令完成后以记录的人员身份 report → publish（`decisions=[]`），失败写原因；发布成功后状态为 published。
   - 前端：上传后调用自动处理；文档列表显示 处理中 / 可用 / 处理失败（原因）+ 重试；去掉处理版本 / 预算 / 报告 / 发布 / 在线路径卡片。
+
+## 实施进度（第 1 步，进行中）
+- 已提交：`content/autopilot.py`（`KnowledgeAutopilot.request / tick / latest`）与迁移 0142（`platform_content.auto_process`，已加入清单，尚未部署）。
+- 待做：
+  1. 装配：在 `content/execution_runtime.py` 创建 `knowledge_execution_publications` 之后，`state.knowledge_autopilot = KnowledgeAutopilot(<平台库 DSN>, state.configured_generation_service, service, publications)`；启动事件中起一个每 5 秒调用 `tick()` 的后台任务（关闭时停止），`tick` 在独立线程执行（不在请求事务内）。
+  2. 路由：`POST /v1/knowledge-assets/{id}/auto-process`（以当前人员 `request`）、`GET /v1/knowledge-assets/{id}/auto-process`（`latest`）；在 `authorization/http.py` 映射并补分类测试。
+  3. 测试：替身服务（形状与真实服务一致）覆盖 request 幂等、无配置失败、完成后自动发布、失败记录原因；迁移上下行。
+  4. 前端：上传 / 添加常见问题成功后调用自动处理；文档列表显示状态与重试；移除处理版本 / 预算 / 报告 / 发布 / 在线路径卡片。
+  5. 部署（迁移 0142）并实测：新建知识库 → 上传 → 自动可用 → 智能体装配检索命中。
