@@ -236,3 +236,50 @@ def test_structure_changes_of_the_pinned_process_fields_are_refused() -> None:
     assert len(process_fingerprint(source)) == 64 and process_fingerprint(
         source
     ) == process_fingerprint(source)
+
+
+def test_scoped_process_sql_is_the_audited_subquery_narrowed_to_pinned_columns() -> None:
+    from agent_platform_api.analytics.execution import BusinessCatalog
+    from agent_platform_api.analytics.scope import ProcessScope, VersionScope
+    from agent_platform_api.analytics.semantic import FieldDef
+    from agent_platform_api.dataqa.engine import QaError
+    from agent_platform_api.dataqa.process_sql import scoped_process_sql
+
+    source = DataQaModel.model_validate(model()).processes[0]
+    catalog = BusinessCatalog(
+        BUSINESS,
+        (VERSION,),
+        (
+            FieldDef("f_device_no", "fld-1", "text", "设备编号", False),
+            FieldDef("f_cost", "fld-2", "decimal", "费用", False),
+        ),
+        {"review": ("fld-2",)},
+        {"review": "审核"},
+        False,
+        False,
+    )
+    columns = [
+        {"field_id": "fld-1", "column": "f_device_no", "field_type": "text"},
+        {"field_id": "fld-2", "column": "f_cost", "field_type": "decimal"},
+    ]
+    caller = uuid4()
+    member = ProcessScope(
+        BUSINESS, uuid4(), caller, False, (VersionScope(VERSION, "participant", "own_nodes"),)
+    )
+    text = scoped_process_sql(source, member, catalog, frozenset({"review"}), False, columns)
+    assert text.startswith("SELECT s.instance_id") and "s.f_cost" in text
+    assert f"user_id = '{caller}'" in text  # participants only
+    assert "CASE WHEN" in text  # a visible field is still masked per instance
+    assert "NULL AS f_device_no" in text  # a field of a node the caller did not handle is NULL
+    admin = ProcessScope(
+        BUSINESS, uuid4(), caller, True, (VersionScope(VERSION, "all", "all_nodes"),)
+    )
+    assert "CASE WHEN" not in scoped_process_sql(
+        source, admin, catalog, frozenset(), False, columns
+    )
+    with pytest.raises(QaError) as caught:
+        scoped_process_sql(source, member, catalog, frozenset(), False, columns[:1])
+    assert caught.value.code == "process_structure_changed"
+    node = DataQaModel.model_validate(model(processes=[process(grain="node")])).processes[0]
+    with pytest.raises(QaError):
+        scoped_process_sql(node, member, catalog, frozenset(), False, columns)
