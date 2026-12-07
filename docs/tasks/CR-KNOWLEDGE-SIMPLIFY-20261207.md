@@ -39,3 +39,9 @@
   - 检索：`POST execution/commands`（`kind=retrieve`、`query`、`publication_id`、`limit`）。
   - 运行环境已用以上接口完成“平台测试知识库”修订 2 的处理、发布与检索。
 - 实施方案：新增“自动处理”编排（后端），上传 / 来源变更提交成功后以上传人身份排队：取默认模型配置 capture 处理版本 → start process（不带预算）→ 工作进程轮询完成后自动 report + publish；失败记录原因、可重试；同一知识库同时只有一个自动处理。前端上传后显示状态，不再展示处理版本 / 预算 / 报告 / 发布卡片。
+- 补充（已核实）：可用处理配置由 `GET /v1/knowledge-assets/{id}/configuration/options` 返回（`configurations[].reference{id,revision}`），自动处理取与知识库向量模型一致的那一项（唯一时直接取）。
+- 具体实现：
+  - 新表 `platform_content.auto_process`（迁移）：`asset_id`、`source_revision`、`actor_id`、`generation_id`、`command_id`、`publication_id`、`state`（queued / processing / published / failed）、`error_code`、`attempts`、时间；同一知识库同一来源修订一条。
+  - 接口 `POST /v1/knowledge-assets/{id}/auto-process`（上传 / 添加常见问题成功后由页面调用，也可手动重试）：以当前人员身份 options → capture → start process（不带预算），记录队列行。
+  - 工作进程循环：处理命令完成后以记录的人员身份 report → publish（`decisions=[]`），失败写原因；发布成功后状态为 published。
+  - 前端：上传后调用自动处理；文档列表显示 处理中 / 可用 / 处理失败（原因）+ 重试；去掉处理版本 / 预算 / 报告 / 发布 / 在线路径卡片。
