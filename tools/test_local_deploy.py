@@ -523,3 +523,110 @@ def test_ledger_init_and_a_pending_migration_through_the_real_sql(tmp_path: Path
             admin.execute(
                 sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
             )
+
+
+# -- backfill of hand-installed migrations -------------------------------------------------
+LEDGER_UP = "migrations/platform/0122_deploy_migration_ledger.up.sql"
+HAND = {
+    f"migrations/platform/{n}_{name}.up.sql": f"SELECT '{n}';\n"
+    for n, name in (("0135", "release_center"), ("0136", "content_pins"), ("0137", "dashscope"))
+}
+NORMAL = {
+    LEDGER_UP: "SELECT 122;\n",
+    "migrations/platform/0138_ledger_source.up.sql": "SELECT 138;\n",
+    "migrations/platform/0139_seam.up.sql": "SELECT 139;\n",
+}
+
+
+class CheckedDatabase(FakeDatabase):
+    """Answers the object checks of `backfill` from `verdicts` (default: they hold)."""
+
+    def __init__(self, ledger: dict[tuple[str, str], str] | None) -> None:
+        super().__init__(ledger)
+        self.verdicts: dict[str, bool] = {}
+        self.asked: list[str] = []
+
+    def query(self, database: str, statement: str) -> list[str]:
+        if "applied_migration" in statement:
+            return super().query(database, statement)
+        self.asked.append(statement)
+        return ["t" if self.verdicts.get(statement, True) else "f"]
+
+
+def backfill_fixture(tmp_path: Path, ledger: dict[tuple[str, str], str] | None = None) -> Fixture:
+    fx = Fixture(tmp_path, ledger={} if ledger is None else ledger)
+    fx.db = CheckedDatabase(fx.db.ledger)
+    chain = {**NORMAL, **HAND}
+    body = json.dumps(
+        {
+            "migrations": [{"path": p, "sha256": sha(t)} for p, t in NORMAL.items()],
+            "chain": [{"path": p, "sha256": sha(t)} for p, t in chain.items()],
+        }
+    )
+    commit(
+        fx.repo,
+        chain | {PLATFORM_MANIFEST: body, ANALYTICS_MANIFEST: json.dumps({"migrations": []})},
+    )
+    return fx
+
+
+def test_the_hand_installed_migrations_are_not_pending_and_the_new_ones_are(tmp_path: Path) -> None:
+    fx = backfill_fixture(tmp_path, ledger={("platform", LEDGER_UP): sha(NORMAL[LEDGER_UP])})
+    plan = fx.deployer().plan()
+    assert [m.path.rsplit("/", 1)[-1] for m in plan.pending] == [
+        "0138_ledger_source.up.sql",
+        "0139_seam.up.sql",
+    ]
+    assert not plan.problems  # 0135-0137 are never run on the reference installation
+
+
+def test_backfill_plans_by_default_and_writes_nothing(tmp_path: Path) -> None:
+    fx = backfill_fixture(tmp_path)
+    assert fx.deployer().backfill(["0135", "0136", "0137"], apply=False) == 0
+    assert fx.db.applied == [] and fx.db.dumps == [] and fx.db.ledger == {}
+    text = "\n".join(fx.messages)
+    assert text.count("通过：") == 7 and "未通过" not in text and "加 --apply 执行" in text
+    assert isinstance(fx.db, CheckedDatabase) and len(fx.db.asked) == 7  # 3 + 3 + 1
+
+
+def test_backfill_apply_records_the_files_as_backfill_after_a_backup(tmp_path: Path) -> None:
+    fx = backfill_fixture(tmp_path)
+    assert fx.deployer().backfill(["0135", "0137"], apply=True) == 0
+    assert [d for d, _ in fx.db.dumps] == ["platform"]
+    script = fx.db.applied[0][1]
+    assert script.count("'backfill'") == 2 and "0136" not in script and "'deploy'" not in script
+    assert fx.db.ledger is not None
+    assert {p.rsplit("/", 1)[-1] for (_, p) in fx.db.ledger} == {
+        "0135_release_center.up.sql",
+        "0137_dashscope.up.sql",
+    }
+    record = json.loads(next((fx.profile.backup_dir).glob("*/manifest.json")).read_text())
+    assert record["status"] == "backfilled" and len(record["backfilled"]) == 2
+    fx.messages.clear()
+    assert fx.deployer().backfill(["0135", "0137"], apply=True) == 0  # idempotent: already recorded
+    assert any("已在记录中" in m for m in fx.messages) and len(fx.db.applied) == 1
+
+
+def test_backfill_refuses_when_an_object_check_fails_and_writes_nothing(tmp_path: Path) -> None:
+    fx = backfill_fixture(tmp_path)
+    assert isinstance(fx.db, CheckedDatabase)
+    fx.db.verdicts[ld.BACKFILL_CHECKS["0136"][1][1]] = False
+    assert fx.deployer().backfill(["0135", "0136"], apply=True) == 1
+    assert fx.db.applied == [] and fx.db.dumps == [] and fx.db.ledger == {}
+    assert any("未通过：asset_revision 的 4 个模型引用列" in m for m in fx.messages)
+
+
+def test_backfill_refuses_what_must_be_run_and_inconsistent_ledgers(tmp_path: Path) -> None:
+    fx = backfill_fixture(tmp_path)
+    for numbers in (["0138"], ["0139"], ["0135", "0138"], ["abc"]):
+        with pytest.raises(ld.DeployError, match="不能补记"):
+            fx.deployer().backfill(numbers, apply=True)
+    fx.db.ledger = None
+    with pytest.raises(ld.DeployError, match="ledger-init"):
+        fx.deployer().backfill(["0135"], apply=True)
+    (tmp_path / "other").mkdir()
+    changed = backfill_fixture(
+        tmp_path / "other", ledger={("platform", next(p for p in HAND if "0135" in p)): "f" * 64}
+    )
+    with pytest.raises(ld.DeployError, match="校验值与清单不一致"):
+        changed.deployer().backfill(["0135"], apply=True)

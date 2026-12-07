@@ -1,7 +1,8 @@
 """One-command local deployment of the committed HEAD (stdlib only; shells out to git and docker).
 
-Commands: `plan` (default, read-only), `apply`, `rollback <stamp>` and `ledger-init`. Everything
-machine specific lives in a local profile JSON (see
+Commands: `plan` (default, read-only), `apply`, `rollback <stamp>`, `ledger-init` and
+`backfill <numbers> [--apply]` (records hand-installed migrations after live object checks).
+Everything machine specific lives in a local profile JSON (see
 infra/local-acceptance/deploy-profile.example.json); this file holds no paths or secrets. Only
 committed content is deployed: the source of every file is `git show HEAD:<path>`, never the working
 tree. Target files that are neither HEAD's content nor an earlier committed version of that path are
@@ -388,6 +389,87 @@ class Plan:
         return "\n".join(lines)
 
 
+def _exists(*names: str) -> str:
+    return "SELECT " + " AND ".join(f"to_regclass('{n}') IS NOT NULL" for n in names)
+
+
+def _guard_text(token: str, count: int) -> str:
+    return (
+        "SELECT (length(prosrc) - length(replace(prosrc, '"
+        + token
+        + "', ''))) / length('"
+        + token
+        + "') >= "
+        + str(count)
+        + " FROM pg_proc"
+        " WHERE oid = 'platform_provider_execution.source_guard()'::regprocedure"
+    )
+
+
+# Migrations that exist on the reference installation from hand installs; `backfill` records them in
+# the ledger only after catalog checks specific to each file hold on the live database.
+BACKFILL_CHECKS: dict[str, tuple[tuple[str, str], ...]] = {
+    "0135": (
+        (
+            "platform_release 的 8 张表",
+            _exists(
+                *(
+                    "platform_release." + t
+                    for t in (
+                        "candidate",
+                        "channel",
+                        "channel_revision",
+                        "deployment",
+                        "deployment_revision",
+                        "outbox",
+                        "preflight",
+                        "receipt",
+                    )
+                )
+            ),
+        ),
+        (
+            "platform_release 的 5 个守卫函数",
+            "SELECT count(*) = 5 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+            " WHERE n.nspname = 'platform_release' AND p.proname IN ('candidate_guard',"
+            " 'head_guard', 'immutable', 'journal_guard', 'receipt_guard')",
+        ),
+        (
+            "回执唯一索引 release_effect_once / release_preflight_once",
+            _exists(
+                "platform_release.release_effect_once", "platform_release.release_preflight_once"
+            ),
+        ),
+    ),
+    "0136": (
+        (
+            "content.engine_binding 与 content.publication",
+            _exists("platform_content.engine_binding", "platform_content.publication"),
+        ),
+        (
+            "asset_revision 的 4 个模型引用列",
+            "SELECT count(*) = 4 FROM information_schema.columns"
+            " WHERE table_schema = 'platform_content' AND table_name = 'asset_revision'"
+            " AND column_name IN ('embedding_registry_id',"
+            " 'embedding_revision', 'reranker_registry_id', 'reranker_revision')",
+        ),
+        (
+            "约束 asset_revision_knowledge_models_check",
+            "SELECT count(*) = 1 FROM pg_constraint"
+            " WHERE conname = 'asset_revision_knowledge_models_check'"
+            " AND conrelid = 'platform_content.asset_revision'::regclass",
+        ),
+    ),
+    "0137": (
+        (
+            "source_guard 含两处 dashscope-compatible/1 分支",
+            _guard_text("dashscope-compatible/1", 2),
+        ),
+    ),
+}
+BACKFILL_NUMBER = re.compile(r"^\d{4}$")
+
+
 class Deployer:
     def __init__(
         self,
@@ -671,6 +753,86 @@ class Deployer:
                 problems.append(f"工作进程异常：{item.get('outcome')}")
         return problems
 
+    # -- backfill ---------------------------------------------------------------------------------
+    def backfill(self, numbers: list[str], apply: bool) -> int:
+        """Records hand-installed migrations in the ledger after verifying their objects live."""
+        unknown = [n for n in numbers if not BACKFILL_NUMBER.match(n) or n not in BACKFILL_CHECKS]
+        if unknown:
+            raise DeployError(
+                "不能补记这些编号（只有已手工安装且有对象检查的迁移可以补记）："
+                + "、".join(unknown)
+                + "；可补记："
+                + "、".join(sorted(BACKFILL_CHECKS))
+            )
+        recorded = self.ledger()
+        if recorded is None:
+            raise DeployError("迁移记录表尚未建立，请先执行 ledger-init")
+        manifest_path = MANIFESTS["platform"]
+        chain = json.loads(self.git.blobs([manifest_path])[manifest_path].decode("utf-8")).get(
+            "chain", []
+        )
+        entries = {}
+        for number in numbers:
+            found = [
+                e
+                for e in chain
+                if "path" in e and e["path"].rsplit("/", 1)[-1].startswith(number + "_")
+            ]
+            if len(found) != 1:
+                raise DeployError(f"清单 chain 中找不到唯一的 {number} 迁移")
+            entries[number] = found[0]
+        blobs = self.git.blobs([e["path"] for e in entries.values()])
+        failed: list[str] = []
+        todo: list[Migration] = []
+        for number, entry in entries.items():
+            path = entry["path"]
+            if sha256(lf(blobs[path])) != entry["sha256"]:
+                raise DeployError("迁移文件与清单校验值不一致：" + path)
+            known = recorded.get(("platform", path))
+            if known is not None:
+                if known != entry["sha256"]:
+                    raise DeployError("迁移记录的校验值与清单不一致：" + path)
+                self.out(f"{number} 已在记录中，跳过")
+                continue
+            self.out(f"{number} {path}")
+            for description, statement in BACKFILL_CHECKS[number]:
+                ok = self.db.query("platform", statement) == ["t"]
+                self.out(f"  {'通过' if ok else '未通过'}：{description}")
+                if not ok:
+                    failed.append(f"{number} {description}")
+            todo.append(Migration("platform", path, entry["sha256"]))
+        if failed:
+            self.out("对象检查未通过，不补记：" + "；".join(failed))
+            return 1
+        if not todo:
+            self.out("没有需要补记的迁移")
+            return 0
+        if not apply:
+            self.out(f"将补记 {len(todo)} 个迁移（来源 backfill）；加 --apply 执行")
+            return 0
+        stamp, directory = self.stamp_dir()
+        dumps = self.dump_databases(directory, ["platform"])
+        script = b"".join(self.ledger_insert(entry, "backfill") for entry in todo)
+        self.db.apply("platform", script)
+        (directory / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "stamp": stamp,
+                    "head": self.git.head(),
+                    "files": [],
+                    "migrations": [],
+                    "backfilled": [m.path for m in todo],
+                    "dumps": dumps,
+                    "status": "backfilled",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        self.out(f"已补记 {len(todo)} 个迁移；备份与清单 {directory}")
+        return 0
+
     # -- ledger-init ------------------------------------------------------------------------------
     def ledger_init(self, platform_through: int, analytics_through: int) -> int:
         if self.ledger() is not None:
@@ -734,6 +896,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("apply")
     rollback = commands.add_parser("rollback")
     rollback.add_argument("stamp")
+    fill = commands.add_parser("backfill")
+    fill.add_argument("numbers", nargs="+")
+    fill.add_argument("--apply", action="store_true")
     init = commands.add_parser("ledger-init")
     init.add_argument("--platform-through", type=int, required=True)
     init.add_argument("--analytics-through", type=int, required=True)
@@ -753,6 +918,8 @@ def main(argv: list[str] | None = None) -> int:
             return deployer.apply()
         if command == "rollback":
             return deployer.rollback(args.stamp)
+        if command == "backfill":
+            return deployer.backfill(args.numbers, args.apply)
         return deployer.ledger_init(args.platform_through, args.analytics_through)
     except DeployError as error:
         print(f"失败：{error}", file=sys.stderr)

@@ -1,5 +1,5 @@
 {
-  "source_commit": "d18f2182c367888238623107f8b3ca93ddc98a6b",
+  "source_commit": "96658b9172385871d7014ab71d9f234657e97ce0",
   "text_encoding": "utf-8-lf",
   "migrations": [
     {
@@ -525,6 +525,10 @@
     {
       "path": "migrations/platform/0138_deploy_ledger_fresh_install.up.sql",
       "sha256": "84ace7ef85de9b715b2fb1c0ec5e7962dfcba5ac790f6834eeefcc9318dc1a18"
+    },
+    {
+      "path": "migrations/platform/0139_provider_generic_seam_receipt_rule.up.sql",
+      "sha256": "703e7790b1c4f82ed3f2a3ae13c332b4e42f8ee87bc8fd4807d2d68c561aa2b7"
     }
   ],
   "chain": [
@@ -1138,6 +1142,10 @@
     {
       "path": "migrations/platform/0137_dashscope_provider_protocol.up.sql",
       "sha256": "34ae92ecd678b57b842bc3d3e4bbf46515832b7b5d41b58cb24218a1dae627a1"
+    },
+    {
+      "path": "migrations/platform/0139_provider_generic_seam_receipt_rule.up.sql",
+      "sha256": "703e7790b1c4f82ed3f2a3ae13c332b4e42f8ee87bc8fd4807d2d68c561aa2b7"
     }
   ],
   "excluded": [

@@ -239,3 +239,56 @@ def test_a_failing_step_names_the_file_and_leaves_no_ledger_row_for_it(scratch: 
         assert c.execute("SELECT count(*) FROM platform_deploy.applied_migration").fetchone() == (
             ledger + 1,
         )
+
+
+GENERIC_RULE = "OR NEW.cost_minor_units IS DISTINCT FROM c.reserved_minor_units THEN"
+INVERTED_RULE = "OR NEW.cost_minor_units IS NOT DISTINCT FROM c.reserved_minor_units THEN"
+SEAM = "platform_provider_execution.source_guard()"
+
+
+@pytestmark_db
+def test_backfill_checks_hold_on_a_fresh_install_and_0139_repairs_only_the_inverted_rule(
+    scratch: str,
+) -> None:
+    from tools import local_deploy
+
+    install_platform(scratch, load_chain())
+    with psycopg.connect(scratch, autocommit=True) as c:
+        for number, checks in local_deploy.BACKFILL_CHECKS.items():
+            for description, statement in checks:
+                assert c.execute(statement).fetchone() == (True,), f"{number}: {description}"
+        up = (
+            ROOT / "migrations/platform/0139_provider_generic_seam_receipt_rule.up.sql"
+        ).read_text()
+        source = str(c.execute(f"SELECT pg_get_functiondef('{SEAM}'::regprocedure)").fetchone()[0])  # type: ignore[index]
+        assert (
+            GENERIC_RULE in source
+            and INVERTED_RULE
+            not in source.split("ELSIF NEW.evidence_kind IS DISTINCT FROM 'synthetic_transport'")[1]
+        )
+        c.execute(up)  # a fresh install already has the correct text: no change
+        assert (
+            str(c.execute(f"SELECT pg_get_functiondef('{SEAM}'::regprocedure)").fetchone()[0])
+            == source
+        )  # type: ignore[index]
+        marker = (
+            "ELSIF NEW.evidence_kind IS DISTINCT FROM 'synthetic_transport'\n                "
+            + GENERIC_RULE
+        )
+        assert source.count(marker) == 1
+        c.execute(
+            source.replace(marker, marker.replace(GENERIC_RULE, INVERTED_RULE))
+        )  # the live hand patch
+        assert INVERTED_RULE in str(
+            c.execute(f"SELECT prosrc FROM pg_proc WHERE oid = '{SEAM}'::regprocedure").fetchone()[
+                0
+            ]
+        )  # type: ignore[index]
+        c.execute(up)
+        repaired = str(
+            c.execute(f"SELECT pg_get_functiondef('{SEAM}'::regprocedure)").fetchone()[0]
+        )  # type: ignore[index]
+        assert repaired == source  # byte for byte what a fresh install has
+        c.execute(source.replace(marker, marker.replace(GENERIC_RULE, "OR true THEN")))
+        with pytest.raises(psycopg.Error, match="not found in a known form"):
+            c.execute(up)
