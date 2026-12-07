@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -68,3 +69,39 @@ def test_data_access_routes_are_application_authorized_and_duplicates_map_to_422
         route = http._route(method, f"/v1/businesses/{business}/data-access", b"{}")
         assert route.operation is None
     assert '422, "data_access_duplicate_subject"' in inspect.getsource(http)
+
+
+def test_rules_for_a_business_without_frozen_versions_are_refused_not_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException
+
+    from agent_platform_api.business import data_access_api
+
+    saved: list[object] = []
+    access = SimpleNamespace(
+        replace_data_access=lambda b, rules, expected, versions: (
+            saved.append((rules, versions)) or ((), 1)
+        )
+    )
+    monkeypatch.setattr(data_access_api, "_versions", lambda request, business_id: ())
+    monkeypatch.setattr(data_access_api, "_response", lambda *a: a)
+    rule = {
+        "subject": {"kind": "person", "user_ids": [str(uuid4())]},
+        "scope": "all",
+        "fields": "all_nodes",
+    }
+    body = data_access_api.DataAccessReplacement.model_validate(
+        {"expected_version": 1, "rules": [rule]}
+    )
+    with pytest.raises(HTTPException) as caught:
+        data_access_api.replace_data_access(uuid4(), body, None, access)  # type: ignore[arg-type]
+    assert caught.value.status_code == 409 and caught.value.detail == {
+        "code": "data_access_requires_frozen_version"
+    }
+    assert saved == []
+    empty = data_access_api.DataAccessReplacement.model_validate(
+        {"expected_version": 1, "rules": []}
+    )
+    data_access_api.replace_data_access(uuid4(), empty, None, access)  # type: ignore[arg-type]
+    assert saved == [((), ())]

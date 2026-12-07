@@ -35,3 +35,11 @@ describe('business data access rules (version-free)', () => {
     await expect(saveDataAccess(business, { version: 1, rules: [] }, [], { request: vi.fn().mockRejectedValue(conflict) })).rejects.toBe(conflict);
   });
 });
+
+it('explains that data access needs a frozen version instead of a silent empty save', async () => {
+  const { saveDataAccess, frozenVersionRequiredMessage } = await import('./business-data-access');
+  const { HttpResponseError } = await import('./contracts');
+  const port = { request: async () => { throw new HttpResponseError(409, 'conflict', '服务请求失败（409）', 'data_access_requires_frozen_version'); } };
+  const rule = { subject: { kind: 'person', user_ids: ['11111111-1111-4111-8111-111111111111'] }, scope: 'all', fields: 'all_nodes' } as never;
+  await expect(saveDataAccess('22222222-2222-4222-8222-222222222222', { version: 1, rules: [] }, [rule], port as never)).rejects.toThrow(frozenVersionRequiredMessage);
+});

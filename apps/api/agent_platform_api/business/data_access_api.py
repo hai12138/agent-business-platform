@@ -59,12 +59,15 @@ def replace_data_access(
     request: Request,
     access: AccessDependency,
 ) -> DataAccessResponse:
+    versions = _versions(request, business_id)
+    if body.rules and not versions:
+        # Rules bind to frozen versions; without one they would be accepted and silently dropped.
+        raise HTTPException(409, {"code": "data_access_requires_frozen_version"})
     return _response(
         *access.replace_data_access(
             business_id,
             tuple(rule.model_dump(mode="json") for rule in body.rules),
             body.expected_version,
-            _versions(request, business_id),
+            versions,
         )
     )
-
