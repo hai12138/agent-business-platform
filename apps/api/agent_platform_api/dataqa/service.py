@@ -35,6 +35,7 @@ from agent_platform_api.business.domain import (
     SubjectOrgUnit,
 )
 from agent_platform_api.business.domain import Subject as SubjectModel
+from agent_platform_api.datasets.storage import TableInfo
 from agent_platform_api.runtime.assignment import subject_matches
 
 from .domain import (
@@ -48,6 +49,7 @@ from .domain import (
     suggest_relations,
 )
 from .engine import (
+    DatasetFacts,
     QaError,
     QaExecutor,
     QueryFilter,
@@ -78,7 +80,7 @@ from .publication import DataQaPublications
 from .result_cache import ResultCache, cache_key
 from .runs import QaRuns
 from .validation import describe, process_fingerprint, reference_problems
-from .viewsets import ViewSets
+from .viewsets import ViewSets, dataset_view
 
 _SUBJECT: TypeAdapter[Any] = TypeAdapter(SubjectModel)
 PREVIEW_NAMESPACE = uuid.UUID("5d0f2d4e-8f3b-4b8e-9f43-0d1c1b6e7a11")
@@ -913,6 +915,20 @@ class DataQaApplication:
         """A query touching process data: every touched flat view is a platform-built SELECT
         (scoped process subqueries + stored datasets), injected as `sources`."""
         executable = restricted_model(as_datasets(model), touched)
+        # stored datasets are read through the model's own `qa_` views (reader rights), never
+        # their `ext_` tables
+        facts = {
+            alias: (
+                DatasetFacts(
+                    alias,
+                    item.definition,
+                    TableInfo(schema, dataset_view(alias), item.table.revision, item.table.columns),
+                )
+                if item.table.table and alias not in process_sql
+                else item
+            )
+            for alias, item in facts.items()
+        }
         kinds = {a: kinds_for(a, executable, facts) for a in touched}
         sources = {
             flat_view(a): flatten_analytics_select(a, model, facts, process_sql) for a in touched

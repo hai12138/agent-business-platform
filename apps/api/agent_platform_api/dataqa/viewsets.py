@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
+from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
@@ -102,6 +103,9 @@ class ViewSets:
                 kinds = create_views(
                     c, schema, self._reader_role, restricted_model(model, stored), facts
                 )
+        if model.processes:
+            with psycopg.connect(self._writer, autocommit=True) as c:
+                create_dataset_views(c, schema, self._reader_role, facts)
         if record:
             with psycopg.connect(self._platform) as c:
                 c.execute(
@@ -111,3 +115,32 @@ class ViewSets:
                     (key, schema, Jsonb({"kinds": kinds, "signature": signature})),
                 )
         return schema, kinds
+
+
+def dataset_view(alias: str) -> str:
+    return "vd_" + alias
+
+
+def create_dataset_views(
+    connection: psycopg.Connection[Any],
+    schema: str,
+    reader_role: str,
+    facts: dict[str, DatasetFacts],
+) -> None:
+    """One plain view per stored dataset in the model's `qa_` schema (owner rights, granted to the
+    reader): queries over process data join these, never the `ext_` tables themselves."""
+    connection.execute("SELECT analytics.create_qa_schema(%s, %s)", (schema, reader_role))
+    for alias, item in facts.items():
+        if not item.table.table:
+            continue
+        connection.execute(
+            sql.SQL("CREATE OR REPLACE VIEW {} AS SELECT * FROM {}").format(
+                sql.Identifier(schema, dataset_view(alias)),
+                sql.Identifier(item.table.schema, item.table.table),
+            )
+        )
+        connection.execute(
+            sql.SQL("GRANT SELECT ON {} TO {}").format(
+                sql.Identifier(schema, dataset_view(alias)), sql.Identifier(reader_role)
+            )
+        )

@@ -5,11 +5,13 @@ stored dataset give exactly what direct SQL with the same process scope gives.""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import psycopg
 import pytest
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 from test_analytics_postgres import (  # noqa: F401  (fixture)
     ADMIN,
     APPLICANT,
@@ -22,10 +24,12 @@ from test_analytics_postgres import (  # noqa: F401  (fixture)
     databases,
     migrated,
     seed_source,
+    with_params,
 )
 
 from agent_platform_api.analytics.execution import ProcessAnalytics
 from agent_platform_api.analytics.projection import Projection
+from agent_platform_api.analytics.roles import apply_roles
 from agent_platform_api.analytics.scope import ProcessScope, VersionScope
 from agent_platform_api.analytics.views import AnalyticsViews, view_name
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -33,6 +37,7 @@ from agent_platform_api.dataqa.domain import DataQaModel
 from agent_platform_api.dataqa.engine import DatasetFacts, QaError, QueryRequest
 from agent_platform_api.dataqa.process_exec import process_facts
 from agent_platform_api.dataqa.service import DataQaApplication
+from agent_platform_api.dataqa.viewsets import create_dataset_views
 from agent_platform_api.datasets.domain import DatasetDefinition
 from agent_platform_api.datasets.storage import TableInfo
 
@@ -105,30 +110,64 @@ def stored(alias: str, schema: str, fields: list[tuple[str, str]], key: str) -> 
 
 
 @pytest.fixture
-def world(databases: tuple[str, str]) -> dict[str, Any]:  # noqa: F811
+def world(databases: tuple[str, str]) -> Iterator[dict[str, Any]]:  # noqa: F811
     src, dst = databases
     ids = seed_source(src)
     migrated(dst)
-    Projection(src, dst).run_until_idle()
-    AnalyticsViews(src, dst).refresh()
-    with psycopg.connect(dst) as c:
-        c.execute(
-            "CREATE SCHEMA ext_people; CREATE TABLE ext_people.t (name text PRIMARY KEY, region text,"
-            " _deleted_at timestamptz, _synced_at timestamptz NOT NULL DEFAULT now());"
-            "INSERT INTO ext_people.t (name, region) VALUES ('张三', '华东'), ('李四', '华北');"
-            "INSERT INTO ext_people.t (name, region, _deleted_at) VALUES ('王五', '华南', now());"
-            "CREATE SCHEMA ext_orders; CREATE TABLE ext_orders.t (no text PRIMARY KEY, inst text,"
-            " _deleted_at timestamptz, _synced_at timestamptz NOT NULL DEFAULT now());"
-        )
-        c.execute(
-            "INSERT INTO ext_orders.t (no, inst) VALUES ('W1', %s), ('W2', %s), ('W3', %s)",
-            (str(ids["instance"]), str(ids["instance"]), str(ids["other"])),
-        )
-    facts = {
-        "pe": stored("pe", "ext_people", [("name", "text"), ("region", "text")], "name"),
-        "wo": stored("wo", "ext_orders", [("no", "text"), ("inst", "text")], "no"),
-    }
-    return {"dst": dst, "ids": ids, "facts": facts}
+    suffix = uuid.uuid4().hex[:8]
+    writer, reader = f"qa_writer_{suffix}", f"qa_reader_{suffix}"
+    database = str(conninfo_to_dict(dst)["dbname"])
+    assert ADMIN is not None
+    apply_roles(
+        ADMIN,
+        dst,
+        database,
+        writer_password="w-" + suffix,
+        reader_password="r-" + suffix,
+        writer=writer,
+        reader=reader,
+    )
+    writer_dsn = with_params(dst, user=writer, password="w-" + suffix)
+    reader_dsn = with_params(dst, user=reader, password="r-" + suffix)
+    try:
+        Projection(src, writer_dsn).run_until_idle()
+        AnalyticsViews(src, writer_dsn).refresh()
+        with psycopg.connect(dst) as c:  # the definer function owns ext_ schemas in production
+            c.execute(
+                "CREATE SCHEMA ext_people; CREATE TABLE ext_people.t (name text PRIMARY KEY, region text,"
+                " _deleted_at timestamptz, _synced_at timestamptz NOT NULL DEFAULT now());"
+                "INSERT INTO ext_people.t (name, region) VALUES ('张三', '华东'), ('李四', '华北');"
+                "INSERT INTO ext_people.t (name, region, _deleted_at) VALUES ('王五', '华南', now());"
+                "CREATE SCHEMA ext_orders; CREATE TABLE ext_orders.t (no text PRIMARY KEY, inst text,"
+                " _deleted_at timestamptz, _synced_at timestamptz NOT NULL DEFAULT now());"
+            )
+            c.execute(
+                "INSERT INTO ext_orders.t (no, inst) VALUES ('W1', %s), ('W2', %s), ('W3', %s)",
+                (str(ids["instance"]), str(ids["instance"]), str(ids["other"])),
+            )
+            for schema in ("ext_people", "ext_orders"):
+                c.execute(
+                    sql.SQL(
+                        "GRANT USAGE ON SCHEMA {0} TO {1}; GRANT SELECT ON ALL TABLES IN SCHEMA {0} TO {1}"
+                    ).format(sql.Identifier(schema), sql.Identifier(writer))
+                )
+        facts = {
+            "pe": stored("pe", "ext_people", [("name", "text"), ("region", "text")], "name"),
+            "wo": stored("wo", "ext_orders", [("no", "text"), ("inst", "text")], "no"),
+        }
+        with psycopg.connect(writer_dsn, autocommit=True) as c:
+            create_dataset_views(c, SCHEMA, reader, facts)
+        yield {"dst": reader_dsn, "ids": ids, "facts": facts}
+    finally:
+        with psycopg.connect(ADMIN, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database))
+            )
+            for role in (reader, writer):
+                admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+
+
+SCHEMA = "qa_e6_test"
 
 
 def run(
@@ -152,7 +191,7 @@ def run(
     process_sql, as_of = app._process_sql(content, aliases, subject)
     assert as_of is not None
     outcome = app._run_process(
-        content, "qa_e6_test", facts, touched, process_sql, request, row_values or {}, {}, None
+        content, SCHEMA, facts, touched, process_sql, request, row_values or {}, {}, None
     )
     return outcome.columns, outcome.rows
 
