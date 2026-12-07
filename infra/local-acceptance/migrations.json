@@ -537,6 +537,10 @@
     {
       "path": "migrations/platform/0141_dataqa_ledger_process_sources.up.sql",
       "sha256": "a406967f24e33c90a18e9f5dfa5f755a65d7c4816162999dbbe385d60cd00811"
+    },
+    {
+      "path": "migrations/platform/0142_knowledge_auto_process.up.sql",
+      "sha256": "8af1337b250abc6d286322ae53a801e8c21b09387a016efe9f021a5eae8f7b27"
     }
   ],
   "chain": [
@@ -1162,6 +1166,10 @@
     {
       "path": "migrations/platform/0141_dataqa_ledger_process_sources.up.sql",
       "sha256": "a406967f24e33c90a18e9f5dfa5f755a65d7c4816162999dbbe385d60cd00811"
+    },
+    {
+      "path": "migrations/platform/0142_knowledge_auto_process.up.sql",
+      "sha256": "8af1337b250abc6d286322ae53a801e8c21b09387a016efe9f021a5eae8f7b27"
     }
   ],
   "excluded": [
