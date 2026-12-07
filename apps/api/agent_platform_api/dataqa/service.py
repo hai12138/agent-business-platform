@@ -492,6 +492,11 @@ class DataQaApplication:
             if touched & set(live_map):
                 raise QaError("process_live_unsupported", "暂不支持实时数据集与流程数据同时使用")
             path = "process"
+        process_refs = [
+            {"business_id": str(p.business_id), "version_ids": [str(v) for v in p.version_ids]}
+            for p in model.processes
+            if p.alias in process_aliases
+        ] or None
         report = LiveReport(path=path)
         cache_id: str | None = None
         if (
@@ -586,11 +591,13 @@ class DataQaApplication:
             self._ledger(
                 business_id, version_id, preview, caller, selection, 0, 0, data_as_of,
                 row_rules_applied, error.code, session, path, report.fetched_rows, report.source_ms,
+                process_refs,
             )  # fmt: skip
             raise
         self._ledger(
             business_id, version_id, preview, caller, selection, len(outcome.rows), outcome.duration_ms,
             data_as_of, row_rules_applied, None, session, path, report.fetched_rows, report.source_ms,
+            process_refs,
         )  # fmt: skip
         result = {
             "columns": self._columns(model, facts, selection),
@@ -1036,6 +1043,7 @@ class DataQaApplication:
         selection: QueryInput, rows: int, duration: int, data_as_of: datetime | None,
         rules: bool, error: str | None, session: UUID | None = None,
         path: str | None = None, fetched: dict[str, int] | None = None, source_ms: int | None = None,
+        processes: Any = None,
     ) -> None:  # fmt: skip
         self.ledger.record(
             business_id=business_id, version_id=version_id, preview=preview, caller=caller,
@@ -1043,6 +1051,7 @@ class DataQaApplication:
             filter_fields=[column_of(f.field) for f in selection.filters], row_count=rows,
             duration_ms=duration, data_as_of=data_as_of, row_rules_applied=rules, error_code=error,
             conversation_id=session, execution_path=path, fetched_rows=fetched, source_ms=source_ms,
+            process_sources=processes,
         )  # fmt: skip
 
 

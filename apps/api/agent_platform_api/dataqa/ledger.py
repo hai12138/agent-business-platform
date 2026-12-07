@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
@@ -35,6 +36,7 @@ class QueryLedger:
         source_ms: int | None = None,
         explore_kind: str | None = None,
         detail_rows: int | None = None,
+        process_sources: list[dict[str, Any]] | None = None,
     ) -> UUID:
         entry = uuid4()
         with psycopg.connect(self._dsn) as c:
@@ -57,11 +59,12 @@ class QueryLedger:
                 "INSERT INTO platform_dataqa.query_ledger (id, business_id, version_id, preview,"
                 " caller_id, metrics, group_by, filter_fields, row_count, duration_ms, data_as_of,"
                 " row_rules_applied, error_code, conversation_id, execution_path, fetched_rows, source_ms,"
-                " query_kind, explore_kind, detail_rows)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                " query_kind, explore_kind, detail_rows, process_sources)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (entry, business_id, version_id, preview, caller, metrics, group_by, filter_fields,
                  row_count, duration_ms, data_as_of, row_rules_applied, error_code,
                  conversation_id, execution_path, Jsonb(fetched_rows) if fetched_rows is not None else None, source_ms,
-                 kind, explore_kind, detail_rows),
+                 kind, explore_kind, detail_rows,
+                 Jsonb(process_sources) if process_sources else None),
             )  # fmt: skip
         return entry
