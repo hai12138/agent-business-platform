@@ -86,6 +86,10 @@ class MemorySources:
     def published_coverage(self, identity: UUID, revision: int) -> tuple[str, ...] | None:
         return self.publications.get((identity, revision))
 
+    def latest_published_revision(self, identity: UUID) -> int | None:
+        revisions = [revision for asset, revision in self.publications if asset == identity]
+        return max(revisions) if revisions else None
+
 
 class CurrentAuthorityContent(ContentService):
     def __init__(self, memory: MemorySources) -> None:
@@ -268,3 +272,29 @@ def test_execution_requests_with_questions_or_reference_words_stay_with_business
 ) -> None:
     _memory, _content, knowledge, actor, reference = setup
     assert knowledge.answer((reference,), text, subject=actor, trace_id=uuid4()) is None
+
+
+def test_an_assembled_knowledge_base_follows_its_newest_published_revision(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CR-KNOWLEDGE-SIMPLIFY-20261207: published revision 3 supersedes the assembled revision 2
+    memory, _content, knowledge, actor, reference = setup
+    memory.publications[(memory.asset_id, 3)] = ("报修单提交后由谁处理",)
+    newer = memory.pinned.model_copy(update={"selected_revision": 3})
+    original = memory.asset
+
+    def asset(identity: UUID, revision: int | None = None) -> AssetRecord:
+        if identity == memory.asset_id and revision == 3:
+            memory.read_revisions.append(revision)
+            return newer
+        return original(identity, revision)
+
+    monkeypatch.setattr(memory, "asset", asset)
+    reply = knowledge.answer(
+        (reference,),
+        "请按知识库原文告诉我，报修单提交后由谁处理？",
+        subject=actor,
+        trace_id=uuid4(),
+    )
+    assert reply is not None and f"{reference.resource_id}@3" in reply and "修订 3" in reply
+    assert 3 in memory.read_revisions

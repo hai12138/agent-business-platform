@@ -176,6 +176,14 @@ class NormalKnowledgePublications:
             raise ExecutionError("knowledge_publication_not_found")
         return KnowledgePublication.model_validate(row[0])
 
+    def latest_revision(self, asset: UUID) -> int | None:
+        with platform_connection(self.repository.dsn) as c:
+            row = c.execute(
+                f"SELECT max(source_revision) FROM {SCHEMA}.publication WHERE asset_id=%s",
+                (asset,),
+            ).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
     def by_version(self, asset: UUID, revision: int) -> KnowledgePublication | None:
         with platform_connection(self.repository.dsn) as c:
             row = c.execute(

@@ -63,6 +63,13 @@ class PlatformPublishedKnowledge:
             raise ContentError("knowledge_exact_publication_required")
         with self.transaction():
             asset = self.content.asset(reference.resource_id, subject, trace_id, revision)
+            # An assembled knowledge base follows its newest published content, never older than
+            # the assembled revision (CR-KNOWLEDGE-SIMPLIFY-20261207); authority is checked first.
+            latest = self.content.repository.latest_published_revision(reference.resource_id)
+            if latest is not None and latest > revision:
+                revision = latest
+                reference = reference.model_copy(update={"version": str(latest)})
+                asset = self.content.asset(reference.resource_id, subject, trace_id, revision)
             if (
                 asset.id != reference.resource_id
                 or asset.selected_revision != revision

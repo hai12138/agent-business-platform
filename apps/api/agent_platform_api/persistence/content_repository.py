@@ -122,6 +122,18 @@ class PostgresContentRepository:
         assert result is not None
         return result
 
+    def latest_published_revision(self, identity: UUID) -> int | None:
+        """Newest published source revision of an asset (CR-KNOWLEDGE-SIMPLIFY-20261207)."""
+        with platform_connection(self.dsn) as connection:
+            relation = publication_relation(connection)
+            if relation is None:
+                return None
+            row = connection.execute(
+                "SELECT max(revision) FROM (" + relation + ") publications WHERE asset_id=%s",
+                (identity,),
+            ).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
     def published_coverage(self, identity: UUID, revision: int) -> tuple[str, ...] | None:
         """Read either exact immutable origin; absent/ambiguous revisions stay unavailable."""
         with platform_connection(self.dsn) as connection:
@@ -130,7 +142,8 @@ class PostgresContentRepository:
                 return None
             row = connection.execute(
                 "SELECT coverage,origin FROM (" + relation + ") publications "
-                "WHERE asset_id=%s AND revision=%s", (identity, revision),
+                "WHERE asset_id=%s AND revision=%s",
+                (identity, revision),
             ).fetchone()
         if row is None:
             return None
@@ -140,7 +153,8 @@ class PostgresContentRepository:
         if row[1] == "normal_rc2" and coverage == []:
             return ()  # A general published index may have no Business coverage claim.
         if (
-            not isinstance(coverage, list) or not coverage
+            not isinstance(coverage, list)
+            or not coverage
             or any(not isinstance(value, str) or not value.strip() for value in coverage)
         ):
             raise ContentError("knowledge_publication_invalid")

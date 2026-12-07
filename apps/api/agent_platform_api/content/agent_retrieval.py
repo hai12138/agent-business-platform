@@ -35,7 +35,12 @@ class AgentKnowledgeRetrieval:
 
     def publication(self, reference: ResourceReference) -> KnowledgePublication | None:
         # The published-source reader validates exact numeric revision and current authority first.
-        return self.publications.by_version(reference.resource_id, int(reference.version))
+        pinned = int(reference.version)
+        latest = self.publications.latest_revision(reference.resource_id)
+        # follows the newest published content, never older than the assembled revision
+        return self.publications.by_version(
+            reference.resource_id, latest if latest is not None and latest > pinned else pinned
+        )
 
     def query(
         self, publication: KnowledgePublication, text: str, actor: Subject, trace: UUID

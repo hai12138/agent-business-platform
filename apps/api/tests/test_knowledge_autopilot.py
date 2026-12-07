@@ -97,3 +97,20 @@ def test_completed_processing_is_published_and_failures_are_recorded() -> None:
         Memory(configurations, execution, publications).request(ASSET, ACTOR)["error_code"]
         == "no_configuration"
     )
+
+
+def test_agent_retrieval_uses_the_newest_published_revision_never_an_older_one() -> None:
+    from agent_platform_api.agent.domain import ResourceReference
+    from agent_platform_api.content.agent_retrieval import AgentKnowledgeRetrieval
+
+    asked: list[int] = []
+    publications = SimpleNamespace(
+        latest_revision=lambda asset: latest,
+        by_version=lambda asset, revision: asked.append(revision) or revision,
+    )
+    retrieval = AgentKnowledgeRetrieval.__new__(AgentKnowledgeRetrieval)
+    retrieval.publications = publications  # type: ignore[assignment]
+    reference = ResourceReference(resource_id=ASSET, version="2")
+    for latest, expected in ((3, 3), (None, 2), (1, 2)):
+        retrieval.publication(reference)
+        assert asked[-1] == expected

@@ -184,8 +184,12 @@ class LocalAgentKnowledge:
             )
         except ContentError as error:
             raise AgentError(error.code) from error
+        # same knowledge base; its newest published revision, never older than the assembled one
+        # (CR-KNOWLEDGE-SIMPLIFY-20261207)
         if any(
-            item.reference != reference for item, reference in zip(result, references, strict=True)
+            item.reference.resource_id != reference.resource_id
+            or int(item.reference.version) < int(reference.version)
+            for item, reference in zip(result, references, strict=True)
         ):
             raise AgentError("agent_knowledge_source_mismatch")
         return result
