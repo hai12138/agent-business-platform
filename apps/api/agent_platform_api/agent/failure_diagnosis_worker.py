@@ -37,12 +37,15 @@ class AgentFailureDiagnosisWorker:
             diagnosis = self.diagnoses.admit(identifier)
             prompt = self.diagnoses.prompt(diagnosis)
             output = self.diagnoses.generator.generate(diagnosis, prompt)
+            data_qa_ids, data_qa_cases = self.diagnoses.data_qa_targets(diagnosis)
             body = check_diagnosis(
                 output,
                 to_classify=diagnosis.to_classify,
                 platform_flow=diagnosis.platform_flow,
                 publication_ids=frozenset(item.publication_id for item in diagnosis.capabilities),
                 other_utterances=self.diagnoses.other_utterances(diagnosis),
+                data_qa_ids=data_qa_ids,
+                data_qa_cases=data_qa_cases,
             )
             if isinstance(body, str):
                 return self._record(

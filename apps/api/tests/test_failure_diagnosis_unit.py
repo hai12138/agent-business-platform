@@ -127,7 +127,9 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
         "cases_to_classify",
         "platform_flow_cases",
         "passed_cases",
+        "data_qa_models",
     }
+    assert prompt["data_qa_models"] == []
     assert prompt["schema"] == "routing-failure-diagnosis-prompt/1"
     assert prompt["business"] == {"name": "招聘", "description": "招聘流程"}
     assert prompt["workflow_steps"] == [
@@ -570,3 +572,40 @@ def test_failure_codes_pass_agent_and_provider_codes_but_hide_everything_else() 
     assert all(len(invalid_output("failure_diagnosis", rule)) <= 120 for rule in OUTPUT_RULES)
     with pytest.raises(ValueError, match="output_rule_unknown"):
         invalid_output("x", "bogus")
+
+
+def test_data_qa_cases_are_corpus_or_instruction_and_fixes_keep_a_data_qa_expectation() -> None:
+    from uuid import uuid4
+
+    from agent_platform_api.agent.failure_diagnosis_domain import (
+        FailureDiagnosisOutput,
+        check_diagnosis,
+    )
+
+    model_id, other = uuid4(), uuid4()
+
+    def check(klass: str, fix: dict[str, object] | None = None) -> object:
+        output = FailureDiagnosisOutput.model_validate(
+            {
+                "cases": [{"case_index": 0, "class": klass, "reason": "话术不清"}],
+                "corpus_fixes": [fix] if fix else [],
+                "instruction": "遇到设备数据问题时使用设备问数" if klass == "instruction" else None,
+                "capability_fixes": [],
+                "flow_request": None,
+            }
+        )
+        return check_diagnosis(
+            output, to_classify=(0,), platform_flow=(), publication_ids=frozenset(),
+            other_utterances=frozenset(), data_qa_ids=frozenset({model_id}),
+            data_qa_cases=frozenset({0}),
+        )  # fmt: skip
+
+    fix = {"case_index": 0, "utterance": "上海一厂有多少台设备", "expected_publication_id": None,
+           "reason": "原话不像真实提问", "expected_data_qa_model_id": str(model_id)}  # fmt: skip
+    body = check("corpus", fix)
+    assert not isinstance(body, str) and body.corpus_fixes[0].expected_data_qa_model_id == model_id
+    assert not isinstance(check("instruction"), str)
+    assert check("capability") == "data_qa_class" and check("flow") == "data_qa_class"
+    assert (
+        check("corpus", {**fix, "expected_data_qa_model_id": str(other)}) == "unknown_data_qa_model"
+    )

@@ -5,6 +5,8 @@ const RULE_TEXT: Record<string, string> = {
   unknown_publication: '引用了不存在的能力',
   too_long: '内容超出长度上限',
   duplicate_utterance: '改写的话术与其他用例重复',
+  data_qa_class: '问数用例只能归为话术或指令问题',
+  unknown_data_qa_model: '引用了不存在的问数模型',
 };
 
 const PROVIDER_TEXT: Record<string, string> = {

@@ -17,7 +17,7 @@ export const CLASS_TEXT: Record<FailureClass, string> = { corpus: '测试语料'
 export const PREPARATION_CODE = /^(prepared|action_not_offered|step_unreachable|environment|intervention:[A-Za-z0-9_.-]{1,64})$/;
 export interface PreparationEntry { case_index: number; code: string }
 export interface DiagnosedCase { caseIndex: number; klass: FailureClass; reason: string }
-export interface CorpusFix { caseIndex: number; utterance: string; expectedPublicationId: string | null; reason: string }
+export interface CorpusFix { caseIndex: number; utterance: string; expectedPublicationId: string | null; reason: string; expectedDataQaModelId?: string }
 export interface CapabilityFix { publicationId: string; description: string }
 export interface DiagnosisReadback {
   id: string; runId: string; state: 'pending' | 'completed' | 'failed'; errorCode: string | null; cases: DiagnosedCase[];
@@ -44,7 +44,7 @@ export function decodeDiagnosis(value: unknown): DiagnosisReadback {
   return {
     ...base, errorCode,
     cases: list('cases').map(item => { const c = object(item); if (!Number.isInteger(c.case_index) || !classes.includes(c.class as FailureClass)) throw invalid(); return { caseIndex: Number(c.case_index), klass: c.class as FailureClass, reason: typeof c.reason === 'string' ? c.reason : '' }; }),
-    corpusFixes: list('corpus_fixes').map(item => { const c = object(item); if (!Number.isInteger(c.case_index) || typeof c.utterance !== 'string' || !c.utterance.trim()) throw invalid(); return { caseIndex: Number(c.case_index), utterance: c.utterance, expectedPublicationId: c.expected_publication_id === null ? null : platformId(c.expected_publication_id), reason: typeof c.reason === 'string' ? c.reason : '' }; }),
+    corpusFixes: list('corpus_fixes').map(item => { const c = object(item); if (!Number.isInteger(c.case_index) || typeof c.utterance !== 'string' || !c.utterance.trim()) throw invalid(); return { caseIndex: Number(c.case_index), utterance: c.utterance, expectedPublicationId: c.expected_publication_id === null ? null : platformId(c.expected_publication_id), reason: typeof c.reason === 'string' ? c.reason : '', ...(c.expected_data_qa_model_id === undefined || c.expected_data_qa_model_id === null ? {} : { expectedDataQaModelId: platformId(c.expected_data_qa_model_id) }) }; }),
     instruction: typeof result.instruction === 'string' ? result.instruction : null,
     capabilityFixes: list('capability_fixes').map(item => { const c = object(item); if (typeof c.description !== 'string' || !c.description.trim()) throw invalid(); return { publicationId: platformId(c.publication_id), description: c.description }; }),
     flowRequest: typeof result.flow_request === 'string' ? result.flow_request : null,
@@ -139,8 +139,9 @@ export function mapCases(cases: readonly EvaluationCase[], fixes: readonly Corpu
   const map = (id: string | null) => id === null ? null : (mapping.get(id) ?? id);
   return cases.map((item, index) => {
     const fix = fixed.get(index);
-    if (fix) return { utterance: fix.utterance, expectedPublicationId: map(fix.expectedPublicationId), rewrittenFrom: item.utterance };
-    return { utterance: item.utterance, expectedPublicationId: map(item.expectedPublicationId), ...(item.rewrittenFrom ? { rewrittenFrom: item.rewrittenFrom } : {}) };
+    // 问数 expectations are model ids, never remapped publication ids
+    if (fix) return { utterance: fix.utterance, expectedPublicationId: map(fix.expectedPublicationId), ...(fix.expectedDataQaModelId ? { expectedDataQaModelId: fix.expectedDataQaModelId } : {}), rewrittenFrom: item.utterance };
+    return { utterance: item.utterance, expectedPublicationId: map(item.expectedPublicationId), ...(item.expectedDataQaModelId ? { expectedDataQaModelId: item.expectedDataQaModelId } : {}), ...(item.rewrittenFrom ? { rewrittenFrom: item.rewrittenFrom } : {}) };
   });
 }
 

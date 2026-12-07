@@ -9,6 +9,8 @@ OUTPUT_RULES = (
     "unknown_publication",
     "too_long",
     "duplicate_utterance",
+    "data_qa_class",
+    "unknown_data_qa_model",
 )
 _PROVIDER_CODE = re.compile(r"^provider_[a-z0-9_]{1,80}$")
 

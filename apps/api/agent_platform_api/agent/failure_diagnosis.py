@@ -58,7 +58,7 @@ def classify_failures(
         index = item.case_index
         if item.category == "passed":
             continue
-        if item.category in REPAIRABLE:
+        if item.category in REPAIRABLE or item.category == "data_qa_mismatch":
             to_classify.append(index)
         elif item.category == "capability_unavailable" and is_flow_code(preparation.get(index, "")):
             flow.append(index)
@@ -375,17 +375,28 @@ class AgentFailureDiagnoses:
                 {"kind": follow.kind, "text": follow.text[:300], "assistant_reply": reply}
             )
 
+        data_qa = self._data_qa_models(run)
+
+        def expected(case: Any) -> str:
+            if case.expected_data_qa_model_id is not None:
+                return "问数：" + data_qa.get(case.expected_data_qa_model_id, {}).get("name", "")
+            if case.expected_publication_id is not None:
+                return names.get(case.expected_publication_id, "")
+            return "不应匹配任何能力"
+
         def describe(index: int) -> dict[str, object]:
             item, case = analysed[index], run.cases[index]
+            chosen = [names.get(i, "") for i in item.selected_publication_ids] + [
+                "问数：" + data_qa.get(i, {}).get("name", "")
+                for i in getattr(item, "selected_data_qa_model_ids", ())
+            ]
             return {
                 "follow_ups": rounds.get(index, [])[:3],
                 "case_index": index,
                 "utterance": case.utterance,
-                "expected": names.get(case.expected_publication_id, "")
-                if case.expected_publication_id is not None
-                else "不应匹配任何能力",
+                "expected": expected(case),
                 "category": item.category,
-                "selected": "、".join(names.get(i, "") for i in item.selected_publication_ids),
+                "selected": "、".join(chosen),
                 "preparation": codes.get(index, "none"),
             }
 
@@ -393,14 +404,7 @@ class AgentFailureDiagnoses:
         for index, item in sorted(analysed.items()):
             if item.category == "passed" and len(passed) < MAX_PASSED_CASES:
                 case = run.cases[index]
-                passed.append(
-                    {
-                        "utterance": case.utterance,
-                        "capability": names.get(case.expected_publication_id, "")
-                        if case.expected_publication_id is not None
-                        else "不应匹配任何能力",
-                    }
-                )
+                passed.append({"utterance": case.utterance, "capability": expected(case)})
         return failure_diagnosis_prompt(
             business,
             steps,
@@ -409,7 +413,44 @@ class AgentFailureDiagnoses:
             [describe(i) for i in diagnosis.to_classify],
             [describe(i) for i in diagnosis.platform_flow],
             passed,
+            [
+                {"model_id": str(k), **v}
+                for k, v in sorted(data_qa.items(), key=lambda kv: str(kv[0]))
+            ],
         )
+
+    def _data_qa_models(self, run: Any) -> dict[UUID, dict[str, str]]:
+        """Name and purpose of the 问数 models the run's cases expect (no data, no examples)."""
+        found: dict[UUID, dict[str, str]] = {}
+        for case in run.cases:
+            model_id = case.expected_data_qa_model_id
+            if model_id is None or model_id in found:
+                continue
+            try:
+                business = self.publications.modeling.get(model_id)
+                metadata = business.blueprint.metadata
+                found[model_id] = {"name": metadata.name, "description": metadata.purpose[:500]}
+            except Exception:  # noqa: BLE001 - an unreadable model is described by id only
+                found[model_id] = {"name": str(model_id)[:8], "description": ""}
+        return found
+
+    def data_qa_targets(
+        self, diagnosis: AgentFailureDiagnosis
+    ) -> tuple[frozenset[UUID], frozenset[int]]:
+        """(问数 model ids a corpus fix may expect, indices of the 问数 cases to classify)."""
+        with self.repository.transaction():
+            run = self.evaluations.repository.run(diagnosis.run_id)
+        ids = frozenset(
+            case.expected_data_qa_model_id
+            for case in run.cases
+            if case.expected_data_qa_model_id is not None
+        )
+        cases = frozenset(
+            index
+            for index in diagnosis.to_classify
+            if run.cases[index].expected_data_qa_model_id is not None
+        )
+        return ids, cases
 
     def other_utterances(self, diagnosis: AgentFailureDiagnosis) -> frozenset[str]:
         with self.repository.transaction():

@@ -71,6 +71,11 @@ describe('case mapping', () => {
     const mapped = mapCases([{ utterance: '甲', expectedPublicationId: u(10), rewrittenFrom: '原' }, cases[1]], [{ caseIndex: 1, utterance: '乙乙', expectedPublicationId: null, reason: 'r' }], new Map());
     expect(mapped).toEqual([{ utterance: '甲', expectedPublicationId: u(10), rewrittenFrom: '原' }, { utterance: '乙乙', expectedPublicationId: null, rewrittenFrom: '乙' }]);
   });
+  it('keeps 问数 expectations on untouched and rewritten cases', () => {
+    const qa = [{ utterance: '上海一厂多少台', expectedPublicationId: null, expectedDataQaModelId: u(30) }, { utterance: '设备几台', expectedPublicationId: null, expectedDataQaModelId: u(30) }];
+    const mapped = mapCases(qa, [{ caseIndex: 1, utterance: '在用设备有多少台', expectedPublicationId: null, reason: 'r', expectedDataQaModelId: u(30) }], new Map([[u(30), u(99)]]));
+    expect(mapped).toEqual([{ utterance: '上海一厂多少台', expectedPublicationId: null, expectedDataQaModelId: u(30) }, { utterance: '在用设备有多少台', expectedPublicationId: null, expectedDataQaModelId: u(30), rewrittenFrom: '设备几台' }]);
+  });
 });
 
 describe('diagnosis client', () => {

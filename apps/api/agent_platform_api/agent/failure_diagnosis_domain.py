@@ -68,7 +68,8 @@ class AgentFailureDiagnosis(Definition):
     agent_id: UUID
     agent_version_id: UUID
     agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    capabilities: tuple[AssembledCapability, ...] = Field(min_length=1, max_length=100)
+    # empty for a 问数-only agent (its failures are 问数 cases)
+    capabilities: tuple[AssembledCapability, ...] = Field(max_length=100)
     current_instruction: str = Field(max_length=16000)
     environment: Literal["TEST"] = "TEST"
     preparation: tuple[PreparationEntry, ...] = Field(default=(), max_length=50)
@@ -98,6 +99,10 @@ class CorpusFix(Definition):
     utterance: str = Field(min_length=UTTERANCE_MIN, max_length=UTTERANCE_MAX)
     expected_publication_id: UUID | None = None
     reason: str = Field(default="", max_length=REASON_MAX)
+    # a rewritten 问数 case keeps a 问数 model as its expectation (absent for older results)
+    expected_data_qa_model_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CapabilityFix(Definition):
@@ -152,6 +157,7 @@ class OutputCorpusFix(Definition):
     utterance: Annotated[str, StringConstraints(max_length=2000)]
     expected_publication_id: UUID | None
     reason: Annotated[str, StringConstraints(max_length=2000)]
+    expected_data_qa_model_id: UUID | None = None
 
 
 class OutputCapabilityFix(Definition):
@@ -209,14 +215,19 @@ def check_diagnosis(
     platform_flow: tuple[int, ...],
     publication_ids: frozenset[UUID],
     other_utterances: frozenset[str],
+    data_qa_ids: frozenset[UUID] = frozenset(),
+    data_qa_cases: frozenset[int] = frozenset(),
 ) -> AgentFailureDiagnosisResultBody | str:
-    """Platform validation per CR 5g; a returned string is the rejecting rule."""
+    """Platform validation per CR 5g; a returned string is the rejecting rule. A 问数 case is
+    only corpus or instruction: there is no capability description or workflow to change."""
     classes: dict[int, tuple[str, str]] = {}
     for item in output.cases:
         if item.case_index in classes:
             return "coverage"
         if len(item.reason.strip()) > REASON_MAX:
             return "too_long"
+        if item.case_index in data_qa_cases and item.klass not in ("corpus", "instruction"):
+            return "data_qa_class"
         classes[item.case_index] = (item.klass, item.reason.strip())
     if set(classes) != set(to_classify):
         return "coverage"
@@ -239,12 +250,18 @@ def check_diagnosis(
             and fix.expected_publication_id not in publication_ids
         ):
             return "unknown_publication"
+        if fix.expected_data_qa_model_id is not None and (
+            fix.expected_data_qa_model_id not in data_qa_ids
+            or fix.expected_publication_id is not None
+        ):
+            return "unknown_data_qa_model"
         taken.add(utterance)
         fixes[fix.case_index] = CorpusFix(
             case_index=fix.case_index,
             utterance=utterance,
             expected_publication_id=fix.expected_publication_id,
             reason=fix.reason.strip(),
+            expected_data_qa_model_id=fix.expected_data_qa_model_id,
         )
     if set(fixes) != wanted_corpus:
         return "class_fix_mismatch"
@@ -298,6 +315,8 @@ def validate_diagnosis(
     platform_flow: tuple[int, ...],
     publication_ids: frozenset[UUID],
     other_utterances: frozenset[str],
+    data_qa_ids: frozenset[UUID] = frozenset(),
+    data_qa_cases: frozenset[int] = frozenset(),
 ) -> AgentFailureDiagnosisResultBody | None:
     checked = check_diagnosis(
         output,
@@ -305,5 +324,7 @@ def validate_diagnosis(
         platform_flow=platform_flow,
         publication_ids=publication_ids,
         other_utterances=other_utterances,
+        data_qa_ids=data_qa_ids,
+        data_qa_cases=data_qa_cases,
     )
     return None if isinstance(checked, str) else checked
