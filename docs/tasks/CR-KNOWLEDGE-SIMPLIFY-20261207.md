@@ -29,3 +29,13 @@
 
 ## 风险
 - 无人工审核：处理成功即被智能体使用，错误文档需删除或替换纠正（用户已知悉）。
+
+## 用户确认（2026-12-07）与第 1 步实施方案
+- 用户确认按本设计实施。
+- 已核实的现有接口（普通路径，`/v1/knowledge-assets/{id}/...`）：
+  - 处理版本：`POST configuration/generations`（`ConfigurationService.capture`，body `CaptureConfiguredGeneration`）；新建时状态 `blocked`，处理命令开始后推进。
+  - 处理命令：`POST execution/commands`（`ExecutionService.start`，body `StartKnowledgeCommand`：`generation_id`、`kind=process`、可不带 `budget_id`，平台自动分配预算）；`GET execution/commands/{id}` 读状态（queued → completed / failed）。
+  - 发布：`GET execution/reports/{command}`（`Publications.report(... publish=False, read_only=True)`）→ `POST execution/publications`（`PublishKnowledge`：`command_id`、`report_digest`、`expected_revision`、`decisions=[]`）。
+  - 检索：`POST execution/commands`（`kind=retrieve`、`query`、`publication_id`、`limit`）。
+  - 运行环境已用以上接口完成“平台测试知识库”修订 2 的处理、发布与检索。
+- 实施方案：新增“自动处理”编排（后端），上传 / 来源变更提交成功后以上传人身份排队：取默认模型配置 capture 处理版本 → start process（不带预算）→ 工作进程轮询完成后自动 report + publish；失败记录原因、可重试；同一知识库同时只有一个自动处理。前端上传后显示状态，不再展示处理版本 / 预算 / 报告 / 发布卡片。
