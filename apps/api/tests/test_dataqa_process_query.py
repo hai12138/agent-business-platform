@@ -1,0 +1,234 @@
+# ruff: noqa: E501
+"""STAGE-E6 on a real analytics database: 问数 queries over caller-scoped process data joined with a
+stored dataset give exactly what direct SQL with the same process scope gives."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import psycopg
+import pytest
+from psycopg import sql
+from test_analytics_postgres import (  # noqa: F401  (fixture)
+    ADMIN,
+    APPLICANT,
+    BUSINESS,
+    F_NAME,
+    F_NOTE,
+    OTHER,
+    TENANT,
+    V1,
+    databases,
+    migrated,
+    seed_source,
+)
+
+from agent_platform_api.analytics.execution import ProcessAnalytics
+from agent_platform_api.analytics.projection import Projection
+from agent_platform_api.analytics.scope import ProcessScope, VersionScope
+from agent_platform_api.analytics.views import AnalyticsViews, view_name
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.dataqa.domain import DataQaModel
+from agent_platform_api.dataqa.engine import DatasetFacts, QaError, QueryRequest
+from agent_platform_api.dataqa.process_exec import process_facts
+from agent_platform_api.dataqa.service import DataQaApplication
+from agent_platform_api.datasets.domain import DatasetDefinition
+from agent_platform_api.datasets.storage import TableInfo
+
+pytestmark = [pytest.mark.integration, pytest.mark.skipif(ADMIN is None, reason="test DB required")]
+
+STRANGER = uuid.uuid4()
+PEOPLE, ORDERS = uuid.uuid4(), uuid.uuid4()
+
+
+class Resolver:
+    def __init__(self, scope: ProcessScope) -> None:
+        self.scope = scope
+
+    def resolve(self, subject: Subject, business_id: uuid.UUID) -> ProcessScope:
+        assert business_id == BUSINESS
+        return self.scope
+
+
+def scope(
+    subject: uuid.UUID,
+    instances: str = "participant",
+    fields: str = "own_nodes",
+    *,
+    admin: bool = False,
+) -> ProcessScope:
+    if admin:
+        instances, fields = "all", "all_nodes"
+    return ProcessScope(BUSINESS, TENANT, subject, admin, (VersionScope(V1, instances, fields),))  # type: ignore[arg-type]
+
+
+def model(*, fields: list[tuple[str, str, str]] | None = None, orders: bool = False) -> DataQaModel:
+    pinned = fields or [(F_NAME, "f_applicant_name", "text"), (F_NOTE, "f_note", "text")]
+    data: dict[str, Any] = {
+        "datasets": [{"alias": "pe", "dataset_id": str(PEOPLE), "revision": 1}],
+        "processes": [
+            {
+                "alias": "pr",
+                "business_id": str(BUSINESS),
+                "grain": "instance",
+                "version_ids": [str(V1)],
+                "fingerprint": "a" * 64,
+                "fields": [
+                    {"field_id": i, "column": c, "label": c, "type": t} for i, c, t in pinned
+                ],
+            }
+        ],
+        "relations": [{"from_alias": "pr", "from_fields": ["f_applicant_name"], "to_alias": "pe"}],
+        "metrics": [
+            {"name": "cnt", "label": "件数", "kind": "count", "dataset": "pr"},
+        ],
+    }
+    if orders:
+        data["datasets"].append({"alias": "wo", "dataset_id": str(ORDERS), "revision": 1})
+        data["relations"].append({"from_alias": "wo", "from_fields": ["inst"], "to_alias": "pr"})
+        data["metrics"].append(
+            {"name": "orders", "label": "工单数", "kind": "count", "dataset": "wo"}
+        )
+    return DataQaModel.model_validate(data)
+
+
+def stored(alias: str, schema: str, fields: list[tuple[str, str]], key: str) -> DatasetFacts:
+    definition = DatasetDefinition.model_validate(
+        {
+            "fields": [{"source_name": n, "label": n, "type": t} for n, t in fields],
+            "primary_key": [key],
+        }
+    )
+    columns = {n: {"column": n, "type": t, "active": True} for n, t in fields}
+    return DatasetFacts(alias, definition, TableInfo(schema, "t", 1, columns))
+
+
+@pytest.fixture
+def world(databases: tuple[str, str]) -> dict[str, Any]:  # noqa: F811
+    src, dst = databases
+    ids = seed_source(src)
+    migrated(dst)
+    Projection(src, dst).run_until_idle()
+    AnalyticsViews(src, dst).refresh()
+    with psycopg.connect(dst) as c:
+        c.execute(
+            "CREATE SCHEMA ext_people; CREATE TABLE ext_people.t (name text PRIMARY KEY, region text,"
+            " _deleted_at timestamptz, _synced_at timestamptz NOT NULL DEFAULT now());"
+            "INSERT INTO ext_people.t (name, region) VALUES ('张三', '华东'), ('李四', '华北');"
+            "INSERT INTO ext_people.t (name, region, _deleted_at) VALUES ('王五', '华南', now());"
+            "CREATE SCHEMA ext_orders; CREATE TABLE ext_orders.t (no text PRIMARY KEY, inst text,"
+            " _deleted_at timestamptz, _synced_at timestamptz NOT NULL DEFAULT now());"
+        )
+        c.execute(
+            "INSERT INTO ext_orders.t (no, inst) VALUES ('W1', %s), ('W2', %s), ('W3', %s)",
+            (str(ids["instance"]), str(ids["instance"]), str(ids["other"])),
+        )
+    facts = {
+        "pe": stored("pe", "ext_people", [("name", "text"), ("region", "text")], "name"),
+        "wo": stored("wo", "ext_orders", [("no", "text"), ("inst", "text")], "no"),
+    }
+    return {"dst": dst, "ids": ids, "facts": facts}
+
+
+def run(
+    world: dict[str, Any],
+    who: ProcessScope,
+    request: QueryRequest,
+    content: DataQaModel | None = None,
+    row_values: Any = None,
+) -> tuple[list[str], list[tuple[Any, ...]]]:
+    content = content or model()
+    app = DataQaApplication.__new__(DataQaApplication)
+    app.process = ProcessAnalytics(world["dst"], Resolver(who))  # type: ignore[arg-type]
+    app.reader_dsn = world["dst"]
+    aliases = {p.alias for p in content.processes}
+    facts = {
+        **{d.alias: world["facts"][d.alias] for d in content.datasets},
+        **{p.alias: process_facts(p) for p in content.processes},
+    }
+    touched = {"pr", "pe"} | ({"wo"} if any(d.alias == "wo" for d in content.datasets) else set())
+    subject = Subject(who.subject_id, SubjectKind.HUMAN)
+    process_sql, as_of = app._process_sql(content, aliases, subject)
+    assert as_of is not None
+    outcome = app._run_process(
+        content, "qa_e6_test", facts, touched, process_sql, request, row_values or {}, {}, None
+    )
+    return outcome.columns, outcome.rows
+
+
+def direct(dst: str, query: str, *args: Any) -> list[tuple[Any, ...]]:
+    with psycopg.connect(dst) as c:
+        return [tuple(r) for r in c.execute(query, args).fetchall()]
+
+
+P = view_name(BUSINESS)
+BY_REGION = QueryRequest(("cnt",), ("pe.region",), (), None, None, 100)
+BY_NAME = QueryRequest(("cnt",), ("pr.f_applicant_name",), (), None, None, 100)
+BY_NOTE = QueryRequest(("cnt",), ("pr.f_note",), (), None, None, 100)
+
+
+def counts(rows: list[tuple[Any, ...]]) -> dict[Any, int]:
+    return {r[0]: int(r[1]) for r in rows}
+
+
+def test_administrator_sees_every_instance_grouped_by_the_dataset(world: dict[str, Any]) -> None:
+    _, rows = run(world, scope(STRANGER, admin=True), BY_NAME)
+    expected = direct(
+        world["dst"],
+        sql.SQL("SELECT f_applicant_name, count(*) FROM analytics_views.{} GROUP BY 1")
+        .format(sql.Identifier(P))
+        .as_string(),
+    )
+    assert counts(rows) == {k: int(v) for k, v in expected}
+
+
+def test_participants_see_only_their_instances(world: dict[str, Any]) -> None:
+    _, mine = run(world, scope(APPLICANT), BY_REGION)
+    assert counts(mine) == {"华东": 1}  # the applicant's instance, joined to the dataset
+    _, theirs = run(world, scope(OTHER), BY_NAME)
+    assert counts(theirs) == {None: 1}  # OTHER's own instance only (it has no name)
+    _, nobody = run(world, scope(STRANGER), BY_NAME)
+    assert counts(nobody) == {}
+
+
+def test_fields_of_nodes_the_caller_did_not_handle_read_as_null(world: dict[str, Any]) -> None:
+    _, admin = run(world, scope(STRANGER, admin=True), BY_NOTE)
+    assert "ok" in counts(admin)
+    _, applicant = run(world, scope(APPLICANT), BY_NOTE)
+    assert counts(applicant) == {
+        None: 1
+    }  # the review note belongs to a node the applicant did not handle
+
+
+def test_data_access_rules_widen_instances_and_fields(world: dict[str, Any]) -> None:
+    _, wide = run(world, scope(STRANGER, "all", "all_nodes"), BY_NOTE)
+    _, admin = run(world, scope(STRANGER, admin=True), BY_NOTE)
+    assert counts(wide) == counts(admin)
+    _, instances_only = run(world, scope(STRANGER, "all", "own_nodes"), BY_NOTE)
+    assert counts(instances_only) == {None: 2}
+
+
+def test_row_rules_on_process_columns_intersect_with_the_scope(world: dict[str, Any]) -> None:
+    rule = {"pr": {"f_applicant_name": ["张三"]}}
+    _, admin = run(world, scope(STRANGER, admin=True), BY_NAME, row_values=rule)
+    assert counts(admin) == {"张三": 1}
+    _, other = run(world, scope(OTHER), BY_NAME, row_values=rule)
+    assert counts(other) == {}
+
+
+def test_a_dataset_can_reference_process_instances_by_id(world: dict[str, Any]) -> None:
+    content = model(orders=True)
+    request = QueryRequest(("orders",), ("pr.f_applicant_name",), (), None, None, 100)
+    _, admin = run(world, scope(STRANGER, admin=True), request, content)
+    assert counts(admin) == {"张三": 2, None: 1}
+    # the applicant's scope hides the other instance: its order joins no process row
+    _, applicant = run(world, scope(APPLICANT), request, content)
+    assert counts(applicant) == {"张三": 2, None: 1}
+
+
+def test_a_changed_process_structure_is_refused(world: dict[str, Any]) -> None:
+    changed = model(fields=[(F_NAME, "f_applicant_name", "decimal")])
+    with pytest.raises(QaError) as caught:
+        run(world, scope(STRANGER, admin=True), BY_NAME, changed)
+    assert caught.value.code == "process_structure_changed"

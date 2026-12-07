@@ -96,7 +96,7 @@ def test_dataset_base_joins_the_process_by_instance_id_and_filters_deleted_rows(
     facts = {"pr": process_facts(model.processes[0]), "eq": orders}
     sql = flatten_analytics_select("eq", model, facts, {"pr": SUBQUERY}).sql(dialect="postgres")
     assert 'FROM "ext"."t_eq" AS "eq" LEFT JOIN (SELECT instance_id' in sql
-    assert 'ON "eq"."c_instance_ref" = "pr"."instance_id"' in sql
+    assert 'ON "eq"."c_instance_ref" = CAST("pr"."instance_id" AS TEXT)' in sql
     assert 'WHERE "eq"."_deleted_at" IS NULL' in sql and '"eq"."_synced_at" AS "eq_loadedat"' in sql
 
 

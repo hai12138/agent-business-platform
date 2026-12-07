@@ -567,6 +567,7 @@ class QaExecutor:
         no_rows: bool = False,
         classifications: Mapping[str, str] | None = None,
         data_as_of: datetime | None = None,
+        null_groups: bool = False,
     ) -> QueryOutcome:
         """One MetricFlow query per dataset (each measure aggregates on its own table, so nothing
         fans out); results are joined on the shared dimension values."""
@@ -616,7 +617,10 @@ class QaExecutor:
         for fact, metrics, rewritten in plans:
             columns, rows = self._run(rewritten, request.limit)
             dims = [group_by_name(g, fact) for g in request.group_by]
-            ScopeGuard.from_nullable({c: False for c in columns if c in dims}).check(columns, rows)
+            if not null_groups:
+                ScopeGuard.from_nullable({c: False for c in columns if c in dims}).check(
+                    columns, rows
+                )
             for row in rows:
                 record = dict(zip(columns, row, strict=True))
                 key = tuple(record[d] for d in dims)

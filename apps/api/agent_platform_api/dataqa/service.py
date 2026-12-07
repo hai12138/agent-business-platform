@@ -843,6 +843,10 @@ class DataQaApplication:
         return QaExecutor(self.reader_dsn, schema, sources=sources).query(
             engine, executable, kinds, request, row_values=row_values,
             classifications=classifications, data_as_of=data_as_of,
+            # Out-of-scope process rows are excluded by the scoped subquery and dataset row rules
+            # are pushed into every flat view carrying the column, so a NULL group here is a
+            # hidden field, an empty form value or an unmatched key, not an out-of-scope leak.
+            null_groups=True,
         )  # fmt: skip
 
     def _engine(self, key: UUID, schema: str, model: DataQaModel, facts: Any, kinds: Any) -> Any:

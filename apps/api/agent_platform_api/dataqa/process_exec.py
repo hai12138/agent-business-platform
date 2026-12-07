@@ -134,11 +134,15 @@ def flatten_analytics_select(
         )
         condition: exp.Expression | None = None
         for from_field, key in zip(relation.from_fields, target_key, strict=True):
+            target: exp.Expression = exp.column(physical(member, key), table=member, quoted=True)
+            if member in process_sql:
+                # dataset fields referencing a process carry the instance id as text
+                target = exp.Cast(this=target, to=exp.DataType.build("text"))
             part = exp.EQ(
                 this=exp.column(
                     physical(parents[member], from_field), table=parents[member], quoted=True
                 ),
-                expression=exp.column(physical(member, key), table=member, quoted=True),
+                expression=target,
             )
             condition = part if condition is None else exp.And(this=condition, expression=part)
         assert condition is not None
