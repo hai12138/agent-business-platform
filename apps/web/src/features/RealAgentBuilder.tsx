@@ -153,7 +153,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
       <Card title="知识与模型">
         <div className="agent-config-row"><strong>交互指令</strong><p className={draft.configuration.instruction ? 'agent-config-text' : 'muted'}>{draft.configuration.instruction || '尚未填写'}</p><Button variant="secondary" disabled={busy || uncertain} onClick={() => setDialog('configuration')}>编辑</Button></div>
         <div className="agent-config-row"><strong>知识库</strong>
-          {knowledge.length ? <div className="agent-chips">{knowledge.map(item => <span className="agent-chip" key={item.resource_id + ':' + item.version}><Badge>{(knowledgeNames[item.resource_id] ?? item.resource_id.slice(0, 8)) + ' · 版本 ' + item.version}</Badge>
+          {knowledge.length ? <div className="agent-chips">{knowledge.map(item => <span className="agent-chip" key={item.resource_id + ':' + item.version}><Badge>{knowledgeNames[item.resource_id] ?? item.resource_id.slice(0, 8)}</Badge>
             <Button variant="secondary" disabled={busy || uncertain} aria-label={'移除知识库 ' + (knowledgeNames[item.resource_id] ?? item.resource_id)} onClick={() => void saveConfiguration({ extra_knowledge: knowledge.filter(row => row !== item) }, '')}>移除</Button></span>)}</div>
             : <p className="muted">未选择知识库（业务流程自带的资料由业务管理）</p>}
           <Button variant="secondary" disabled={busy || uncertain} onClick={() => setDialog('knowledge')}>选择知识库</Button></div>

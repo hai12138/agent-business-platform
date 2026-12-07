@@ -23,7 +23,7 @@ export function AgentKnowledgePicker({ selected, busy, onConfirm, onClose }: { s
     onConfirm([...kept, ...picked]);
   };
   return <Modal open title="选择知识库" dismissible={!busy} onClose={onClose} footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button busy={busy} disabled={!options} onClick={confirm}>应用知识库选择</Button></>}>
-    <p className="muted">仅列出你可读取、已发布的测试知识库；选择后固定引用其已发布版本。</p>
+    <p className="muted">仅列出你可读取、已有可用内容的测试知识库；智能体始终使用知识库当前可用的全部文档，新文档处理完即可被检索。</p>
     <Input aria-label="搜索知识库" placeholder="搜索知识库…" value={query} disabled={busy} onChange={event => setQuery(event.target.value)} />
     {error && <Alert tone="red">{error}</Alert>}
     {!options && !error && <Skeleton rows={3} />}
