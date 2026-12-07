@@ -1018,3 +1018,171 @@ def test_old_builds_beyond_keep_are_pruned_but_current_and_previous_stay(tmp_pat
     assert sorted(p.name for p in removed) == ["a-1", "c-3"] and sorted(
         p.name for p in (tmp_path / "builds").iterdir() if p.is_dir()
     ) == ["b-2", "d-4"]
+
+
+# -- stop sees the running services' profile; start output and events are kept -------
+def recording_run(
+    rt: RuntimeFixture, seen: list[tuple[str, str]], fail_on: str | None = None, stderr: bytes = b""
+) -> None:
+    def run(argv: list[str], **kwargs: Any) -> ld.Result:
+        step = argv[-1] if len(argv) > 1 else "start"
+        api = next(s for s in rt.start()["services"] if s["name"] == "api")
+        seen.append((step, api["argv"][3]))
+        if step == "start":
+            rt.on_start()
+        if fail_on == step:
+            return 1, b"started nothing\n", stderr
+        return 0, b"", b""
+
+    rt.fx.run = run  # type: ignore[method-assign]
+
+
+def test_stop_runs_against_the_profile_of_the_running_services_before_it_is_rewritten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from local_runtime import cutover
+
+    monkeypatch.setattr(cutover, "pnpm_available", lambda: True)
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    seen: list[tuple[str, str]] = []
+    recording_run(rt, seen)
+    assert rt.deployer().switch_apply(rt.store) == 0
+    # start_platform finds a service only by the exact argv of its profile: the first stop must
+    # see the old launcher, only the start sees the new one (the failed live switch stopped nothing)
+    assert seen[0] == ("stop", "/old/serve_agent.py")
+    assert seen[1][0] == "start" and seen[1][1].endswith("/api/tools/local_runtime/serve.py")
+    seen.clear()
+    rt.fx.tick(5)
+    assert rt.deployer().switch_rollback(None) == 0
+    assert (
+        seen[0][0] == "stop" and seen[0][1].endswith("serve.py") and "serve_agent" not in seen[0][1]
+    )  # the new launcher is stopped before the old profile returns
+    assert seen[1] == ("start", "/old/serve_agent.py")
+
+
+def test_build_mode_apply_and_rollback_also_stop_before_repointing(tmp_path: Path) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=True)
+    seen: list[tuple[str, str]] = []
+    marks: list[str] = []
+    recording_run(rt, seen)
+    inner = rt.fx.run
+
+    def run(argv: list[str], **kwargs: Any) -> ld.Result:
+        marks.append(
+            (argv[-1] if len(argv) > 1 else "start") + ":" + rt.runtime()["candidate_root"]
+        )
+        return inner(argv, **kwargs)
+
+    rt.fx.run = run  # type: ignore[method-assign]
+    assert rt.deployer().apply() == 0
+    assert (
+        marks[0] == f"stop:{rt.old_api}"
+        and marks[1].startswith("start:")
+        and str(rt.old_api) not in marks[1]
+    )
+    marks.clear()
+    rt.fx.tick(5)
+    stamp = next((tmp_path / "backups").glob("*")).name
+    assert rt.deployer().rollback(stamp) == 0
+    assert (
+        marks[0].startswith("stop:")
+        and str(rt.old_api) not in marks[0]
+        and marks[1] == f"start:{rt.old_api}"
+    )
+
+
+def test_a_failed_start_prints_its_output_and_the_tail_of_the_new_api_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from local_runtime import cutover
+
+    monkeypatch.setattr(cutover, "pnpm_available", lambda: True)
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    logs = rt.fx.repo / ".local/run/logs"
+    logs.mkdir(parents=True)
+    (logs / "api-20261207-033854.log").write_text(
+        "\n".join(f"line {i}" for i in range(50)) + "\nProfileError: port busy\n"
+    )
+    recording_run(rt, [], fail_on="start", stderr="api: 进程提前退出（代码 2）\n".encode())
+    assert rt.deployer().switch_apply(rt.store) == 1
+    text = "\n".join(rt.fx.messages)
+    assert (
+        "重启失败：./start.sh 返回 1" in text
+        and "started nothing" in text
+        and "进程提前退出（代码 2）" in text
+    )
+    assert (
+        "新 api 日志末尾 30 行" in text
+        and "ProfileError: port busy" in text
+        and "line 0" not in text.split("新 api 日志末尾")[1].split("恢复")[0]
+    )
+    assert rt.runtime()["candidate_root"] == str(rt.old_api)  # restored
+
+
+def test_a_missing_log_is_said_instead_of_being_silent(tmp_path: Path) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    rt.healthy = False
+    deployer = rt.deployer()
+    assert deployer.restart_and_check() is False
+    assert any("没有找到启动后的 api 日志" in m for m in rt.fx.messages)
+
+
+def delayed_events(rt: RuntimeFixture, after_seconds: int) -> ld.Deployer:
+    """The worker events show up `after_seconds` after the start, as they do on the live machine."""
+    deployer = rt.deployer()
+    state = {"waited": 0.0, "written": False}
+    rt.fx.on_start = lambda: None
+
+    def sleep(seconds: float) -> None:
+        rt.fx.tick(seconds)
+        state["waited"] += seconds
+        if state["waited"] >= after_seconds and not state["written"]:
+            state["written"] = True
+            rt.fx.write_events(("browser_sandbox", "enabled"), ("loop", "ok"), at=rt.fx.clock)
+
+    deployer.sleep = sleep
+    deployer.waited = state  # type: ignore[attr-defined]
+    return deployer
+
+
+def test_worker_events_are_waited_for_not_checked_immediately(tmp_path: Path) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    rt.deployer()
+    rt.fx.profile = ld.Profile(
+        **{
+            **rt.fx.profile.__dict__,
+            "restart": {**(rt.fx.profile.restart or {}), "settle_seconds": 20.0},
+        }
+    )
+    deployer = delayed_events(rt, after_seconds=6)
+    assert deployer.restart_and_check((("loop", "ok"),)) is True  # old flow: the same wait
+    assert 6 <= deployer.waited["waited"] < 20  # type: ignore[attr-defined]
+
+
+def test_missing_worker_events_fail_only_after_the_timeout_and_a_dead_worker_fails_at_once(
+    tmp_path: Path,
+) -> None:
+    rt = RuntimeFixture(tmp_path, build_mode=False)
+    rt.fx.profile = ld.Profile(
+        **{
+            **rt.fx.profile.__dict__,
+            "restart": {**(rt.fx.profile.restart or {}), "settle_seconds": 10.0},
+        }
+    )
+    rt.fx.on_start = lambda: None
+    rt.events.write_text("")
+    waits: list[float] = []
+    deployer = rt.deployer()
+    deployer.sleep = lambda seconds: (waits.append(seconds), rt.fx.tick(seconds))[0]
+    assert deployer.start_and_check() is False
+    assert sum(waits) >= 10 and any(
+        "没有启动事件 browser_sandbox=enabled" in m for m in rt.fx.messages
+    )
+    rt.fx.messages.clear()
+    waits.clear()
+    rt.healthy = False
+    rt.fx.on_start = rt.on_start
+    assert (
+        deployer.start_and_check() is False and waits == []
+    )  # a worker that exited is not waited out
+    assert any("工作进程异常：exited" in m for m in rt.fx.messages)

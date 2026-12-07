@@ -731,23 +731,82 @@ class Deployer:
 
     # -- restart ----------------------------------------------------------------------------------
     def restart_and_check(self, extra_expect: tuple[tuple[str, str], ...] = ()) -> bool:
+        if not self.stop_platform():
+            return False
+        return self.start_and_check(extra_expect)
+
+    def show_output(self, out: bytes, err: bytes) -> None:
+        for name, data in (("输出", out), ("错误输出", err)):
+            lines = data.decode("utf-8", "replace").strip().splitlines()[-20:]
+            if lines:
+                self.out(f"  {name}（末尾 {len(lines)} 行）：")
+                for line in lines:
+                    self.out("    " + line)
+
+    def api_log_tail(self, since: datetime, lines: int = 30) -> list[str]:
+        """The newest api log written since `since` (start_platform names them api-<stamp>.log)."""
+        start = (
+            self.profile.runtime["start_profile"]
+            if self.profile.runtime
+            else self.repo / ".local/start-profile.json"
+        )
+        try:
+            raw = json.loads(Path(start).read_text(encoding="utf-8"))
+            log_dir = Path(start).parent / raw.get("log_dir", "run/logs")
+            candidates = [
+                p for p in log_dir.glob("api-*.log") if p.stat().st_mtime >= since.timestamp() - 5
+            ]
+            newest = max(candidates, key=lambda p: p.stat().st_mtime)
+            return newest.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def show_api_log(self, since: datetime) -> None:
+        tail = self.api_log_tail(since)
+        if tail:
+            self.out(f"  新 api 日志末尾 {len(tail)} 行：")
+            for line in tail:
+                self.out("    " + line)
+        else:
+            self.out("  没有找到启动后的 api 日志（进程可能没有被启动）")
+
+    def stop_platform(self) -> bool:
+        """Stops api and web with the start profile that is on disk NOW: start_platform finds a
+        service only by the exact argv of the profile, so stop before any profile is rewritten."""
+        restart = self.profile.restart
+        assert restart is not None
+        command = [*restart["command"], "stop"]
+        code, out, err = self.run(command, cwd=self.repo, timeout=900)
+        if code != 0:
+            self.out(f"停止失败：{' '.join(command)} 返回 {code}")
+            self.show_output(out, err)
+            return False
+        return True
+
+    def start_and_check(self, extra_expect: tuple[tuple[str, str], ...] = ()) -> bool:
         restart = self.profile.restart
         assert restart is not None
         command: list[str] = restart["command"]
-        started = self.now()
-        for extra in (["stop"], [], ["status"]):
+        started = self.now()  # the stop's own worker exit record is not a failure
+        for extra in ([], ["status"]):
             code, out, err = self.run([*command, *extra], cwd=self.repo, timeout=900)
             if code != 0:
                 self.out(f"重启失败：{' '.join([*command, *extra])} 返回 {code}")
+                self.show_output(out, err)
+                self.show_api_log(started)
                 return False
-            if extra == ["stop"]:
-                started = self.now()  # the stop's own worker exit record is not a failure
-        self.sleep(restart["settle_seconds"])
-        problems = self.check_events(
-            restart["events_file"], [*restart["expect_events"], *extra_expect], started
-        )
+        expected = [*restart["expect_events"], *extra_expect]
+        deadline = started.timestamp() + restart["settle_seconds"]
+        while True:
+            problems = self.check_events(restart["events_file"], expected, started)
+            waiting = all(p.startswith(("没有启动事件", "读不到")) for p in problems)
+            if not problems or not waiting or self.now().timestamp() >= deadline:
+                break
+            self.sleep(1.0)  # worker events appear a few seconds after the start
         for problem in problems:
             self.out("检查失败：" + problem)
+        if problems:
+            self.show_api_log(started)
         self.out("重启检查通过" if not problems else "重启检查未通过（不自动回滚）")
         return not problems
 
@@ -877,6 +936,8 @@ class Deployer:
                 "web": str(self.profile.web_root),
             }
             record["build"] = {"api": str(api), "web": str(web), "previous": previous}
+            if self.profile.restart is not None and not self.stop_platform():
+                raise DeployError("停止服务失败，未改动配置")
             self.repoint(api, web)
             builds.record(Path(previous["api"]), Path(previous["web"])) if before is None else None
             builds.record(api, web)
@@ -904,7 +965,7 @@ class Deployer:
         if removed:
             self.out("已清理旧构建：" + "、".join(p.name for p in removed))
         if self.profile.restart is not None:
-            passed = self.restart_and_check()
+            passed = self.start_and_check()
             record["restart"] = "passed" if passed else "failed"
             save()
             return 0 if passed else 1
@@ -924,6 +985,8 @@ class Deployer:
             builder.verify_build(web)
         except builder.BuildError as error:
             raise DeployError("上一个构建不可用：" + str(error)) from None
+        if self.profile.restart is not None and not self.stop_platform():
+            raise DeployError("停止服务失败，未改动配置")
         self.repoint(api, web)
         cutover.Builds(self.runtime()["builds_dir"]).record(api, web)
         self.out(f"已指回上一个构建 {api.parent.name}；数据库不会被改动")
@@ -932,7 +995,7 @@ class Deployer:
             for dump in record["dumps"]:
                 self.out("  " + dump)
         if self.profile.restart is not None:
-            return 0 if self.restart_and_check() else 1
+            return 0 if self.start_and_check() else 1
         return 0
 
     # -- switch to the repository launcher ----------------------------------------------
@@ -1089,14 +1152,17 @@ class Deployer:
         ) as error:
             self.out(f"失败：{error}（尚未改动任何配置）")
             return 1
+        if self.profile.restart is not None and not self.stop_platform():
+            self.out("停止服务失败（尚未改动任何配置）")
+            return 1
         cutover.atomic_write_json(paths["runtime_profile"], new_profile)
         cutover.atomic_write_json(paths["start_profile"], new_start)
         cutover.atomic_write_json(self.profile_path, new_deploy)
         cutover.Builds(paths["builds_dir"]).record(api, web)
-        self.out("已写入新配置，重启…")
+        self.out("已停止旧服务并写入新配置，启动…")
         # the checks run against the new deploy profile's expectations
         self.profile = load_profile(self.profile_path, self.repo)
-        if self.profile.restart is not None and self.restart_and_check(SWITCH_EXPECT):
+        if self.profile.restart is not None and self.start_and_check(SWITCH_EXPECT):
             self.out(f"切换完成；回退命令：local_deploy.py switch --rollback --stamp {stamp}")
             return 0
         self.out("启动检查未通过，恢复原配置并重启旧启动器…")
@@ -1110,6 +1176,9 @@ class Deployer:
         }
         from local_runtime import cutover  # type: ignore[import-not-found]
 
+        if self.profile.restart is not None and not self.stop_platform():
+            self.out("停止当前服务失败，未恢复配置")
+            return 1
         for name, target in names.items():
             saved = backup / name
             if not saved.is_file():
@@ -1117,7 +1186,7 @@ class Deployer:
             cutover.atomic_write_json(target, json.loads(saved.read_text(encoding="utf-8")))
         self.profile = load_profile(self.profile_path, self.repo)
         self.out(f"已恢复三个配置（来自 {backup}）")
-        passed = self.profile.restart is None or self.restart_and_check()
+        passed = self.profile.restart is None or self.start_and_check()
         if not passed:
             self.out("旧启动器重启检查未通过，请人工检查")
         return 1 if automatic else (0 if passed else 1)
