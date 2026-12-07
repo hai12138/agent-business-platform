@@ -11,7 +11,7 @@ vi.mock("node:crypto", () => ({ X509Certificate: class {
   validTo = "Jan 1 2100 GMT";
 } }));
 
-const { localConfig, localOrigins, localAsset, localAssetNames, checkedTLSPaths, bpmnFontDirectory } = await import("./vite.local-acceptance.config.mjs");
+const { describeFailure, localConfig, localOrigins, localAsset, localAssetNames, checkedTLSPaths, bpmnFontDirectory } = await import("./vite.local-acceptance.config.mjs");
 const folders = [];
 beforeEach(() => { vi.spyOn(console, "info").mockImplementation(() => {}); });
 afterEach(() => { for (const path of folders.splice(0)) rmSync(path, { recursive: true }); vi.restoreAllMocks(); });
@@ -34,6 +34,19 @@ const navigationHeaders = { host: "localhost:19443", "sec-fetch-mode": "navigate
   "sec-fetch-dest": "document", "sec-fetch-site": "same-site" };
 
 describe("closed local Vite profile", () => {
+  it("logs the class and a message with no path, URL or token", () => {
+    const text = describeFailure(new Error('The request id "/Users/me/.local/x/index.html" is outside https://localhost:1/a?token=' + "a".repeat(50)));
+    expect(text).toBe("Error: The request id \"<path>\" is outside <url>");
+    expect(describeFailure("warn \\\\server\\share")).toBe("message: warn <path>");
+    expect(describeFailure(new Error("x".repeat(500))).length).toBeLessThanOrEqual(206);
+  });
+  it("denies .local only inside the served root so a build below .local can be served", () => {
+    const { deny, allow } = configuration().server.fs;
+    const root = allow[0];
+    expect(deny).toContain(root + "**/.local/**");
+    expect(deny).not.toContain("**/.local/**");
+    for (const secret of ["**/.env*", "**/*.pem", "**/*.key", "**/.git/**"]) expect(deny).toContain(secret);
+  });
   it.each([
     ["plain address", "GET", "/login", { host: "localhost:19443" }],
     ["head", "HEAD", "/login", { host: "localhost:19443" }],

@@ -102,6 +102,13 @@ export function checkedTLSPaths(certificate, privateKey) {
   return [paths[0], paths[1]];
 }
 
+// One finite line: the error class and message with every path, URL and long token removed.
+export function describeFailure(value) {
+  const name = value instanceof Error ? value.name : "message";
+  const text = String(value instanceof Error ? value.message : value).split("\n", 1)[0];
+  return `${name}: ${text.replace(/https?:\/\/\S+/g, "<url>").replace(/(?:[A-Za-z]:)?[\\/][^\s"']+/g, "<path>").replace(/[A-Za-z0-9_-]{40,}/g, "<token>").slice(0, 200)}`;
+}
+
 export function localConfig(cert, key) {
   const certificate = new X509Certificate(cert);
   if (certificate.checkHost("localhost") !== "localhost"
@@ -111,8 +118,8 @@ export function localConfig(cert, key) {
   }
   const logger = createLogger("warn");
   // Vite/proxy errors otherwise include raw request URLs and filesystem paths.
-  logger.error = () => console.error("local_web_operation_failed");
-  logger.warn = () => console.warn("local_web_warning");
+  logger.error = (message, options) => console.error("local_web_operation_failed", describeFailure(options?.error ?? message));
+  logger.warn = message => console.warn("local_web_warning", describeFailure(message));
   logger.warnOnce = logger.warn;
   const agent = new Agent({
     rejectUnauthorized: true,
@@ -166,8 +173,10 @@ export function localConfig(cert, key) {
       host: "127.0.0.1", port: 19443, strictPort: true,
       allowedHosts: ["localhost"], cors: false,
       https: { cert, key, minVersion: "TLSv1.2" },
+      // Denied patterns match absolute paths. A runtime build may itself live below a `.local`
+      // directory, so `.local` is only denied inside the served root, never in the path leading to it.
       fs: { strict: true, allow: [fileURLToPath(new URL(".", import.meta.url)), bpmnFontDirectory],
-        deny: ["**/.env*", "**/.local/**", "**/*.pem", "**/*.key", "**/.git/**"] },
+        deny: ["**/.env*", fileURLToPath(new URL(".", import.meta.url)) + "**/.local/**", "**/*.pem", "**/*.key", "**/.git/**"] },
       proxy: {
         "^/api(?:/|$)": {
           target: localOrigins.api, changeOrigin: true, secure: true, agent,
