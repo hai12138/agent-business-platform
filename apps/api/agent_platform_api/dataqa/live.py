@@ -38,6 +38,7 @@ from .engine import (
     _platform_naive,
     build_engine,
     descendants,
+    flat_view,
     manifest_documents,
     vcol,
     view_sql,
@@ -353,7 +354,10 @@ class LiveRunner:
         report: LiveReport,
         structured: StructuredJob | None = None,
         needs: dict[str, set[str]] | None = None,
+        process_sql: Mapping[str, str] | None = None,
     ) -> QueryOutcome:
+        """With `process_sql` the model is the dataset view of a model with process data: its
+        process members are the caller-scoped subqueries, joined to the fetched live tables."""
         deadline = Deadline(clock=self._clock)
         need = needs or needed_columns(model, touched, request, row_values, definitions)
         sub = restricted_model(
@@ -394,6 +398,18 @@ class LiveRunner:
                             )
                 kinds: dict[str, dict[str, str]] = {}
                 for alias in sorted(touched):
+                    if process_sql:
+                        from .process_exec import flatten_analytics_select, kinds_for
+
+                        select = flatten_analytics_select(alias, sub, facts, process_sql)
+                        connection.execute(
+                            sql.SQL("CREATE TEMP VIEW {} AS {}").format(
+                                sql.Identifier(flat_view(alias)),
+                                sql.SQL(select.sql(dialect="postgres")),
+                            )
+                        )
+                        kinds[alias] = kinds_for(alias, sub, facts)
+                        continue
                     statement, kinds[alias] = view_sql("pg_temp", alias, sub, facts)
                     connection.execute(statement)
                 report.source_ms = int((self._clock() - started) * 1000)
@@ -427,10 +443,19 @@ class LiveRunner:
                 return executor.query(
                     engine, sub, kinds, request,
                     row_values=row_values, classifications=classifications, data_as_of=data_as_of,
+                    # process rows are already caller-scoped (same rule as the process path)
+                    null_groups=bool(process_sql),
                 )  # fmt: skip
             except psycopg.errors.QueryCanceled:
                 raise QaError("live_timeout", TOO_LARGE + "（查询超过时限）") from None
             finally:
+                if process_sql:
+                    for alias in sorted(touched):
+                        connection.execute(
+                            sql.SQL("DROP VIEW IF EXISTS pg_temp.{}").format(
+                                sql.Identifier(flat_view(alias))
+                            )
+                        )
                 for table in {facts[a].table.table for a in facts if a in live}:
                     connection.execute(
                         sql.SQL("DROP TABLE IF EXISTS pg_temp.{} CASCADE").format(

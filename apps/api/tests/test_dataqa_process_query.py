@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -157,7 +158,7 @@ def world(databases: tuple[str, str]) -> Iterator[dict[str, Any]]:  # noqa: F811
         }
         with psycopg.connect(writer_dsn, autocommit=True) as c:
             create_dataset_views(c, SCHEMA, reader, facts)
-        yield {"dst": reader_dsn, "ids": ids, "facts": facts}
+        yield {"dst": reader_dsn, "writer": writer_dsn, "ids": ids, "facts": facts}
     finally:
         with psycopg.connect(ADMIN, autocommit=True) as admin:
             admin.execute(
@@ -369,3 +370,45 @@ def test_explore_over_process_data_applies_the_same_scope(world: dict[str, Any])
     ]  # the review note stays hidden
     admin_rows = explore(world, scope(STRANGER, admin=True), detail)
     assert len(admin_rows) == 2 and ("张三", "ok", "华东") in [tuple(r[:3]) for r in admin_rows]
+
+
+def test_live_dataset_mixed_with_process_data_uses_the_temp_path_and_the_same_scope(
+    world: dict[str, Any],
+) -> None:
+    from agent_platform_api.dataqa.live import LiveDataset, LiveReport, LiveRunner
+    from agent_platform_api.dataqa.live_guard import SourceGuard
+    from agent_platform_api.dataqa.service import as_datasets
+
+    class Reader:  # the live source: same rows as the stored people table, read on demand
+        def read_filtered(self, schema: str, relation: str, columns: list[str], *rest: Any) -> Any:
+            rows = {"name": ["张三", "李四"], "region": ["华东", "华北"]}
+            return [tuple(rows[c][i] for c in columns) for i in range(2)]
+
+    content = model()
+    people = world["facts"]["pe"]
+    dataset = SimpleNamespace(source_id=uuid.uuid4(), binding_id=uuid.uuid4(),
+                              kind="postgresql_relation", locator={"schema": "s", "relation": "r"})  # fmt: skip
+    live = {"pe": LiveDataset("pe", dataset, people.definition, Reader())}  # type: ignore[arg-type]
+    facts = {p.alias: process_facts(p) for p in content.processes}
+    definitions = {"pe": people.definition, "pr": facts["pr"].definition}
+
+    def mixed(who: ProcessScope) -> dict[Any, int]:
+        app = DataQaApplication.__new__(DataQaApplication)
+        app.process = ProcessAnalytics(world["dst"], Resolver(who))  # type: ignore[arg-type]
+        process_sql, _ = app._process_sql(
+            content, {"pr"}, Subject(who.subject_id, SubjectKind.HUMAN)
+        )
+        report = LiveReport(path="temp")
+        outcome = LiveRunner(world["writer"], SourceGuard()).run_temp(
+            as_datasets(content), QueryRequest(("cnt",), ("pe.region",), (), None, None, 100),
+            live, facts, definitions, {"pr", "pe"}, {}, {}, None, report, process_sql=process_sql,
+        )  # fmt: skip
+        assert report.fetched_rows == {"pe": 2}
+        return counts(outcome.rows)
+
+    # the stored-dataset process path is the reference (itself checked against direct SQL)
+    stored_admin = counts(run(world, scope(STRANGER, admin=True), BY_REGION)[1])
+    assert stored_admin and mixed(scope(STRANGER, admin=True)) == stored_admin
+    assert mixed(scope(APPLICANT)) == counts(run(world, scope(APPLICANT), BY_REGION)[1])
+    assert mixed(scope(APPLICANT)) == {"华东": 1}
+    assert mixed(scope(STRANGER)) == {}

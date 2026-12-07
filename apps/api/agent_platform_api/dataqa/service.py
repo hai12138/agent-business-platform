@@ -491,10 +491,10 @@ class DataQaApplication:
         touched = touched_aliases(model, request)
         path = choose_path(touched, live_map)
         process_aliases = touched & {p.alias for p in model.processes}
+        # live datasets with process data: the live temp path, process members caller-scoped
+        mixed = bool(process_aliases and touched & set(live_map))
         if process_aliases:
-            if touched & set(live_map):
-                raise QaError("process_live_unsupported", "暂不支持实时数据集与流程数据同时使用")
-            path = "process"
+            path = "temp" if mixed else "process"
         process_refs = [
             {"business_id": str(p.business_id), "version_ids": [str(v) for v in p.version_ids]}
             for p in model.processes
@@ -566,8 +566,20 @@ class DataQaApplication:
                     definitions = {a: facts[a].definition for a in touched}
                     runner = self.live
                     synced = {a: facts[a] for a in touched if a not in live_map}
+                    mixed_sql: dict[str, str] | None = None
+                    if mixed:
+                        asked = subject or self.access.current_subject()
+                        mixed_sql, process_as_of = self._process_sql(model, process_aliases, asked)
+                        if process_as_of is not None:
+                            data_as_of = _earliest(data_as_of, process_as_of)
 
                     def run_live() -> QueryOutcome:
+                        if mixed_sql is not None:
+                            return runner.run_temp(
+                                as_datasets(model), request, live_map, synced, definitions,
+                                touched, row_values, classifications, data_as_of, report,
+                                process_sql=mixed_sql,
+                            )  # fmt: skip
                         if path == "pushdown":
                             return runner.run_pushdown(
                                 model, request, live_map, definitions, touched, row_values,
