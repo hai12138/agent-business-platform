@@ -44,6 +44,7 @@ from .live import (
 )
 from .live_wiring import live_kwargs
 from .model_port import DataQaModelPort
+from .process_exec import process_definition
 from .runs import QaRuns
 from .viewsets import ViewSets
 
@@ -129,6 +130,7 @@ class DataQaWorker:
                 d.alias: self._facts.dataset(d.dataset_id, d.revision) for d in model.datasets
             }
             definitions = {a: (s.definition if s else None) for a, s in states.items()}
+            definitions.update({p.alias: process_definition(p) for p in model.processes})
             syncs = {a: (s.sync if s else None) for a, s in states.items()}
             names = {d.alias: self._names(d.dataset_id) for d in model.datasets}
             description = draft_description(model, definitions, names)
@@ -173,6 +175,7 @@ class DataQaWorker:
                 d.alias: self._facts.dataset(d.dataset_id, d.revision) for d in model.datasets
             }
             definitions = {a: (s.definition if s else None) for a, s in states.items()}
+            definitions.update({p.alias: process_definition(p) for p in model.processes})
             names = {d.alias: self._names(d.dataset_id) for d in model.datasets}
             description = draft_description(model, definitions, names)
             tool = assist_tool(model, definitions)

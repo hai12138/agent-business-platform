@@ -55,19 +55,24 @@ def draft_description(
 ) -> dict[str, Any]:
     """The data dictionary and the current draft structure; no values, stats or connection facts."""
     datasets = []
-    for item in model.datasets:
-        definition = definitions.get(item.alias)
+    grains = {"instance": "流程数据（每个流程实例一行）", "node": "流程数据（每个待办一行）"}
+    holders = [
+        *((d.alias, names.get(d.alias, d.alias)) for d in model.datasets),
+        *((p.alias, names.get(p.alias, grains[p.grain])) for p in model.processes),
+    ]
+    for alias, name in holders:
+        definition = definitions.get(alias)
         if definition is None:
             continue
         datasets.append(
             {
-                "alias": item.alias,
-                "name": names.get(item.alias, item.alias),
+                "alias": alias,
+                "name": name,
                 "primary_key": list(definition.primary_key),
                 "time_field": definition.time_field,
                 "fields": [
                     {
-                        "reference": item.alias + "." + f.source_name,
+                        "reference": alias + "." + f.source_name,
                         "label": f.label,
                         "type": f.type,
                         "unit": f.unit,

@@ -133,3 +133,30 @@ def test_kinds_include_process_members_from_the_facts() -> None:
     kinds = kinds_for("pr", model, facts)
     assert kinds["pr_f_cost"] == "decimal" and kinds["eq_site"] == "text"
     assert kinds["pr_started_at"] == "datetime" and kinds["pr_loadedat"] == "datetime"
+
+
+def test_ai_drafting_dictionary_describes_process_fields_without_values() -> None:
+    from agent_platform_api.dataqa.drafting import draft_description
+    from agent_platform_api.dataqa.process_exec import process_definition
+
+    model = content(PROCESS_BASE)
+    source = model.processes[0]
+    described = draft_description(
+        model, {"eq": EQUIPMENT.definition, "pr": process_definition(source)}, {"eq": "设备台账"}
+    )
+    entry = next(d for d in described["datasets"] if d["alias"] == "pr")
+    assert entry["name"] == "流程数据（每个流程实例一行）" and entry["primary_key"] == [
+        "instance_id"
+    ]
+    fields = {f["reference"]: f for f in entry["fields"]}
+    assert fields["pr.f_cost"]["label"] == "费用" and fields["pr.f_cost"]["type"] == "decimal"
+    assert "pr.status_label" in fields
+    assert set(fields["pr.f_cost"]) == {
+        "reference",
+        "label",
+        "type",
+        "unit",
+        "role",
+        "classification",
+        "enum_values",
+    }
