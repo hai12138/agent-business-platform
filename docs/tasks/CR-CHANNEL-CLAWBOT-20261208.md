@@ -33,7 +33,7 @@
 
 ### 4.2 绑定（每人一个）
 - 门户“绑定微信”：平台代用户调用取码接口，前端用 `qrcode` 渲染 `qrcode_img_content`；平台在服务端轮询扫码状态（含 `scaned_but_redirect` 换主机、`need_verifycode` 向用户要数字、过期最多刷新 3 次、`binded_redirect` 提示换微信）。
-- `confirmed` 后保存绑定：平台用户、`ilink_bot_id`、`ilink_user_id`、`baseurl`，`bot_token` 用现有凭证主密钥 AES-GCM 加密保存；随后 `notifystart` 并启动该 Bot 的收消息循环。
+- `confirmed` 后保存绑定：平台用户、`ilink_bot_id`、`ilink_user_id`、`baseurl`，`bot_token` 用平台本机凭证密钥（与个人站点账号同一把）AES-256-GCM 加密保存；随后 `notifystart` 并启动该 Bot 的收消息循环。
 - 每个平台用户最多一个有效绑定；绑定记录“当前对接的智能体”（须是该用户可用、启用了 ClawBot 渠道的智能体），可切换。解绑：`notifystop`、停止收消息、凭证作废（历史消息与审计保留）。
 - 安全：只接受 `from_user_id = 绑定的 ilink_user_id` 的消息，其他一律丢弃并记审计；绑定人停用、删除或失去智能体权限时，下一条消息即拒绝。
 

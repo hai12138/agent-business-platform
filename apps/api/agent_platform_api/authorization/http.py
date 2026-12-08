@@ -1233,6 +1233,16 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[1])
         return _Route(None)
+    if (
+        (path in ("/v1/wechat-clawbot/login", "/v1/wechat-clawbot/binding/current-agent"))
+        and method == ("POST" if path.endswith("login") else "PUT")
+    ) or (path == "/v1/wechat-clawbot/binding" and method in ("GET", "DELETE")):
+        return _Route(None)
+    if (
+        match := re.fullmatch(r"/v1/wechat-clawbot/login/([^/]+)(/verify-code)?", path)
+    ) and method == ("POST" if match[2] else "GET"):
+        _uuid(match[1])
+        return _Route(None)
     if path == "/v1/me/site-accounts" and method in ("GET", "POST"):
         return _Route(None)
     if method in ("PUT", "DELETE") and (

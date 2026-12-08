@@ -1,0 +1,253 @@
+"""Binding, login state machine and sending for the ClawBot channel."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from .client import ClawbotError, Credentials, ILinkClient
+from .domain import MAX_REFRESHES, PUSH_WINDOW, Binding, ChannelError, mask_bot, split_text
+from .repository import ClawbotStore
+
+logger = logging.getLogger(__name__)
+QR_LIFETIME = timedelta(minutes=8)
+
+ClientFactory = Callable[[], ILinkClient]
+AgentCheck = Callable[[UUID, UUID], None]
+
+
+class ClawbotService:
+    def __init__(
+        self,
+        store: ClawbotStore,
+        client: ClientFactory,
+        agent_check: AgentCheck | None = None,
+        clock: Callable[[], datetime] | None = None,
+        on_bound: Callable[[UUID], None] | None = None,
+        on_unbound: Callable[[UUID], None] | None = None,
+    ) -> None:
+        self.store, self._client = store, client
+        self._agent_check = agent_check
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self.on_bound, self.on_unbound = on_bound, on_unbound
+        self._codes: dict[UUID, str] = {}
+
+    # -- login ----------------------------------------------------------------------------------
+    def start_login(self, user: UUID) -> dict[str, Any]:
+        client = self._client()
+        try:
+            body = client.get_bot_qrcode()
+        except ClawbotError as error:
+            raise ChannelError(error.code, 502) from None
+        expires = self._clock() + QR_LIFETIME
+        attempt = self.store.create_attempt(user, str(body["qrcode"]), client.host, expires)
+        return {
+            "attempt_id": str(attempt),
+            "qr_content": body["qrcode_img_content"],
+            "expires_at": expires.isoformat(),
+        }
+
+    def submit_verify_code(self, user: UUID, attempt_id: UUID, code: str) -> dict[str, Any]:
+        if not (code.isdigit() and 4 <= len(code) <= 8):
+            raise ChannelError("clawbot_verify_code_invalid")
+        attempt = self._open(user, attempt_id)
+        self._codes[attempt["id"]] = code
+        return {"state": "wait"}
+
+    def _open(self, user: UUID, attempt_id: UUID) -> dict[str, Any]:
+        attempt = self.store.attempt(attempt_id, user)
+        if attempt is None:
+            raise ChannelError("clawbot_login_not_found", 404)
+        return attempt
+
+    def poll_login(self, user: UUID, attempt_id: UUID) -> dict[str, Any]:
+        attempt = self._open(user, attempt_id)
+        if attempt["state"] != "open":
+            return self._terminal(attempt)
+        client = self._client()
+        code = self._codes.pop(attempt["id"], None)
+        status = client.get_qrcode_status(attempt["host"], attempt["qrcode"], code)
+        name = str(status.get("status") or "wait")
+        if name == "wait":
+            return {"state": "wait"}
+        if name == "scaned":
+            self.store.update_attempt(attempt_id, user, needs_verify_code=False)
+            return {"state": "scanned"}
+        if name == "scaned_but_redirect":
+            try:
+                host = client.checked(status.get("redirect_host"))
+            except ClawbotError as error:
+                return self._fail(user, attempt_id, error.code)
+            self.store.update_attempt(attempt_id, user, host=host)
+            return {"state": "scanned"}
+        if "need_verifycode" in name:
+            self.store.update_attempt(attempt_id, user, needs_verify_code=True)
+            return {"state": "need_verify_code"}
+        if name in ("expired", "verify_code_blocked"):
+            return self._refresh(user, attempt, client)
+        if name == "binded_redirect":
+            self.store.update_attempt(
+                attempt_id, user, state="binded_redirect", error_code="clawbot_already_bound"
+            )
+            return {"state": "binded_redirect", "code": "clawbot_already_bound"}
+        if name == "confirmed":
+            return self._confirm(user, attempt_id, status, client)
+        return self._fail(user, attempt_id, "clawbot_login_status_unknown")
+
+    def _terminal(self, attempt: dict[str, Any]) -> dict[str, Any]:
+        state = {
+            "confirmed": "confirmed",
+            "binded_redirect": "binded_redirect",
+            "expired": "expired",
+        }.get(attempt["state"], "failed")
+        view: dict[str, Any] = {"state": state}
+        if attempt["error_code"]:
+            view["code"] = attempt["error_code"]
+        return view
+
+    def _fail(self, user: UUID, attempt_id: UUID, code: str) -> dict[str, Any]:
+        self.store.update_attempt(attempt_id, user, state="failed", error_code=code)
+        return {"state": "failed", "code": code}
+
+    def _refresh(self, user: UUID, attempt: dict[str, Any], client: ILinkClient) -> dict[str, Any]:
+        if attempt["refreshes"] >= MAX_REFRESHES:
+            self.store.update_attempt(
+                attempt["id"], user, state="expired", error_code="clawbot_login_expired"
+            )
+            return {"state": "expired", "code": "clawbot_login_expired"}
+        try:
+            body = client.get_bot_qrcode()
+        except ClawbotError as error:
+            return self._fail(user, attempt["id"], error.code)
+        expires = self._clock() + QR_LIFETIME
+        self.store.update_attempt(
+            attempt["id"],
+            user,
+            qrcode=str(body["qrcode"]),
+            host=client.host,
+            refreshes=attempt["refreshes"] + 1,
+            needs_verify_code=False,
+            expires_at=expires,
+        )
+        return {
+            "state": "wait",
+            "refreshed": True,
+            "qr_content": body["qrcode_img_content"],
+            "expires_at": expires.isoformat(),
+        }
+
+    def _confirm(
+        self, user: UUID, attempt_id: UUID, status: dict[str, Any], client: ILinkClient
+    ) -> dict[str, Any]:
+        try:
+            token, bot, ilink_user = (
+                str(status[k]) for k in ("bot_token", "ilink_bot_id", "ilink_user_id")
+            )
+            base_url = client.checked(status.get("baseurl") or client.host)
+        except (KeyError, ClawbotError) as error:
+            return self._fail(user, attempt_id, getattr(error, "code", "clawbot_login_incomplete"))
+        binding, replaced = self.store.create_binding(user, bot, ilink_user, base_url, token)
+        for old, credentials in replaced:
+            self._stop(client, credentials, old.id)
+            if self.on_unbound:
+                self.on_unbound(old.id)
+        try:
+            client.notifystart(Credentials(token, base_url))
+        except ClawbotError as error:
+            logger.warning("clawbot notifystart failed: %s", error.code)
+        self.store.update_attempt(attempt_id, user, state="confirmed", binding_id=binding.id)
+        if self.on_bound:
+            self.on_bound(binding.id)
+        return {"state": "confirmed", "binding": self._view(binding)}
+
+    @staticmethod
+    def _stop(client: ILinkClient, credentials: Credentials, binding_id: UUID) -> None:
+        try:
+            client.notifystop(credentials)
+        except ClawbotError as error:
+            logger.warning("clawbot notifystop failed: %s", error.code)
+
+    # -- binding --------------------------------------------------------------------------------
+    def _view(self, binding: Binding) -> dict[str, Any]:
+        state = self.store.state(binding.id)
+        now = self._clock()
+        context_at = state["context_at"]
+        return {
+            "state": binding.state,
+            "bot": mask_bot(binding.ilink_bot_id),
+            "current_agent_id": None
+            if binding.current_agent_id is None
+            else str(binding.current_agent_id),
+            "last_inbound_at": (lambda at: None if at is None else at.isoformat())(
+                self.store.last_inbound_at(binding.id)
+            ),
+            "push_ready": bool(
+                state["has_context"] and context_at is not None and now - context_at <= PUSH_WINDOW
+            ),
+            "paused_until": None
+            if state["paused_until"] is None
+            else state["paused_until"].isoformat(),
+        }
+
+    def binding_view(self, user: UUID) -> dict[str, Any] | None:
+        binding = self.store.binding_of(user)
+        return None if binding is None else self._view(binding)
+
+    def set_current_agent(self, user: UUID, agent_id: UUID | None) -> dict[str, Any]:
+        binding = self.store.binding_of(user)
+        if binding is None:
+            raise ChannelError("clawbot_not_bound", 404)
+        if agent_id is not None and self._agent_check is not None:
+            self._agent_check(user, agent_id)
+        self.store.set_agent(binding.id, agent_id)
+        return self._view(self.store.binding(binding.id) or binding)
+
+    def unbind(self, user: UUID) -> None:
+        binding = self.store.binding_of(user)
+        if binding is None:
+            raise ChannelError("clawbot_not_bound", 404)
+        credentials = self.store.credentials(binding.id)
+        self._stop(self._client(), credentials, binding.id)
+        self.store.unbind(binding.id)
+        if self.on_unbound:
+            self.on_unbound(binding.id)
+
+    # -- sending --------------------------------------------------------------------------------
+    def send_text(self, binding_id: UUID, text: str, purpose: str = "reply") -> list[str]:
+        """Send `text` (split into pieces of at most 2000 characters) to the bound person; returns
+        the client ids. A stale context token is retried once without a token."""
+        binding = self.store.binding(binding_id)
+        if binding is None or binding.state != "active":
+            raise ChannelError("clawbot_binding_inactive", 409)
+        credentials = self.store.credentials(binding_id)
+        client = self._client()
+        ids: list[str] = []
+        for piece in split_text(text):
+            identifier = str(uuid.uuid4())
+            context = self.store.context(binding_id, binding.platform_user_id)
+            to = binding.ilink_user_id if context is None else context[1]
+            tokenless = context is None
+            try:
+                try:
+                    client.sendmessage(
+                        credentials, to, piece, None if context is None else context[0], identifier
+                    )
+                except ClawbotError as error:
+                    if context is None or error.kind not in ("stale_session", "paused"):
+                        raise
+                    tokenless = True
+                    client.sendmessage(credentials, to, piece, None, identifier)
+                self.store.add_outbound(
+                    binding_id, identifier, "text", piece, "sent", None, tokenless
+                )
+            except ClawbotError as error:
+                self.store.add_outbound(
+                    binding_id, identifier, "text", piece, "failed", error.code, tokenless
+                )
+                raise ChannelError(error.code, 502) from None
+            ids.append(identifier)
+        return ids

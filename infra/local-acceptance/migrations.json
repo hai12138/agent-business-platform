@@ -549,6 +549,10 @@
     {
       "path": "migrations/platform/0144_instruction_repair_data_qa_only.up.sql",
       "sha256": "310e6598c582470c589a43737e56216cc312724661c011459729fb140e3a6848"
+    },
+    {
+      "path": "migrations/platform/0145_wechat_clawbot.up.sql",
+      "sha256": "78ae32082e19c7d79ecce45b01e025e7d63d6e2ffc4125e0bb4b2a73b294727a"
     }
   ],
   "chain": [
@@ -1186,6 +1190,10 @@
     {
       "path": "migrations/platform/0144_instruction_repair_data_qa_only.up.sql",
       "sha256": "310e6598c582470c589a43737e56216cc312724661c011459729fb140e3a6848"
+    },
+    {
+      "path": "migrations/platform/0145_wechat_clawbot.up.sql",
+      "sha256": "78ae32082e19c7d79ecce45b01e025e7d63d6e2ffc4125e0bb4b2a73b294727a"
     }
   ],
   "excluded": [

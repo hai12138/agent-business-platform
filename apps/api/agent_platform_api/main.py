@@ -88,6 +88,8 @@ from .capability.egress_modeling_catalog import EgressModelingResourceCatalog
 from .capability.errors import CapabilityError
 from .capability.runtime_api import router as capability_runtime_router
 from .capability.service import CapabilityRegistry
+from .channels.wechat_clawbot.api import router as wechat_clawbot_router
+from .channels.wechat_clawbot.wiring import install_wechat_clawbot
 from .content.admission import KnowledgeProfiles
 from .content.api import content_error
 from .content.api import router as content_router
@@ -381,6 +383,7 @@ def create_app(
     application.include_router(analytics_model_router)
     application.include_router(browser_router)
     application.include_router(browser_accounts_router)
+    application.include_router(wechat_clawbot_router)
     application.include_router(browser_takeover_router)
     application.include_router(browser_grants_router)
     if database_url:
@@ -491,6 +494,7 @@ def create_app(
             discovered_key = site_key.discover()
             if discovered_key is not None:
                 application.state.site_accounts = SiteAccountStore(database_url, discovered_key)
+            install_wechat_clawbot(application, database_url)
         same_database = bool(
             database_url
             and getattr(access_application.repository, "_dsn", None) == database_url

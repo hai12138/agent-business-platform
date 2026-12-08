@@ -1,0 +1,511 @@
+# ruff: noqa: E501
+"""ClawBot channel against a local fake iLink server and the disposable PostgreSQL."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import psycopg
+import pytest
+from test_access_postgres import DSN
+from test_access_postgres import database as database  # noqa: F401  (fixture)
+
+from agent_platform_api.browser import site_key
+from agent_platform_api.channels.wechat_clawbot.client import ILinkClient
+from agent_platform_api.channels.wechat_clawbot.domain import ChannelError
+from agent_platform_api.channels.wechat_clawbot.poller import (
+    NO_AGENT,
+    NOT_YET,
+    TEXT_ONLY,
+    ClawbotPoller,
+    DefaultInboundHandler,
+)
+from agent_platform_api.channels.wechat_clawbot.repository import ClawbotStore
+from agent_platform_api.channels.wechat_clawbot.service import ClawbotService
+from agent_platform_api.identity.service import IdentityService
+from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
+from agent_platform_api.persistence.migrations import MIGRATION_ROOT
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(DSN is None, reason="isolated DB required"),
+]
+
+UP = (MIGRATION_ROOT / "0145_wechat_clawbot.up.sql").read_text(encoding="utf-8")
+DOWN = (MIGRATION_ROOT / "0145_wechat_clawbot.down.sql").read_text(encoding="utf-8")
+TOKEN, CONTEXT = "bot-token-SECRET-1", "context-token-SECRET-1"
+WECHAT_USER = "wx-user@im.wechat"
+
+
+class FakeILink:
+    """Scripted iLink: queues of statuses/updates, a log of every request, send behaviour."""
+
+    def __init__(self) -> None:
+        self.statuses: list[dict[str, Any]] = []
+        self.updates: list[dict[str, Any]] = []
+        self.calls: list[tuple[str, str, dict[str, str], Any]] = []
+        self.sends: list[dict[str, Any]] = []
+        self.stale_with_token = False
+        self.qr_count = 0
+        self.bot = "bot123456@im.bot"
+        self.origin = ""
+        self.lock = threading.Lock()
+
+    def handler(self) -> type[BaseHTTPRequestHandler]:
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_a: Any) -> None:
+                pass
+
+            def _reply(self, body: dict[str, Any]) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _serve(self, method: str) -> None:
+                size = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(size)) if size else None
+                parts = urlsplit(self.path)
+                with fake.lock:
+                    fake.calls.append(
+                        (
+                            method,
+                            parts.path + ("?" + parts.query if parts.query else ""),
+                            dict(self.headers.items()),
+                            body,
+                        )
+                    )
+                    path = parts.path
+                    if path.endswith("get_bot_qrcode"):
+                        fake.qr_count += 1
+                        return self._reply(
+                            {
+                                "qrcode": f"QR{fake.qr_count}",
+                                "qrcode_img_content": f"https://weixin.qq.com/x/{fake.qr_count}",
+                            }
+                        )
+                    if path.endswith("get_qrcode_status"):
+                        return self._reply(
+                            fake.statuses.pop(0) if fake.statuses else {"status": "wait"}
+                        )
+                    if path.endswith("getupdates"):
+                        reply = fake.updates.pop(0) if fake.updates else None
+                if path.endswith("getupdates"):
+                    if reply is None:
+                        time.sleep(0.05)
+                        return self._reply(
+                            {"msgs": [], "get_updates_buf": (body or {}).get("get_updates_buf", "")}
+                        )
+                    return self._reply(reply)
+                if path.endswith("sendmessage"):
+                    message = (body or {})["msg"]
+                    with fake.lock:
+                        fake.sends.append(message)
+                    if fake.stale_with_token and message.get("context_token"):
+                        return self._reply({"ret": -2, "errmsg": "prepare failed"})
+                return self._reply({})
+
+            def do_GET(self) -> None:
+                self._serve("GET")
+
+            def do_POST(self) -> None:
+                self._serve("POST")
+
+        return Handler
+
+    def paths(self, suffix: str) -> list[tuple[str, str, dict[str, str], Any]]:
+        return [c for c in self.calls if c[1].split("?")[0].endswith(suffix)]
+
+
+@pytest.fixture
+def fake() -> Iterator[FakeILink]:
+    ilink = FakeILink()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ilink.handler())
+    ilink.origin = f"http://127.0.0.1:{server.server_address[1]}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield ilink
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def world(database: str, fake: FakeILink, tmp_path: Path) -> Iterator[dict[str, Any]]:  # noqa: F811
+    with psycopg.connect(database, autocommit=True) as c:
+        c.execute(UP)
+    key_path = tmp_path / ".local" / "browser" / "site-credentials.key"
+    site_key.create(key_path)
+    store = ClawbotStore(database, key_path)
+    identities = IdentityService(PostgresIdentityRepository(database))
+    users = [identities.create_platform_user().id for _ in range(2)]
+    events: list[tuple[str, UUID]] = []
+    checked: list[tuple[UUID, UUID]] = []
+
+    def client() -> ILinkClient:
+        return ILinkClient(fake.origin, test_origin=fake.origin)
+
+    def agent_check(user: UUID, agent: UUID) -> None:
+        checked.append((user, agent))
+        if agent.int == 0:
+            raise ChannelError("clawbot_agent_not_available", 403)
+
+    service = ClawbotService(
+        store, client, agent_check,
+        on_bound=lambda i: events.append(("bound", i)), on_unbound=lambda i: events.append(("unbound", i)),
+    )  # fmt: skip
+    names: dict[UUID, str] = {}
+    poller = ClawbotPoller(
+        store, service, client, DefaultInboundHandler(store, names.get), reconcile_seconds=0.1
+    )
+    try:
+        yield {
+            "dsn": database,
+            "store": store,
+            "service": service,
+            "poller": poller,
+            "users": users,
+            "events": events,
+            "checked": checked,
+            "names": names,
+            "fake": fake,
+        }
+    finally:
+        poller.stop()
+        with psycopg.connect(database, autocommit=True) as c:
+            c.execute("DROP SCHEMA IF EXISTS platform_channel_wechat CASCADE")
+
+
+def confirmed(token: str = TOKEN, bot: str | None = None, **extra: Any) -> dict[str, Any]:
+    return {
+        "status": "confirmed",
+        "bot_token": token,
+        "ilink_bot_id": bot or "bot123456@im.bot",
+        "ilink_user_id": WECHAT_USER,
+        **extra,
+    }
+
+
+def bind(world: dict[str, Any], user_index: int = 0, **extra: Any) -> UUID:
+    fake: FakeILink = world["fake"]
+    service: ClawbotService = world["service"]
+    user = world["users"][user_index]
+    fake.statuses.append(confirmed(baseurl=fake.origin, **extra))
+    attempt = UUID(service.start_login(user)["attempt_id"])
+    view = service.poll_login(user, attempt)
+    assert view["state"] == "confirmed"
+    binding = world["store"].binding_of(user)
+    assert binding is not None
+    return UUID(str(binding.id))
+
+
+def inbound(
+    message_id: int,
+    text: str = "你好",
+    sender: str = WECHAT_USER,
+    context: str | None = CONTEXT,
+    kind: int = 1,
+) -> dict[str, Any]:
+    item = {"type": 1, "text_item": {"text": text}} if kind == 1 else {"type": kind}
+    message: dict[str, Any] = {
+        "message_id": message_id,
+        "message_type": 1,
+        "from_user_id": sender,
+        "item_list": [item],
+    }
+    if context:
+        message["context_token"] = context
+    return message
+
+
+def test_login_state_machine_to_an_encrypted_binding(world: dict[str, Any]) -> None:
+    fake: FakeILink = world["fake"]
+    service: ClawbotService = world["service"]
+    store: ClawbotStore = world["store"]
+    user = world["users"][0]
+    started = service.start_login(user)
+    attempt = UUID(started["attempt_id"])
+    assert started["qr_content"].startswith("https://weixin.qq.com/") and "qrcode" not in started
+    fake.statuses += [{"status": "wait"}, {"status": "scaned"}, {"status": "need_verifycode"}]
+    assert [service.poll_login(user, attempt)["state"] for _ in range(3)] == [
+        "wait",
+        "scanned",
+        "need_verify_code",
+    ]
+    with pytest.raises(ChannelError):
+        service.submit_verify_code(user, attempt, "12")
+    service.submit_verify_code(user, attempt, "123456")
+    fake.statuses += [{"status": "expired"}]
+    refreshed = service.poll_login(user, attempt)
+    assert (
+        refreshed["state"] == "wait"
+        and refreshed["refreshed"]
+        and refreshed["qr_content"].endswith("/2")
+    )
+    assert "verify_code=123456" in fake.paths("get_qrcode_status")[3][1]
+    fake.statuses += [{"status": "scaned_but_redirect", "redirect_host": "evil.example.com"}]
+    assert (
+        service.poll_login(user, attempt)["state"] == "failed"
+    )  # a redirect to a foreign host is refused
+    assert service.poll_login(user, attempt)["state"] == "failed"  # terminal
+
+    again = UUID(service.start_login(user)["attempt_id"])
+    fake.statuses += [confirmed(baseurl=fake.origin)]
+    done = service.poll_login(user, again)
+    assert (
+        done["state"] == "confirmed"
+        and done["binding"]["bot"] == "bot123…"
+        and done["binding"]["push_ready"] is False
+    )
+    assert TOKEN not in json.dumps(done) and done["binding"]["current_agent_id"] is None
+    binding = store.binding_of(user)
+    assert binding is not None and world["events"][-1] == ("bound", binding.id)
+    with psycopg.connect(world["dsn"]) as c:
+        rows = [
+            str(r)
+            for table in ("bindings", "login_attempts", "poll_state", "messages")
+            for r in c.execute(f"SELECT * FROM platform_channel_wechat.{table}").fetchall()
+        ]  # noqa: S608
+    assert TOKEN not in "".join(rows) and "QR" not in "".join(rows)
+    assert store.credentials(binding.id).token == TOKEN and TOKEN not in repr(
+        store.credentials(binding.id)
+    )
+    assert (
+        len(fake.paths("notifystart")) == 1
+        and fake.paths("notifystart")[0][2]["Authorization"] == "Bearer " + TOKEN
+    )
+    assert service.binding_view(world["users"][1]) is None
+
+
+def test_refresh_cap_and_binded_redirect(world: dict[str, Any]) -> None:
+    fake: FakeILink = world["fake"]
+    service: ClawbotService = world["service"]
+    user = world["users"][0]
+    attempt = UUID(service.start_login(user)["attempt_id"])
+    fake.statuses += [
+        {"status": "expired"},
+        {"status": "verify_code_blocked"},
+        {"status": "expired"},
+        {"status": "expired"},
+    ]
+    states = [service.poll_login(user, attempt) for _ in range(4)]
+    assert [s["state"] for s in states] == [
+        "wait",
+        "wait",
+        "wait",
+        "expired",
+    ] and fake.qr_count == 4
+    other = UUID(service.start_login(user)["attempt_id"])
+    fake.statuses += [{"status": "binded_redirect"}]
+    assert service.poll_login(user, other) == {
+        "state": "binded_redirect",
+        "code": "clawbot_already_bound",
+    }
+    with pytest.raises(ChannelError):
+        service.poll_login(world["users"][1], other)  # someone else's attempt
+
+
+def test_a_second_binding_supersedes_the_first(world: dict[str, Any]) -> None:
+    fake: FakeILink = world["fake"]
+    first = bind(world, 0)
+    second = bind(world, 0, ilink_bot_id="x")
+    assert first != second
+    assert ("unbound", first) in world["events"] and ("bound", second) in world["events"]
+    old = world["store"].binding(first)
+    assert old is not None and old.state == "unbound"
+    assert world["store"].active_ids() == [second]
+    assert len(fake.paths("notifystop")) == 1
+
+
+def test_poller_stores_dedupes_ignores_foreign_senders_and_replies(world: dict[str, Any]) -> None:
+    fake: FakeILink = world["fake"]
+    store: ClawbotStore = world["store"]
+    binding_id = bind(world)
+    binding = store.binding(binding_id)
+    assert binding is not None
+    fake.updates += [
+        {
+            "get_updates_buf": "c1",
+            "msgs": [
+                inbound(1, "帮助"),
+                inbound(1, "帮助"),
+                inbound(2, "偷看", sender="someone-else@im.wechat"),
+                {"message_id": 3, "message_type": 2, "from_user_id": WECHAT_USER},
+            ],
+        },
+        {
+            "get_updates_buf": "c2",
+            "msgs": [inbound(4, kind=2, context=None), inbound(5, "当前智能体", context="ctx-2")],
+        },
+    ]
+    poller: ClawbotPoller = world["poller"]
+    assert poller.poll_once(binding_id) == 1 and poller.poll_once(binding_id) == 2
+    rows = store.messages(binding_id)
+    inbound_rows = [r for r in rows if r["direction"] == "in"]
+    assert [(r["external_message_id"], r["status"]) for r in inbound_rows] == [
+        ("1", "received"),
+        ("2", "ignored"),
+        ("4", "received"),
+        ("5", "received"),
+    ]
+    assert next(r for r in inbound_rows if r["external_message_id"] == "2")["text"] == ""
+    assert store.state(binding_id)["cursor"] == "c2"
+    state = store.state(binding_id)
+    assert state["has_context"] and state["context_from_user_id"] == WECHAT_USER
+    context = store.context(binding_id, binding.platform_user_id)
+    assert context == ("ctx-2", WECHAT_USER)
+    with psycopg.connect(world["dsn"]) as c:
+        blob = str(c.execute("SELECT * FROM platform_channel_wechat.poll_state").fetchall())
+    assert CONTEXT not in blob and "ctx-2" not in blob
+    texts = [m["item_list"][0]["text_item"]["text"] for m in fake.sends]
+    assert (
+        texts[1:] == [TEXT_ONLY, NO_AGENT] and "帮助" in texts[0] or texts[0].startswith("可用指令")
+    )
+    assert fake.sends[0]["context_token"] == CONTEXT and fake.sends[0]["to_user_id"] == WECHAT_USER
+    assert store.last_inbound_at(binding_id) is not None
+    view = world["service"].binding_view(binding.platform_user_id)
+    assert view["push_ready"] is True and view["last_inbound_at"]
+    # the next poll carries the cursor
+    poller.poll_once(binding_id)
+    assert fake.paths("getupdates")[-1][3]["get_updates_buf"] == "c2"
+
+
+def test_default_handler_texts_and_current_agent(world: dict[str, Any]) -> None:
+    fake: FakeILink = world["fake"]
+    binding_id = bind(world)
+    user = world["users"][0]
+    agent = UUID(int=5)
+    world["names"][agent] = "报修助手"
+    world["service"].set_current_agent(user, agent)
+    assert world["checked"] == [(user, agent)]
+    with pytest.raises(ChannelError):
+        world["service"].set_current_agent(user, UUID(int=0))
+    fake.updates += [{"msgs": [inbound(1, "当前智能体"), inbound(2, "随便聊聊")]}]
+    world["poller"].poll_once(binding_id)
+    assert [m["item_list"][0]["text_item"]["text"] for m in fake.sends] == ["报修助手", NOT_YET]
+    world["service"].set_current_agent(user, None)
+    assert world["service"].binding_view(user)["current_agent_id"] is None
+
+
+def test_stale_context_is_retried_once_tokenless_and_long_texts_split(
+    world: dict[str, Any],
+) -> None:
+    fake: FakeILink = world["fake"]
+    store: ClawbotStore = world["store"]
+    service: ClawbotService = world["service"]
+    binding_id = bind(world)
+    # no context token yet: sent tokenless directly
+    assert len(service.send_text(binding_id, "你好")) == 1 and "context_token" not in fake.sends[0]
+    fake.updates += [{"msgs": [inbound(1, "帮助")]}]
+    world["poller"].poll_once(binding_id)
+    fake.sends.clear()
+    fake.stale_with_token = True
+    ids = service.send_text(binding_id, "a" * 2000 + "b" * 2000 + "c")
+    assert len(ids) == 3
+    sent = [m for m in fake.sends if "context_token" not in m]
+    assert [m["item_list"][0]["text_item"]["text"][0] for m in sent] == ["a", "b", "c"] and len(
+        fake.sends
+    ) == 6
+    out = [
+        r for r in store.messages(binding_id) if r["direction"] == "out" and r["client_id"] in ids
+    ]
+    assert all(r["status"] == "sent" and r["sent_tokenless"] for r in out) and [
+        r["text"][0] for r in out
+    ] == ["a", "b", "c"]
+
+    class Failing(ILinkClient):
+        def sendmessage(self, *a: Any, **k: Any) -> str:  # noqa: ARG002
+            from agent_platform_api.channels.wechat_clawbot.client import ClawbotError
+
+            raise ClawbotError("clawbot_error_9")
+
+    failing = ClawbotService(store, lambda: Failing(fake.origin, test_origin=fake.origin))
+    with pytest.raises(ChannelError):
+        failing.send_text(binding_id, "x")
+    last = [r for r in store.messages(binding_id) if r["direction"] == "out"][-1]
+    assert last["status"] == "failed" and last["error_code"] == "clawbot_error_9"
+
+
+def test_pause_backoff_state_and_thread_lifecycle(world: dict[str, Any]) -> None:
+    fake: FakeILink = world["fake"]
+    store: ClawbotStore = world["store"]
+    poller: ClawbotPoller = world["poller"]
+    binding_id = bind(world)
+    fake.updates += [{"ret": -14}]
+    assert poller.poll_once(binding_id) is None
+    state = store.state(binding_id)
+    assert state["paused_until"] is not None and state["last_error_code"] == "clawbot_paused"
+    before = len(fake.paths("getupdates"))
+    assert (
+        poller.poll_once(binding_id) is None and len(fake.paths("getupdates")) == before
+    )  # paused: no call
+    with psycopg.connect(world["dsn"]) as c:
+        c.execute("UPDATE platform_channel_wechat.poll_state SET paused_until = NULL")
+    fake.updates += [{"ret": 5, "errmsg": "boom"}]
+    from agent_platform_api.channels.wechat_clawbot.client import ClawbotError
+
+    with pytest.raises(ClawbotError):
+        poller.poll_once(binding_id)
+    assert store.state(binding_id)["last_error_code"] == "clawbot_error_5"
+    # a started binding keeps polling until it is unbound
+    poller.start_binding(binding_id)
+    for _ in range(100):
+        if poller.running() == {binding_id} and len(fake.paths("getupdates")) > before + 2:
+            break
+        time.sleep(0.05)
+    assert poller.running() == {binding_id}
+    world["service"].on_unbound = poller.stop_binding
+    world["service"].unbind(world["users"][0])
+    for _ in range(100):
+        if not poller.running():
+            break
+        time.sleep(0.05)
+    assert not poller.running() and len(fake.paths("notifystop")) == 1
+    assert store.binding(binding_id).state == "unbound"  # type: ignore[union-attr]
+    assert store.state(binding_id)["has_context"] is False
+    with pytest.raises(ChannelError):
+        world["service"].unbind(world["users"][0])
+    assert poller.poll_once(binding_id) is None
+
+
+def test_reconcile_starts_active_bindings_and_stops_removed_ones(world: dict[str, Any]) -> None:
+    poller: ClawbotPoller = world["poller"]
+    first = bind(world, 0)
+    second = bind(world, 1, ilink_bot_id="other-bot@im.bot")
+    poller.reconcile()
+    assert poller.running() == {first, second}
+    world["store"].unbind(second)
+    poller.reconcile()
+    time.sleep(0.2)
+    assert poller.running() == {first}
+    poller.stop()
+    assert not poller.running()
+
+
+def test_down_migration_refuses_while_rows_exist(world: dict[str, Any]) -> None:
+    bind(world)
+    with (
+        psycopg.connect(world["dsn"]) as c,
+        pytest.raises(psycopg.Error, match="wechat clawbot rows exist"),
+    ):
+        c.execute(DOWN)
+    with psycopg.connect(world["dsn"], autocommit=True) as c:
+        c.execute(
+            "TRUNCATE platform_channel_wechat.messages, platform_channel_wechat.poll_state, platform_channel_wechat.login_attempts, platform_channel_wechat.bindings CASCADE"
+        )
+        c.execute(DOWN)
+        assert c.execute("SELECT to_regclass('platform_channel_wechat.bindings')").fetchone() == (
+            None,
+        )
+        c.execute(UP)
