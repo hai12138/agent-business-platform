@@ -105,3 +105,36 @@ def drop_stubbed_businesses() -> None:
         with psycopg.connect(_STUBBED.pop(), autocommit=True) as connection:
             connection.execute("DROP TABLE IF EXISTS platform_business.businesses")
             connection.execute("DROP SCHEMA IF EXISTS platform_business")
+
+
+TEST_UNIT = UUID("11111111-1111-4111-8111-111111111112")
+
+
+def enroll_in_test_tenant(dsn: str, *user_ids: UUID) -> None:
+    """Live membership of fixture people in the test tenant (references to people must be members
+    of the referencing business's tenant)."""
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        if connection.execute(
+            "SELECT to_regclass('platform_organization.organization_units')"
+        ).fetchone() == (None,):
+            return
+        connection.execute(
+            "INSERT INTO platform_organization.organizations (id, name, code, status, created_at, updated_at) "
+            "VALUES (%s, 'Test tenant', 'test-tenant', 'enabled', now(), now()) ON CONFLICT DO NOTHING",
+            (TEST_TENANT,),
+        )
+        connection.execute(
+            "INSERT INTO platform_organization.organization_units (id, organization_id, parent_id, name, code, "
+            "status, sort_order, created_at, updated_at) VALUES (%s, %s, NULL, 'Test unit', 'test-unit', "
+            "'enabled', 0, now(), now()) ON CONFLICT DO NOTHING",
+            (TEST_UNIT, TEST_TENANT),
+        )
+        for user_id in user_ids:
+            connection.execute(
+                "INSERT INTO platform_organization.organization_memberships (id, platform_user_id, "
+                "organization_unit_id, membership_type, status, is_primary, effective_from, created_at, "
+                "updated_at) SELECT gen_random_uuid(), %s, %s, 'member', 'active', true, now() - interval '1 day', "
+                "now(), now() WHERE NOT EXISTS (SELECT 1 FROM platform_organization.organization_memberships "
+                "WHERE platform_user_id = %s AND organization_unit_id = %s AND status = 'active')",
+                (user_id, TEST_UNIT, user_id, TEST_UNIT),
+            )

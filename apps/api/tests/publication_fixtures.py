@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from runtime_fixtures import freeze_human_workflow
+from tenant_fixtures import enroll_in_test_tenant
 from test_access_http import SyntheticVerifier
 
 from agent_platform_api.agent.composition import PublicationServices, build_publication_services
@@ -60,6 +61,7 @@ def publication_scenario(
 ) -> PublicationScenario:
     identities = IdentityService(PostgresIdentityRepository(dsn))
     user, other = identities.create_platform_user(), identities.create_platform_user()
+    enroll_in_test_tenant(dsn, user.id, other.id)
     identities.register_identity_provider(
         name="Synthetic publication", issuer="https://http.example.test"
     )
