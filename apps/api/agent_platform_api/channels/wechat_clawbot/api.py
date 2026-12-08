@@ -77,6 +77,11 @@ def get_binding(request: Request, access: AccessDependency) -> dict[str, Any]:
     return view if view is not None else {"state": "none"}
 
 
+@router.get("/binding/agents")
+def selectable_agents(request: Request, access: AccessDependency) -> list[dict[str, str]]:
+    return _service(request).selectable_agents(_user(access))
+
+
 @router.put("/binding/current-agent")
 def set_current_agent(
     body: AgentBody, request: Request, access: AccessDependency

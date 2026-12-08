@@ -92,7 +92,7 @@ class Entry:
             or channel not in source.configuration.policy.channels
         ):
             raise AccessDeniedError()
-        assert channel in ("web", "h5")
+        assert channel in ("web", "h5", "wechat")
         return AgentEntryContext(source.configuration, source.version, subject, channel, "runtime")
 
     def require_new_admission(
@@ -314,3 +314,41 @@ def test_my_agents_drops_a_paused_deployment_like_open_does() -> None:
     assert s.routing.my_agents("web", s.actor, uuid4()) == ()
     with pytest.raises(AccessDeniedError):
         s.open(s.request().model_copy(update={"idempotency_key": "paused-" + str(uuid4())}))
+
+
+def test_the_wechat_channel_opens_a_released_conversation_for_audience_members_only() -> None:
+    s = RouteScenario()
+    channel = s.channel("wechat")
+    s.bind(channel.id, 2)
+    request = s.request().model_copy(
+        update={"channel": "wechat", "fallback_configuration_id": None}
+    )
+    mine = s.routing.my_agents("wechat", s.actor, uuid4())
+    assert [m.agent_id for m in mine] == [s.source.version.agent_id]
+    opened = s.open(request)
+    assert opened.channel == "wechat" and opened.owner_id == s.actor.id and opened.mode == "runtime"
+    assert s.open(request) == opened  # idempotent by key
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    assert s.routing.my_agents("wechat", stranger, uuid4()) == ()
+    with pytest.raises(AccessDeniedError):
+        s.routing.open(
+            request.model_copy(update={"idempotency_key": "stranger"}), stranger, uuid4()
+        )
+    assert s.routing.my_agents("web", s.actor, uuid4()) == ()  # a wechat channel is not a web one
+
+
+def test_a_disabled_or_unbound_wechat_channel_is_not_selectable_or_openable() -> None:
+    s = RouteScenario()
+    channel = s.channel("wechat")
+    request = s.request().model_copy(
+        update={"channel": "wechat", "fallback_configuration_id": None}
+    )
+    with pytest.raises(AccessDeniedError):  # not bound to a deployment yet
+        s.open(request)
+    assert s.routing.my_agents("wechat", s.actor, uuid4()) == ()
+    deployment = s.bind(channel.id, 2)
+    assert s.routing.my_agents("wechat", s.actor, uuid4())
+    s.run("pause", Lifecycle(**base(), expected_revision=1), deployment)
+    assert s.routing.my_agents("wechat", s.actor, uuid4()) == ()
+    with pytest.raises(AccessDeniedError):
+        s.open(request.model_copy(update={"idempotency_key": "after-pause"}))

@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -41,6 +41,9 @@ pytestmark = [
 
 UP = (MIGRATION_ROOT / "0145_wechat_clawbot.up.sql").read_text(encoding="utf-8")
 DOWN = (MIGRATION_ROOT / "0145_wechat_clawbot.down.sql").read_text(encoding="utf-8")
+UP_0146 = (MIGRATION_ROOT / "0146_wechat_channel.up.sql").read_text(encoding="utf-8")
+DOWN_0146 = (MIGRATION_ROOT / "0146_wechat_channel.down.sql").read_text(encoding="utf-8")
+BRIDGE_ONLY = UP_0146[UP_0146.index("CREATE TABLE platform_channel_wechat.conversations") :]
 TOKEN, CONTEXT = "bot-token-SECRET-1", "context-token-SECRET-1"
 WECHAT_USER = "wx-user@im.wechat"
 
@@ -145,6 +148,7 @@ def fake() -> Iterator[FakeILink]:
 def world(database: str, fake: FakeILink, tmp_path: Path) -> Iterator[dict[str, Any]]:  # noqa: F811
     with psycopg.connect(database, autocommit=True) as c:
         c.execute(UP)
+        c.execute(BRIDGE_ONLY)
     key_path = tmp_path / ".local" / "browser" / "site-credentials.key"
     site_key.create(key_path)
     store = ClawbotStore(database, key_path)
@@ -504,8 +508,134 @@ def test_down_migration_refuses_while_rows_exist(world: dict[str, Any]) -> None:
         c.execute(
             "TRUNCATE platform_channel_wechat.messages, platform_channel_wechat.poll_state, platform_channel_wechat.login_attempts, platform_channel_wechat.bindings CASCADE"
         )
+        c.execute("DROP TABLE platform_channel_wechat.conversations")
         c.execute(DOWN)
         assert c.execute("SELECT to_regclass('platform_channel_wechat.bindings')").fetchone() == (
             None,
         )
         c.execute(UP)
+
+
+def test_bridge_rows_and_message_links(world: dict[str, Any]) -> None:
+    store: ClawbotStore = world["store"]
+    binding_id = bind(world)
+    agent, conversation, offer = UUID(int=7), uuid4(), uuid4()
+    assert store.bridge(binding_id, agent) is None
+    store.save_bridge(binding_id, agent, conversation, f"wechat:{binding_id}:{agent}:1")
+    store.set_pending_offer(binding_id, agent, offer)
+    assert store.bridge(binding_id, agent) == {
+        "conversation_id": conversation,
+        "key": f"wechat:{binding_id}:{agent}:1",
+        "pending_offer_id": offer,
+    }
+    renewed = uuid4()
+    store.save_bridge(
+        binding_id, agent, renewed, f"wechat:{binding_id}:{agent}:2"
+    )  # a new conversation clears the pending offer
+    assert store.bridge(binding_id, agent) == {
+        "conversation_id": renewed,
+        "key": f"wechat:{binding_id}:{agent}:2",
+        "pending_offer_id": None,
+    }
+    message = store.add_inbound(binding_id, "m1", "text", "你好", "received")
+    assert message is not None
+    turn = uuid4()
+    store.link_message(message, renewed, turn)
+    with psycopg.connect(world["dsn"]) as c:
+        assert c.execute(
+            "SELECT conversation_id, turn_id FROM platform_channel_wechat.messages WHERE id = %s",
+            (message,),
+        ).fetchone() == (renewed, turn)
+
+
+def test_the_bridge_answers_through_the_fake_ilink_and_audits_the_link(
+    world: dict[str, Any],
+) -> None:
+    from test_wechat_clawbot_bridge import AGENT, FakePorts
+
+    from agent_platform_api.channels.wechat_clawbot import bridge as b
+
+    fake: FakeILink = world["fake"]
+    store: ClawbotStore = world["store"]
+    binding_id = bind(world)
+    store.set_agent(binding_id, AGENT)
+    ports = FakePorts()
+    ports.items = [{"kind": "text", "text": "**好的**，已记录。"}]
+    handler = b.BridgeHandler(store, ports, sleep=lambda _s: None, interval=0)
+    poller = ClawbotPoller(
+        store, world["service"], lambda: ILinkClient(fake.origin, test_origin=fake.origin), handler
+    )
+    fake.updates += [
+        {
+            "get_updates_buf": "c1",
+            "msgs": [inbound(11, "帮我报修"), inbound(12, "智能体列表", context="ctx-2")],
+        }
+    ]
+    assert poller.poll_once(binding_id) == 2
+    texts = [m["item_list"][0]["text_item"]["text"] for m in fake.sends]
+    assert texts == ["好的，已记录。", "可对接的智能体：\n1. 报修助手\n2. 问数助手"]
+    assert fake.sends[0]["context_token"] == CONTEXT and fake.sends[1]["context_token"] == "ctx-2"
+    row = store.bridge(binding_id, AGENT)
+    assert row is not None and row["key"] == f"wechat:{binding_id}:{AGENT}:1"
+    with psycopg.connect(world["dsn"]) as c:
+        linked = c.execute(
+            "SELECT external_message_id, conversation_id IS NOT NULL, turn_id IS NOT NULL FROM platform_channel_wechat.messages WHERE direction = 'in' ORDER BY external_message_id"
+        ).fetchall()
+    assert linked == [
+        ("11", True, True),
+        ("12", False, False),
+    ]  # only the bridged message is linked
+    # the owner is disabled: refused with the fixed text, nothing reaches the agent
+    ports.enabled = False
+    sent_before = len(ports.sent)
+    fake.updates += [{"msgs": [inbound(13, "你好")]}]
+    poller.poll_once(binding_id)
+    assert (
+        fake.sends[-1]["item_list"][0]["text_item"]["text"] == b.DISABLED
+        and len(ports.sent) == sent_before
+    )
+
+
+def test_migration_0146_relaxes_the_channel_checks_and_refuses_to_go_down_with_rows(
+    world: dict[str, Any],
+) -> None:
+    dsn = world["dsn"]
+    with psycopg.connect(dsn, autocommit=True) as c:
+        c.execute(
+            "DROP TABLE platform_channel_wechat.conversations; ALTER TABLE platform_channel_wechat.messages DROP COLUMN conversation_id, DROP COLUMN turn_id"
+        )
+        c.execute(
+            "CREATE SCHEMA platform_conversation; CREATE SCHEMA platform_release;"
+            "CREATE TABLE platform_conversation.heads (id uuid PRIMARY KEY, channel text NOT NULL CONSTRAINT heads_channel_check CHECK (channel IN ('web','h5')));"
+            "CREATE TABLE platform_release.channel (id uuid PRIMARY KEY, kind text NOT NULL CONSTRAINT channel_kind_check CHECK (kind IN ('web','h5','wecom','feishu','api')))"
+        )
+        try:
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute(
+                    "INSERT INTO platform_conversation.heads VALUES (gen_random_uuid(), 'wechat')"
+                )
+            c.execute(UP_0146)
+            c.execute(
+                "INSERT INTO platform_conversation.heads VALUES (gen_random_uuid(), 'wechat')"
+            )
+            c.execute("INSERT INTO platform_release.channel VALUES (gen_random_uuid(), 'wechat')")
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute("INSERT INTO platform_release.channel VALUES (gen_random_uuid(), 'sms')")
+            with pytest.raises(psycopg.Error, match="wechat channel rows exist"):
+                c.execute(DOWN_0146)
+            c.execute(
+                "DELETE FROM platform_conversation.heads; DELETE FROM platform_release.channel"
+            )
+            c.execute(DOWN_0146)
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute(
+                    "INSERT INTO platform_conversation.heads VALUES (gen_random_uuid(), 'wechat')"
+                )
+            assert c.execute(
+                "SELECT to_regclass('platform_channel_wechat.conversations')"
+            ).fetchone() == (None,)
+            c.execute(BRIDGE_ONLY)
+        finally:
+            c.execute(
+                "DROP SCHEMA IF EXISTS platform_conversation CASCADE; DROP SCHEMA IF EXISTS platform_release CASCADE"
+            )

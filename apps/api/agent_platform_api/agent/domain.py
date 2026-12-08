@@ -29,7 +29,7 @@ class AgentConfiguration(Definition):
     model: ResourceReference | None = Field(default=None, exclude_if=lambda value: value is None)
     publication_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
     extra_knowledge: tuple[ResourceReference, ...] = Field(default=(), max_length=100)
-    channel_intent: tuple[Literal["web", "h5"], ...] = ("web", "h5")
+    channel_intent: tuple[Literal["web", "h5", "wechat"], ...] = ("web", "h5")
     router: RouterConfiguration = RouterConfiguration()
     base_capabilities: tuple[BaseCapabilityId, ...] | None = Field(
         default=None, max_length=10, exclude_if=lambda value: value is None

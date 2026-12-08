@@ -7,9 +7,10 @@ import psycopg
 import pytest
 from test_access_postgres import database  # noqa: F401
 
-from agent_platform_api.authentication import AuthenticatedExternalIdentity
+from agent_platform_api.authentication import AuthenticatedExternalIdentity, AuthenticationError
 from agent_platform_api.authorization.application import AccessApplication, Operation
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
+from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError, LastAdministratorError
 from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.identity.domain import LifecycleStatus
@@ -162,3 +163,60 @@ def test_deferred_administrator_guard_retains_failed_command_audit(database: str
     decision = store.list_audits()[-1]
     assert decision.decision.value == "deny" and decision.decision_code == "request_failed"
     assert decision.resource_id == user.id and decision.action == "update"
+
+
+def _plain_human(database: str) -> Subject:
+    return Subject(
+        IdentityService(PostgresIdentityRepository(database)).create_platform_user().id,
+        SubjectKind.HUMAN,
+    )
+
+
+def test_acting_as_audits_a_denied_operation_for_the_bound_human(database: str) -> None:  # noqa: F811
+    app, store = bootstrapped(database)
+    human = _plain_human(database)
+    before = len(store.list_audits())
+    with pytest.raises(AccessDeniedError), app.acting_as(human):
+        app.require(Operation("create", "platform_user"))
+    audits = store.list_audits()
+    assert len(audits) == before + 1
+    last = audits[-1]
+    assert last.decision.value == "deny" and last.subject_id == human.id
+
+
+def test_acting_as_audits_a_failure_after_a_recorded_decision_as_request_failed(
+    database: str,
+) -> None:  # noqa: F811
+    app, store = bootstrapped(database)
+    admin = Subject(store.users()[0].id, SubjectKind.HUMAN)
+    before = len(store.list_audits())
+    with pytest.raises(ValueError, match="sensitive"), app.acting_as(admin):
+        app.require(Operation("create", "platform_user"))
+        raise ValueError("sensitive command detail")
+    audits = store.list_audits()
+    assert len(audits) == before + 1
+    last = audits[-1]
+    assert (last.decision.value, last.decision_code, last.subject_id) == (
+        "deny",
+        "request_failed",
+        admin.id,
+    )
+    assert "sensitive" not in last.reason
+
+
+def test_acting_as_success_and_precondition_refusals_append_no_denial(database: str) -> None:  # noqa: F811
+    app, store = bootstrapped(database)
+    admin = Subject(store.users()[0].id, SubjectKind.HUMAN)
+    before = len(store.list_audits())
+    with app.acting_as(admin) as acting:
+        assert app.current_subject() == acting == admin
+        app.require(Operation("create", "platform_user"))
+    assert all(a.decision.value != "deny" for a in store.list_audits()[before:])
+    after_success = len(store.list_audits())
+    with pytest.raises(AccessDeniedError), app.acting_as(Subject(uuid4(), SubjectKind.SERVICE)):
+        pytest.fail("a service is not a bound human")
+    with pytest.raises(AccessDeniedError), app.acting_as(Subject(uuid4(), SubjectKind.HUMAN)):
+        pytest.fail("an unknown person is not enabled")
+    assert len(store.list_audits()) == after_success  # nothing recorded
+    with pytest.raises(AuthenticationError):
+        app.current_subject()  # the acting context does not leak

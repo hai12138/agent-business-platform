@@ -10,7 +10,7 @@ from agent_platform_api.business.domain import Definition
 
 class ConversationRequest(Definition):
     configuration_id: UUID
-    channel: Literal["web", "h5"]
+    channel: Literal["web", "h5", "wechat"]
     title: str = Field(min_length=1, max_length=200)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f]+$")
 
@@ -25,7 +25,7 @@ class Conversation(Definition):
     entry_revision: int = Field(ge=1)
     entry_digest: str = Field(pattern="^[a-f0-9]{64}$")
     mode: Literal["candidate_test", "runtime"]
-    channel: Literal["web", "h5"]
+    channel: Literal["web", "h5", "wechat"]
     title: str = Field(min_length=1, max_length=200)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f]+$")
     request_hash: str = Field(pattern="^[a-f0-9]{64}$")

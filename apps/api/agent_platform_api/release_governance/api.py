@@ -68,7 +68,7 @@ def open_current_route(
 
 @router.get("/my-agents", response_model=tuple[MyAgent, ...])
 def my_agents(
-    channel: Annotated[Literal["web", "h5"], Query()],
+    channel: Annotated[Literal["web", "h5", "wechat"], Query()],
     service: Service,
     request: Request,
     actor: Actor,

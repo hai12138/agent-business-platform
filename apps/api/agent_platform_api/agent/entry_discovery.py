@@ -38,14 +38,14 @@ class AgentEntryDiscovery:
 
     def list(
         self,
-        channel: Literal["web", "h5"],
+        channel: Literal["web", "h5", "wechat"],
         *,
         subject: Subject,
         trace_id: UUID,
         limit: int = 100,
         offset: int = 0,
     ) -> tuple[AgentRuntimeEntryItem, ...]:
-        if channel not in ("web", "h5") or not 1 <= limit <= 100 or offset < 0:
+        if channel not in ("web", "h5", "wechat") or not 1 <= limit <= 100 or offset < 0:
             raise AgentError("invalid_page")
         principal = self.entry.administration.authority.directory.principal(subject)
         if (

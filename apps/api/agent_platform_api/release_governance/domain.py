@@ -12,7 +12,7 @@ from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import snapshot_hash
 
 Environment = Literal["TEST", "PROD"]
-ChannelKind = Literal["web", "h5", "wecom", "feishu", "api"]
+ChannelKind = Literal["web", "h5", "wechat", "wecom", "feishu", "api"]
 Operation = Literal[
     "capture",
     "preflight",
@@ -137,6 +137,12 @@ class BrowserSettings(Definition):
     kind: Literal["web", "h5"]
 
 
+class WechatSettings(Definition):
+    """WeChat ClawBot: no platform secret; the audience is the only configuration."""
+
+    kind: Literal["wechat"]
+
+
 class WecomSettings(Definition):
     kind: Literal["wecom"]
     corporation_id: str = Field(min_length=1, max_length=200)
@@ -162,7 +168,8 @@ class ApiSettings(Definition):
 
 
 Settings = Annotated[
-    BrowserSettings | WecomSettings | FeishuSettings | ApiSettings, Field(discriminator="kind")
+    BrowserSettings | WechatSettings | WecomSettings | FeishuSettings | ApiSettings,
+    Field(discriminator="kind"),
 ]
 
 
@@ -177,7 +184,7 @@ class ChannelConfiguration(Definition):
     def bounded(self) -> Self:
         if not self.name.strip() or len(set(self.audience_user_ids)) != len(self.audience_user_ids):
             raise ValueError("invalid_channel_configuration")
-        if self.settings.kind in ("web", "h5", "api"):
+        if self.settings.kind in ("web", "h5", "wechat", "api"):
             if self.callback_url is not None:
                 raise ValueError("callback_not_applicable")
         elif self.callback_url is not None:

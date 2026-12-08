@@ -35,7 +35,7 @@ class AgentEntryPolicy(Definition):
         Field(discriminator="kind"),
     ]
     test_audience_user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=200)
-    channels: tuple[Literal["web", "h5"], ...] = Field(min_length=1, max_length=2)
+    channels: tuple[Literal["web", "h5", "wechat"], ...] = Field(min_length=1, max_length=3)
 
     @model_validator(mode="after")
     def unique_selectors(self) -> Self:
@@ -101,5 +101,5 @@ class AgentEntryContext:
     configuration: AgentRuntimeConfiguration
     version: AgentVersion
     subject: Subject
-    channel: Literal["web", "h5"]
+    channel: Literal["web", "h5", "wechat"]
     mode: Literal["candidate_test", "runtime"]

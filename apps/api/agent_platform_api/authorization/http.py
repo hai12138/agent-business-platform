@@ -1236,7 +1236,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if (
         (path in ("/v1/wechat-clawbot/login", "/v1/wechat-clawbot/binding/current-agent"))
         and method == ("POST" if path.endswith("login") else "PUT")
-    ) or (path == "/v1/wechat-clawbot/binding" and method in ("GET", "DELETE")):
+    ) or (
+        (path == "/v1/wechat-clawbot/binding" and method in ("GET", "DELETE"))
+        or (path == "/v1/wechat-clawbot/binding/agents" and method == "GET")
+    ):
         return _Route(None)
     if (
         match := re.fullmatch(r"/v1/wechat-clawbot/login/([^/]+)(/verify-code)?", path)

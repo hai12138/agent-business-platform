@@ -262,7 +262,7 @@ class AgentEntryService:
             or not principal.facts_complete
             or version.integrity_hash != config.agent_hash
             or config.environment != "TEST"
-            or channel not in ("web", "h5")
+            or channel not in ("web", "h5", "wechat")
             or channel not in config.policy.channels
             or channel not in version.configuration.channel_intent
             or subject.id not in config.policy.test_audience_user_ids

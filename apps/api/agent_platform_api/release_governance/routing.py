@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 class RoutedConversationRequest(Definition):
     agent_id: UUID
-    channel: Literal["web", "h5"]
+    channel: Literal["web", "h5", "wechat"]
     title: str = Field(min_length=1, max_length=200)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00-\x1f]+$")
     # Compatibility for an existing TEST entry which has no release-center binding yet.
@@ -72,7 +72,7 @@ class ReleasedConversationService:
             raise AccessDeniedError() from error
 
     def my_agents(
-        self, channel_kind: Literal["web", "h5"], subject: Subject, trace: UUID
+        self, channel_kind: Literal["web", "h5", "wechat"], subject: Subject, trace: UUID
     ) -> tuple[MyAgent, ...]:
         """Published agents this Human can open on a channel; self-scoped, TEST routing only."""
         if subject.kind is not SubjectKind.HUMAN:

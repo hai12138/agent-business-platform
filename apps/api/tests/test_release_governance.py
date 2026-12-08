@@ -39,6 +39,7 @@ from agent_platform_api.release_governance.domain import (
     Receipt,
     ReleaseError,
     Source,
+    WechatSettings,
 )
 from agent_platform_api.release_governance.repository import Kind
 from agent_platform_api.release_governance.service import ReleaseService
@@ -163,7 +164,12 @@ class Sources:
         )
 
     def verify_channel(self, channel: Channel) -> tuple[Check, ...]:
-        return (Check(code="adapter", passed=channel.configuration.settings.kind in ("web", "h5")),)
+        return (
+            Check(
+                code="adapter",
+                passed=channel.configuration.settings.kind in ("web", "h5", "wechat"),
+            ),
+        )
 
 
 def source_for(actor: Subject) -> Source:
@@ -203,7 +209,7 @@ def source_for(actor: Subject) -> Source:
         policy=AgentEntryPolicy(
             access=HumanEntrySelector(user_ids=(actor.id,)),
             test_audience_user_ids=(actor.id,),
-            channels=("web", "h5"),
+            channels=("web", "h5", "wechat"),
         ),
         digest="3" * 64,
         actor_id=actor.id,
@@ -259,7 +265,7 @@ class Scenario:
             "promote", Promote(**base(), preflight_id=preflight.result_id), candidate.result_id
         )
 
-    def channel(self, kind: Literal["web", "h5"] = "web") -> Channel:
+    def channel(self, kind: Literal["web", "h5", "wechat"] = "web") -> Channel:
         receipt = self.run(
             "channel_create",
             CreateChannel(
@@ -268,7 +274,9 @@ class Scenario:
                 environment="TEST",
                 configuration=ChannelConfiguration(
                     name=kind.upper(),
-                    settings=BrowserSettings(kind=kind),
+                    settings=WechatSettings(kind="wechat")
+                    if kind == "wechat"
+                    else BrowserSettings(kind=kind),
                     audience_user_ids=(self.actor.id,),
                 ),
             ),

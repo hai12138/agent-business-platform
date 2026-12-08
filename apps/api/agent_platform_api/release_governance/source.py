@@ -168,7 +168,7 @@ class PlatformReleaseSource:
         kind = channel.configuration.settings.kind
         return (
             Check(code="environment_runtime", passed=channel.environment == "TEST"),
-            Check(code="channel_adapter", passed=kind in ("web", "h5")),
+            Check(code="channel_adapter", passed=kind in ("web", "h5", "wechat")),
         )
 
     def test_page(self, subject: Subject, trace: UUID, limit: int, offset: int) -> TestReleasePage:

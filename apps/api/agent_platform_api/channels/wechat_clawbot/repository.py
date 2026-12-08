@@ -371,3 +371,38 @@ class ClawbotStore:
                 "FROM platform_channel_wechat.messages WHERE binding_id = %s ORDER BY created_at, id",
                 (binding_id,),
             ).fetchall()
+
+    # -- conversation bridge --------------------------------------------------------------------
+    def bridge(self, binding_id: UUID, agent_id: UUID) -> dict[str, Any] | None:
+        with self._connect() as c:
+            return c.execute(
+                "SELECT conversation_id, key, pending_offer_id FROM platform_channel_wechat.conversations "
+                "WHERE binding_id = %s AND agent_id = %s",
+                (binding_id, agent_id),
+            ).fetchone()
+
+    def save_bridge(
+        self, binding_id: UUID, agent_id: UUID, conversation_id: UUID, key: str
+    ) -> None:
+        with self._connect() as c:
+            c.execute(
+                "INSERT INTO platform_channel_wechat.conversations (binding_id, agent_id, conversation_id, key) "
+                "VALUES (%s,%s,%s,%s) ON CONFLICT (binding_id, agent_id) DO UPDATE SET "
+                "conversation_id = EXCLUDED.conversation_id, key = EXCLUDED.key, pending_offer_id = NULL, updated_at = now()",
+                (binding_id, agent_id, conversation_id, key),
+            )
+
+    def set_pending_offer(self, binding_id: UUID, agent_id: UUID, offer_id: UUID | None) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.conversations SET pending_offer_id = %s, updated_at = now() "
+                "WHERE binding_id = %s AND agent_id = %s",
+                (offer_id, binding_id, agent_id),
+            )
+
+    def link_message(self, message_id: UUID, conversation_id: UUID, turn_id: UUID | None) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.messages SET conversation_id = %s, turn_id = %s WHERE id = %s",
+                (conversation_id, turn_id, message_id),
+            )

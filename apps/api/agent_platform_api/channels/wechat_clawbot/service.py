@@ -26,12 +26,13 @@ class ClawbotService:
         store: ClawbotStore,
         client: ClientFactory,
         agent_check: AgentCheck | None = None,
+        agents: Callable[[UUID], list[tuple[UUID, str]]] | None = None,
         clock: Callable[[], datetime] | None = None,
         on_bound: Callable[[UUID], None] | None = None,
         on_unbound: Callable[[UUID], None] | None = None,
     ) -> None:
         self.store, self._client = store, client
-        self._agent_check = agent_check
+        self._agent_check, self._agents = agent_check, agents
         self._clock = clock or (lambda: datetime.now(UTC))
         self.on_bound, self.on_unbound = on_bound, on_unbound
         self._codes: dict[UUID, str] = {}
@@ -205,6 +206,11 @@ class ClawbotService:
             self._agent_check(user, agent_id)
         self.store.set_agent(binding.id, agent_id)
         return self._view(self.store.binding(binding.id) or binding)
+
+    def selectable_agents(self, user: UUID) -> list[dict[str, str]]:
+        """Agents this person can open a released conversation with on the wechat channel."""
+        found = self._agents(user) if self._agents is not None else []
+        return [{"id": str(agent), "name": name} for agent, name in found]
 
     def unbind(self, user: UUID) -> None:
         binding = self.store.binding_of(user)

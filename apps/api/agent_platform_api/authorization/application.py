@@ -110,17 +110,52 @@ class AccessApplication:
                     _subject.reset(handle)
                     _decisions.reset(journal)
         except Exception as error:
-            # Includes deferred commit guards: a rolled-back command has no success audit.
-            denied = error.decision if isinstance(error, AccessDeniedError) else None
-            if denied is None and decisions:
-                denied = replace(
-                    decisions[0],
-                    decision=DecisionEffect.DENY,
-                    decision_code="request_failed",
-                    reason="Access denied.",
-                )
-            if denied is not None:
-                self.repository.append_audit(denied)
+            self._audit_failure(error, decisions)
+            raise
+
+    def _audit_failure(self, error: Exception, decisions: list[AuthorizationDecision]) -> None:
+        """Append the denial of a failed request or channel call: the access denial itself, or a
+        `request_failed` DENY derived from the first recorded decision. Includes deferred commit
+        guards: a rolled-back command has no success audit."""
+        denied = error.decision if isinstance(error, AccessDeniedError) else None
+        if denied is None and decisions:
+            denied = replace(
+                decisions[0],
+                decision=DecisionEffect.DENY,
+                decision_code="request_failed",
+                reason="Access denied.",
+            )
+        if denied is not None:
+            self.repository.append_audit(denied)
+
+    @contextmanager
+    def acting_as(self, subject: Subject) -> Iterator[Subject]:
+        """A background adapter (no HTTP token) acting as one enabled human for a short call: the
+        same subject, tenant view and event context a request has. Not for long waits."""
+        decisions: list[AuthorizationDecision] = []
+        try:
+            with self.repository.transaction():
+                principal = self.directory.principal(subject)
+                if (
+                    subject.kind is not SubjectKind.HUMAN
+                    or not principal.enabled
+                    or not principal.facts_complete
+                ):
+                    raise AccessDeniedError()
+                view = self._tenant_view(subject, None)
+                handle = _subject.set((self, subject))
+                journal = _decisions.set(decisions)
+                try:
+                    with (
+                        tenant_view(view),
+                        event_context(actor_id=subject.id, actor_kind="human", trace_id=uuid4()),
+                    ):
+                        yield subject
+                finally:
+                    _subject.reset(handle)
+                    _decisions.reset(journal)
+        except Exception as error:
+            self._audit_failure(error, decisions)
             raise
 
     def execute[T](self, token: str, operation: Operation, command: Callable[[], T]) -> T:
