@@ -1,5 +1,6 @@
 """Exact-source TEST routing failure diagnoses; one model call per request, never applied."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -85,6 +86,8 @@ class AgentFailureDiagnoses:
         self.repository, self.evaluations, self.entry = repository, evaluations, entry
         self.publications, self.models, self.generator = publications, models, generator
         self.knowledge = knowledge
+        # how the routing model sees 问数 models (name + tool description, no data); set at wiring
+        self.data_qa_describe: Callable[[tuple[UUID, ...]], list[dict[str, str]]] | None = None
 
     def request(
         self,
@@ -420,11 +423,26 @@ class AgentFailureDiagnoses:
         )
 
     def _data_qa_models(self, run: Any) -> dict[UUID, dict[str, str]]:
-        """Name and purpose of the 问数 models the run's cases expect (no data, no examples)."""
+        """Name and description of the 问数 models the run's cases expect, as the routing model
+        sees them when available (names only: no data, no examples)."""
+        wanted = tuple(
+            dict.fromkeys(
+                case.expected_data_qa_model_id
+                for case in run.cases
+                if case.expected_data_qa_model_id is not None
+            )
+        )
+        described: dict[str, dict[str, str]] = {}
+        if wanted and self.data_qa_describe is not None:
+            try:
+                described = {item["publication_id"]: item for item in self.data_qa_describe(wanted)}
+            except Exception:  # noqa: BLE001 - fall back to the model's metadata
+                described = {}
         found: dict[UUID, dict[str, str]] = {}
-        for case in run.cases:
-            model_id = case.expected_data_qa_model_id
-            if model_id is None or model_id in found:
+        for model_id in wanted:
+            entry = described.get(str(model_id))
+            if entry is not None:
+                found[model_id] = {"name": entry["name"], "description": entry["description"]}
                 continue
             try:
                 business = self.publications.modeling.get(model_id)

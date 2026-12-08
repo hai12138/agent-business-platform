@@ -191,9 +191,10 @@ def test_profile_bounds_are_closed(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         diagnosis_configuration(**changes)
     raw = diagnosis_configuration().model_dump()
+    # R4 (880a1cf5) removed the platform output-token ceiling: a larger max output is accepted
     raw["deepseek"]["max_tokens"] = 8193
-    with pytest.raises(ValidationError):
-        diagnosis_configuration(deepseek=raw["deepseek"])
+    accepted = diagnosis_configuration(deepseek=raw["deepseek"]).model_dump()
+    assert accepted["deepseek"]["max_tokens"] == 8193
 
 
 def test_other_profiles_cannot_use_the_diagnosis_context() -> None:
@@ -609,3 +610,56 @@ def test_data_qa_cases_are_corpus_or_instruction_and_fixes_keep_a_data_qa_expect
     assert (
         check("corpus", {**fix, "expected_data_qa_model_id": str(other)}) == "unknown_data_qa_model"
     )
+
+
+def test_data_qa_models_are_described_as_the_routing_model_sees_them_with_a_metadata_fallback() -> (
+    None
+):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from agent_platform_api.agent.failure_diagnosis import AgentFailureDiagnoses
+
+    published, unpublished = uuid4(), uuid4()
+    metadata = SimpleNamespace(name="元数据名", purpose="元数据用途")
+    modeling = SimpleNamespace(
+        get=lambda _id: SimpleNamespace(blueprint=SimpleNamespace(metadata=metadata))
+    )
+    run = SimpleNamespace(
+        cases=[
+            SimpleNamespace(expected_data_qa_model_id=m)
+            for m in (published, unpublished, published, None)
+        ]
+    )
+    asked: list[tuple[object, ...]] = []
+
+    def describe(models: tuple[object, ...]) -> list[dict[str, str]]:
+        asked.append(models)
+        text = "问数：按指标统计数据；指标：故障次数；维度：区域"
+        return [{"publication_id": str(published), "name": "设备运行问数", "kind": "data_qa",
+                 "description": text, "business_name": "x"}]  # fmt: skip
+
+    service = SimpleNamespace(
+        publications=SimpleNamespace(modeling=modeling), data_qa_describe=describe
+    )
+    found = AgentFailureDiagnoses._data_qa_models(service, run)  # type: ignore[arg-type]
+    assert asked == [(published, unpublished)]
+    assert found[published] == {
+        "name": "设备运行问数",
+        "description": "问数：按指标统计数据；指标：故障次数；维度：区域",
+    }
+    assert found[unpublished] == {
+        "name": "元数据名",
+        "description": "元数据用途",
+    }  # not returned: metadata
+    service.data_qa_describe = None
+    assert AgentFailureDiagnoses._data_qa_models(service, run)[published]["name"] == "元数据名"  # type: ignore[arg-type]
+
+    def failing(_models: tuple[object, ...]) -> list[dict[str, str]]:
+        raise RuntimeError("down")
+
+    service.data_qa_describe = failing
+    assert (
+        AgentFailureDiagnoses._data_qa_models(service, run)[published]["description"]
+        == "元数据用途"
+    )  # type: ignore[arg-type]

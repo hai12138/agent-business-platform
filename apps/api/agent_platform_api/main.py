@@ -1085,3 +1085,4 @@ def _attach_dataqa_agent_testing(
     targets = RoutingTargets(modeling, publications, facts)
     state.dataqa_routing_targets = targets
     services.routing_case_generations.data_qa_targets = targets.describe
+    services.failure_diagnoses.data_qa_describe = targets.describe

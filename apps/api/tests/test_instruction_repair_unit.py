@@ -154,9 +154,10 @@ def test_profile_bounds_are_closed(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         repair_configuration(**changes)
     raw = repair_configuration().model_dump()
+    # R4 (880a1cf5) removed the platform output-token ceiling: a larger max output is accepted
     raw["deepseek"]["max_tokens"] = 8193
-    with pytest.raises(ValidationError):
-        repair_configuration(deepseek=raw["deepseek"])
+    accepted = repair_configuration(deepseek=raw["deepseek"]).model_dump()
+    assert accepted["deepseek"]["max_tokens"] == 8193
 
 
 def test_other_profiles_cannot_use_the_repair_context() -> None:
