@@ -423,6 +423,7 @@ def worker_world(
     *,
     process: bool = True,
     live: dict[str, Any] | None = None,
+    kinds: dict[str, dict[str, str]] | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     from agent_platform_api.dataqa.live import LiveRunner
     from agent_platform_api.dataqa.live_guard import SourceGuard
@@ -454,7 +455,7 @@ def worker_world(
     )
     stored_facts = {"pe": DatasetFacts("pe", dimension, people.table)}
     viewsets = SimpleNamespace(
-        ensure=lambda _key, _model, **_k: (SCHEMA, {}), facts=lambda _model: stored_facts
+        ensure=lambda _key, _model, **_k: (SCHEMA, kinds or {}), facts=lambda _model: stored_facts
     )
     service = SimpleNamespace(
         version=lambda *_a: SimpleNamespace(blueprint=SimpleNamespace(data_qa=content))
@@ -583,3 +584,154 @@ def test_the_accuracy_test_runs_mixed_live_and_process_models(world: dict[str, A
     assert [c["selection_ok"] for c in outcome["cases"]] == [True, True, True]
     assert all("执行失败" not in c["detail"] for c in outcome["cases"])
     assert all(c["numeric_ok"] is not False for c in outcome["cases"])
+
+
+# -- the published explore service over process data: no shared cache, live datasets allowed ---------------
+def explore_app(
+    world: dict[str, Any],
+    content: DataQaModel,
+    who: ProcessScope,
+    *,
+    live: dict[str, Any] | None = None,
+    cache: Any = None,
+    version_id: uuid.UUID | None = None,
+) -> DataQaApplication:
+    from datetime import UTC, datetime
+
+    from agent_platform_api.dataqa.live import LiveRunner
+    from agent_platform_api.dataqa.live_guard import SourceGuard
+    from agent_platform_api.dataqa.result_cache import ResultCache
+
+    version = version_id or uuid.uuid4()
+    app = DataQaApplication.__new__(DataQaApplication)
+    app.process = ProcessAnalytics(world["dst"], Resolver(who))  # type: ignore[arg-type]
+    app.reader_dsn = world["dst"]
+    app.publications = SimpleNamespace(active=lambda _b: {"version_id": version})  # type: ignore[assignment]
+    app._caller = lambda *_a: (  # type: ignore[method-assign,assignment]
+        SimpleNamespace(subject=SimpleNamespace(id=who.subject_id)),
+        who.administrator,
+    )
+    app.modeling = SimpleNamespace(  # type: ignore[assignment]
+        service=SimpleNamespace(
+            version=lambda *_a: SimpleNamespace(blueprint=SimpleNamespace(data_qa=content)),
+            repository=SimpleNamespace(business_tenant=lambda _b: TENANT),
+        )
+    )
+    app.access = SimpleNamespace(current_subject=lambda: Subject(who.subject_id, SubjectKind.HUMAN))  # type: ignore[assignment]
+    app._clock = lambda: datetime.now(UTC)
+    app.facts = SimpleNamespace(data_as_of=lambda _ids, _live: None)  # type: ignore[assignment]
+    app.live_datasets = (lambda _m: live) if live else None
+    app.live = LiveRunner(world["writer"], SourceGuard()) if live else None
+    app.viewsets = SimpleNamespace(  # type: ignore[assignment]
+        ensure=lambda _k, _m, record=True: (SCHEMA, {}),
+        facts=lambda _m: {"pe": world["facts"]["pe"]},
+    )
+    app.cache = cache if cache is not None else ResultCache()
+    app._ledger_explore = lambda *_a, **_k: None  # type: ignore[method-assign]
+    return app
+
+
+def explored(app: DataQaApplication, request: Any) -> dict[str, Any]:
+    return app.explore(BUSINESS, request, draft=False)
+
+
+AGGREGATE: dict[str, Any] = {
+    "kind": "aggregate",
+    "dataset": "pr",
+    "aggregation": "count",
+    "group_by": ["pe.region"],
+}
+DETAIL: dict[str, Any] = {
+    "kind": "detail",
+    "dataset": "pr",
+    "fields": ["pr.f_applicant_name", "pr.f_note", "pe.region"],
+}
+
+
+def test_explore_results_over_process_data_are_never_shared_between_callers(
+    world: dict[str, Any],
+) -> None:
+    from agent_platform_api.dataqa.explore import ExploreInput
+    from agent_platform_api.dataqa.result_cache import ResultCache
+
+    content = model()
+    assert content.cache_seconds > 0
+    cache, version = ResultCache(), uuid.uuid4()
+    request = ExploreInput(**AGGREGATE)
+    admin = explored(
+        explore_app(world, content, scope(STRANGER, admin=True), cache=cache, version_id=version),
+        request,
+    )
+    applicant = explored(
+        explore_app(world, content, scope(APPLICANT), cache=cache, version_id=version), request
+    )
+    stranger = explored(
+        explore_app(world, content, scope(STRANGER), cache=cache, version_id=version), request
+    )
+    assert admin["rows"] != applicant["rows"] and stranger["rows"] == []
+    assert counts([tuple(r) for r in applicant["rows"]]) == {"华东": 1}
+    assert not any(r["caption"].get("cached") for r in (admin, applicant, stranger))
+    assert not cache._items  # nothing of a process model is ever written to the shared cache
+
+
+def live_people(world: dict[str, Any]) -> dict[str, Any]:
+    from agent_platform_api.dataqa.live import LiveDataset
+
+    class Reader:
+        def read_filtered(self, schema: str, relation: str, columns: list[str], *rest: Any) -> Any:
+            rows = {"name": ["张三", "李四"], "region": ["华东", "华北"]}
+            return [tuple(rows[c][i] for c in columns) for i in range(2)]
+
+    people = world["facts"]["pe"]
+    dataset = SimpleNamespace(source_id=uuid.uuid4(), binding_id=uuid.uuid4(),
+                              kind="postgresql_relation", locator={"schema": "s", "relation": "r"})  # fmt: skip
+    return {"pe": LiveDataset("pe", dataset, people.definition, Reader())}  # type: ignore[arg-type]
+
+
+def test_explore_mixes_live_datasets_with_process_data_under_the_same_scope(
+    world: dict[str, Any],
+) -> None:
+    from agent_platform_api.dataqa.explore import ExploreInput
+
+    content, live = model(), live_people(world)
+    for body in (AGGREGATE, DETAIL):
+        request = ExploreInput(**body)
+        for who in (scope(STRANGER, admin=True), scope(APPLICANT), scope(STRANGER)):
+            stored = explored(explore_app(world, content, who), request)
+            mixed = explored(explore_app(world, content, who, live=live), request)
+            assert (
+                mixed["caption"]["execution_path"] == "temp"
+                and stored["caption"]["execution_path"] == "process"
+            )
+            assert sorted(map(tuple, mixed["rows"]), key=str) == sorted(
+                map(tuple, stored["rows"]), key=str
+            ), (
+                body["kind"],
+                who.subject_id,
+            )
+    stranger = explored(
+        explore_app(world, content, scope(STRANGER), live=live), ExploreInput(**AGGREGATE)
+    )
+    assert stranger["rows"] == []
+    applicant = explored(
+        explore_app(world, content, scope(APPLICANT), live=live), ExploreInput(**DETAIL)
+    )
+    assert [tuple(r[:3]) for r in applicant["rows"]] == [
+        ("张三", None, "华东")
+    ]  # the review note stays hidden
+
+
+def test_the_accuracy_test_builds_no_stored_engine_for_metrics_on_process_data(
+    world: dict[str, Any],
+) -> None:
+    """A stored dataset view exists (kinds are not empty) and the metric counts process instances:
+    the stored engine must cover stored datasets only, and is not needed at all here."""
+    content = with_examples(model())
+    assert [m.dataset for m in content.metrics] == ["pr"]
+    kinds = {"pe": {"pe_name": "text", "pe_region": "text", "pe_loadedat": "datetime"}}
+    _, outcome = worker_world(
+        world, content, scope(STRANGER, admin=True), ChoosingPort(content), kinds=kinds
+    )
+    assert outcome["state"] == "completed", outcome
+    assert [c["selection_ok"] for c in outcome["cases"]] == [True, True, True]
+    assert all(c["numeric_ok"] is True for c in outcome["cases"])

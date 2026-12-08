@@ -227,15 +227,25 @@ class DataQaWorker:
             process_aliases_all = {p.alias for p in model.processes}
             asked = Subject(run["requested_by"], SubjectKind.HUMAN)
             live_map = self._live_datasets(model) if self._live_datasets else {}
-            stored_model = restricted_model(model, set(kinds)) if live_map else model
-            engine = (
-                build_engine(
-                    manifest_documents(schema, stored_model, stored_facts, kinds),
-                    [m.name for m in stored_model.metrics],
-                )
-                if kinds
-                else None
+            # the stored engine covers stored datasets only: process aliases and live datasets
+            # have no static views, so their metrics, relations and aliases are not in it
+            stored_model = (
+                restricted_model(model, set(kinds)) if (model.processes or live_map) else model
             )
+            engines: list[Any] = []
+
+            def stored_engine() -> Any:
+                """Built on first use, so a model whose metrics are all on process data never
+                builds one."""
+                if not engines:
+                    engines.append(
+                        build_engine(
+                            manifest_documents(schema, stored_model, stored_facts, kinds),
+                            [m.name for m in stored_model.metrics],
+                        )
+                    )
+                return engines[0]
+
             executor = QaExecutor(self._reader, schema)
             references = _dimension_references(model, facts)
             fields = filter_fields_of(references)
@@ -279,7 +289,7 @@ class DataQaWorker:
                         )  # fmt: skip
                 elif path == "stored":
                     outcome = executor.query(
-                        engine, stored_model, kinds, request,  # type: ignore[arg-type]
+                        stored_engine(), stored_model, kinds, request,
                         row_values=row_values, no_rows=no_rows,
                     )  # fmt: skip
                 elif self._live is None:

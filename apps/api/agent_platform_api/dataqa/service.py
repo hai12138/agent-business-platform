@@ -555,7 +555,9 @@ class DataQaApplication:
                     if process_as_of is not None:
                         data_as_of = _earliest(data_as_of, process_as_of)
             elif path == "stored":
-                sub = restricted_model(model, {a for a in kinds}) if live_map else model
+                sub = (
+                    restricted_model(model, set(kinds)) if (live_map or model.processes) else model
+                )
                 engine = self._engine(key, schema, sub, facts, kinds)
                 outcome = QaExecutorFor(self.reader_dsn, schema).query(
                     engine, sub, kinds, request, row_values=row_values, no_rows=no_rows,
@@ -696,18 +698,17 @@ class DataQaApplication:
             touched = plan.touched()
             path = choose_path(touched, live_map)
             process_aliases = touched & {p.alias for p in model.processes}
+            mixed = bool(process_aliases and touched & set(live_map))
             if process_aliases:
-                if touched & set(live_map):
-                    raise QaError(
-                        "process_live_unsupported", "暂不支持实时数据集与流程数据同时使用"
-                    )
-                path = "process"
+                # live datasets with process data: the live temp path, process members caller-scoped
+                path = "temp" if mixed else "process"
             report = LiveReport(path=path)
             if (
                 not draft
                 and version_id is not None
                 and model.cache_seconds > 0
                 and request.kind != "detail"
+                and not model.processes  # process results are caller-scoped: never shared
             ):
                 cache_id = cache_key(
                     version_id,
@@ -748,7 +749,9 @@ class DataQaApplication:
                 if process_as_of is not None:
                     data_as_of = _earliest(data_as_of, process_as_of)
             elif path == "stored":
-                sub = restricted_model(model, set(kinds)) if live_map else model
+                sub = (
+                    restricted_model(model, set(kinds)) if (live_map or model.processes) else model
+                )
                 executor = QaExecutorFor(self.reader_dsn, schema)
                 outcome = plan.run(executor, sub, kinds, row_values, no_rows)
             else:
@@ -757,11 +760,21 @@ class DataQaApplication:
                 runner = self.live
                 definitions = {a: facts[a].definition for a in touched}
                 shim = QueryRequest((), (), plan.filters())
-                needs = complete_needs(model, plan.needs(), row_values, definitions)
+                needs = complete_needs(planned, plan.needs(), row_values, definitions)
                 active = plan
+                mixed_sql: dict[str, str] | None = None
+                if mixed:
+                    asked = subject or self.access.current_subject()
+                    mixed_sql, mixed_as_of = self._process_sql(model, process_aliases, asked)
+                    if mixed_as_of is not None:
+                        data_as_of = _earliest(data_as_of, mixed_as_of)
 
                 def job(executor: Any, sub: DataQaModel, live_kinds: Any) -> QueryOutcome:
-                    return active.run(executor, sub, live_kinds, row_values, no_rows)
+                    # with process data a NULL group is a hidden field or an unmatched key (the scoped
+                    # subquery already removed out-of-scope rows), as on the stored process path
+                    return active.run(
+                        executor, sub, live_kinds, row_values, no_rows, null_groups=mixed
+                    )
 
                 def run_live() -> QueryOutcome:
                     if path == "pushdown":
@@ -780,7 +793,7 @@ class DataQaApplication:
                         )
                     synced = {a: facts[a] for a in touched if a not in live_map}
                     return runner.run_temp(
-                        model,
+                        planned,
                         shim,
                         live_map,
                         synced,
@@ -792,6 +805,7 @@ class DataQaApplication:
                         report,
                         structured=job,
                         needs=needs,
+                        **({"process_sql": mixed_sql} if mixed_sql is not None else {}),
                     )
 
                 try:
