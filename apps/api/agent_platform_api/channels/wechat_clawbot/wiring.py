@@ -14,6 +14,7 @@ from agent_platform_api.browser import site_key
 
 from .bridge import BridgeHandler
 from .client import ILinkClient
+from .delivery import ReminderDelivery
 from .domain import ChannelError
 from .poller import ClawbotPoller, DefaultInboundHandler
 from .ports import PlatformPorts
@@ -56,7 +57,9 @@ def install_wechat_clawbot(application: FastAPI, dsn: str, *, start_poller: bool
         store, ILinkClient, agent_check, selectable, on_bound=bound, on_unbound=unbound
     )
     handler = BridgeHandler(store, ports, public_base_url=os.environ.get(PUBLIC_BASE_URL))
-    poller = ClawbotPoller(store, service, ILinkClient, handler)
+    base = os.environ.get(PUBLIC_BASE_URL)
+    delivery = ReminderDelivery(store, service, base)
+    poller = ClawbotPoller(store, service, ILinkClient, handler, delivery=delivery)
     state.wechat_clawbot = service
     state.wechat_clawbot_poller = poller
     if start_poller:

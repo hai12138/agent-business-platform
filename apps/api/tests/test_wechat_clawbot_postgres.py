@@ -57,6 +57,8 @@ class FakeILink:
         self.calls: list[tuple[str, str, dict[str, str], Any]] = []
         self.sends: list[dict[str, Any]] = []
         self.stale_with_token = False
+        self.stale_always = False
+        self.rate_limited = False
         self.qr_count = 0
         self.bot = "bot123456@im.bot"
         self.origin = ""
@@ -118,6 +120,10 @@ class FakeILink:
                         fake.sends.append(message)
                     if fake.stale_with_token and message.get("context_token"):
                         return self._reply({"ret": -2, "errmsg": "prepare failed"})
+                    if fake.stale_always:
+                        return self._reply({"ret": -2, "errmsg": "prepare failed"})
+                    if fake.rate_limited:
+                        return self._reply({"ret": -1, "errmsg": "send freq limit"})
                 return self._reply({})
 
             def do_GET(self) -> None:
@@ -149,6 +155,7 @@ def world(database: str, fake: FakeILink, tmp_path: Path) -> Iterator[dict[str, 
     with psycopg.connect(database, autocommit=True) as c:
         c.execute(UP)
         c.execute(BRIDGE_ONLY)
+        c.execute("ALTER TABLE platform_channel_wechat.messages ADD COLUMN purpose text NULL")
     key_path = tmp_path / ".local" / "browser" / "site-credentials.key"
     site_key.create(key_path)
     store = ClawbotStore(database, key_path)

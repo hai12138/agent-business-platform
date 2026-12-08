@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NodeNotificationClient, decodeNodeNotifications, mergedUnread } from './node-notifications';
+import { KIND_LABELS, NodeNotificationClient, WECHAT_LABELS, decodeNodeNotifications, mergedUnread } from './node-notifications';
 import { validateNodeNotification } from './node-notification-authoring';
 import { formOf, recipientsOf } from '../features/NodeNotificationEditor';
 
@@ -14,6 +14,15 @@ describe('native node notifications', () => {
     expect(mergedUnread(undefined, 2)).toBe(2);
     expect(() => decodeNodeNotifications({ items: [item({ id: 'bad' })], unread: 0 })).toThrow();
     expect(() => decodeNodeNotifications({ items: [], unread: -1 })).toThrow();
+  });
+  it('decodes the reminder kind and the WeChat delivery state, defaulting older rows', () => {
+    const page = decodeNodeNotifications({ items: [item(), item({ kind: 'task_assigned', wechat: 'sent' }), item({ kind: 'task_overdue', wechat: 'pending' }), item({ kind: 'task_due_soon', wechat: 'failed' })], unread: 4 });
+    expect(page.items.map(row => row.kind)).toEqual(['node_completed', 'task_assigned', 'task_overdue', 'task_due_soon']);
+    expect(page.items.map(row => row.wechat)).toEqual([null, 'sent', 'pending', 'failed']);
+    expect(KIND_LABELS.task_assigned).toBe('新待办');
+    expect(WECHAT_LABELS.pending).toContain('先给 Bot 发一条消息');
+    expect(() => decodeNodeNotifications({ items: [item({ kind: 'other' })], unread: 0 })).toThrow();
+    expect(() => decodeNodeNotifications({ items: [item({ wechat: 'maybe' })], unread: 0 })).toThrow();
   });
   it('lists and marks read through the native routes', async () => {
     const request = vi.fn(async () => ({ items: [item()], unread: 1 }));

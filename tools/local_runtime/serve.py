@@ -472,6 +472,9 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
     from agent_platform_api.runtime.node_notifications import NodeNotificationWorker
 
     node_notifications = NodeNotificationWorker(dsn)
+    from agent_platform_api.runtime.reminders import ReminderWorker
+
+    reminders = ReminderWorker(dsn)
     from agent_platform_api.launcher_extras import start_worker_extras
 
     start_worker_extras(app, dsn, event, finite)
@@ -730,6 +733,8 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
                 event("enterprise_action", invocation_id, "ok")
             for task_id, revision in node_notifications.run_once(20):
                 event("node_notification", task_id, "ok")
+            for task_id, reminder_kind in reminders.run_once(100):
+                event("reminder", task_id, reminder_kind)
             for turn in (
                 () if agent_sessions is not None else services.turns.repository.pending_runtime(100)
             ):

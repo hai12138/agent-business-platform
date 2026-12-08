@@ -6,6 +6,7 @@ import logging
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from .client import ClawbotError, ILinkClient
@@ -54,7 +55,9 @@ class ClawbotPoller:
         handler: InboundHandler,
         clock: Callable[[], datetime] | None = None,
         reconcile_seconds: float = 30.0,
+        delivery: Any = None,
     ) -> None:
+        self.delivery = delivery
         self.store, self.service, self._client, self.handler = store, service, client, handler
         self._clock = clock or (lambda: datetime.now(UTC))
         self._reconcile = reconcile_seconds
@@ -114,6 +117,11 @@ class ClawbotPoller:
             self.store.save_poll(
                 binding.id, binding.platform_user_id, context=(context, binding.ilink_user_id)
             )
+        if self.delivery is not None:
+            try:
+                self.delivery.flush_pending(binding.id)
+            except Exception as error:  # noqa: BLE001
+                logger.warning("clawbot summary failed: %s", type(error).__name__)
         message = InboundMessage(stored, external, kind, text, self._clock())
         try:
             reply = self.handler.handle(binding, message)
@@ -196,9 +204,13 @@ class ClawbotPoller:
 
         self._manager = threading.Thread(target=run, name="clawbot-poller", daemon=True)
         self._manager.start()
+        if self.delivery is not None:
+            self.delivery.start()
 
     def stop(self) -> None:
         self._stop.set()
+        if self.delivery is not None:
+            self.delivery.stop()
         with self._lock:
             threads = list(self._threads.values())
             self._threads.clear()

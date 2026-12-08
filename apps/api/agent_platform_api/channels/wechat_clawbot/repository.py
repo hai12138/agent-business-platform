@@ -347,13 +347,32 @@ class ClawbotStore:
         status: str,
         error_code: str | None,
         tokenless: bool,
+        purpose: str | None = None,
     ) -> None:
         with self._connect() as c:
             c.execute(
                 "INSERT INTO platform_channel_wechat.messages (id, binding_id, direction, client_id, kind, text, "
-                "status, error_code, sent_tokenless) VALUES (%s,%s,'out',%s,%s,%s,%s,%s,%s)",
-                (uuid4(), binding_id, client_id, kind, text, status, error_code, tokenless),
+                "status, error_code, sent_tokenless, purpose) VALUES (%s,%s,'out',%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    uuid4(),
+                    binding_id,
+                    client_id,
+                    kind,
+                    text,
+                    status,
+                    error_code,
+                    tokenless,
+                    purpose,
+                ),
             )
+
+    def outbound_tokenless(self, client_id: str) -> bool:
+        with self._connect() as c:
+            row = c.execute(
+                "SELECT sent_tokenless FROM platform_channel_wechat.messages WHERE client_id = %s",
+                (client_id,),
+            ).fetchone()
+        return bool(row and row["sent_tokenless"])
 
     def last_inbound_at(self, binding_id: UUID) -> datetime | None:
         with self._connect() as c:
@@ -405,4 +424,90 @@ class ClawbotStore:
             c.execute(
                 "UPDATE platform_channel_wechat.messages SET conversation_id = %s, turn_id = %s WHERE id = %s",
                 (conversation_id, turn_id, message_id),
+            )
+
+    # -- reminder deliveries --------------------------------------------------------------------
+    def due_deliveries(self, now: datetime, limit: int = 50) -> list[dict[str, Any]]:
+        """Inbox rows to push: new ones (no record yet) of people with an active binding, created
+        after the binding and within two days, and records waiting for a retry."""
+        with self._connect() as c:
+            return c.execute(
+                "SELECT n.id AS notification_id, b.id AS binding_id, n.message, coalesce(d.attempts, 0) AS attempts "
+                "FROM platform_runtime.node_notifications n "
+                "JOIN platform_channel_wechat.bindings b ON b.platform_user_id = n.recipient_id AND b.state = 'active' "
+                "LEFT JOIN platform_channel_wechat.reminder_deliveries d ON d.notification_id = n.id AND d.binding_id = b.id "
+                "WHERE ((d.notification_id IS NULL AND n.created_at >= b.created_at AND n.created_at > %s - interval '2 days') "
+                "OR (d.status = 'retry' AND d.next_attempt_at <= %s)) "
+                "ORDER BY n.created_at, n.id LIMIT %s",
+                (now, now, limit),
+            ).fetchall()
+
+    def record_delivery(
+        self,
+        notification_id: UUID,
+        binding_id: UUID,
+        status: str,
+        attempts: int,
+        error_code: str | None = None,
+        tokenless: bool = False,
+        next_attempt_at: datetime | None = None,
+    ) -> None:
+        with self._connect() as c:
+            c.execute(
+                "INSERT INTO platform_channel_wechat.reminder_deliveries (notification_id, binding_id, status, attempts, "
+                "last_error_code, sent_tokenless, next_attempt_at, sent_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s, CASE WHEN %s = 'sent' THEN now() END) "
+                "ON CONFLICT (notification_id, binding_id) DO UPDATE SET status = EXCLUDED.status, "
+                "attempts = EXCLUDED.attempts, last_error_code = EXCLUDED.last_error_code, "
+                "sent_tokenless = EXCLUDED.sent_tokenless, next_attempt_at = EXCLUDED.next_attempt_at, "
+                "sent_at = EXCLUDED.sent_at",
+                (
+                    notification_id,
+                    binding_id,
+                    status,
+                    attempts,
+                    error_code,
+                    tokenless,
+                    next_attempt_at,
+                    status,
+                ),
+            )
+
+    def pending_deliveries(self, binding_id: UUID) -> list[dict[str, Any]]:
+        with self._connect() as c:
+            return c.execute(
+                "SELECT d.notification_id, n.message FROM platform_channel_wechat.reminder_deliveries d "
+                "JOIN platform_runtime.node_notifications n ON n.id = d.notification_id "
+                "WHERE d.binding_id = %s AND d.status = 'pending' ORDER BY n.created_at, n.id",
+                (binding_id,),
+            ).fetchall()
+
+    def mark_summary_sent(self, binding_id: UUID, notification_ids: list[UUID]) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.reminder_deliveries SET status = 'sent', sent_at = now() "
+                "WHERE binding_id = %s AND notification_id = ANY(%s) AND status = 'pending'",
+                (binding_id, notification_ids),
+            )
+
+    def keepalive_candidates(self, now: datetime) -> list[dict[str, Any]]:
+        """Bindings whose context token is 22-24 hours old, not yet kept alive for this context,
+        that received at least one reminder in the last 7 days."""
+        with self._connect() as c:
+            return c.execute(
+                "SELECT s.binding_id, s.context_at FROM platform_channel_wechat.poll_state s "
+                "JOIN platform_channel_wechat.bindings b ON b.id = s.binding_id AND b.state = 'active' "
+                "WHERE s.context_at IS NOT NULL AND s.context_at <= %s - interval '22 hours' "
+                "AND s.context_at > %s - interval '24 hours' "
+                "AND s.keepalive_context_at IS DISTINCT FROM s.context_at "
+                "AND EXISTS (SELECT 1 FROM platform_channel_wechat.reminder_deliveries d "
+                "WHERE d.binding_id = s.binding_id AND d.status = 'sent' AND d.sent_at > %s - interval '7 days')",
+                (now, now, now),
+            ).fetchall()
+
+    def set_keepalive(self, binding_id: UUID, context_at: datetime) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.poll_state SET keepalive_context_at = %s WHERE binding_id = %s",
+                (context_at, binding_id),
             )

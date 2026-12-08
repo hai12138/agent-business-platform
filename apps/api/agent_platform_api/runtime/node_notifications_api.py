@@ -37,10 +37,21 @@ def list_node_notifications(
     actor: Actor, limit: Annotated[int, Query(ge=1, le=50)] = 20
 ) -> JSONResponse:
     with platform_connection(_dsn()) as connection:
+        wechat = connection.execute(
+            "SELECT to_regclass('platform_channel_wechat.reminder_deliveries') IS NOT NULL"
+        ).fetchone()
+        delivery = (
+            "(SELECT d.status FROM platform_channel_wechat.reminder_deliveries d "
+            "WHERE d.notification_id = n.id ORDER BY d.created_at DESC LIMIT 1)"
+            if wechat and wechat[0]
+            else "NULL::text"
+        )
         rows = connection.execute(
-            """SELECT id, instance_id, task_id, business_name, node_name, message, created_at, read_at
-               FROM platform_runtime.node_notifications WHERE recipient_id = %s
-               ORDER BY created_at DESC, id LIMIT %s""",
+            "SELECT n.id, n.instance_id, n.task_id, n.business_name, n.node_name, n.message, "
+            "n.created_at, n.read_at, n.kind, "
+            + delivery
+            + " FROM platform_runtime.node_notifications n WHERE n.recipient_id = %s "
+            "ORDER BY n.created_at DESC, n.id LIMIT %s",
             (actor.id, limit),
         ).fetchall()
         unread = connection.execute(
@@ -57,6 +68,10 @@ def list_node_notifications(
             "message": r[5],
             "created_at": r[6].isoformat(),
             "read_at": r[7].isoformat() if r[7] else None,
+            "kind": r[8],
+            "wechat": r[9]
+            if r[9] in ("sent", "pending", "failed")
+            else ("pending" if r[9] == "retry" else None),
         }
         for r in rows
     ]

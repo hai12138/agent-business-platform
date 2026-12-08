@@ -248,11 +248,11 @@ class ClawbotService:
                     tokenless = True
                     client.sendmessage(credentials, to, piece, None, identifier)
                 self.store.add_outbound(
-                    binding_id, identifier, "text", piece, "sent", None, tokenless
+                    binding_id, identifier, "text", piece, "sent", None, tokenless, purpose
                 )
             except ClawbotError as error:
                 self.store.add_outbound(
-                    binding_id, identifier, "text", piece, "failed", error.code, tokenless
+                    binding_id, identifier, "text", piece, "failed", error.code, tokenless, purpose
                 )
                 raise ChannelError(error.code, 502) from None
             ids.append(identifier)
