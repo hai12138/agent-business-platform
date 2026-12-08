@@ -6,7 +6,7 @@ import { DataError, HttpResponseError, type ReleaseConflictCode } from './contra
 export type Environment = 'TEST' | 'PROD';
 export type Operation = 'capture' | 'preflight' | 'promote' | 'pause' | 'resume' | 'disable' | 'rollback' | 'channel_create' | 'channel_update' | 'channel_verify' | 'channel_bind';
 export type Kind = 'candidate' | 'deployment' | 'channel';
-export type ChannelKind = 'web' | 'h5' | 'wecom' | 'feishu' | 'api';
+export type ChannelKind = 'web' | 'h5' | 'wechat' | 'wecom' | 'feishu' | 'api';
 export interface Check { code: string; passed: boolean; source_id: string | null; source_hash: string | null; rate_percent?: number | null; observed_at?: string | null; uncovered_publication_ids?: string[]; has_negative?: boolean | null; manual_passed?: number | null }
 export interface Source { version: FrozenAgentVersion; configuration: { id: string; revision: number; policy: AgentEntryPolicy }; availability: { revision: number; enabled: boolean } | null }
 export interface TestVersion extends Source { state: 'enabled' | 'disabled' | 'stale' | 'unavailable' }
@@ -42,10 +42,10 @@ function source(value: unknown): Source {
 export function decodeCandidate(value: unknown): Candidate { const r = obj(value), s = source(r.source); if (r.content_hash !== s.version.integrity_hash || !s.availability?.enabled) throw invalid(); return { id: platformId(r.id), owner_id: platformId(r.owner_id), environment: env(r.environment), source: s, content_hash: hash(r.content_hash), captured_at: date(r.captured_at) }; }
 export function decodeDeployment(value: unknown): Deployment { const r = obj(value); return { id: platformId(r.id), candidate_id: platformId(r.candidate_id), agent_id: platformId(r.agent_id), agent_version_id: platformId(r.agent_version_id), content_hash: hash(r.content_hash), environment: env(r.environment), revision: num(r.revision), state: choice(r.state, ['active', 'paused', 'disabled'] as const), created_at: date(r.created_at), changed_at: date(r.changed_at) }; }
 export function decodeChannelConfig(value: unknown): ChannelConfig {
-  const r = obj(value), s = obj(r.settings), kind = choice(s.kind, ['web', 'h5', 'wecom', 'feishu', 'api'] as const), settings: ChannelConfig['settings'] = { kind };
+  const r = obj(value), s = obj(r.settings), kind = choice(s.kind, ['web', 'h5', 'wechat', 'wecom', 'feishu', 'api'] as const), settings: ChannelConfig['settings'] = { kind };
   if (kind === 'wecom') settings.corporation_id = str(s.corporation_id);
   if (kind === 'wecom' || kind === 'feishu') { settings.application_id = str(s.application_id); settings.verification_reference = platformId(s.verification_reference); settings.encryption_reference = platformId(s.encryption_reference); }
-  if (kind !== 'web' && kind !== 'h5') settings.credential_reference = platformId(s.credential_reference);
+  if (kind !== 'web' && kind !== 'h5' && kind !== 'wechat') settings.credential_reference = platformId(s.credential_reference);
   if (kind === 'api') { settings.service_identity_id = platformId(s.service_identity_id); settings.requests_per_minute = num(s.requests_per_minute); if (settings.requests_per_minute > 10000) throw invalid(); }
   const audience = array(r.audience_user_ids, platformId, 200); if (!audience.length || new Set(audience).size !== audience.length) throw invalid();
   return { name: str(r.name), settings, audience_user_ids: audience, callback_url: r.callback_url === null ? null : str(r.callback_url) };

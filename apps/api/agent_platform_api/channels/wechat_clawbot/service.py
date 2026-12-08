@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import secrets
+import time
 import uuid
+from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -15,6 +19,32 @@ from .repository import ClawbotStore
 
 logger = logging.getLogger(__name__)
 QR_LIFETIME = timedelta(minutes=8)
+INVALID_LINK = "clawbot_enrollment_invalid"
+LOOKUPS_PER_MINUTE = 20
+
+
+class LookupLimiter:
+    """Code lookups per person per minute (one process; the codes are 192-bit random anyway)."""
+
+    def __init__(
+        self, limit: int = LOOKUPS_PER_MINUTE, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._limit, self._clock = limit, clock
+        self._seen: dict[UUID, deque[float]] = {}
+
+    def check(self, user: UUID) -> None:
+        now = self._clock()
+        window = self._seen.setdefault(user, deque())
+        while window and now - window[0] > 60:
+            window.popleft()
+        if len(window) >= self._limit:
+            raise ChannelError("clawbot_rate_limited", 429)
+        window.append(now)
+
+
+def code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()
+
 
 ClientFactory = Callable[[], ILinkClient]
 AgentCheck = Callable[[UUID, UUID], None]
@@ -30,7 +60,10 @@ class ClawbotService:
         clock: Callable[[], datetime] | None = None,
         on_bound: Callable[[UUID], None] | None = None,
         on_unbound: Callable[[UUID], None] | None = None,
+        link_admin: Callable[[UUID, UUID], UUID | None] | None = None,
+        limiter: LookupLimiter | None = None,
     ) -> None:
+        self._link_admin, self._limiter = link_admin, limiter or LookupLimiter()
         self.store, self._client = store, client
         self._agent_check, self._agents = agent_check, agents
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -38,14 +71,17 @@ class ClawbotService:
         self._codes: dict[UUID, str] = {}
 
     # -- login ----------------------------------------------------------------------------------
-    def start_login(self, user: UUID) -> dict[str, Any]:
+    def start_login(self, user: UUID, enrollment_code: str | None = None) -> dict[str, Any]:
+        link_id = None if enrollment_code is None else self._enrollment(user, enrollment_code)[0]
         client = self._client()
         try:
             body = client.get_bot_qrcode()
         except ClawbotError as error:
             raise ChannelError(error.code, 502) from None
         expires = self._clock() + QR_LIFETIME
-        attempt = self.store.create_attempt(user, str(body["qrcode"]), client.host, expires)
+        attempt = self.store.create_attempt(
+            user, str(body["qrcode"]), client.host, expires, link_id
+        )
         return {
             "attempt_id": str(attempt),
             "qr_content": body["qrcode_img_content"],
@@ -161,9 +197,13 @@ class ClawbotService:
         except ClawbotError as error:
             logger.warning("clawbot notifystart failed: %s", error.code)
         self.store.update_attempt(attempt_id, user, state="confirmed", binding_id=binding.id)
+        self._apply_enrollment(user, attempt_id, binding.id)
         if self.on_bound:
             self.on_bound(binding.id)
-        return {"state": "confirmed", "binding": self._view(binding)}
+        return {
+            "state": "confirmed",
+            "binding": self._view(self.store.binding(binding.id) or binding),
+        }
 
     @staticmethod
     def _stop(client: ILinkClient, credentials: Credentials, binding_id: UUID) -> None:
@@ -171,6 +211,82 @@ class ClawbotService:
             client.notifystop(credentials)
         except ClawbotError as error:
             logger.warning("clawbot notifystop failed: %s", error.code)
+
+    # -- enrollment links ------------------------------------------------------------------------
+    def _enrollment(self, user: UUID, code: str) -> tuple[UUID, UUID, str]:
+        """(link id, agent id, agent name) of a usable code; one generic refusal otherwise."""
+        self._limiter.check(user)
+        link = self.store.link_by_hash(code_hash(code))
+        names = dict(self._agents(user)) if self._agents is not None else {}
+        if (
+            link is None
+            or link["revoked_at"] is not None
+            or link["expires_at"] <= self._clock()
+            or link["agent_id"] not in names
+        ):
+            raise ChannelError(INVALID_LINK, 404)
+        return link["id"], link["agent_id"], names[link["agent_id"]]
+
+    def describe_enrollment(self, user: UUID, code: str) -> dict[str, Any]:
+        try:
+            _, agent, name = self._enrollment(user, code)
+        except ChannelError as error:
+            if error.code != INVALID_LINK:
+                raise
+            return {"valid": False, "reason": INVALID_LINK}
+        return {"valid": True, "agent_id": str(agent), "agent_name": name}
+
+    def _apply_enrollment(self, user: UUID, attempt_id: UUID, binding_id: UUID) -> None:
+        attempt = self.store.attempt(attempt_id, user)
+        link_id = None if attempt is None else attempt.get("enrollment_link_id")
+        link = None if link_id is None else self.store.link(link_id)
+        if link is None:
+            return
+        self.store.set_agent(binding_id, link["agent_id"])
+        self.store.use_link(link["id"])
+
+    def create_link(self, user: UUID, agent_id: UUID, days: int) -> dict[str, Any]:
+        if self._link_admin is None:
+            raise ChannelError("clawbot_unavailable", 503)
+        if not 1 <= days <= 90:
+            raise ChannelError("clawbot_enrollment_days_invalid")
+        tenant = self._link_admin(user, agent_id)
+        code = secrets.token_urlsafe(24)
+        expires = self._clock() + timedelta(days=days)
+        row = self.store.create_link(tenant, agent_id, user, code_hash(code), expires)
+        return {
+            "id": str(row["id"]),
+            "code": code,
+            "path": f"/wechat-bind?code={code}",
+            "expires_at": expires.isoformat(),
+        }
+
+    def list_links(self, user: UUID, agent_id: UUID) -> list[dict[str, Any]]:
+        if self._link_admin is None:
+            raise ChannelError("clawbot_unavailable", 503)
+        self._link_admin(user, agent_id)
+        return [self._link_view(row) for row in self.store.links_for_agent(agent_id)]
+
+    def revoke_link(self, user: UUID, link_id: UUID) -> dict[str, Any]:
+        if self._link_admin is None:
+            raise ChannelError("clawbot_unavailable", 503)
+        link = self.store.link(link_id)
+        if link is None:
+            raise ChannelError("clawbot_enrollment_not_found", 404)
+        self._link_admin(user, link["agent_id"])
+        self.store.revoke_link(link_id)
+        return self._link_view(self.store.link(link_id) or link)
+
+    @staticmethod
+    def _link_view(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": str(row["id"]),
+            "created_by": str(row["created_by"]),
+            "created_at": row["created_at"].isoformat(),
+            "expires_at": row["expires_at"].isoformat(),
+            "revoked_at": None if row["revoked_at"] is None else row["revoked_at"].isoformat(),
+            "uses": row["uses"],
+        }
 
     # -- binding --------------------------------------------------------------------------------
     def _view(self, binding: Binding) -> dict[str, Any]:

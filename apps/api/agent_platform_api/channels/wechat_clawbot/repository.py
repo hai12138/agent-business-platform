@@ -79,7 +79,14 @@ class ClawbotStore:
         return psycopg.connect(self._dsn, row_factory=dict_row)
 
     # -- login attempts -------------------------------------------------------------------------
-    def create_attempt(self, user: UUID, qrcode: str, host: str, expires_at: datetime) -> UUID:
+    def create_attempt(
+        self,
+        user: UUID,
+        qrcode: str,
+        host: str,
+        expires_at: datetime,
+        enrollment_link_id: UUID | None = None,
+    ) -> UUID:
         identity = uuid4()
         cipher, nonce, key_id = self.seal("login-qrcode", identity, user, qrcode)
         with self._connect() as c:
@@ -90,8 +97,9 @@ class ClawbotStore:
             )
             c.execute(
                 "INSERT INTO platform_channel_wechat.login_attempts (id, platform_user_id, qrcode_ciphertext, "
-                "qrcode_nonce, qrcode_key_id, host, state, expires_at) VALUES (%s,%s,%s,%s,%s,%s,'open',%s)",
-                (identity, user, cipher, nonce, key_id, host, expires_at),
+                "qrcode_nonce, qrcode_key_id, host, state, expires_at, enrollment_link_id) "
+                "VALUES (%s,%s,%s,%s,%s,%s,'open',%s,%s)",
+                (identity, user, cipher, nonce, key_id, host, expires_at, enrollment_link_id),
             )
         return identity
 
@@ -510,4 +518,60 @@ class ClawbotStore:
             c.execute(
                 "UPDATE platform_channel_wechat.poll_state SET keepalive_context_at = %s WHERE binding_id = %s",
                 (context_at, binding_id),
+            )
+
+    # -- enrollment links -----------------------------------------------------------------------
+    def create_link(
+        self,
+        tenant_id: UUID | None,
+        agent_id: UUID,
+        created_by: UUID,
+        code_hash: str,
+        expires_at: datetime,
+    ) -> dict[str, Any]:
+        with self._connect() as c:
+            row = c.execute(
+                "INSERT INTO platform_channel_wechat.enrollment_links (id, tenant_id, agent_id, code_hash, created_by, expires_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s) RETURNING id, agent_id, created_by, created_at, expires_at, revoked_at, uses",
+                (uuid4(), tenant_id, agent_id, code_hash, created_by, expires_at),
+            ).fetchone()
+        assert row is not None
+        return row
+
+    def links_for_agent(self, agent_id: UUID) -> list[dict[str, Any]]:
+        with self._connect() as c:
+            return c.execute(
+                "SELECT id, agent_id, created_by, created_at, expires_at, revoked_at, uses "
+                "FROM platform_channel_wechat.enrollment_links WHERE agent_id = %s ORDER BY created_at DESC, id",
+                (agent_id,),
+            ).fetchall()
+
+    def link(self, link_id: UUID) -> dict[str, Any] | None:
+        with self._connect() as c:
+            return c.execute(
+                "SELECT id, agent_id, created_by, created_at, expires_at, revoked_at, uses "
+                "FROM platform_channel_wechat.enrollment_links WHERE id = %s",
+                (link_id,),
+            ).fetchone()
+
+    def link_by_hash(self, code_hash: str) -> dict[str, Any] | None:
+        with self._connect() as c:
+            return c.execute(
+                "SELECT id, agent_id, expires_at, revoked_at FROM platform_channel_wechat.enrollment_links "
+                "WHERE code_hash = %s",
+                (code_hash,),
+            ).fetchone()
+
+    def revoke_link(self, link_id: UUID) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.enrollment_links SET revoked_at = coalesce(revoked_at, now()) WHERE id = %s",
+                (link_id,),
+            )
+
+    def use_link(self, link_id: UUID) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.enrollment_links SET uses = uses + 1 WHERE id = %s",
+                (link_id,),
             )

@@ -13,6 +13,7 @@
   "dependencies": {
     "bpmn-js": "18.28.0",
     "echarts": "6.1.0",
+    "qrcode": "1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

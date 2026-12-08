@@ -32,6 +32,8 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | echarts | 6.1.0 | Apache-2.0 | Web chart rendering; NOTICE retained |
 | zrender | 6.1.0 | BSD-3-Clause | Locked echarts dependency |
 | tslib | 2.3.0 | 0BSD | Locked echarts/zrender dependency |
+| qrcode | 1.5.4 | MIT | Web QR rendering for the WeChat ClawBot bind pages (CR-CHANNEL-CLAWBOT-20261208) |
+| dijkstrajs, pngjs, yargs (15.4.1) and helpers | 1.0.3, 5.0.0, 15.4.1 | MIT | Locked qrcode dependencies |
 | attrs | 26.1.0 | MIT | Locked metricflow/sqlglot transitive dependency; preserve installed license |
 | importlib-metadata | 10.2.0 | Apache-2.0 | Locked metricflow/sqlglot transitive dependency; preserve installed license |
 | jinja2 | 3.1.6 | BSD-3-Clause | Locked metricflow/sqlglot transitive dependency; preserve installed license |

@@ -6,6 +6,7 @@ import { WIZARD_KINDS, actionLabel, deriveWizard, kindText, type WizardAction } 
 import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Checkbox, Skeleton } from '../ui/components';
 import { recoverReleaseCommand, runReleaseCommand } from './release-commands';
+import { WechatEnrollmentCard } from './WechatEnrollmentCard';
 
 const STATE_BADGE = { done: { text: '已完成', tone: 'green' }, next: { text: '待执行', tone: 'amber' }, waiting: { text: '等待前一步', tone: 'muted' }, unavailable: { text: '暂不可用', tone: 'muted' } } as const;
 
@@ -105,5 +106,6 @@ export function ReleaseWizard({ configurationId, onChanged }: { configurationId:
       {WIZARD_KINDS.map(kind => <div key={kind}><strong>{kindText[kind]}</strong> <CopyOpen url={agentAddress(origin, agentId, kind)} /></div>)}
       <p className="muted">{ADDRESS_NOTE}。H5 二维码需要获准的二维码依赖，当前只提供链接。</p></div>}
     <p className="muted">晋升到正式环境将在后续步骤开放。</p>
+    <WechatEnrollmentCard agentId={agentId} />
   </Card>;
 }

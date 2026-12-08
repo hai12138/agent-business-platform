@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { access } from '../data/access';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
 import { AgentAvailabilityJournal } from '../data/agent-availability-pending';
-import { AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { testChannels, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import type { CapabilityResultRow } from '../data/business-testing';
 import { checklist, evidenceInput, type CheckRow, type RowState } from '../data/pre-release-check';
@@ -79,7 +79,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
     try {
       store = new AgentTestPendingStore(sessionStorage);
       hadPending = !!store.load(ownerId, version.id);
-      const pending = await store.prepare(configuration, ownerId, configuration.channels[0], input);
+      const pending = await store.prepare(configuration, ownerId, testChannels(configuration.channels)[0] ?? 'web', input);
       const saved = await new AgentRuntimeTestClient(platform.http).request(configuration, ownerId, pending.channel, input, pending.key);
       store.accepted(pending, saved.id);
       setNotice('已提交发布测试，正在生成证据…');

@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import os
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.browser import site_key
 
-from .bridge import BridgeHandler
+from .bridge import CHANNEL, BridgeHandler
 from .client import ILinkClient
 from .delivery import ReminderDelivery
 from .domain import ChannelError
@@ -42,6 +43,25 @@ def install_wechat_clawbot(application: FastAPI, dsn: str, *, start_poller: bool
         if agent_id not in {identifier for identifier, _ in selectable(user)}:
             raise ChannelError("clawbot_agent_not_available", 403)
 
+    def link_admin(user: UUID, agent_id: UUID) -> UUID | None:
+        """The caller manages the agent's wechat release channel (the platform's own authority for
+        conversation channel bindings) and that channel is enabled and bound."""
+        release = getattr(state, "release_service", None)
+        if release is None:
+            raise ChannelError("clawbot_unavailable", 503)
+        subject = Subject(user, SubjectKind.HUMAN)
+        channel = release.repository.binding(agent_id, "TEST", CHANNEL)
+        if channel is None or not channel.enabled or channel.deployment_id is None:
+            raise ChannelError("clawbot_channel_not_enabled", 409)
+        try:
+            release.authority.require(
+                release.target("conversation_channel_binding", "update", channel), subject, uuid4()
+            )
+        except AccessDeniedError:
+            raise ChannelError("access_denied", 403) from None
+        tenant = access.directory.agent_tenant(agent_id)
+        return tenant if isinstance(tenant, UUID) else None
+
     store = ClawbotStore(dsn, path)
     poller: ClawbotPoller | None = None
 
@@ -54,7 +74,13 @@ def install_wechat_clawbot(application: FastAPI, dsn: str, *, start_poller: bool
             poller.stop_binding(binding_id)
 
     service = ClawbotService(
-        store, ILinkClient, agent_check, selectable, on_bound=bound, on_unbound=unbound
+        store,
+        ILinkClient,
+        agent_check,
+        selectable,
+        on_bound=bound,
+        on_unbound=unbound,
+        link_admin=link_admin,
     )
     handler = BridgeHandler(store, ports, public_base_url=os.environ.get(PUBLIC_BASE_URL))
     base = os.environ.get(PUBLIC_BASE_URL)

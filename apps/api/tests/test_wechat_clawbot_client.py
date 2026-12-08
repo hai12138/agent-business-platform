@@ -265,6 +265,11 @@ def test_routes_resolve_without_admin_authority() -> None:
         ("GET", "/v1/wechat-clawbot/binding"),
         ("DELETE", "/v1/wechat-clawbot/binding"),
         ("PUT", "/v1/wechat-clawbot/binding/current-agent"),
+        ("GET", "/v1/wechat-clawbot/binding/agents"),
+        ("GET", "/v1/wechat-clawbot/enrollment"),
+        ("GET", "/v1/wechat-clawbot/enrollment-links"),
+        ("POST", "/v1/wechat-clawbot/enrollment-links"),
+        ("POST", f"/v1/wechat-clawbot/enrollment-links/{attempt}/revoke"),
     ]:
         assert _route(method, path, b"{}").operation is None
     for method, path in [

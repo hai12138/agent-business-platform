@@ -3,14 +3,17 @@ import { DataError, HttpResponseError } from './contracts';
 import type { AssembledCapability, FrozenAgentVersion } from './agent-assembly';
 
 interface Transport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
+/** Test runs exist only for the web and H5 channels; a wechat entry is verified through the release channel. */
+export type TestChannel = 'web' | 'h5';
+export const testChannels = (channels: readonly ('web' | 'h5' | 'wechat')[]): TestChannel[] => channels.filter((channel): channel is TestChannel => channel !== 'wechat');
 export interface AgentTestConfiguration {
-  id: string; revision: number; digest: string; version: FrozenAgentVersion; channels: ('web' | 'h5')[];
+  id: string; revision: number; digest: string; version: FrozenAgentVersion; channels: ('web' | 'h5' | 'wechat')[];
   policy: AgentEntryPolicy;
 }
 import type { SubjectModel } from './subjects';
 export interface AgentEntryPolicy {
   access: { kind: 'users'; user_ids: string[] } | { kind: 'business_roles'; role_ids: string[] } | { kind: 'subjects'; subjects: SubjectModel[] };
-  test_audience_user_ids: string[]; channels: ('web' | 'h5')[];
+  test_audience_user_ids: string[]; channels: ('web' | 'h5' | 'wechat')[];
 }
 export interface AgentTestAvailability {
   revision: number; enabled: boolean; matches: boolean; configurationId: string; actorId: string;
@@ -66,13 +69,13 @@ export function decodeAgentEntryPolicy(value: unknown, version: FrozenAgentVersi
     if (new Set(result).size !== result.length) throw invalid();
     return result;
   };
-  if (!Array.isArray(row.channels) || !row.channels.length || row.channels.length > 2 ||
+  if (!Array.isArray(row.channels) || !row.channels.length || row.channels.length > 3 ||
     row.channels.some(channel => !version.configuration.channel_intent.includes(channel)) || new Set(row.channels).size !== row.channels.length) throw invalid();
   const access = selector.kind === 'users' ? { kind: 'users' as const, user_ids: ids(selector.user_ids) } :
     selector.kind === 'business_roles' ? { kind: 'business_roles' as const, role_ids: ids(selector.role_ids) } :
     selector.kind === 'subjects' && Array.isArray(selector.subjects) && selector.subjects.length && selector.subjects.length <= 50 ? { kind: 'subjects' as const, subjects: selector.subjects as SubjectModel[] } : undefined;
   if (!access) throw invalid();
-  return { access, test_audience_user_ids: ids(row.test_audience_user_ids), channels: row.channels as ('web' | 'h5')[] };
+  return { access, test_audience_user_ids: ids(row.test_audience_user_ids), channels: row.channels as ('web' | 'h5' | 'wechat')[] };
 }
 
 function decodeConfiguration(value: unknown, version: FrozenAgentVersion): AgentTestConfiguration {

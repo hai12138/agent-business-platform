@@ -70,6 +70,18 @@ components:
       - STAGE-C2-DESIGN-20261201 section 11; chart rendering in the web app; preserve the Apache NOTICE.
       - zrender 6.1.0 (BSD-3-Clause) and tslib 2.3.0 (0BSD) are exact locked dependencies.
 
+  - name: qrcode (npm)
+    status: approved_bounded
+    version: 1.5.4
+    license: MIT
+    source: https://www.npmjs.com/package/qrcode/v/1.5.4
+    resolved_artifacts: pnpm-lock.yaml
+    npm_integrity: sha512-1ca71Zgiu6ORjHqFBDpnSMTR2ReToX4l1Au1VFLyVeBTFavzQnv5JxMFr3ukHVKpSrSA2MCk0lNJSykjUfz7Zg==
+    evidence: docs/tasks/CR-CHANNEL-CLAWBOT-20261208.md
+    constraints:
+      - CR-CHANNEL-CLAWBOT-20261208 decision 4; client-side QR rendering for the WeChat ClawBot bind and enrollment pages only, published 2024-08 (more than 7 days old).
+      - Locked transitive dependencies are exact in pnpm-lock.yaml (dijkstrajs 1.0.3, pngjs 5.0.0, yargs 15.4.1 and its helpers, all MIT).
+
   - name: Playwright (python client)
     status: approved_bounded
     version: 1.65.2

@@ -118,7 +118,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
   });
   const knowledge = draft.configuration.extra_knowledge;
   const channels = draft.configuration.channel_intent;
-  const toggleChannel = (channel: 'web' | 'h5', checked: boolean) => void saveConfiguration({ channel_intent: checked ? [...channels, channel] : channels.filter(item => item !== channel) }, '');
+  const toggleChannel = (channel: 'web' | 'h5' | 'wechat', checked: boolean) => void saveConfiguration({ channel_intent: checked ? [...channels, channel] : channels.filter(item => item !== channel) }, '');
   const more = () => run(async () => {
     const nextOffset = offset + 100, next = await client.businesses(100, nextOffset);
     if (current()) {
@@ -163,7 +163,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
             {models.map(row => <option key={row.id} value={row.id + '@' + row.revision}>{row.name}</option>)}
           </select>
           {draft.configuration.model_policy && !draft.configuration.model && <p className="muted">模型（旧版策略）：{draft.configuration.model_policy.resource_id.slice(0, 8)} · 版本 {draft.configuration.model_policy.version}（只读，选择模型后改为直接选用）</p>}</div>
-        <div className="agent-config-row"><strong>渠道</strong><div>{(['web', 'h5'] as const).map(channel => <Checkbox key={channel} label={displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || uncertain || (channels.includes(channel) && channels.length === 1)} onChange={event => toggleChannel(channel, event.target.checked)} />)}</div></div>
+        <div className="agent-config-row"><strong>渠道</strong><div>{(['web', 'h5', 'wechat'] as const).map(channel => <Checkbox key={channel} label={displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || uncertain || (channels.includes(channel) && channels.length === 1)} onChange={event => toggleChannel(channel, event.target.checked)} />)}</div></div>
         {uncertain && <Alert tone="amber" title="保存结果待核查">不能重复提交。请读取最新草稿后再明确操作。<Button variant="secondary" className="spaced" onClick={() => { setLoading(true); setSequence(value => value + 1); }}>读取最新草稿</Button></Alert>}
       </Card>
       <Card title="装配检查"><div className="stack">{prerequisites.map(issue => <Alert key={issue} tone="amber">{issue}</Alert>)}{!!draft.configuration.extra_knowledge.length && <Alert tone="amber">补充知识需通过版本与访问验证。</Alert>}

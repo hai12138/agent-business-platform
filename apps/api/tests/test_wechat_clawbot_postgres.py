@@ -42,6 +42,7 @@ pytestmark = [
 UP = (MIGRATION_ROOT / "0145_wechat_clawbot.up.sql").read_text(encoding="utf-8")
 DOWN = (MIGRATION_ROOT / "0145_wechat_clawbot.down.sql").read_text(encoding="utf-8")
 UP_0146 = (MIGRATION_ROOT / "0146_wechat_channel.up.sql").read_text(encoding="utf-8")
+UP_0148 = (MIGRATION_ROOT / "0148_wechat_enrollment.up.sql").read_text(encoding="utf-8")
 DOWN_0146 = (MIGRATION_ROOT / "0146_wechat_channel.down.sql").read_text(encoding="utf-8")
 BRIDGE_ONLY = UP_0146[UP_0146.index("CREATE TABLE platform_channel_wechat.conversations") :]
 TOKEN, CONTEXT = "bot-token-SECRET-1", "context-token-SECRET-1"
@@ -156,6 +157,7 @@ def world(database: str, fake: FakeILink, tmp_path: Path) -> Iterator[dict[str, 
         c.execute(UP)
         c.execute(BRIDGE_ONLY)
         c.execute("ALTER TABLE platform_channel_wechat.messages ADD COLUMN purpose text NULL")
+        c.execute(UP_0148)
     key_path = tmp_path / ".local" / "browser" / "site-credentials.key"
     site_key.create(key_path)
     store = ClawbotStore(database, key_path)
@@ -516,6 +518,9 @@ def test_down_migration_refuses_while_rows_exist(world: dict[str, Any]) -> None:
             "TRUNCATE platform_channel_wechat.messages, platform_channel_wechat.poll_state, platform_channel_wechat.login_attempts, platform_channel_wechat.bindings CASCADE"
         )
         c.execute("DROP TABLE platform_channel_wechat.conversations")
+        c.execute(
+            "ALTER TABLE platform_channel_wechat.login_attempts DROP COLUMN enrollment_link_id; DROP TABLE platform_channel_wechat.enrollment_links"
+        )
         c.execute(DOWN)
         assert c.execute("SELECT to_regclass('platform_channel_wechat.bindings')").fetchone() == (
             None,

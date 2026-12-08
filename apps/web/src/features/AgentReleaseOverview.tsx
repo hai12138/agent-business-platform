@@ -7,7 +7,7 @@ import { runReleaseCommand } from './release-commands';
 
 type Lifecycle = 'pause' | 'resume' | 'disable';
 const lifecycleText: Record<Lifecycle, string> = { pause: '暂停', resume: '恢复', disable: '停用' };
-const kindText = { web: '网页', h5: 'H5', wecom: '企业微信', feishu: '飞书', api: 'API' } as const;
+const kindText = { web: '网页', h5: 'H5', wechat: '微信', wecom: '企业微信', feishu: '飞书', api: 'API' } as const;
 
 export function AgentReleaseOverview({ client, journal, actor, deployments, channels, candidates, tests, truncated = false, disabled, onChanged }: {
   client: ReleaseCenterClient; journal: ReleaseJournal; actor: string; deployments: readonly Deployment[]; channels: readonly Channel[]; candidates: readonly Candidate[]; tests: readonly TestVersion[]; truncated?: boolean; disabled: boolean; onChanged: () => void;

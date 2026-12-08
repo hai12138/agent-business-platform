@@ -43,6 +43,8 @@ import { Knowledge, KnowledgeDetail, Retrieval, DependencyImpact, ResourceCatalo
 import {RealResourceGovernance} from './features/RealResourceGovernance';
 import {IntegrationIdentities} from './features/IntegrationIdentities';
 import {SiteAccountsPage} from './features/SiteAccountsPage';
+import {WechatBindingPage} from './features/WechatBindingPage';
+import {WechatBindPage} from './features/WechatBindPage';
 
 export function App() {
   const path=useLocation().split('?')[0];
@@ -96,6 +98,8 @@ function ProductRoutes() {
   if(path==='/settings/models'||path.startsWith('/settings/models/')) return <AppShell><Models id={matchRoute('/settings/models/:id',path)?.id} actorId={actorId}/></AppShell>;
   if(realAccessEnabled&&path==='/settings/integration-identities') return <AppShell><IntegrationIdentities/></AppShell>;
   if(realAccessEnabled&&path==='/me/site-accounts') return <AppShell><SiteAccountsPage/></AppShell>;
+  if(realAccessEnabled&&path==='/me/wechat') return <AppShell><WechatBindingPage/></AppShell>;
+  if(realAccessEnabled&&path==='/wechat-bind') return <AppShell requireVerifiedIdentity><WechatBindPage/></AppShell>;
   if(path==='/settings/policy') return <AppShell><PolicyCenter/></AppShell>;
   if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/></AppShell>;
   const testingBusiness=matchRoute('/testing/businesses/:id',path);

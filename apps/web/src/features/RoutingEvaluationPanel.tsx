@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
 import { DATA_QA_PREFIX, caseConversationError, dataQaLabel, hasPositive, loadAutoCases, mergeAutoCases, selectedTargetText, sourceLabel, targetPatch, targetValue } from '../data/routing-evaluation';
 import { loadModel } from '../data/data-qa';
-import { AgentRuntimeTestClient, type AgentTestConfiguration } from '../data/agent-runtime-test';
+import { AgentRuntimeTestClient, testChannels, type AgentTestConfiguration } from '../data/agent-runtime-test';
 import type { CapabilityResultRow } from '../data/business-testing';
 import {
   MAX_EVALUATION_CASES, RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, effectiveVerdict, seedCapabilities, seedCases,
@@ -261,7 +261,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   };
   const startEvaluation = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
     const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
-    const run = await client.request(target, target.channels[0], runCases, 'routing-eval:' + crypto.randomUUID(), fieldValues);
+    const run = await client.request(target, testChannels(target.channels)[0] ?? 'web', runCases, 'routing-eval:' + crypto.randomUUID(), fieldValues);
     saveEntries(run.id, entriesRef.current.length ? entriesRef.current : preparationEntries(runCases, []));
     follow(run.id, target);
   };
@@ -346,7 +346,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const generate = async () => {
     setGenerating(true); setGenerationNotice(undefined); setRegenerateAsk(false);
     try {
-      const run = await generator.request(configuration, configuration.channels[0], perCapability, negativeCount, 'routing-cases:' + crypto.randomUUID());
+      const run = await generator.request(configuration, testChannels(configuration.channels)[0] ?? 'web', perCapability, negativeCount, 'routing-cases:' + crypto.randomUUID());
       followGeneration(run.id, configuration);
     } catch (reason) { if (mounted.current) { setGenerationNotice({ tone: 'red', text: generationRequestError(reason) }); setGenerating(false); setGenerationConfirmed(false); } }
   };

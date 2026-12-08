@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { caseOutcomeLabel, deployWithDataQa, evidenceSummary, evidenceUsable, loadAvailabilityRevision, loadDataQaTests, runDataQaTest, type DataQaTestEvidence } from '../data/agent-dataqa-test';
-import type { AgentTestConfiguration } from '../data/agent-runtime-test';
+import { testChannels, type AgentTestConfiguration } from '../data/agent-runtime-test';
 import { AgentTestChat } from './AgentTestChat';
 import { Alert, Badge, Button, Card, Table } from '../ui/components';
 
@@ -19,7 +19,7 @@ export function AgentDataQaTest({ configuration, resultId, onDeployed }: { confi
   const usable = evidenceUsable(evidence, configuration.revision, configuration.version.id, models);
   const run = async () => {
     setBusy(true); setError(''); setNotice('');
-    try { setEvidence(await runDataQaTest(configuration.id, configuration.revision, configuration.channels[0] ?? 'web')); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
+    try { setEvidence(await runDataQaTest(configuration.id, configuration.revision, testChannels(configuration.channels)[0] ?? 'web')); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
   };
   const deploy = async () => {
     if (!evidence) return;

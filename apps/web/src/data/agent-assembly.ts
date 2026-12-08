@@ -9,7 +9,7 @@ export interface AgentConfiguration {
   name: string; description: string; instruction: string;
   model_policy: AgentResourceReference | null;
   publication_ids: string[]; extra_knowledge: AgentResourceReference[];
-  channel_intent: ('web' | 'h5')[];
+  channel_intent: ('web' | 'h5' | 'wechat')[];
   router: { mode: 'authorized_intent'; ambiguous: 'clarify'; no_match: 'clarify' };
   /** Absent = legacy behaviour; a list = exactly these base tools (subject to their preconditions). */
   base_capabilities?: BaseCapabilityId[];
@@ -81,9 +81,9 @@ export function decodeAgentConfiguration(value: unknown): AgentConfiguration {
   const row = object(value), router = object(row.router);
   const publications = array(row.publication_ids, platformId);
   const channels = array(row.channel_intent, value => {
-    if (value !== 'web' && value !== 'h5') throw invalid();
+    if (value !== 'web' && value !== 'h5' && value !== 'wechat') throw invalid();
     return value;
-  }, 2);
+  }, 3);
   const knowledge = array(row.extra_knowledge, reference);
   if (new Set(publications).size !== publications.length || new Set(channels).size !== channels.length ||
     new Set(knowledge.map(item => item.resource_id + ':' + item.version)).size !== knowledge.length ||

@@ -22,6 +22,17 @@ class VerifyBody(BaseModel):
     code: str = Field(pattern=r"^[0-9]{4,8}$")
 
 
+class LoginBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enrollment_code: str | None = Field(default=None, min_length=8, max_length=200)
+
+
+class LinkBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: UUID
+    expires_in_days: int = Field(ge=1, le=90)
+
+
 class AgentBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     agent_id: UUID | None
@@ -46,9 +57,11 @@ def _fail(error: ChannelError) -> HTTPException:
 
 
 @router.post("/login", status_code=201)
-def start_login(request: Request, access: AccessDependency) -> dict[str, Any]:
+def start_login(
+    request: Request, access: AccessDependency, body: LoginBody | None = None
+) -> dict[str, Any]:
     try:
-        return _service(request).start_login(_user(access))
+        return _service(request).start_login(_user(access), body.enrollment_code if body else None)
     except ChannelError as error:
         raise _fail(error) from error
 
@@ -96,5 +109,37 @@ def set_current_agent(
 def unbind(request: Request, access: AccessDependency) -> None:
     try:
         _service(request).unbind(_user(access))
+    except ChannelError as error:
+        raise _fail(error) from error
+
+
+@router.get("/enrollment")
+def enrollment(code: str, request: Request, access: AccessDependency) -> dict[str, Any]:
+    try:
+        return _service(request).describe_enrollment(_user(access), code)
+    except ChannelError as error:
+        raise _fail(error) from error
+
+
+@router.post("/enrollment-links", status_code=201)
+def create_link(body: LinkBody, request: Request, access: AccessDependency) -> dict[str, Any]:
+    try:
+        return _service(request).create_link(_user(access), body.agent_id, body.expires_in_days)
+    except ChannelError as error:
+        raise _fail(error) from error
+
+
+@router.get("/enrollment-links")
+def list_links(agent_id: UUID, request: Request, access: AccessDependency) -> list[dict[str, Any]]:
+    try:
+        return _service(request).list_links(_user(access), agent_id)
+    except ChannelError as error:
+        raise _fail(error) from error
+
+
+@router.post("/enrollment-links/{link_id}/revoke")
+def revoke_link(link_id: UUID, request: Request, access: AccessDependency) -> dict[str, Any]:
+    try:
+        return _service(request).revoke_link(_user(access), link_id)
     except ChannelError as error:
         raise _fail(error) from error

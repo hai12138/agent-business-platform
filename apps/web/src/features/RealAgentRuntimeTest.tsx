@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
 import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
-import { AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { testChannels, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentAvailabilityJournal, type AgentAvailabilityPending } from '../data/agent-availability-pending';
 import { AgentTestPendingStore, type PendingAgentTest } from '../data/agent-test-pending';
 import { platform } from '../data/service';
@@ -97,7 +97,7 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
   const [subjects, setSubjects] = useState<SubjectModel[]>(initial?.policy.access.kind === 'subjects' ? initial.policy.access.subjects : []);
   const [selectors, setSelectors] = useState<string[]>(initial ? [...(initial.policy.access.kind === 'users' ? initial.policy.access.user_ids : initial.policy.access.kind === 'business_roles' ? initial.policy.access.role_ids : [])] : [ownerId]);
   const [audience, setAudience] = useState<string[]>(initial?.policy.test_audience_user_ids ? [...initial.policy.test_audience_user_ids] : [ownerId]);
-  const [channels, setChannels] = useState<('web' | 'h5')[]>(initial?.channels ?? [...version.configuration.channel_intent]);
+  const [channels, setChannels] = useState<('web' | 'h5' | 'wechat')[]>(initial?.channels ?? [...version.configuration.channel_intent]);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const pending = useRef<{ base: AgentTestConfiguration | null; policy: AgentEntryPolicy } | undefined>(undefined);
   const active = useRef(true), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
@@ -139,7 +139,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
   const [persistence] = useState(() => { try { return { store: new AgentTestPendingStore(sessionStorage), error: '' }; } catch { return { store: null, error: '浏览器无法保留测试申请标识，不能提交测试；请恢复会话存储后重新读取。' }; } });
   const store = persistence.store;
   const [restored] = useState(() => { if (!store) return { pending: null, error: persistence.error }; try { return { pending: store.load(ownerId, configuration.version.id), error: '' }; } catch (reason) { return { pending: null, error: errorText(reason) }; } });
-  const [input, setInput] = useState(''), [channel, setChannel] = useState<'web' | 'h5'>(restored.pending?.channel ?? configuration.channels[0]);
+  const [input, setInput] = useState(''), [channel, setChannel] = useState<'web' | 'h5'>(restored.pending?.channel ?? testChannels(configuration.channels)[0] ?? 'web');
   const [claim, setClaim] = useState<AgentTestClaim>(), [result, setResult] = useState<AgentTestReadback>();
   const [error, setError] = useState(restored.error), [busy, setBusy] = useState(false);
   const active = useRef(true), request = useRef<PendingAgentTest | null>(restored.pending), readSequence = useRef(0), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
