@@ -330,7 +330,7 @@ def test_node_grain_counts_only_the_tasks_the_caller_may_see(world: dict[str, An
 def explore(world: dict[str, Any], who: ProcessScope, request: Any) -> list[tuple[Any, ...]]:
     from agent_platform_api.dataqa.engine import QaExecutor
     from agent_platform_api.dataqa.explore import Plan
-    from agent_platform_api.dataqa.service import as_datasets
+    from agent_platform_api.dataqa.process_run import as_datasets
 
     content = model()
     app = DataQaApplication.__new__(DataQaApplication)
@@ -377,7 +377,7 @@ def test_live_dataset_mixed_with_process_data_uses_the_temp_path_and_the_same_sc
 ) -> None:
     from agent_platform_api.dataqa.live import LiveDataset, LiveReport, LiveRunner
     from agent_platform_api.dataqa.live_guard import SourceGuard
-    from agent_platform_api.dataqa.service import as_datasets
+    from agent_platform_api.dataqa.process_run import as_datasets
 
     class Reader:  # the live source: same rows as the stored people table, read on demand
         def read_filtered(self, schema: str, relation: str, columns: list[str], *rest: Any) -> Any:
@@ -412,3 +412,174 @@ def test_live_dataset_mixed_with_process_data_uses_the_temp_path_and_the_same_sc
     assert mixed(scope(APPLICANT)) == counts(run(world, scope(APPLICANT), BY_REGION)[1])
     assert mixed(scope(APPLICANT)) == {"华东": 1}
     assert mixed(scope(STRANGER)) == {}
+
+
+# -- the accuracy test (worker evaluation) over process data -------------------------------------------
+def worker_world(
+    world: dict[str, Any],
+    content: DataQaModel,
+    who: ProcessScope,
+    port: Any,
+    *,
+    process: bool = True,
+    live: dict[str, Any] | None = None,
+) -> tuple[Any, dict[str, Any]]:
+    from agent_platform_api.dataqa.live import LiveRunner
+    from agent_platform_api.dataqa.live_guard import SourceGuard
+    from agent_platform_api.dataqa.worker import DataQaWorker
+
+    outcome: dict[str, Any] = {}
+
+    class Runs:
+        def finish_evaluation(self, run_id: Any, **values: Any) -> None:
+            outcome.update(values, state="completed")
+
+        def fail_evaluation(self, run_id: Any, code: str) -> None:
+            outcome.update(state="failed", code=code)
+
+    people = world["facts"]["pe"]
+    dimension = DatasetDefinition.model_validate(
+        {
+            "fields": [
+                {
+                    "source_name": f.source_name,
+                    "label": f.label,
+                    "type": f.type,
+                    "role": "dimension",
+                }
+                for f in people.definition.fields
+            ],
+            "primary_key": list(people.definition.primary_key),
+        }
+    )
+    stored_facts = {"pe": DatasetFacts("pe", dimension, people.table)}
+    viewsets = SimpleNamespace(
+        ensure=lambda _key, _model, **_k: (SCHEMA, {}), facts=lambda _model: stored_facts
+    )
+    service = SimpleNamespace(
+        version=lambda *_a: SimpleNamespace(blueprint=SimpleNamespace(data_qa=content))
+    )
+    worker = DataQaWorker(
+        Runs(),  # type: ignore[arg-type]
+        service,
+        None,  # type: ignore[arg-type]
+        lambda _id: "x",
+        viewsets,  # type: ignore[arg-type]
+        world["dst"],
+        lambda: port,
+        live=LiveRunner(world["writer"], SourceGuard()) if live else None,
+        live_datasets=(lambda _model: live) if live else None,
+        process=ProcessAnalytics(world["dst"], Resolver(who)) if process else None,  # type: ignore[arg-type]
+    )
+    run = {
+        "id": uuid.uuid4(),
+        "business_id": uuid.uuid4(),
+        "version_id": uuid.uuid4(),
+        "requested_by": who.subject_id,
+    }
+    worker._evaluate(run)
+    return worker, outcome
+
+
+class ChoosingPort:
+    """Answers every question with exactly the selection its example expects."""
+
+    def __init__(self, content: DataQaModel) -> None:
+        self.answers = {
+            e.question: {
+                "metrics": list(e.expected.metrics),
+                "group_by": list(e.expected.group_by),
+                "filters": [],
+                "start": None,
+                "end": None,
+            }
+            for e in content.examples
+            if e.expected is not None
+        }
+        self.tools: list[Any] = []
+        self.glossaries: list[Any] = []
+
+    def registry(self) -> tuple[uuid.UUID | None, str | None]:
+        return uuid.UUID(int=9), "1"
+
+    def choose(self, question: str, tool: Any, glossary: Any, *_rest: Any) -> Any:
+        from agent_platform_api.dataqa.evaluation import Choice
+
+        self.tools.append(tool)
+        self.glossaries.append(glossary)
+        return Choice(self.answers[question])
+
+
+def with_examples(content: DataQaModel) -> DataQaModel:
+    data = content.model_dump(mode="json")
+    data["examples"] = [
+        {"question": "各申请人的件数", "negative": False,
+         "expected": {"metrics": ["cnt"], "group_by": ["pr.f_applicant_name"]}},
+        {"question": "各区域的件数", "negative": False,
+         "expected": {"metrics": ["cnt"], "group_by": ["pe.region"]}},
+        {"question": "各处理意见的件数", "negative": False,
+         "expected": {"metrics": ["cnt"], "group_by": ["pr.f_note"]}},
+    ]  # fmt: skip
+    return DataQaModel.model_validate(data)
+
+
+def test_the_accuracy_test_runs_process_models_and_offers_the_process_fields(
+    world: dict[str, Any],
+) -> None:
+    content = with_examples(model())
+    port = ChoosingPort(content)
+    _, outcome = worker_world(world, content, scope(STRANGER, admin=True), port)
+    assert outcome["state"] == "completed", outcome
+    assert [c["selection_ok"] for c in outcome["cases"]] == [True, True, True]
+    assert all(c["numeric_ok"] is True and "执行失败" not in c["detail"] for c in outcome["cases"])
+    assert (
+        "pr.f_note" in port.glossaries[0]["dimensions"]
+        and "pe.region" in port.glossaries[0]["dimensions"]
+    )
+    assert any(ref.startswith("pr.started_at__") for ref in port.glossaries[0]["dimensions"])
+    assert "pr.f_note" in str(port.tools[0])
+
+
+def test_the_accuracy_test_runs_under_the_scope_of_the_person_who_started_it(
+    world: dict[str, Any],
+) -> None:
+    content = with_examples(model())
+    _, outcome = worker_world(world, content, scope(STRANGER), ChoosingPort(content))
+    # a stranger sees no instance: expected and chosen queries both return nothing, so they agree
+    assert outcome["state"] == "completed" and outcome["numeric_ok"] is True
+
+
+def test_the_accuracy_test_without_process_analytics_fails_the_case_with_a_clear_code(
+    world: dict[str, Any],
+) -> None:
+    content = with_examples(model())
+    _, outcome = worker_world(
+        world, content, scope(STRANGER, admin=True), ChoosingPort(content), process=False
+    )
+    assert outcome["state"] == "completed" and outcome["numeric_ok"] is False
+    assert all(
+        "dataqa_unavailable" in c["detail"] and "KeyError" not in c["detail"]
+        for c in outcome["cases"]
+    )
+
+
+def test_the_accuracy_test_runs_mixed_live_and_process_models(world: dict[str, Any]) -> None:
+    from agent_platform_api.dataqa.live import LiveDataset
+
+    class Reader:
+        def read_filtered(self, schema: str, relation: str, columns: list[str], *rest: Any) -> Any:
+            rows = {"name": ["张三", "李四"], "region": ["华东", "华北"]}
+            return [tuple(rows[c][i] for c in columns) for i in range(2)]
+
+    content = with_examples(model())
+    people = world["facts"]["pe"]
+    dataset = SimpleNamespace(source_id=uuid.uuid4(), binding_id=uuid.uuid4(),
+                              kind="postgresql_relation", locator={"schema": "s", "relation": "r"})  # fmt: skip
+    live = {"pe": LiveDataset("pe", dataset, people.definition, Reader())}  # type: ignore[arg-type]
+    _, outcome = worker_world(
+        world, content, scope(STRANGER, admin=True), ChoosingPort(content), live=live
+    )
+    assert outcome["state"] == "completed", outcome
+    assert [c["selection_ok"] for c in outcome["cases"]] == [True, True, True]
+    assert all("执行失败" not in c["detail"] for c in outcome["cases"])
+    assert all(c["numeric_ok"] is not False for c in outcome["cases"])

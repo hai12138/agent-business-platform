@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from agent_platform_api.analytics.isolation import run_outside_transaction
+from agent_platform_api.authorization.domain import Subject, SubjectKind
 
 from .domain import DataQaModel, row_rule_scopes
 from .drafting import draft_description, validate_proposal
@@ -44,7 +45,8 @@ from .live import (
 )
 from .live_wiring import live_kwargs
 from .model_port import DataQaModelPort
-from .process_exec import process_definition
+from .process_exec import process_definition, process_facts
+from .process_run import as_datasets, process_sql_for, run_process_query
 from .runs import QaRuns
 from .viewsets import ViewSets
 
@@ -65,8 +67,9 @@ class DataQaWorker:
         heartbeat_seconds: float = 10.0,
         live: LiveRunner | None = None,
         live_datasets: Callable[[DataQaModel], dict[str, LiveDataset]] | None = None,
+        process: Any = None,
     ) -> None:
-        self._live, self._live_datasets = live, live_datasets
+        self._live, self._live_datasets, self._process = live, live_datasets, process
         self._runs, self._service, self._facts = runs, service, facts
         self._names, self._viewsets, self._reader = dataset_names, viewsets, reader_dsn
         self._port, self._beat = port, heartbeat_seconds
@@ -219,12 +222,15 @@ class DataQaWorker:
             version = self._service.version(run["business_id"], run["version_id"])
             model: DataQaModel = version.blueprint.data_qa
             schema, kinds = self._viewsets.ensure(run["version_id"], model)
-            facts = self._viewsets.facts(model)
+            stored_facts = self._viewsets.facts(model)
+            facts = {**stored_facts, **{p.alias: process_facts(p) for p in model.processes}}
+            process_aliases_all = {p.alias for p in model.processes}
+            asked = Subject(run["requested_by"], SubjectKind.HUMAN)
             live_map = self._live_datasets(model) if self._live_datasets else {}
             stored_model = restricted_model(model, set(kinds)) if live_map else model
             engine = (
                 build_engine(
-                    manifest_documents(schema, stored_model, facts, kinds),
+                    manifest_documents(schema, stored_model, stored_facts, kinds),
                     [m.name for m in stored_model.metrics],
                 )
                 if kinds
@@ -249,7 +255,29 @@ class DataQaWorker:
                 """The published query path: stored views, source pushdown or temp tables."""
                 touched = touched_aliases(model, request)
                 path = choose_path(touched, live_map)
-                if path == "stored":
+                process_aliases = touched & process_aliases_all
+                if process_aliases:
+                    if no_rows:
+                        return [], []
+                    process_sql, _as_of = process_sql_for(
+                        self._process, model, process_aliases, asked
+                    )
+                    if touched & set(live_map):
+                        if self._live is None:
+                            raise QaError("dataqa_unavailable", "实时取数未配置")
+                        outcome = self._live.run_temp(
+                            as_datasets(model), request, live_map,
+                            {a: facts[a] for a in touched if a not in live_map},
+                            {a: facts[a].definition for a in touched}, touched,
+                            row_values or {}, None, None, LiveReport(path="temp"),
+                            process_sql=process_sql,
+                        )  # fmt: skip
+                    else:
+                        outcome = run_process_query(
+                            self._reader, model, schema, facts, touched, process_sql, request,
+                            row_values or {}, None, None,
+                        )  # fmt: skip
+                elif path == "stored":
                     outcome = executor.query(
                         engine, stored_model, kinds, request,  # type: ignore[arg-type]
                         row_values=row_values, no_rows=no_rows,
@@ -408,4 +436,5 @@ def build_dataqa_worker(app: Any) -> DataQaWorker | None:
         lambda: getattr(state, "dataqa_model_port", None),
         live=extra.get("live"),
         live_datasets=extra.get("live_datasets"),
+        process=extra.get("process"),
     )  # fmt: skip

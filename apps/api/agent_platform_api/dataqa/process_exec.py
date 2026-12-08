@@ -16,6 +16,9 @@ from agent_platform_api.datasets.storage import TableInfo
 from .domain import DataQaModel, ProcessSource, process_column_types, process_key
 from .engine import DatasetFacts, QaError, descendants, vcol
 
+# identifiers are keys, not dimensions to group by
+_ID_COLUMNS = frozenset({"instance_id", "applicant_id", "task_id", "node_id", "handler_id"})
+
 
 def process_definition(source: ProcessSource) -> DatasetDefinition:
     types = process_column_types(source)
@@ -28,6 +31,9 @@ def process_definition(source: ProcessSource) -> DatasetDefinition:
                     "label": labels.get(name, (name, "Internal"))[0],
                     "type": kind,
                     "classification": labels.get(name, (name, "Internal"))[1],
+                    "role": "dimension"
+                    if kind in ("text", "enum", "boolean") and name not in _ID_COLUMNS
+                    else "none",
                 }
                 for name, kind in types.items()
             ],
