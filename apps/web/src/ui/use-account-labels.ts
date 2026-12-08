@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
+import { DataError } from '../data/contracts';
 import { accountLabels, type AccountLabel } from '../data/account-labels';
 
 type Scope = { key: string; stamp: string; enabled: boolean };
@@ -42,7 +43,23 @@ export function useAccountLabels(ids: readonly string[], enabled = true): Readon
       try {
         for (let offset = 0; offset < requested.length; offset += 10) {
           if (!current()) return;
-          const result = await accountLabels.read(requested.slice(offset, offset + 10), controller.signal);
+          const batch = requested.slice(offset, offset + 10);
+          let result: AccountLabel[];
+          try {
+            result = await accountLabels.read(batch, controller.signal);
+          } catch (error) {
+            // The server refuses a whole batch when any one person is not readable by the viewer:
+            // read that batch's people one by one, keep the readable ones, leave the rest missing.
+            if (!(error instanceof DataError && error.code === 'permission') || batch.length < 2 || !current()) throw error;
+            result = [];
+            for (const one of batch) {
+              if (!current()) return;
+              try { result.push(...await accountLabels.read([one], controller.signal)); } catch (single) {
+                if (!current()) return;
+                if (!(single instanceof DataError && single.code === 'permission')) throw single;
+              }
+            }
+          }
           if (!current()) return;
           for (const label of result) labels.set(label.platform_user_id, label);
         }

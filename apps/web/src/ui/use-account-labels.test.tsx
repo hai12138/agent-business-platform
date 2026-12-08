@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { accessToken } from '../data/access';
+import { DataError } from '../data/contracts';
 import type { AccountLabel } from '../data/account-labels';
 import { useAccountLabels } from './use-account-labels';
 
@@ -263,4 +264,30 @@ it('rejects completed labels when loss and recovery were batched before the next
   const clock = renewalClock(); render([id(1)]); await effects(); h.rerender = () => {};
   clock.expire(); clock.recover(); expect(render().size).toBe(0);
   h.rerender = () => { render(); }; await effects(); expect(h.output.size).toBe(1);
+});
+
+it('reads a batch with one denied person one by one: allowed names show, the denied one keeps the fallback', async () => {
+  const [a, b, c] = [id(1), id(2), id(3)];
+  h.read.mockReset().mockImplementation(async ids => {
+    if (ids.length > 1 || ids[0] === b) throw new DataError('permission', '服务请求失败（403）');
+    return rows(ids, ids[0] === a ? '甲' : '丙');
+  });
+  render([a, b, c]); await effects();
+  expect(h.output.get(a)?.username).toBe('甲'); expect(h.output.get(c)?.username).toBe('丙');
+  expect(h.output.has(b)).toBe(false); // the denied id keeps the existing fallback text
+  expect(h.read).toHaveBeenCalledTimes(1 + 3);
+  render([a, b, c]); await effects(); render([c, b, a]); await effects();
+  expect(h.read).toHaveBeenCalledTimes(1 + 3); // an unchanged set is not requested again
+});
+it('keeps today\'s behaviour for a non-permission batch failure (no individual probes)', async () => {
+  h.read.mockReset().mockRejectedValue(new DataError('network', '服务暂不可用'));
+  render([id(1), id(2)]); await effects();
+  expect(h.output.size).toBe(0); expect(h.read).toHaveBeenCalledTimes(1);
+});
+it('does not probe a single denied id again and ends when everything is denied', async () => {
+  h.read.mockReset().mockRejectedValue(new DataError('permission', '服务请求失败（403）'));
+  render([id(1)]); await effects();
+  expect(h.output.size).toBe(0); expect(h.read).toHaveBeenCalledTimes(1);
+  render([id(1), id(2)]); await effects();
+  expect(h.read).toHaveBeenCalledTimes(1 + 1 + 2);
 });
