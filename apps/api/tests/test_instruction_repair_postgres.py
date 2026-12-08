@@ -431,3 +431,78 @@ def test_tables_migrate_down_and_up_again_when_empty(repair_database: str) -> No
     with psycopg.connect(repair_database) as connection:
         connection.execute(TABLES_UP)
     assert count(repair_database, "platform_agent.instruction_repairs") == 0
+
+
+UP_0144 = (MIGRATION_ROOT / "0144_instruction_repair_data_qa_only.up.sql").read_text(
+    encoding="utf-8"
+)
+DOWN_0144 = (MIGRATION_ROOT / "0144_instruction_repair_data_qa_only.down.sql").read_text(
+    encoding="utf-8"
+)
+
+
+def test_a_repair_of_a_data_qa_only_agent_needs_migration_0144(repair_database: str) -> None:
+    from datetime import UTC, datetime
+
+    from psycopg.types.json import Jsonb
+
+    from agent_platform_api.agent.instruction_repair_domain import (
+        AgentInstructionRepair,
+        InstructionRepairModel,
+    )
+    from agent_platform_api.persistence.agent_instruction_repair_repository import (
+        PostgresAgentInstructionRepairRepository,
+    )
+
+    draft = AgentInstructionRepair(
+        id=uuid4(),
+        run_id=uuid4(),
+        run_hash="a" * 64,
+        configuration_id=uuid4(),
+        agent_id=uuid4(),
+        agent_version_id=uuid4(),
+        agent_hash="b" * 64,
+        capabilities=(),  # a 问数-only agent assembles no business capability
+        current_instruction="只回答设备问数",
+        model=InstructionRepairModel(
+            registry_id=uuid4(), approval_reference="model-usage-approval/x@1", approved_by=uuid4()
+        ),
+        idempotency_key="data-qa-only",
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        created_at=datetime.now(UTC),
+        integrity_hash="0" * 64,
+    )
+    value = draft.model_copy(
+        update={"integrity_hash": snapshot_hash(draft.model_dump(mode="json"))}
+    )
+
+    def insert(connection: psycopg.Connection) -> None:
+        # triggers and foreign keys off (replica role): only the table CHECK is under test
+        connection.execute("SET session_replication_role = replica")
+        connection.execute(
+            "INSERT INTO platform_agent.instruction_repairs (id,run_id,run_hash,configuration_id,"
+            "agent_id,agent_version_id,agent_hash,actor_id,trace_id,key,created_at,"
+            "integrity_hash,payload) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                value.id, value.run_id, value.run_hash, value.configuration_id, value.agent_id,
+                value.agent_version_id, value.agent_hash, value.actor_id, value.trace_id,
+                value.idempotency_key, value.created_at, value.integrity_hash,
+                Jsonb(value.model_dump(mode="json")),
+            ),
+        )  # fmt: skip
+
+    with psycopg.connect(repair_database) as connection:
+        with pytest.raises(psycopg.errors.CheckViolation):  # 0086 requires >= 1 capability
+            insert(connection)
+        connection.rollback()
+        connection.execute(UP_0144)
+        connection.commit()
+        insert(connection)
+        connection.commit()
+    stored = PostgresAgentInstructionRepairRepository(repair_database).repair(value.id)
+    assert stored == value and stored.capabilities == ()  # read back, integrity verified
+    with psycopg.connect(repair_database) as connection:
+        with pytest.raises(psycopg.Error, match="without capabilities"):
+            connection.execute(DOWN_0144)  # append-only evidence blocks the rollback
+        connection.rollback()

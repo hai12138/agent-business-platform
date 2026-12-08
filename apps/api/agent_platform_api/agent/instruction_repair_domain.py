@@ -46,7 +46,8 @@ class AgentInstructionRepair(Definition):
     agent_id: UUID
     agent_version_id: UUID
     agent_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    capabilities: tuple[AssembledCapability, ...] = Field(min_length=1, max_length=100)
+    # empty for a 问数-only agent
+    capabilities: tuple[AssembledCapability, ...] = Field(max_length=100)
     current_instruction: str = Field(max_length=16000)
     environment: Literal["TEST"] = "TEST"
     model: InstructionRepairModel

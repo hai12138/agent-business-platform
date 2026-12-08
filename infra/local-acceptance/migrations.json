@@ -545,6 +545,10 @@
     {
       "path": "migrations/platform/0143_failure_diagnosis_data_qa_only.up.sql",
       "sha256": "63adcbeced9d646e0eb4e582c8bdd3fbce9ce256caed8ed7b9930a97ba0e44cd"
+    },
+    {
+      "path": "migrations/platform/0144_instruction_repair_data_qa_only.up.sql",
+      "sha256": "310e6598c582470c589a43737e56216cc312724661c011459729fb140e3a6848"
     }
   ],
   "chain": [
@@ -1178,6 +1182,10 @@
     {
       "path": "migrations/platform/0143_failure_diagnosis_data_qa_only.up.sql",
       "sha256": "63adcbeced9d646e0eb4e582c8bdd3fbce9ce256caed8ed7b9930a97ba0e44cd"
+    },
+    {
+      "path": "migrations/platform/0144_instruction_repair_data_qa_only.up.sql",
+      "sha256": "310e6598c582470c589a43737e56216cc312724661c011459729fb140e3a6848"
     }
   ],
   "excluded": [
