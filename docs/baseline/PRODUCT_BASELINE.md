@@ -153,6 +153,9 @@ separately admitted to TEST after matching tests. Neither step grants PROD readi
 - Web and H5 are complete reference clients of the same interaction semantics and Conversation
   API. WeCom and Feishu are channel adapters; they do not define separate business behavior.
 - At least one of WeCom or Feishu must be proven by a real V1 end-to-end integration.
+- WeChat ClawBot (approved 2026-12-08, [CR-CHANNEL-CLAWBOT](../tasks/CR-CHANNEL-CLAWBOT-20261208.md)) is an
+  additional channel adapter of the same Conversation semantics; it does not satisfy the WeCom/Feishu
+  requirement above.
 - Administration uses one generic Business Operations Center. It does not generate a bespoke
   frontend application for each Business.
 - V1 is deployed independently per customer. Cross-customer shared-tenancy behavior is not a V1
