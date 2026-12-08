@@ -43,6 +43,17 @@ it('unknown original execution locks a new processing command and offers only sa
 it('completed no-hit is displayed as an empty result, with no generated business answer',async()=>{
  vi.mocked(client.restore).mockImplementation(async(_a,_g,kind)=>kind==='retrieve'?receipt('completed','retrieve'):null);await mount();expect(renderToStaticMarkup(view())).toContain('未命中相关原文');
 });
+it('retrieve-only mode shows just the question, the search button and the hits',async()=>{
+ vi.mocked(client.restore).mockImplementation(async(_a,_g,kind)=>kind==='retrieve'?receipt('completed','retrieve'):receipt());
+ vi.mocked(client.publication).mockResolvedValue({id,asset_id:asset,source_revision:2,generation_id:generation,command_id:id,report_digest:'a'.repeat(64),actor_id:id,idempotency_key:id,created_at:'2026-11-04T00:00:00Z'});
+ const start=vi.spyOn(client,'start').mockResolvedValue(receipt('queued','retrieve'));
+ await mount({retrieveOnly:true});const page=view({retrieveOnly:true});const html=renderToStaticMarkup(page);
+ for(const hidden of ['处理与发布','来源修订','来源处理','开始处理来源','查看原文报告','发布知识修订','预算','在线检索'])expect(html).not.toContain(hidden);
+ expect(html).toContain('检索问题');expect(html).toContain('未命中相关原文');
+ expect(elements(page).some(e=>e.type===Select)).toBe(false);
+ change(page,Input,0,'报修后谁处理');click(view({retrieveOnly:true}),'检索');await flush();
+ expect(start).toHaveBeenCalledWith(asset,generation,undefined,'retrieve','报修后谁处理',expect.any(String));
+});
 it('discarded account results and drafts cannot appear in the replacement session',async()=>{
  await mount();change(view(),Select,0,'retrieve');effects();await mount();change(view(),Input,0,'原人员的问题');expect(elements(view()).find(e=>e.type===Input)!.props.value).toBe('原人员的问题');accessToken.accept('other-account',600);expect(elements(view()).find(e=>e.type===Input)?.props.value).not.toBe('原人员的问题');
 });

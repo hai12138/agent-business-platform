@@ -77,7 +77,7 @@ it('keeps authorized drafts readable when capabilities return 403 and keeps unad
  vi.mocked(platform.modeFor).mockReturnValue('api');vi.mocked(ContentClient.prototype.capabilities).mockRejectedValue(new HttpResponseError(403,'permission','denied'));const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);const node=view(),html=renderToStaticMarkup(node);
  for(const text of ['Original FAQ library','Original File.md','独立文件或知识创建权限'])expect(html).toContain(text);
  for(const label of ['上传文档','添加常见问题','添加网页','开始处理'])expect(button(node,label).props.disabled).toBe(true);
- expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain("选择知识库与版本。");
+ expect(html).toContain('a'.repeat(64));expect(asset.environment).toBe('TEST');expect(renderToStaticMarkup(<Retrieval/>)).toContain("选择知识库，输入问题，查看命中的原文。");
  // CR-KNOWLEDGE-SIMPLIFY-20261207: no manual processing / publication review on the detail page
  expect(()=>find(node,ContentPublicationReview)).toThrow('Expected component missing');expect(html).toContain('平台自动解析、建立索引并生效');
 });
@@ -97,7 +97,7 @@ it('does not issue engine reads or writes when the authoritative capabilities re
  click(view(),'开始处理');await flush();expect(command).not.toHaveBeenCalled();expect(request.mock.calls.filter(call=>String(call[0]).includes('/engine-'))).toHaveLength(0);
 });
 it('uses the independently guarded live component and never calls legacy engine retrieval on selection',async()=>{
- vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);await mount(view);expect(find(view(),ContentPublicationReview).props).toMatchObject({assetId:id,revision:3,disabled:false});expect(request).not.toHaveBeenCalled();
+ vi.mocked(platform.modeFor).mockReturnValue('api');const request=vi.spyOn(platform.http,'request').mockRejectedValue(new Error('unexpected transport'));const view=()=>workspace(Retrieval);await mount(view);choose(view(),'知识库',id);await mount(view);await mount(view);expect(()=>find(view(),ContentPublicationReview)).toThrow('Expected component missing');expect(()=>find(view(),KnowledgeExecutionPanel)).toThrow('Expected component missing');expect(renderToStaticMarkup(view())).toContain('这个知识库还没有可检索的内容，上传文档后会自动处理并生效。');expect(renderToStaticMarkup(view())).not.toContain('来源修订');expect(request).not.toHaveBeenCalled();
 });
 
 function fillText(node:ReactNode,label:string,value:string){find<Parameters<typeof Textarea>[0]>(field(node,label),Textarea).props.onChange?.({target:{value}} as ChangeEvent<HTMLTextAreaElement>);}
@@ -140,7 +140,7 @@ it('standalone retrieval opens exact published normal generation in query mode w
  vi.mocked(platform.modeFor).mockReturnValue('api');window.location.search='?library='+id+'&revision=3';
  vi.mocked(KnowledgeExecutionClient.prototype.publication).mockResolvedValue({id:other,asset_id:id,source_revision:3,generation_id:other,command_id:other,report_digest:'a'.repeat(64),actor_id:other,idempotency_key:other,created_at:'2026-11-04T00:00:00Z'});
  const start=vi.spyOn(KnowledgeExecutionClient.prototype,'start'),view=()=>workspace(Retrieval);await mount(view);await mount(view);
- expect(find<Parameters<typeof KnowledgeExecutionPanel>[0]>(view(),KnowledgeExecutionPanel).props).toMatchObject({assetId:id,revision:3,generationId:other,historical:true,initialOperation:'retrieve'});expect(start).not.toHaveBeenCalled();
+ expect(find<Parameters<typeof KnowledgeExecutionPanel>[0]>(view(),KnowledgeExecutionPanel).props).toMatchObject({assetId:id,revision:3,generationId:other,historical:true,initialOperation:'retrieve',retrieveOnly:true});expect(renderToStaticMarkup(view())).toContain('当前生效：修订 3');expect(renderToStaticMarkup(view())).not.toContain('来源修订');expect(start).not.toHaveBeenCalled();
 });
 it('publication read failure never falls through to a legacy retrieval write path',async()=>{
  vi.mocked(platform.modeFor).mockReturnValue('api');window.location.search='?library='+id;
