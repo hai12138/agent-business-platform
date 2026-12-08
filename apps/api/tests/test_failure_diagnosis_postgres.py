@@ -1,9 +1,11 @@
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 from test_access_http import SyntheticVerifier, access_request, bearer
 from test_access_postgres import DSN
 from test_access_postgres import database as database
@@ -32,6 +34,7 @@ from test_runtime_postgres import runtime_database as runtime_database
 from agent_platform_api.agent.entry_domain import AgentEntryPolicy, HumanEntrySelector
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.failure_diagnosis_domain import (
+    AgentFailureDiagnosis,
     AgentFailureDiagnosisRequest,
     FailureDiagnosisModel,
     FailureDiagnosisOutput,
@@ -454,3 +457,81 @@ def test_tables_migrate_down_and_up_again_when_empty(diagnosis_database: str) ->
     with psycopg.connect(diagnosis_database) as connection:
         connection.execute(TABLES_UP)
     assert count(diagnosis_database, "platform_agent.failure_diagnoses") == 0
+
+
+UP_0143 = (MIGRATION_ROOT / "0143_failure_diagnosis_data_qa_only.up.sql").read_text(
+    encoding="utf-8"
+)
+DOWN_0143 = (MIGRATION_ROOT / "0143_failure_diagnosis_data_qa_only.down.sql").read_text(
+    encoding="utf-8"
+)
+
+
+def data_qa_only_diagnosis() -> AgentFailureDiagnosis:
+    from agent_platform_api.agent.failure_diagnosis_domain import AgentFailureDiagnosis
+
+    draft = AgentFailureDiagnosis(
+        id=uuid4(),
+        run_id=uuid4(),
+        run_hash="a" * 64,
+        configuration_id=uuid4(),
+        agent_id=uuid4(),
+        agent_version_id=uuid4(),
+        agent_hash="b" * 64,
+        capabilities=(),  # a 问数-only agent assembles no business capability
+        current_instruction="只回答设备问数",
+        idempotency_key="data-qa-only",
+        actor_id=uuid4(),
+        trace_id=uuid4(),
+        created_at=datetime.now(UTC),
+        integrity_hash="0" * 64,
+    )
+    return draft.model_copy(update={"integrity_hash": snapshot_hash(draft.model_dump(mode="json"))})
+
+
+def insert_without_source_triggers(
+    connection: psycopg.Connection, value: AgentFailureDiagnosis
+) -> None:
+    """Triggers and foreign keys off (replica role): only the table CHECK is under test."""
+    connection.execute("SET session_replication_role = replica")
+    connection.execute(
+        "INSERT INTO platform_agent.failure_diagnoses (id,run_id,run_hash,configuration_id,"
+        "agent_id,agent_version_id,agent_hash,actor_id,trace_id,key,created_at,"
+        "integrity_hash,payload) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        (
+            value.id, value.run_id, value.run_hash, value.configuration_id, value.agent_id,
+            value.agent_version_id, value.agent_hash, value.actor_id, value.trace_id,
+            value.idempotency_key, value.created_at, value.integrity_hash,
+            Jsonb(value.model_dump(mode="json")),
+        ),
+    )  # fmt: skip
+
+
+def test_a_diagnosis_of_a_data_qa_only_agent_needs_migration_0143(diagnosis_database: str) -> None:
+    from agent_platform_api.persistence.agent_failure_diagnosis_repository import (
+        PostgresAgentFailureDiagnosisRepository,
+    )
+
+    value = data_qa_only_diagnosis()
+    with psycopg.connect(diagnosis_database) as connection:
+        with pytest.raises(psycopg.errors.CheckViolation):  # 0087 requires >= 1 capability
+            insert_without_source_triggers(connection, value)
+        connection.rollback()
+        connection.execute(UP_0143)
+        connection.commit()
+        insert_without_source_triggers(connection, value)
+        connection.commit()
+        definition = connection.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conname='failure_diagnoses_check'"
+        ).fetchone()
+    assert definition is not None and "capabilities'::text)) >= 0)" in definition[0]
+    assert "capabilities'::text)) >= 1)" not in definition[0] and "<= 100)" in definition[0]
+    repository = PostgresAgentFailureDiagnosisRepository(diagnosis_database)
+    stored = repository.diagnosis(value.id)  # reads back and verifies the integrity hash
+    assert stored == value and stored.capabilities == ()
+    with psycopg.connect(diagnosis_database) as connection:
+        with pytest.raises(psycopg.Error, match="without capabilities"):
+            connection.execute(DOWN_0143)  # append-only evidence blocks the rollback
+        connection.rollback()

@@ -315,11 +315,12 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     } catch (reason) { if (mounted.current) { setRepairError(diagnosisRequestError(reason)); setRepairBusy(false); } }
   };
   const applyAndRerun = async () => {
-    if (!repair || repair.state !== 'completed' || !active || applying || !businessVersion) return;
+    // a 问数-only agent has no business version: only instruction / corpus fixes can be applied
+    if (!repair || repair.state !== 'completed' || !active || applying || (!businessVersion && (repair.flowRequest || repair.capabilityFixes.length))) return;
     setApplying(true); setStop(undefined);
     const before = baseline ?? active;
     try {
-      const deps = buildRepairDeps({ businessId: businessVersion.business_id, ownerId, version, configuration, wizardLink: '/businesses/' + businessVersion.business_id });
+      const deps = buildRepairDeps({ businessId: businessVersion?.business_id ?? '', ownerId, version, configuration, wizardLink: businessVersion ? '/businesses/' + businessVersion.business_id : '/' });
       const progress = await applyFailureRepair(deps, { diagnosis: repair, cases: before.run.cases, currentCapabilities: new Set(version.capabilities.map(item => item.publication_id)) }, applyProgress.current,
         item => setApplyResults(list => [...list.filter(entry => entry.step !== item.step), item]), reason => reason instanceof Error ? reason.message : '操作失败');
       if (!mounted.current) return;
