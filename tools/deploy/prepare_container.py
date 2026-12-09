@@ -16,6 +16,8 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+from agent_platform_api.browser import site_key
+
 from tools.deploy import internal_ca
 
 APP = Path("/opt/abp/app")
@@ -135,6 +137,9 @@ def prepare(env: dict[str, str]) -> None:
         },
     )
     dsh_manifests(secrets_dir)
+    site_key_file = secrets_dir / "site-credentials.key"
+    if not site_key_file.exists():
+        site_key.create(site_key_file)
     workers = env.get("ABP_WORKERS", "false").lower() == "true"
     _private_json(
         secrets_dir / "runtime-profile.json",
