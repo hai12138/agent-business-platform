@@ -1,0 +1,143 @@
+# 部署参考（详细说明）
+
+本文说明如何用离线安装包在一台服务器上安装、更新、回滚和维护平台。命令行工具是 `abp`（POSIX shell 脚本，随安装包提供，只依赖 Docker、compose 插件和常见命令行工具，不需要 Python）。
+
+## 1. 服务器要求
+
+- 架构：x86_64（amd64）或 arm64，Linux。
+- 软件：Docker Engine 与 `docker compose` 插件（不是旧的 `docker-compose` 命令）。
+  - 实际验证用的版本：Docker Engine 29.8.2，compose 插件 5.5.1（在 arm64 的 Docker Desktop 上）。
+  - 平台依赖的功能：compose 文件使用多个 `--env-file`、`depends_on` 的 `service_completed_successfully`、`network_mode: none`、命名卷。这些需要较新的 compose v2（建议 2.24 及以上）；更低版本没有验证过。
+- 资源（建议）：8 核 CPU、32 GB 内存、200 GB 磁盘。
+  - 完整包包含平台、后台任务、DSH 沙箱、浏览器沙箱、边缘代理、PostgreSQL、Keycloak、Flowable 和知识引擎（RAGFlow、Elasticsearch、MySQL、MinIO、NATS、Kvrocks）。全部运行时本机实测约 4 GB 内存（Elasticsearch 约 1.5 GB），完整包 2.9–3.1 GB；数据随使用增长。
+- 网络：服务器不需要访问镜像仓库；镜像都在安装包里。申请证书（acme 方式）时需要能访问证书机构。
+
+## 2. 端口
+
+- 443：HTTPS，唯一必须对外开放的端口。
+- 80：只在证书方式为 `acme` 时需要（证书申请和跳转）。其余方式 80 端口不使用。
+- 其他服务（数据库、Keycloak、Flowable 等）只在 Docker 内部网络里，不对外。端口可以用 `--port-https`、`--port-http` 改；监听地址默认 `0.0.0.0`，可用 `--bind` 改。
+
+## 3. 安装
+
+安装包有两种：
+
+- 完整包 `abp-full-<版本>-<架构>.tar`：含全部镜像，首次安装和第三方组件版本变化时使用。
+- 更新包 `abp-app-<版本>-<架构>.tar`：只含平台和边缘代理两个镜像，日常更新使用。
+
+先从包里取出 `abp`，再安装（默认安装目录 `/opt/abp`，可用环境变量 `ABP_HOME` 改）：
+
+```sh
+tar -xf abp-full-0.1.0-amd64.tar abp
+sudo sh ./abp install abp-full-0.1.0-amd64.tar --domain platform.example.com --tls file \
+  --cert /path/to/cert.pem --key /path/to/key.pem
+```
+
+参数：
+
+| 参数 | 说明 |
+|---|---|
+| `--domain` | 访问用的域名（也可以是 `localhost` 做本机试用）。 |
+| `--tls file\|acme\|internal` | 证书方式，见下。 |
+| `--cert`、`--key` | `file` 方式的证书和私钥（PEM）。 |
+| `--email` | `acme` 方式申请证书用的邮箱。 |
+| `--port-https`、`--port-http` | 对外端口，默认 443 和 80。 |
+| `--bind` | 监听地址，默认 `0.0.0.0`。 |
+
+缺少的参数：在终端里会逐项询问；非交互运行会直接报错。已经安装过的目录会拒绝再次安装。
+
+证书三种方式：
+
+- `file`（默认）：自己提供证书和私钥，安装时复制到 `config/tls/`。
+- `acme`：Caddy 自动向证书机构申请和续期。需要域名是公网域名、解析到本机，并开放 80 和 443。
+- `internal`：Caddy 自带的内部 CA 签发，浏览器会提示不受信任，只适合试用。
+
+安装做的事：校验安装包（每个文件的 SHA-256、架构与本机一致）→ 导入镜像 → 生成全部密钥（数据库密码、Keycloak 管理员密码等，保存在 `config/secrets/`，不显示）→ 启动，先执行数据库迁移和身份初始化 → 检查健康 → 打印访问地址。
+
+首次登录：打开安装结束时打印的地址，使用内置管理员 `admin`，初始密码 `admin123`（见 CR-PLATFORM-SIMPLIFY-001 A3）。**登录前先运行 `abp admin-password` 修改密码**（在服务器上执行，输入两次新密码）。
+
+## 4. 安装后配置
+
+- 在平台的“模型”页添加模型和 API 密钥，之后智能体才能调用模型。安装包不含任何模型密钥。
+- 业务、智能体、渠道等按产品使用说明配置。
+
+### 启用知识库
+
+知识引擎随安装包一起启动，但平台需要一次启用步骤。先在“模型”页添加一个**嵌入模型**（公网 https 地址）并保存它的 API 密钥，然后运行：
+
+```sh
+sudo sh ./abp knowledge enable --admin admin --embedding-model "<模型名称>"
+```
+
+`--admin` 是批准启用的平台管理员的登录名（运行命令的人和这位管理员共同承担这一步的责任，系统记录会写明由其批准）。命令会创建知识引擎的服务账号和令牌、两条数据外发目标和一条外发策略、并在知识引擎里登记嵌入模型，然后关闭知识引擎的公开注册并重启平台。创建的记录列在屏幕上和 `logs/knowledge-enable-<时间>.log` 里（不含密钥）。模型不存在、未启用、不是嵌入模型或没有保存密钥时，命令会拒绝并提示先去“模型”页配置。
+
+启用后请做一次验证：新建知识库，上传一个小文档，等待处理完成，再做一次检索测试。
+
+## 5. 目录和文件
+
+`ABP_HOME` 下：
+
+- `releases/<版本>/`：每个版本的 compose 文件、清单、`abp` 副本。
+- `current`：指向当前版本的链接。
+- `config/abp.env`（0600）：非密钥配置；`config/secrets/`（0700）：密钥；`config/tls/`：证书。
+- `backups/<UTC 时间>/`：备份（三个数据库的 `pg_dump` 文件、`config.tar`、版本记录）。
+- `logs/`：`install`、`upgrade`、`rollback`、`restore`、`backup`、`cert` 命令的 compose 输出。
+
+## 6. 更新
+
+```sh
+tar -xf abp-app-0.1.1-amd64.tar abp   # 可选：用新版本自带的 abp
+sudo sh ./abp upgrade abp-app-0.1.1-amd64.tar
+```
+
+- 版本号必须比当前新；同版本或更低版本会拒绝（`--force` 可强制）。
+- 更新包要求第三方镜像（PostgreSQL、Keycloak、Flowable）已经加载且与更新包一致，否则提示“需要完整安装包”，请改用完整包。
+- 过程：校验 → 导入镜像 → **停止服务** → 备份三个数据库和配置 → 切换到新版本 → 启动（先执行待执行的迁移）→ 检查健康。备份在停止服务之后做，所以备份之后不会有丢失的写入。
+- **自动回滚**：任一步失败（迁移失败、服务起不来、健康检查超时），`abp` 自动停止服务、从刚才的备份恢复三个数据库、切回旧版本并启动，命令以非零状态退出并说明已自动回滚。更新期间服务会中断。
+- 健康检查最长等待 300 秒，可用环境变量 `ABP_HEALTH_SECONDS` 改。
+
+## 7. 回滚
+
+```sh
+sudo sh ./abp rollback
+```
+
+回到上一个版本，并恢复上次更新前的备份。**更新之后写入的数据会丢失。** 命令要求输入 `ROLLBACK` 确认；`--yes` 跳过确认。
+
+## 8. 备份与恢复
+
+- `abp backup`：在线备份，服务继续运行，数据库之间可能不是同一时刻的一致状态，适合例行备份。
+- `abp backup --offline`：先停止服务，备份后重新启动，得到一致的恢复点。
+- `abp restore <备份目录>`：停止服务，删除并重建三个数据库后从备份恢复，切回备份时的版本并启动。备份之后写入的数据会丢失。要求输入 `RESTORE` 确认（`--yes` 跳过）。
+
+备份内容：三个数据库、知识引擎的 MySQL（知识库、文档元数据）、配置目录、以及存放生成的密钥/内部 CA/知识库启用文件的密钥卷。**不包含**：MinIO 里上传的原始文件和 Elasticsearch 索引。MinIO 数据在卷 `<项目名>_minio_data` 里，需要时在停止服务后用 `docker run --rm -v <卷>:/v alpine tar -C /v -cf - .` 另行快照；Elasticsearch 索引可通过重新处理文档重建。
+
+备份文件含全部数据和密钥，请保存到安全位置。
+
+## 9. 更换证书
+
+只适用于 `file` 方式：
+
+```sh
+sudo sh ./abp cert /path/to/new-cert.pem /path/to/new-key.pem
+```
+
+命令先检查证书和私钥匹配，再替换并重启边缘代理；不匹配时拒绝，原证书不变。
+
+## 10. 查看状态与日志
+
+- `abp status`：当前版本、各服务状态、健康检查。
+- `abp logs <服务> [--tail N]`：服务名有 `edge`、`platform`、`dsh-sandbox`、`keycloak`、`flowable`、`platform-db`、`keycloak-db`、`flowable-db`、`migrate`、`init`。
+
+## 11. 清理
+
+`abp prune`：保留最新的 3 个备份，并删除较旧的发布目录和镜像；当前版本和可回滚的上一个版本不会删除。要求输入 `PRUNE` 确认（`--yes` 跳过）。
+
+## 12. 当前限制
+
+- 知识库的端到端检索（上传、处理、检索）还没有用真实的公网嵌入模型验证；启用步骤本身已在安装环境中验证。
+- 知识引擎的备份只含 MySQL，不含 MinIO 文件和 Elasticsearch 索引（见第 8 节）。
+- 自动申请证书（`acme`）尚未在真实服务器上验证。
+- x86（amd64）镜像已构建并检查架构，但尚未在真实 x86 服务器上运行。
+- 模型相关的启动检查在没有配置模型策略时记录为 `not_configured`，需管理员在“模型”页配置。
+- 内置管理员的初始密码是固定的文档值，必须在首次登录后修改。
