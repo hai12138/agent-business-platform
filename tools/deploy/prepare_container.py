@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from agent_platform_api.browser import site_key
+from agent_platform_api.visitor import cookie as visitor_cookie
 
 from tools.deploy import internal_ca
 
@@ -137,6 +138,9 @@ def prepare(env: dict[str, str]) -> None:
         },
     )
     dsh_manifests(secrets_dir)
+    visitor_key_file = secrets_dir / "visitor-cookie.key"
+    if not visitor_key_file.exists():
+        visitor_cookie.generate_key_file(visitor_key_file)
     site_key_file = secrets_dir / "site-credentials.key"
     if not site_key_file.exists():
         site_key.create(site_key_file)

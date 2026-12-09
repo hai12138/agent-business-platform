@@ -127,6 +127,7 @@ services:
       SSL_CERT_FILE: /run/abp/tls/ca-bundle.pem
       PLATFORM_BIND_HOST: 0.0.0.0
       PLATFORM_SANDBOX_EXEC: /usr/local/bin/abp-sandbox-exec
+      PLATFORM_VISITOR_KEY_FILE: /run/abp/secrets/visitor-cookie.key
       TMPDIR: /var/lib/abp/work
       BROWSER_SANDBOX_ENDPOINT: ws://browser-sandbox:3000/
       BROWSER_OWN_HOSTS: ${ABP_SITE_ADDRESS:-localhost}

@@ -131,6 +131,7 @@ class _BodyTooLarge(ValueError):
 TURN_STREAM_PATH = (
     "/v1/turn-streams"  # authorized by a single-use ticket; streams outside the access context
 )
+VISITOR_PREFIX = "/v1/visit/"  # anonymous visitors: signed cookie, never a bearer token
 
 
 class AccessMiddleware:
@@ -152,7 +153,11 @@ class AccessMiddleware:
         path = _application_path(scope)
         if scope["type"] == "http":
             send = policy_response_send(path, send)
-        protected = (path == "/v1" or path.startswith("/v1/")) and path != TURN_STREAM_PATH
+        protected = (
+            (path == "/v1" or path.startswith("/v1/"))
+            and path != TURN_STREAM_PATH
+            and not path.startswith(VISITOR_PREFIX)
+        )
         private = _credential_path(path)
         account_private = is_account_label_path(path)
         if (

@@ -813,6 +813,9 @@ def create_app(
         raise ValueError("release activation must be explicit boolean")
     if release_management_enabled:
         install_release_center(application, os.environ["PLATFORM_DATABASE_URL"])
+        from .visitor.api import install_visitor_access
+
+        install_visitor_access(application, os.environ["PLATFORM_DATABASE_URL"])
     if machine_administration is not None:
         application.state.machine_administration = machine_administration
     application.add_exception_handler(IdentityNotFoundError, identity_not_found)

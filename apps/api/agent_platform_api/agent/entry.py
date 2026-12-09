@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
@@ -12,6 +13,7 @@ from agent_platform_api.role.domain import BusinessRole, BusinessRoleAssignment,
 from agent_platform_api.role.repository import RoleRepository
 from agent_platform_api.runtime.assignment import subject_matches
 from agent_platform_api.tenancy_references import Guard
+from agent_platform_api.visitor.scope import current_grant
 
 from .authorization import AgentAuthorization
 from .domain import AgentRepository, AgentVersion
@@ -183,6 +185,8 @@ class AgentEntryService:
         self.administration, self.availability = administration, availability
         self.knowledge = knowledge
         self.new_admission: NewEntryAdmission | None = None
+        # (version, tenant) -> Chinese reason when the version may not be opened to visitors.
+        self.visitor_policy: Callable[[AgentVersion, UUID], str | None] | None = None
 
     def require_new_admission(
         self, context: AgentEntryContext, subject: Subject, trace: UUID
@@ -238,6 +242,37 @@ class AgentEntryService:
         ):
             raise AccessDeniedError()
 
+    def _visitor_context(
+        self,
+        config: AgentRuntimeConfiguration,
+        version: AgentVersion,
+        channel: str,
+        subject: Subject,
+        mode: Literal["candidate_test", "runtime"],
+        tenant: UUID,
+    ) -> AgentEntryContext:
+        """The dedicated visitor path: no audience, selector or knowledge permission of a person;
+        the entry must be public and the frozen version must be eligible right now."""
+        principal = self.administration.authority.directory.principal(subject)
+        if (
+            mode != "runtime"
+            or subject.kind is not SubjectKind.HUMAN
+            or not principal.enabled
+            or not principal.facts_complete
+            or version.integrity_hash != config.agent_hash
+            or config.environment != "TEST"
+            or not config.policy.public_visitor
+            or channel not in ("web", "h5")
+            or channel not in config.policy.channels
+            or channel not in version.configuration.channel_intent
+            or self.visitor_policy is None
+            or self.administration.authority.directory.agent_tenant(config.agent_id) != tenant
+            or self.visitor_policy(version, tenant) is not None
+        ):
+            raise AccessDeniedError()
+        kind: Literal["web", "h5", "wechat"] = "web" if channel == "web" else "h5"
+        return AgentEntryContext(config, version, subject, kind, "runtime")
+
     def _context(
         self,
         config: AgentRuntimeConfiguration,
@@ -256,6 +291,9 @@ class AgentEntryService:
             ),
             lambda: self.administration.agents.version(config.agent_id, config.agent_version_id),
         )
+        grant = current_grant()
+        if grant is not None and subject.id == grant.user:
+            return self._visitor_context(config, version, channel, subject, mode, grant.tenant)
         if (
             subject.kind is not SubjectKind.HUMAN
             or not principal.enabled

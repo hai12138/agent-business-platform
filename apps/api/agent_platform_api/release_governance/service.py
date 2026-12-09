@@ -8,6 +8,7 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.events.context import event_context
+from agent_platform_api.visitor.scope import current_grant
 
 from .domain import (
     AuthorityTarget,
@@ -411,13 +412,26 @@ class ReleaseService:
             channel = self.repository.binding(
                 configuration.agent_id, configuration.environment, channel_kind
             )
+            grant = current_grant()
+            visitor_channel = (
+                getattr(channel.configuration.settings, "audience", "entry") == ("visitor")
+                if channel is not None
+                else False
+            )
+            if grant is not None:
+                # A visitor may only use the one enabled public link channel it came through.
+                if channel is None or not visitor_channel or channel.id != grant.link:
+                    raise AccessDeniedError()
+            elif visitor_channel:
+                raise AccessDeniedError()  # people use the entry's audience, not a public link
             if channel is None:
                 return
             if (
                 not channel.enabled
                 or channel.deployment_id is None
                 or (
-                    channel.configuration.audience_user_ids
+                    grant is None
+                    and channel.configuration.audience_user_ids
                     and subject.id not in channel.configuration.audience_user_ids
                 )
             ):
