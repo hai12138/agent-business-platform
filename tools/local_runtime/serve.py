@@ -480,6 +480,9 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
     from agent_platform_api.runtime.reminders import ReminderWorker
 
     reminders = ReminderWorker(dsn)
+    from agent_platform_api.visitor.retention import VisitorRetentionWorker
+
+    visitor_retention = VisitorRetentionWorker(dsn)
     from agent_platform_api.launcher_extras import start_worker_extras
 
     start_worker_extras(app, dsn, event, finite)
@@ -740,6 +743,13 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
                 event("node_notification", task_id, "ok")
             for task_id, reminder_kind in reminders.run_once(100):
                 event("reminder", task_id, reminder_kind)
+            try:
+                purged = visitor_retention.run_once()
+            except Exception as error:  # noqa: BLE001 -- finite record; the next day retries
+                event("visitor_retention", "daily", finite(error))
+            else:
+                if purged is not None:
+                    event("visitor_retention", "daily", "ok", **purged)
             for turn in (
                 () if agent_sessions is not None else services.turns.repository.pending_runtime(100)
             ):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from agent_platform_api.persistence.connection import platform_connection
@@ -82,3 +82,11 @@ class PostgresVisitorRepository:
                 (visitor, conversation, link),
             ).fetchone()
         return row is not None
+
+    def purge(self, now: datetime | None = None) -> dict[str, int]:
+        """Deletes visitor conversations and records older than the retention period."""
+        from .retention import RETENTION_DAYS, purge_expired
+
+        cutoff = (now or datetime.now(UTC)) - timedelta(days=RETENTION_DAYS)
+        with platform_connection(self._dsn) as connection:
+            return purge_expired(connection, cutoff)
