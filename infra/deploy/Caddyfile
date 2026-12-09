@@ -18,8 +18,17 @@
 			}
 		}
 	}
-	handle /auth/* {
+	# Only what browsers need for the login flow; the admin console and admin REST API stay internal.
+	@master path /auth/realms/master /auth/realms/master/*
+	handle @master {
+		respond 404
+	}
+	@keycloak_public path /auth/realms/* /auth/resources/*
+	handle @keycloak_public {
 		reverse_proxy keycloak:8080
+	}
+	handle /auth/* {
+		respond 404
 	}
 	handle {
 		root * /srv
