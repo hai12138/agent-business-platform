@@ -83,7 +83,7 @@ def verify_server_tls(origin: str, certificate: str, private_key: str) -> int:
 
 
 def bind_host() -> str:
-    """Loopback unless the container entry sets PLATFORM_BIND_HOST (the edge reaches it over TLS)."""
+    """Loopback unless PLATFORM_BIND_HOST is set (container: the edge connects over TLS)."""
     return os.environ.get("PLATFORM_BIND_HOST") or "127.0.0.1"
 
 

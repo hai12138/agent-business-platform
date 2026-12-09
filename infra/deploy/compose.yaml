@@ -122,6 +122,7 @@ services:
       PLATFORM_ACCOUNT_LABEL_READER_FILE: /run/abp/secrets/account-label-reader.json
       PLATFORM_IDENTITY_ADMIN_FILE: /run/abp/secrets/identity-admin.json
       SSL_CERT_FILE: /run/abp/tls/ca-bundle.pem
+      PLATFORM_BIND_HOST: 0.0.0.0
     volumes:
       - run-secrets:/run/abp/secrets
       - run-tls:/run/abp/tls:ro
