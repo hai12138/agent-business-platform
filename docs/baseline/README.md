@@ -1,5 +1,8 @@
 # Canonical Baseline
 
+CR-EXTERNAL-VISITOR was explicitly approved on 2026-12-09: eligible public-knowledge Agents can be
+opened to visitors through public links; see the [approved CR](../tasks/CR-EXTERNAL-VISITOR-20261209.md).
+
 CR-SINGLE-ENVIRONMENT was explicitly approved on 2026-12-09: the platform has one environment, the
 stored value `TEST` is retained, `PROD` and promotion are removed, and pre-release test runs remain.
 See the [approved CR](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) and the amendment sections in the affected baselines.

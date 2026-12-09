@@ -172,6 +172,11 @@ A governed composition of Published Business Capabilities, interaction settings,
 model policy.
 _Avoid_: Business Definition, workflow editor
 
+**Visitor**:
+A person using a public Agent link without a platform login, identified only by a signed cookie
+(CR-EXTERNAL-VISITOR). Visitor conversations belong to the tenant's system visitor user.
+_Avoid_: guest user account, anonymous Platform User
+
 **Environment**:
 The platform has one environment, stored as `TEST` in records and contracts (CR-SINGLE-ENVIRONMENT).
 Pre-release test runs (test entry, routing evaluation, admin test instances) are not an environment.

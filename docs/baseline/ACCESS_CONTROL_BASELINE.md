@@ -1,5 +1,18 @@
 # Access Control Baseline
 
+## External visitors — CR-EXTERNAL-VISITOR (approved 2026-12-09)
+
+[CR-EXTERNAL-VISITOR](../tasks/CR-EXTERNAL-VISITOR-20261209.md) lets an Agent be opened to visitors without a platform login through a
+public link (web/H5). A visitor is identified only by a signed cookie and owns only the conversations
+mapped to that cookie; visitor conversations are owned by the tenant's system visitor platform user,
+which cannot log in, holds no grants and is excluded from people lists and pickers. Only an Agent whose
+frozen version assembles public knowledge bases, instructions, FAQ and the `current_time` /
+`knowledge_search` base capabilities is eligible; Business capabilities, data QA, plugins and browser
+capabilities are refused at entry save, channel binding and every visitor call. Platform users of other
+tenants are treated as visitors; there is no cross-tenant access. No visitor quotas, no human
+verification, no lead capture; visitor data is deleted after 30 days. Visitors cannot act on Business
+data, query data, upload files or receive reminders.
+
 ## Single environment — CR-SINGLE-ENVIRONMENT (approved 2026-12-09)
 
 [CR-SINGLE-ENVIRONMENT](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) makes the platform single-environment. The only environment value is
