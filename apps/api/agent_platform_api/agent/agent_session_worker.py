@@ -43,6 +43,7 @@ from agent_platform_api.provider_boundary import AGENT_SESSION_TIMEOUT_SECONDS
 from agent_platform_api.provider_execution.domain import PRE_SEND_FAILURE_CODE, ExecutionError
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
 from agent_platform_api.provider_execution.stream_preview import CURRENT_TURN, TEST_CONVERSATION
+from agent_platform_api.visitor.scope import turn_scope
 
 from .action_confirmation_domain import (
     ActionPreparation,
@@ -249,7 +250,8 @@ class DshAgentSessionWorker:
     def run(self, turn_id: UUID) -> None:
         token, test_token = CURRENT_TURN.set(turn_id), TEST_CONVERSATION.set(False)
         try:
-            self._run(turn_id)
+            with turn_scope(turn_id):
+                self._run(turn_id)
         finally:
             CURRENT_TURN.reset(token)
             TEST_CONVERSATION.reset(test_token)

@@ -29,6 +29,7 @@ STUB = (
     "CREATE SCHEMA IF NOT EXISTS platform_content;"
     " CREATE TABLE IF NOT EXISTS platform_content.asset ("
     " id uuid PRIMARY KEY, disabled boolean NOT NULL DEFAULT false);"
+    " CREATE TABLE IF NOT EXISTS platform_content.source (asset_id uuid, file_id uuid);"
 )
 
 
@@ -151,3 +152,38 @@ def test_knowledge_public_migration_down_refuses_while_a_base_is_public(
         assert connection.execute(
             "SELECT to_regclass('platform_content.asset_public')"
         ).fetchone() == (None,)
+
+
+def test_system_visitor_may_only_read_public_knowledge_and_its_source_files(
+    visitor_database: str,
+) -> None:
+    from agent_platform_api.persistence.content_repository import PostgresContentRepository
+
+    content = PostgresContentRepository(visitor_database)
+    visitors = PostgresVisitorRepository(visitor_database)
+    system, person = visitors.system_user(uuid4()), uuid4()
+    public, private, file_id, private_file = uuid4(), uuid4(), uuid4(), uuid4()
+    with psycopg.connect(visitor_database, autocommit=True) as connection:
+        connection.execute(UP_0151)
+        connection.execute(
+            "INSERT INTO platform_content.asset (id) VALUES (%s), (%s)", (public, private)
+        )
+        connection.execute(
+            "INSERT INTO platform_content.source (asset_id, file_id) VALUES (%s, %s), (%s, %s)",
+            (public, file_id, private, private_file),
+        )
+    content.set_public(public, True)
+    assert content.visitor_may(person, "knowledge_asset", "read", public) is None
+    for action in ("read", "retrieve"):
+        assert content.visitor_may(system, "knowledge_asset", action, public) is True
+        assert content.visitor_may(system, "knowledge_asset", action, private) is False
+    for action in ("ingest", "update", "publish", "disable", "create"):
+        assert content.visitor_may(system, "knowledge_asset", action, public) is False
+    assert content.visitor_may(system, "file", "read", file_id) is True
+    assert content.visitor_may(system, "file", "read", private_file) is False
+    assert content.visitor_may(system, "file", "create", file_id) is False
+    assert content.visitor_may(system, "data_egress_policy", "read", public) is False
+    assert content.visitor_may(system, "knowledge_asset", "read", None) is False
+    content.set_public(public, False)
+    assert content.visitor_may(system, "knowledge_asset", "retrieve", public) is False
+    assert content.visitor_may(system, "file", "read", file_id) is False

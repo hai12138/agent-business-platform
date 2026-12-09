@@ -68,6 +68,9 @@ class ContentService:
             return None
         return selection.id, selection.revision
 
+    # Switched on by the visitor composition: the system visitor user reads public knowledge only.
+    visitor_rule = False
+
     def human(self, subject: Subject) -> None:
         principal = self.access.directory.principal(subject)
         if (
@@ -87,6 +90,16 @@ class ContentService:
         trace: UUID,
     ) -> None:
         self.human(subject)
+        verdict = (
+            self.repository.visitor_may(subject.id, resource, action, identity)
+            if self.visitor_rule
+            else None
+        )
+        if verdict is not None:
+            # The tenant's system visitor user (no roles, no login) may only read public knowledge.
+            if not verdict:
+                raise AccessDeniedError()
+            return
         snapshot = self.access.repository.policy_snapshot()
         if not snapshot.initialized:
             raise AccessDeniedError()
@@ -378,9 +391,7 @@ class ContentService:
                 )
             )
 
-    def set_public(
-        self, identity: UUID, public: bool, actor: Subject, trace: UUID
-    ) -> AssetRecord:
+    def set_public(self, identity: UUID, public: bool, actor: Subject, trace: UUID) -> AssetRecord:
         """Marks a knowledge base as usable by public (visitor) agents; needs update permission."""
         with (
             event_context(actor_id=actor.id, actor_kind=actor.kind.value, trace_id=trace),

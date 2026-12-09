@@ -23,6 +23,7 @@ from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.persistence.content_repository import PostgresContentRepository
 from agent_platform_api.release_governance.service import ReleaseService
 
+from . import scope
 from .cookie import COOKIE_NAME, MAX_AGE_SECONDS, VisitorCookies, discover_key_file, read_key_file
 from .eligibility import PUBLIC_UNAVAILABLE
 from .repository import PostgresVisitorRepository
@@ -234,6 +235,10 @@ def install_visitor_access(application: FastAPI, dsn: str) -> None:
         PostgresContentRepository(dsn),
         key,
     )
+    scope.TURN_SCOPE = service.turn_scope
+    content_service = getattr(application.state, "content_service", None)
+    if content_service is not None:
+        content_service.visitor_rule = True
     conversations.entry.visitor_policy = service.policy
     conversations.entry.administration.visitor_policy = service.policy
     releases.visitor_policy = service.policy

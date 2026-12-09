@@ -104,6 +104,18 @@ class VisitorService:
         with self.access.acting_as(subject), visitor_scope(grant):
             yield subject
 
+    @contextmanager
+    def turn_scope(self, turn_id: UUID) -> Iterator[None]:
+        """Worker side: the visitor scope for a stored turn, re-evaluated now (link enabled,
+        entry public, version eligible), never taken from a request."""
+        link = self.repository.link_for_turn(turn_id)
+        if link is None:
+            yield
+            return
+        _, grant, _, _ = self.resolve(link)
+        with visitor_scope(grant):
+            yield
+
     # -- operations -----------------------------------------------------------------------------
     def describe(self, link: UUID) -> dict[str, str]:
         _, _, _, version = self.resolve(link)

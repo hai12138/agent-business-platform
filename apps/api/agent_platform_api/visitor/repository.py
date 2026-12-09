@@ -74,6 +74,17 @@ class PostgresVisitorRepository:
                 (visitor, conversation, link),
             )
 
+    def link_for_turn(self, turn: UUID) -> UUID | None:
+        """The public link a stored turn's conversation was opened through; None for people."""
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT m.link_id FROM platform_visitor.conversations m "
+                "JOIN platform_conversation.turns t ON t.conversation_id = m.conversation_id "
+                "WHERE t.id = %s",
+                (turn,),
+            ).fetchone()
+        return None if row is None else row[0]
+
     def owns(self, visitor: UUID, conversation: UUID, link: UUID) -> bool:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(

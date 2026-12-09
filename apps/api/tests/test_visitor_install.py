@@ -10,6 +10,7 @@ from agent_platform_api.agent.conversation import ConversationService
 from agent_platform_api.agent.turn import ConversationTurns
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.release_governance.service import ReleaseService
+from agent_platform_api.visitor import scope
 from agent_platform_api.visitor.api import install_visitor_access
 from agent_platform_api.visitor.cookie import KEY_ENV, generate_key_file
 
@@ -33,6 +34,7 @@ def test_visitor_routes_and_policies_are_installed_only_with_key_and_graph(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.setattr(scope, "TURN_SCOPE", None)
     monkeypatch.setattr("agent_platform_api.visitor.api.discover_key_file", lambda *a, **k: None)
     off = graph()
     install_visitor_access(off, "postgresql://unused")
@@ -46,6 +48,7 @@ def test_visitor_routes_and_policies_are_installed_only_with_key_and_graph(
     assert "/v1/visit/{link}" in paths(on)
     assert on.state.conversation_service.entry.visitor_policy is not None
     assert on.state.release_service.visitor_policy is not None
+    assert scope.TURN_SCOPE is not None
 
     incomplete = graph()
     del incomplete.state.release_service

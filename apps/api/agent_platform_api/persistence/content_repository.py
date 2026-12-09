@@ -249,6 +249,34 @@ class PostgresContentRepository:
             ).fetchall()
         return frozenset(row[0] for row in rows)
 
+    def visitor_may(
+        self, user: UUID, resource: str, action: str, identity: UUID | None
+    ) -> bool | None:
+        """None: `user` is not a system visitor user. Otherwise whether that user may do this: only
+        read/retrieve on a public knowledge base, and read of a file that is its source."""
+        if not self.public_available():
+            return None
+        with platform_connection(self.dsn) as connection:
+            system = connection.execute(
+                "SELECT 1 FROM platform_visitor.system_users WHERE platform_user_id = %s", (user,)
+            ).fetchone()
+            if system is None:
+                return None
+            if identity is None:
+                return False
+            if resource == "knowledge_asset" and action in ("read", "retrieve"):
+                return bool(self.public_assets((identity,)))
+            if resource == "file" and action == "read":
+                row = connection.execute(
+                    "SELECT 1 FROM platform_content.source s "
+                    "JOIN platform_content.asset_public p ON p.asset_id = s.asset_id AND p.public "
+                    "JOIN platform_content.asset a ON a.id = s.asset_id AND NOT a.disabled "
+                    "WHERE s.file_id = %s LIMIT 1",
+                    (identity,),
+                ).fetchone()
+                return row is not None
+            return False
+
     def set_public(self, identity: UUID, public: bool, actor: UUID | None = None) -> None:
         with platform_connection(self.dsn) as connection:
             connection.execute(
