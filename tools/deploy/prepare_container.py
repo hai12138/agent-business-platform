@@ -1,0 +1,108 @@
+"""One-shot preparation of a container installation's private files (idempotent).
+
+Writes, when absent: the internal CA + `platform` server certificate (tls dir), the model credential
+master key, the Flowable connection file and the container runtime profile (secrets dir, 0700/0600).
+Environment: ABP_SECRETS_DIR (/run/abp/secrets), ABP_TLS_DIR (/run/abp/tls), ABP_STATE_DIR
+(/var/lib/abp/state), FLOWABLE_BASE_URL, FLOWABLE_USER, FLOWABLE_PASSWORD, ABP_WORKERS (false)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import secrets
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from tools.deploy import internal_ca
+
+APP = Path("/opt/abp/app")
+ARTIFACTS = Path("/opt/abp/artifacts")
+
+
+def _private_json(path: Path, value: dict[str, object]) -> None:
+    if path.exists():
+        return
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump(value, handle)
+
+
+def profile(
+    secrets_dir: Path, tls_dir: Path, state_dir: Path, workers: bool
+) -> dict[str, object]:
+    return {
+        "schema": "runtime-profile/1",
+        "installation_root": "/var/lib/abp/install",
+        "candidate_root": str(APP),
+        "state_dir": str(state_dir),
+        "launch": {
+            "certificate": str(tls_dir / "server.pem"),
+            "private_key": str(tls_dir / "server-key.pem"),
+            "credential_master_key_file": str(
+                secrets_dir / "model-credentials.key.json"
+            ),
+            "dsh_artifact_manifest": str(ARTIFACTS / "dsh-artifact-manifest.json"),
+        },
+        "node": "/usr/local/bin/node",
+        "gateway_dir": str(ARTIFACTS / "gateway"),
+        "agent_session_manifest": str(ARTIFACTS / "agent-session" / "manifest.json"),
+        "provider_stages_file": str(state_dir / "provider-stages.jsonl"),
+        "workflow_engine_file": str(secrets_dir / "workflow-engine.json"),
+        "account_label_reader_file": str(secrets_dir / "account-label-reader.json"),
+        "identity_admin_file": str(secrets_dir / "identity-admin.json"),
+        "agent": {},
+        "pins": {},
+        "workers": workers,
+    }
+
+
+def prepare(env: dict[str, str]) -> None:
+    secrets_dir = Path(env.get("ABP_SECRETS_DIR", "/run/abp/secrets"))
+    tls_dir = Path(env.get("ABP_TLS_DIR", "/run/abp/tls"))
+    state_dir = Path(env.get("ABP_STATE_DIR", "/var/lib/abp/state"))
+    secrets_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(secrets_dir, 0o700)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    Path("/var/lib/abp/install").mkdir(parents=True, exist_ok=True)
+    internal_ca.generate(tls_dir)
+    _private_json(
+        secrets_dir / "model-credentials.key.json",
+        {
+            "schema_version": "model-master-key/1",
+            "key_id": str(uuid4()),
+            "key": base64.b64encode(secrets.token_bytes(32)).decode(),
+        },
+    )
+    _private_json(
+        secrets_dir / "workflow-engine.json",
+        {
+            "schema_version": "workflow-engine/1",
+            "base_url": env["FLOWABLE_BASE_URL"],
+            "username": env["FLOWABLE_USER"],
+            "password": env["FLOWABLE_PASSWORD"],
+        },
+    )
+    workers = env.get("ABP_WORKERS", "false").lower() == "true"
+    _private_json(
+        secrets_dir / "runtime-profile.json",
+        profile(secrets_dir, tls_dir, state_dir, workers),
+    )
+
+
+def main() -> int:
+    try:
+        prepare(dict(os.environ))
+    except Exception as error:  # noqa: BLE001 -- finite diagnostic, no secrets
+        print(
+            f"prepare_container failed: {type(error).__name__}: {error}",
+            file=sys.stderr,
+        )
+        return 1
+    print("container files ready")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

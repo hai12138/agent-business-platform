@@ -1,0 +1,28 @@
+# TLS to browsers: `tls internal` (Caddy local CA) until certificate files / ACME are wired (D5). The web expects `/api/*` to reach the API with the `/api`
+# prefix removed (the Vite dev proxy rewrites it the same way).
+{
+	auto_https disable_redirects
+}
+{$ABP_SITE_ADDRESS:localhost} {
+	tls internal
+	encode gzip
+	header {
+		Cache-Control "private, no-store"
+		X-Content-Type-Options nosniff
+	}
+	handle_path /api/* {
+		reverse_proxy https://platform:19444 {
+			transport http {
+				tls_trust_pool file /etc/abp/ca.pem
+			}
+		}
+	}
+	handle /auth/* {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

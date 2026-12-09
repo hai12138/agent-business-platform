@@ -31,6 +31,15 @@ def main(argv: list[str] | None = None) -> int:
         "--profile", type=Path, default=Path("/run/abp/runtime-profile.json")
     )
     arguments = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    secrets_dir = arguments.profile.parent
+    api_secret = secrets_dir / "api-client-secret"
+    if (
+        "KEYCLOAK_INTROSPECTION_CLIENT_SECRET" not in os.environ
+        and api_secret.is_file()
+    ):
+        os.environ["KEYCLOAK_INTROSPECTION_CLIENT_SECRET"] = (
+            api_secret.read_text().strip()
+        )
     serve.configure(runtime_profile.load(arguments.profile))
     profile = serve.PROFILE
     build_info = {"commit": os.environ.get("ABP_IMPLEMENTATION_COMMIT", "container")}

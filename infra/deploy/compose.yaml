@@ -1,0 +1,151 @@
+# Stage A of the containerized installation (no RAGFlow stack, LiteLLM or browser sandbox).
+name: ${ABP_PROJECT:-abp}
+services:
+  platform-db:
+    image: ${ABP_POSTGRES_IMAGE:?}
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: ${ABP_PLATFORM_DB_PASSWORD:?}
+    volumes: [platform-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform -d platform"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [internal]
+  keycloak-db:
+    image: ${ABP_POSTGRES_IMAGE:?}
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${ABP_KEYCLOAK_DB_PASSWORD:?}
+    volumes: [keycloak-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [internal]
+  keycloak:
+    image: ${ABP_KEYCLOAK_IMAGE:?}
+    command: ["start"]
+    depends_on:
+      keycloak-db: {condition: service_healthy}
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: keycloak-db
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${ABP_KEYCLOAK_DB_PASSWORD:?}
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME: ${ABP_PUBLIC_BASE_URL:?}/auth
+      KC_HOSTNAME_STRICT: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${ABP_KEYCLOAK_BOOTSTRAP_PASSWORD:?}
+    networks: [internal]
+  flowable-db:
+    image: ${ABP_POSTGRES_IMAGE:?}
+    environment:
+      POSTGRES_DB: workflow
+      POSTGRES_USER: workflow
+      POSTGRES_PASSWORD: ${ABP_FLOWABLE_DB_PASSWORD:?}
+    volumes: [flowable-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workflow -d workflow"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [internal]
+  flowable:
+    image: ${ABP_FLOWABLE_IMAGE:?}
+    depends_on:
+      flowable-db: {condition: service_healthy}
+    environment:
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
+      SPRING_DATASOURCE_URL: jdbc:postgresql://flowable-db:5432/workflow
+      SPRING_DATASOURCE_USERNAME: workflow
+      SPRING_DATASOURCE_PASSWORD: ${ABP_FLOWABLE_DB_PASSWORD:?}
+      FLOWABLE_DATABASE_SCHEMA_UPDATE: "true"
+      FLOWABLE_ASYNC_EXECUTOR_ACTIVATE: "true"
+      FLOWABLE_REST_APP_CREATE_DEMO_DEFINITIONS: "false"
+      FLOWABLE_REST_APP_ADMIN_USER_ID: workflow-admin
+      FLOWABLE_REST_APP_ADMIN_PASSWORD: ${ABP_FLOWABLE_ADMIN_PASSWORD:?}
+      FLOWABLE_REST_APP_ADMIN_FIRST_NAME: Workflow
+      FLOWABLE_REST_APP_ADMIN_LAST_NAME: Administrator
+    networks: [internal]
+  migrate:
+    image: ${ABP_PLATFORM_IMAGE:?}
+    command: ["python", "-m", "tools.deploy.migrate"]
+    depends_on:
+      platform-db: {condition: service_healthy}
+    environment:
+      PLATFORM_ADMIN_DSN: postgresql://platform:${ABP_PLATFORM_DB_PASSWORD}@platform-db:5432/platform
+    restart: "no"
+    networks: [internal]
+  init:
+    image: ${ABP_PLATFORM_IMAGE:?}
+    command: ["sh", "-c", "python -m tools.deploy.prepare_container && python -m tools.deploy.init_identity"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      keycloak: {condition: service_started}
+    environment:
+      ABP_PUBLIC_BASE_URL: ${ABP_PUBLIC_BASE_URL}
+      ABP_REALM: ${ABP_REALM:-abp}
+      KEYCLOAK_INTERNAL_BASE_URL: http://keycloak:8080/auth
+      ABP_KEYCLOAK_BOOTSTRAP_PASSWORD: ${ABP_KEYCLOAK_BOOTSTRAP_PASSWORD:?}
+      PLATFORM_ADMIN_DSN: postgresql://platform:${ABP_PLATFORM_DB_PASSWORD}@platform-db:5432/platform
+      FLOWABLE_BASE_URL: http://flowable:8080/flowable-rest/service
+      FLOWABLE_USER: workflow-admin
+      FLOWABLE_PASSWORD: ${ABP_FLOWABLE_ADMIN_PASSWORD:?}
+      ABP_WORKERS: ${ABP_WORKERS:-false}
+    volumes:
+      - run-secrets:/run/abp/secrets
+      - run-tls:/run/abp/tls
+      - state:/var/lib/abp
+    restart: "no"
+    networks: [internal]
+  platform:
+    image: ${ABP_PLATFORM_IMAGE:?}
+    depends_on:
+      init: {condition: service_completed_successfully}
+    environment:
+      PLATFORM_DATABASE_URL: postgresql://platform:${ABP_PLATFORM_DB_PASSWORD}@platform-db:5432/platform
+      PLATFORM_AUTHORIZATION_ENVIRONMENT: TEST
+      KEYCLOAK_ISSUER: ${ABP_PUBLIC_BASE_URL}/auth/realms/${ABP_REALM:-abp}
+      KEYCLOAK_INTERNAL_BASE_URL: http://keycloak:8080/auth
+      KEYCLOAK_AUDIENCE: abp-api
+      KEYCLOAK_INTROSPECTION_CLIENT_ID: abp-api
+      PLATFORM_PUBLIC_BASE_URL: ${ABP_PUBLIC_BASE_URL}
+      PLATFORM_ACCOUNT_LABEL_READER_FILE: /run/abp/secrets/account-label-reader.json
+      PLATFORM_IDENTITY_ADMIN_FILE: /run/abp/secrets/identity-admin.json
+    volumes:
+      - run-secrets:/run/abp/secrets
+      - run-tls:/run/abp/tls:ro
+      - state:/var/lib/abp
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [internal]
+  edge:
+    image: ${ABP_EDGE_IMAGE:?}
+    depends_on: [platform, keycloak]
+    environment:
+      ABP_PUBLIC_BASE_URL: ${ABP_PUBLIC_BASE_URL}
+      ABP_REALM: ${ABP_REALM:-abp}
+    ports: ["127.0.0.1:${ABP_EDGE_PORT:-29443}:443"]
+    volumes:
+      - caddy-data:/data
+      - run-tls:/etc/abp:ro
+    networks: [internal]
+networks:
+  internal: {}
+volumes:
+  platform-data:
+  keycloak-data:
+  flowable-data:
+  caddy-data:
+  run-secrets:
+  run-tls:
+  state:
