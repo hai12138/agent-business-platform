@@ -5,7 +5,6 @@ factory. The retained launcher may return this object where it already uses run(
 """
 
 import asyncio
-import ipaddress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +12,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from agent_platform_api.authorization.development import PlatformAccessMode
+from agent_platform_api.knowledge_engine.origins import primary_host_allowed
 from agent_platform_api.knowledge_engine.rc2_local_edge import Rc2LocalEdge
 from agent_platform_api.knowledge_engine.rc2_provisioning import ProvisioningPlan
 from agent_platform_api.knowledge_engine.rc2_transport import LocalRc2HttpsTransport
@@ -47,7 +47,7 @@ def _services(
         ):
             raise ValueError
         host = primary.config.host
-        if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
+        if not primary_host_allowed(host):
             raise ValueError
         application = primary.config.app
         if not isinstance(application, FastAPI) or application.middleware_stack is not None:

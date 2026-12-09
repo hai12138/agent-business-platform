@@ -5,7 +5,6 @@ never mounted into the Human API. Actual topology/trust and authority remain ope
 """
 
 import asyncio
-import ipaddress
 import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,6 +17,11 @@ import uvicorn
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from agent_platform_api.knowledge_engine.origins import (
+    host_allowed,
+    listen_host,
+    primary_host_allowed,
+)
 from agent_platform_api.knowledge_engine.rc2_local_edge import Rc2LocalEdge
 from agent_platform_api.local_credential_server import verify_server_tls
 
@@ -40,10 +44,10 @@ class LocalTlsService:
             if (
                 self.kind not in ("content_broker", "rc2_edge")
                 or parsed.scheme != "https"
-                or parsed.hostname != "localhost"
+                or not host_allowed(parsed.hostname)
                 or parsed.port is None
                 or not 1024 <= parsed.port <= 65535
-                or self.origin != f"https://localhost:{parsed.port}"
+                or self.origin != f"https://{parsed.hostname}:{parsed.port}"
                 or not callable(self.application)
             ):
                 raise ValueError
@@ -114,7 +118,7 @@ def _server(service: LocalTlsService) -> uvicorn.Server:
             _BoundedApplication(
                 service.application, 30.0 if service.kind == "content_broker" else 20.0
             ),
-            host="localhost",
+            host=listen_host(urlsplit(service.origin).hostname or "localhost"),
             port=service.port(),
             workers=1,
             reload=False,
@@ -185,7 +189,7 @@ async def serve_with_local_services(
         return
     try:
         host = primary.config.host
-        if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
+        if not primary_host_allowed(host):
             raise ValueError
         if primary.started or primary.should_exit or len(services) > 2:
             raise ValueError

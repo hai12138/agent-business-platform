@@ -78,6 +78,10 @@ def configure(profile: RuntimeProfile) -> None:
     global PROFILE, HERE, EVENTS, SESSION_MANIFEST, NODE, GATEWAY, ENGINE_FILE, CANDIDATE
     global PROVIDER_STAGES, AGENT_POLICY_REFS
     PROFILE = profile
+    if profile.container_installation:
+        from agent_platform_api.knowledge_engine import origins
+
+        origins.configure_container(("platform", "ragflow"), ("ragflow", 9380))
     HERE = profile.state_dir
     EVENTS = HERE / "worker-events.jsonl"
     SESSION_MANIFEST = profile.file("agent_session_manifest")

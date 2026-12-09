@@ -18,6 +18,7 @@ from starlette.types import Receive, Scope, Send
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
 from .normal_rc2_transport import normal_read_allowed
+from .origins import engine_upstream, host_allowed, upstream_address_allowed
 from .rc2_provisioning import ProvisioningPlan
 
 _ID = r"[A-Za-z0-9_-]{1,128}"
@@ -42,15 +43,18 @@ class _Request:
 
 class _FixedConnection(http.client.HTTPConnection):
     def __init__(self, address: str, deadline: NetworkDeadline) -> None:
-        if not ipaddress.ip_address(address).is_loopback:
+        if not upstream_address_allowed(address):
             raise EdgeError("rc2_edge_unverified")
-        super().__init__("localhost", 19380, timeout=deadline.remaining())
-        self.address, self.deadline = address, deadline
+        host, port = engine_upstream()
+        super().__init__(host, port, timeout=deadline.remaining())
+        self.address, self.deadline, self.upstream_port = address, deadline, port
 
     def connect(self) -> None:
         if getattr(self, "_tunnel_host", None) is not None:
             raise EdgeError("rc2_edge_denied")
-        raw = socket.create_connection((self.address, 19380), self.deadline.remaining())
+        raw = socket.create_connection(
+            (self.address, self.upstream_port), self.deadline.remaining()
+        )
         try:
             self.deadline.track(raw)
             if str(ipaddress.ip_address(raw.getpeername()[0])) != self.address:
@@ -66,11 +70,12 @@ def _forward(request: _Request, expires: float) -> bytes:
     deadline = NetworkDeadline(min(20.0, expires - time.monotonic()))
     connection = None
     try:
+        upstream_host, upstream_port = engine_upstream()
         rows = deadline.resolve(
-            lambda: socket.getaddrinfo("localhost", 19380, type=socket.SOCK_STREAM)
+            lambda: socket.getaddrinfo(upstream_host, upstream_port, type=socket.SOCK_STREAM)
         )
         addresses = {str(ipaddress.ip_address(row[4][0])) for row in rows}
-        if not addresses or any(not ipaddress.ip_address(a).is_loopback for a in addresses):
+        if not addresses or any(not upstream_address_allowed(a) for a in addresses):
             raise EdgeError("rc2_edge_unverified")
         connection = _FixedConnection(sorted(addresses)[0], deadline)
         connection.connect()
@@ -120,10 +125,10 @@ class Rc2LocalEdge:
         try:
             valid = (
                 parsed.scheme == "https"
-                and parsed.hostname == "localhost"
+                and host_allowed(parsed.hostname)
                 and parsed.port is not None
                 and 1024 <= parsed.port <= 65535
-                and origin == f"https://localhost:{parsed.port}"
+                and origin == f"https://{parsed.hostname}:{parsed.port}"
                 and type(allow_data) is bool
                 and type(allow_normal_readback) is bool
                 and (allow_data or provisioning is not None)

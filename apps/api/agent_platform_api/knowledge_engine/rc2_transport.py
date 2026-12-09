@@ -23,6 +23,7 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
 from .domain import KnowledgeEngineError
+from .origins import LOCAL_HOST, address_allowed, host_allowed
 from .rc2_codec import Rc2WireRequest, Rc2WireResponse
 
 _ID = r"[A-Za-z0-9_-]{1,128}"
@@ -37,12 +38,15 @@ class LocalRc2Target:
     engine_qualification: ExactConfigurationReference
     egress: ExactConfigurationReference
 
+    def host(self) -> str:
+        return urlsplit(self.endpoint).hostname or LOCAL_HOST
+
     def port(self) -> int:
         try:
             target = urlsplit(self.endpoint)
             if (
                 target.scheme != "https"
-                or target.hostname != "localhost"
+                or not host_allowed(target.hostname)
                 or target.username is not None
                 or target.password is not None
                 or target.path not in ("", "/")
@@ -50,7 +54,7 @@ class LocalRc2Target:
                 or target.fragment
                 or target.port is None
                 or not 1 <= target.port <= 65535
-                or self.endpoint != f"https://localhost:{target.port}"
+                or self.endpoint != f"https://{target.hostname}:{target.port}"
             ):
                 raise ValueError
             return target.port
@@ -60,12 +64,22 @@ class LocalRc2Target:
 
 class _LocalConnection(http.client.HTTPSConnection):
     def __init__(
-        self, port: int, address: str, deadline: NetworkDeadline, context: ssl.SSLContext
+        self,
+        port: int,
+        address: str,
+        deadline: NetworkDeadline,
+        context: ssl.SSLContext,
+        host: str = LOCAL_HOST,
     ) -> None:
-        if not ipaddress.ip_address(address).is_loopback:
+        if not address_allowed(host, address):
             raise KnowledgeEngineError("rc2_destination_denied")
-        super().__init__("localhost", port, timeout=deadline.remaining(), context=context)
-        self.address, self.deadline, self.context = address, deadline, context
+        super().__init__(host, port, timeout=deadline.remaining(), context=context)
+        self.address, self.deadline, self.context, self.server_name = (
+            address,
+            deadline,
+            context,
+            host,
+        )
 
     def connect(self) -> None:
         if getattr(self, "_tunnel_host", None) is not None:
@@ -76,7 +90,7 @@ class _LocalConnection(http.client.HTTPSConnection):
             if str(ipaddress.ip_address(raw.getpeername()[0])) != self.address:
                 raise KnowledgeEngineError("rc2_destination_denied")
             self.sock = self.context.wrap_socket(
-                raw, server_hostname="localhost", do_handshake_on_connect=False
+                raw, server_hostname=self.server_name, do_handshake_on_connect=False
             )
             self.deadline.track(self.sock)
             self.sock.do_handshake()
@@ -146,13 +160,12 @@ class LocalRc2HttpsTransport:
         connection = None
         try:
             port = self.target.port()
-            rows = deadline.resolve(
-                lambda: socket.getaddrinfo("localhost", port, type=socket.SOCK_STREAM)
-            )
+            host = self.target.host()
+            rows = deadline.resolve(lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
             addresses = {str(ipaddress.ip_address(row[4][0])) for row in rows}
-            if not addresses or any(not ipaddress.ip_address(a).is_loopback for a in addresses):
+            if not addresses or any(not address_allowed(host, a) for a in addresses):
                 raise KnowledgeEngineError("rc2_destination_denied")
-            connection = _LocalConnection(port, sorted(addresses)[0], deadline, self.context)
+            connection = _LocalConnection(port, sorted(addresses)[0], deadline, self.context, host)
             connection.connect()
             self._current(request, qualification)
             token = self.resolve_engine_token(qualification).get_secret_value()

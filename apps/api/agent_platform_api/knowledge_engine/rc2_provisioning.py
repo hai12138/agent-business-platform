@@ -19,6 +19,7 @@ from pydantic import SecretStr
 from agent_platform_api.content.configuration import ExactConfigurationReference
 
 from .domain import KnowledgeEngineError
+from .origins import host_allowed
 from .rc2_codec import Rc2WireResponse, _data, _id
 
 PROVIDER = "OpenAI-API-Compatible"
@@ -46,10 +47,10 @@ class ProvisioningPlan:
             target = urlsplit(self.broker_endpoint)
             valid_endpoint = (
                 target.scheme == "https"
-                and target.hostname == "localhost"
+                and host_allowed(target.hostname)
                 and target.port is not None
                 and 1 <= target.port <= 65535
-                and self.broker_endpoint == f"https://localhost:{target.port}/v1"
+                and self.broker_endpoint == f"https://{target.hostname}:{target.port}/v1"
             )
         except (TypeError, ValueError):
             valid_endpoint = False

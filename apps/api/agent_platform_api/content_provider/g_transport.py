@@ -10,6 +10,7 @@ from pydantic import SecretStr
 
 from agent_platform_api.content.configuration import ExactConfigurationReference as Reference
 from agent_platform_api.knowledge_engine.domain import KnowledgeEngineError
+from agent_platform_api.knowledge_engine.origins import address_allowed
 from agent_platform_api.knowledge_engine.rc2_codec import Rc2WireResponse
 from agent_platform_api.knowledge_engine.rc2_provisioning import (
     ProvisioningPlan,
@@ -137,13 +138,12 @@ class LocalWorkloadProvisioningTransport:
         connection = None
         try:
             port = self.target.port()
-            rows = deadline.resolve(
-                lambda: socket.getaddrinfo("localhost", port, type=socket.SOCK_STREAM)
-            )
+            host = self.target.host()
+            rows = deadline.resolve(lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
             addresses = {str(ipaddress.ip_address(r[4][0])) for r in rows}
-            if not addresses or any(not ipaddress.ip_address(a).is_loopback for a in addresses):
+            if not addresses or any(not address_allowed(host, a) for a in addresses):
                 raise KnowledgeEngineError("rc2_destination_denied")
-            connection = _LocalConnection(port, sorted(addresses)[0], deadline, self.context)
+            connection = _LocalConnection(port, sorted(addresses)[0], deadline, self.context, host)
             connection.connect()
             self._current(request, qualification)
             token = self.resolve_engine_token(qualification).get_secret_value()

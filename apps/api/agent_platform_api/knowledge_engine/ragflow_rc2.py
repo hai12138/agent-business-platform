@@ -243,14 +243,12 @@ class RagflowRC2Client:
                 or not 1 <= len(content) <= 16000
                 or not content.strip()
                 or any(
-                    unicodedata.category(c) in ("Cc", "Cs") and c not in "\t\r\n"
-                    for c in content
+                    unicodedata.category(c) in ("Cc", "Cs") and c not in "\t\r\n" for c in content
                 )
                 or (
                     score is not None
                     and (
-                        type(score) not in (int, float)
-                        or not -float("inf") < score < float("inf")
+                        type(score) not in (int, float) or not -float("inf") < score < float("inf")
                     )
                 )
             ):

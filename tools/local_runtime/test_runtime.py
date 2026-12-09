@@ -515,3 +515,19 @@ def test_the_dsh_probe_gate_is_strict_only_when_an_artifact_is_configured() -> N
     assert serve.dsh_probe_expected(other, False) is False
     with pytest.raises(AssertionError):
         serve.dsh_probe_expected(other, True)
+
+
+def test_container_installation_allows_internal_origins_only_when_flagged(tmp_path: Path) -> None:
+    raw = sample(tmp_path)
+    raw["content"]["engine_origin"] = "https://platform:19601"
+    raw["content"]["broker_origin"] = "https://platform:19602"
+    with pytest.raises(profile.ProfileError, match="https://localhost"):
+        profile.parse(copy.deepcopy(raw))
+    raw["installation"] = "container"
+    assert profile.parse(copy.deepcopy(raw)).container_installation is True
+    raw["content"]["engine_origin"] = "https://other:19601"
+    with pytest.raises(profile.ProfileError):
+        profile.parse(copy.deepcopy(raw))
+    raw["installation"] = "local"
+    with pytest.raises(profile.ProfileError, match="installation"):
+        profile.parse(copy.deepcopy(raw))

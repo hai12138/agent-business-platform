@@ -13,6 +13,7 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
 from .domain import KnowledgeEngineError
+from .origins import LOCAL_HOST, address_allowed, host_allowed
 from .rc2_codec import Rc2WireRequest, Rc2WireResponse
 from .rc2_provisioning import ProvisioningPlan, ProvisioningRequest
 from .rc2_transport import _LocalConnection
@@ -71,9 +72,9 @@ class NormalRc2Transport:
         parsed = urlsplit(endpoint)
         if (
             parsed.scheme != "https"
-            or parsed.hostname != "localhost"
+            or not host_allowed(parsed.hostname)
             or parsed.port is None
-            or endpoint != f"https://localhost:{parsed.port}"
+            or endpoint != f"https://{parsed.hostname}:{parsed.port}"
             or not 1 <= parsed.port <= 65535
         ):
             raise KnowledgeEngineError("rc2_destination_denied")
@@ -85,6 +86,7 @@ class NormalRc2Transport:
         ):
             raise KnowledgeEngineError("rc2_tls_required")
         self.port, self.context, self.resolve_token = parsed.port, context, resolve_token
+        self.host = parsed.hostname or LOCAL_HOST
 
     def send(self, request: Rc2WireRequest, *, current: Callable[[], None]) -> Rc2WireResponse:
         """current binds this request to a committed normal command/claim, or a readback."""
@@ -124,14 +126,16 @@ class NormalRc2Transport:
         connection = None
         try:
             rows = deadline.resolve(
-                lambda: socket.getaddrinfo("localhost", self.port, type=socket.SOCK_STREAM)
+                lambda: socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
             )
             addresses = {str(ipaddress.ip_address(row[4][0])) for row in rows}
             if not addresses or any(
-                not ipaddress.ip_address(address).is_loopback for address in addresses
+                not address_allowed(self.host, address) for address in addresses
             ):
                 raise KnowledgeEngineError("rc2_destination_denied")
-            connection = _LocalConnection(self.port, sorted(addresses)[0], deadline, self.context)
+            connection = _LocalConnection(
+                self.port, sorted(addresses)[0], deadline, self.context, self.host
+            )
             connection.connect()
             token = self.resolve_token().get_secret_value()
             if not token or len(token) > 8192 or any(not 33 <= ord(char) <= 126 for char in token):

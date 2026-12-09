@@ -49,7 +49,7 @@ class WorkloadIncarnation(Referenced):
     profile: Literal["content-embedding-broker/2"] = "content-embedding-broker/2"
     engine_instance: UUID
     token_digest: Hash
-    broker_endpoint: str = Field(pattern=r"^https://localhost:[1-9][0-9]{0,4}/v1$")
+    broker_endpoint: str = Field(pattern=r"^https://[a-z][a-z0-9-]{0,62}:[1-9][0-9]{0,4}/v1$")
     engine_artifact: Reference
     network_proof: Reference
     qualification: Reference
@@ -90,7 +90,7 @@ class QualifiedBinding(Referenced):
     provider_destination_id: UUID
     provider_egress: Reference
     engine_destination_id: UUID
-    engine_endpoint: str = Field(pattern=r"^https://localhost:[1-9][0-9]{0,4}$")
+    engine_endpoint: str = Field(pattern=r"^https://[a-z][a-z0-9-]{0,62}:[1-9][0-9]{0,4}$")
     engine_egress: Reference
     issued_at: AwareDatetime
     expires_at: AwareDatetime

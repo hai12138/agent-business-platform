@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """The private runtime profile (`.local/runtime-profile.json`): every machine path and secret-file
 location the local launcher needs. The repository holds only the secret-free template
 (infra/local-runtime/runtime-profile.example.json); secret values are never read here."""
@@ -53,7 +52,8 @@ CONTENT_KEYS = {
 CONNECTOR_KEYS = {"dir", "api_port", "postgres_port", "postgres_database"}
 CALENDAR_KEYS = {"opening_hours_wheel", "candidate_site", "pytz_wheel"}
 AGENT_KEYS = {"model_policies", "litellm_policy_resource"}
-OPTIONAL_KEYS = {"workers", "rehearsal"}
+OPTIONAL_KEYS = {"workers", "rehearsal", "installation"}
+CONTAINER_ORIGIN_HOSTS = ("platform",)
 # Container installations leave these out: the feature is off (connector specimen, content engine,
 # calendar adapter) and the matching startup wiring is skipped. Present keys behave as before.
 FEATURE_SECTIONS = {"connector", "content", "calendar"}
@@ -112,14 +112,15 @@ def _absolute(value: Any, where: str) -> Path:
     return Path(value)
 
 
-def _origin(value: Any, where: str) -> str:
-    if (
-        not isinstance(value, str)
-        or not value.startswith("https://localhost:")
-        or not value[18:].isdigit()
-    ):
-        raise ProfileError(f"{where} must be https://localhost:<port>")
-    return value
+def _origin(value: Any, where: str, container: bool = False) -> str:
+    """https://localhost:<port>; in a container installation also https://<internal name>:<port>."""
+    hosts = ("localhost", *CONTAINER_ORIGIN_HOSTS) if container else ("localhost",)
+    if isinstance(value, str):
+        for host in hosts:
+            prefix = f"https://{host}:"
+            if value.startswith(prefix) and value[len(prefix) :].isdigit():
+                return value
+    raise ProfileError(f"{where} must be https://localhost:<port>" + (" or https://platform:<port>" if container else ""))
 
 
 def _port(value: Any, where: str) -> int:
@@ -148,6 +149,10 @@ class RuntimeProfile:
             return self.get(dotted)
         except (KeyError, TypeError):
             return None
+
+    @property
+    def container_installation(self) -> bool:
+        return self.raw.get("installation") == "container"
 
     @property
     def workers_enabled(self) -> bool:
@@ -194,6 +199,9 @@ def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
     if present | FEATURE_SECTIONS != TOP_KEYS | FEATURE_SECTIONS or not TOP_KEYS - FEATURE_SECTIONS <= present:
         missing, extra = sorted(TOP_KEYS - FEATURE_SECTIONS - present), sorted(present - TOP_KEYS)
         raise ProfileError(f"profile fields differ: missing {missing}, unknown {extra}")
+    container = raw.get("installation") == "container"
+    if "installation" in raw and not container:
+        raise ProfileError('installation must be "container" when present')
     if "workers" in raw and not isinstance(raw["workers"], bool):
         raise ProfileError("workers must be true or false")
     if "rehearsal" in raw:
@@ -212,8 +220,8 @@ def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
         content = _section(raw, "content", CONTENT_KEYS)
         for name in ("facts_file", "normal_facts_file", "ca_bundle", "engine_token_file"):
             _absolute(content[name], "content." + name)
-        _origin(content["engine_origin"], "content.engine_origin")
-        _origin(content["broker_origin"], "content.broker_origin")
+        _origin(content["engine_origin"], "content.engine_origin", container)
+        _origin(content["broker_origin"], "content.broker_origin", container)
     if "connector" in raw:
         connector = _section(raw, "connector", CONNECTOR_KEYS)
         _absolute(connector["dir"], "connector.dir")
