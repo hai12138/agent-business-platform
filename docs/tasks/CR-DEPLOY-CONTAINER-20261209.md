@@ -125,3 +125,22 @@ D2 与 [CR-SINGLE-ENVIRONMENT](CR-SINGLE-ENVIRONMENT-20261209.md) 同时进行�
 1. 批准本变更请求（含新增 Caddy 与 Python 基础镜像、依赖门槛记为已知限制、2.4 的应用代码改造），开始 D0。
 2. 服务器全新安装；首个账号沿用已确定的内置管理员（CR-PLATFORM-SIMPLIFY-001 A3）。
 3. 服务器暂定 x86_64；arm64 包同样构建，本机验证。
+
+## 7. D0 演练结论与据此确定的做法（2026-12-09）
+
+演练记录在本机 `.local/plan-20261209/d0-report.md`（不入库）。要点：
+
+- 两个平台镜像（arm64：平台 773 MB、网页 93 MB）都能构建，amd64 也能构建（本机模拟）。新增镜像确定为
+  `python:3.12.7-slim-bookworm` 与 Caddy 2.11.8（2.11.9 发布不足 7 天，未用），摘要记在 `infra/deploy/release-images.lock.json`。
+- **LiteLLM 不进部署**：本地的模型网关容器只是占位进程，平台运行没有用到它（`ProcessExchange` 只在测试里构造；
+  `agent.litellm_policy_resource` 只是旧证据的身份标识）。部署不带它，安装包少约 1.8 GB。
+- 启动入口：`serve.py` 的组装逻辑抽成共用函数，本机入口照旧，容器入口 `tools/deploy/serve_container.py` 不经过本地验收启动器
+  （无操作员批准记录、无 Mac 检查、无环境变量白名单再启动）。
+- 平台在内部网络照旧用 TLS（安装时生成内部 CA 与 `platform` 证书），对外证书由 Caddy 负责（文件 / 自动申请 / 内部三种）。
+- Keycloak：令牌 `iss` 仍对比对外地址，平台访问 Keycloak 走内部地址 `KEYCLOAK_INTERNAL_BASE_URL`；容器领域名 `abp`，
+  客户端与内置管理员由 `tools/deploy/init_identity.py` 初始化（内置管理员仍由原有的 `DefaultAdminInitializer` 创建）。
+- 网页的统一登录地址改为运行时读取（`/config.js`），换域名不需要重新构建。
+- 迁移 `tools/deploy/migrate.py`：空库全新安装，已安装的库只执行缺的迁移，已执行迁移的哈希不符则拒绝。
+- 断网沙箱：`dsh-sandbox` 容器（无网络）通过共享卷里的 Unix 套接字运行 DSH 子进程；启动器与 `sandbox-exec` 参数形式相同，
+  只接受两种已知的启动形式与镜像内校验过哈希的制品；连接断开即结束子进程。
+- DSH 制品与日历组件：按用户“使用当前本地版本”的决定，复制本地已验证的制品，SHA-256 记在 `infra/deploy/artifacts.lock.json`。
