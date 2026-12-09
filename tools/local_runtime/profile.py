@@ -54,6 +54,11 @@ CONNECTOR_KEYS = {"dir", "api_port", "postgres_port", "postgres_database"}
 CALENDAR_KEYS = {"opening_hours_wheel", "candidate_site", "pytz_wheel"}
 AGENT_KEYS = {"model_policies", "litellm_policy_resource"}
 OPTIONAL_KEYS = {"workers", "rehearsal"}
+# Container installations leave these out: the feature is off (connector specimen, content engine,
+# calendar adapter) and the matching startup wiring is skipped. Present keys behave as before.
+FEATURE_SECTIONS = {"connector", "content", "calendar"}
+OPTIONAL_LAUNCH = frozenset({"operator_record"})
+OPTIONAL_AGENT = frozenset({"model_policies", "litellm_policy_resource"})
 REHEARSAL_KEYS = {"api_port", "platform_database_port", "api_profile"}
 REQUIRED_PINS = ("content.facts_file", "content.normal_facts_file")
 PATH_FIELDS = (
@@ -92,9 +97,11 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _section(raw: dict[str, Any], name: str, keys: set[str]) -> dict[str, Any]:
+def _section(
+    raw: dict[str, Any], name: str, keys: set[str], optional: frozenset[str] = frozenset()
+) -> dict[str, Any]:
     value = raw.get(name)
-    if not isinstance(value, dict) or set(value) != keys:
+    if not isinstance(value, dict) or not (keys - optional) <= set(value) <= keys:
         raise ProfileError(f"{name} must hold exactly: {', '.join(sorted(keys))}")
     return value
 
@@ -134,6 +141,13 @@ class RuntimeProfile:
 
     def file(self, dotted: str) -> Path:
         return Path(self.get(dotted))
+
+    def optional(self, dotted: str) -> Any:
+        """The value, or None when this (optional) key is absent."""
+        try:
+            return self.get(dotted)
+        except (KeyError, TypeError):
+            return None
 
     @property
     def workers_enabled(self) -> bool:
@@ -177,8 +191,8 @@ class RuntimeProfile:
 
 def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
     present = set(raw) - OPTIONAL_KEYS
-    if present != TOP_KEYS:
-        missing, extra = sorted(TOP_KEYS - present), sorted(present - TOP_KEYS)
+    if present | FEATURE_SECTIONS != TOP_KEYS | FEATURE_SECTIONS or not TOP_KEYS - FEATURE_SECTIONS <= present:
+        missing, extra = sorted(TOP_KEYS - FEATURE_SECTIONS - present), sorted(present - TOP_KEYS)
         raise ProfileError(f"profile fields differ: missing {missing}, unknown {extra}")
     if "workers" in raw and not isinstance(raw["workers"], bool):
         raise ProfileError("workers must be true or false")
@@ -191,27 +205,32 @@ def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
         raise ProfileError("unknown profile schema")
     for name in PATH_FIELDS:
         _absolute(raw[name], name)
-    launch = _section(raw, "launch", LAUNCH_KEYS)
+    launch = _section(raw, "launch", LAUNCH_KEYS, OPTIONAL_LAUNCH)
     for name, value in launch.items():
         _absolute(value, "launch." + name)
-    content = _section(raw, "content", CONTENT_KEYS)
-    for name in ("facts_file", "normal_facts_file", "ca_bundle", "engine_token_file"):
-        _absolute(content[name], "content." + name)
-    _origin(content["engine_origin"], "content.engine_origin")
-    _origin(content["broker_origin"], "content.broker_origin")
-    connector = _section(raw, "connector", CONNECTOR_KEYS)
-    _absolute(connector["dir"], "connector.dir")
-    _port(connector["api_port"], "connector.api_port")
-    _port(connector["postgres_port"], "connector.postgres_port")
-    if not isinstance(connector["postgres_database"], str) or not connector["postgres_database"]:
-        raise ProfileError("connector.postgres_database is required")
-    for name, value in _section(raw, "calendar", CALENDAR_KEYS).items():
-        _absolute(value, "calendar." + name)
-    agent = _section(raw, "agent", AGENT_KEYS)
-    policies = agent["model_policies"]
-    if (
+    if "content" in raw:
+        content = _section(raw, "content", CONTENT_KEYS)
+        for name in ("facts_file", "normal_facts_file", "ca_bundle", "engine_token_file"):
+            _absolute(content[name], "content." + name)
+        _origin(content["engine_origin"], "content.engine_origin")
+        _origin(content["broker_origin"], "content.broker_origin")
+    if "connector" in raw:
+        connector = _section(raw, "connector", CONNECTOR_KEYS)
+        _absolute(connector["dir"], "connector.dir")
+        _port(connector["api_port"], "connector.api_port")
+        _port(connector["postgres_port"], "connector.postgres_port")
+        if (
+            not isinstance(connector["postgres_database"], str)
+            or not connector["postgres_database"]
+        ):
+            raise ProfileError("connector.postgres_database is required")
+    if "calendar" in raw:
+        for name, value in _section(raw, "calendar", CALENDAR_KEYS).items():
+            _absolute(value, "calendar." + name)
+    agent = _section(raw, "agent", AGENT_KEYS, OPTIONAL_AGENT)
+    policies = agent.get("model_policies", [["x", "y"]])
+    if "model_policies" in agent and (
         not isinstance(policies, list)
-        or not policies
         or not all(
             isinstance(item, list)
             and len(item) == 2
@@ -220,7 +239,7 @@ def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
         )
     ):
         raise ProfileError("agent.model_policies must list [resource id, version] pairs")
-    if (
+    if "litellm_policy_resource" in agent and (
         not isinstance(agent["litellm_policy_resource"], str)
         or not agent["litellm_policy_resource"]
     ):
@@ -239,7 +258,7 @@ def parse(raw: dict[str, Any], path: Path = Path("<memory>")) -> RuntimeProfile:
             or any(c not in "0123456789abcdef" for c in digest)
         ):
             raise ProfileError(f"pin is not a sha256: {dotted}")
-    for dotted in REQUIRED_PINS:
+    for dotted in REQUIRED_PINS if "content" in raw else ():
         if dotted not in pins:
             raise ProfileError(f"pin required: {dotted}")
     return RuntimeProfile(path, raw)

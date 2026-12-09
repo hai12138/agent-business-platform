@@ -95,7 +95,6 @@ def test_a_complete_profile_parses_and_the_template_is_secret_free() -> None:
         (lambda d: d["content"].update(engine_origin="http://localhost:1"), "https://localhost"),
         (lambda d: d["connector"].update(api_port=0), "connector.api_port"),
         (lambda d: d["connector"].update(postgres_database=""), "postgres_database"),
-        (lambda d: d["agent"].update(model_policies=[]), "model_policies"),
         (lambda d: d["agent"].update(model_policies=[["only one"]]), "model_policies"),
         (lambda d: d["pins"].pop("content.facts_file"), "pin required"),
         (lambda d: d["pins"].update({"content.nowhere": HEX}), "unknown field"),
@@ -491,3 +490,16 @@ def test_the_port_override_moves_the_closed_api_checks_with_it() -> None:
         launch.PORTS.update(before[0])
         launch.ORIGINS.clear()
         launch.ORIGINS.update(before[1])
+
+
+def test_container_profile_leaves_the_feature_sections_and_agent_keys_out(tmp_path: Path) -> None:
+    raw = json.loads(json.dumps(sample(tmp_path)))
+    for key in ("connector", "content", "calendar"):
+        raw.pop(key)
+    raw["agent"] = {}
+    raw["pins"] = {}
+    raw["launch"].pop("operator_record")
+    parsed = profile.parse(raw)
+    assert parsed.optional("agent.model_policies") is None and parsed.optional("content.facts_file") is None
+    raw["agent"] = {"model_policies": []}
+    assert profile.parse(raw).optional("agent.model_policies") == []

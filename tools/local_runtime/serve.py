@@ -85,7 +85,7 @@ def configure(profile: RuntimeProfile) -> None:
     ENGINE_FILE = profile.file("workflow_engine_file")
     CANDIDATE = profile.candidate_root
     PROVIDER_STAGES = profile.file("provider_stages_file")
-    AGENT_POLICY_REFS = tuple((a, b) for a, b in profile.get("agent.model_policies"))
+    AGENT_POLICY_REFS = tuple((a, b) for a, b in (profile.optional("agent.model_policies") or []))
 
 
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
@@ -758,24 +758,14 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
         time.sleep(1.0)
 
 
-def main(argv: list[str] | None = None) -> int:
-    arguments = parse_arguments(sys.argv[1:] if argv is None else argv)
-    mode = arguments.mode
-    configure(load_profile(arguments.profile))
-    if arguments.resolve:
-        print(json.dumps(resolve(mode), ensure_ascii=False, indent=2, sort_keys=True))
-        return 0
-    if not sys.flags.isolated or not sys.flags.dont_write_bytecode:
-        raise ValueError("isolated_entry_required")
-    from tools.local_runtime.build import verify_build
+class _NotConfigured(Exception):
+    """No agent model policy is listed in the profile: the startup model gate is skipped."""
 
-    build_info = verify_build(CANDIDATE)
-    PROFILE.verify_pins()
-    sys.path[:0] = [
-        str(CANDIDATE),
-        str(CANDIDATE / "apps/api"),
-        str(CANDIDATE / "services/workflow-adapter"),
-    ]
+
+def install_composition(mode: str, build_info: dict) -> dict:
+    """The platform composition shared by the local entry and the container entry: patches
+    `build_agent_runtime_services` and `local_credential_server.configured_server` so the server the
+    caller builds carries the real runtime wiring. Returns the mutable preflight state."""
     from agent_platform_api import local_credential_server
     from agent_platform_api import main as platform_main
     from agent_platform_api.agent.gateway_authentication import GatewayForwardVerifier
@@ -798,7 +788,7 @@ def main(argv: list[str] | None = None) -> int:
     from agent_platform_api.runtime.local_runtime import WorkflowRuntimeConfiguration
 
     BoundedObserver = load_observer_class()
-    from tools.local_acceptance import api, initialize, introspection, launch
+    from tools.local_acceptance import initialize, introspection
     from tools.local_runtime.approval_scope import install as install_approval_scope
     from tools.local_runtime.egress_approval import approval
     from workflow_adapter import WorkflowEngineAdapter
@@ -809,14 +799,14 @@ def main(argv: list[str] | None = None) -> int:
     if set(engine) != {"schema_version", "base_url", "username", "password"}:
         raise ValueError("workflow_engine_configuration")
     runtime_holder = RUNTIME_HOLDER
+    litellm_resource = PROFILE.optional("agent.litellm_policy_resource")
     governed_resolver = GovernedAgentPolicyResolver(
         lambda: runtime_holder["runtime"],
         adapters={
-            UUID(PROFILE.get("agent.litellm_policy_resource")): (
-                LITELLM_ADAPTER_ID,
-                LITELLM_ADAPTER_VERSION,
-            ),
-        },
+            UUID(litellm_resource): (LITELLM_ADAPTER_ID, LITELLM_ADAPTER_VERSION),
+        }
+        if litellm_resource
+        else {},
     )
     routing_case_provider = RealRoutingCaseProvider(lambda: runtime_holder["runtime"])
     instruction_repair_provider = RealInstructionRepairProvider(lambda: runtime_holder["runtime"])
@@ -841,10 +831,9 @@ def main(argv: list[str] | None = None) -> int:
 
     platform_main.build_agent_runtime_services = build
     original_factory = local_credential_server.configured_server
-    preflight_valid = False
+    state = {"preflight_valid": False}
 
     def factory(*args, **kwargs):
-        nonlocal preflight_valid
         adapter = WorkflowEngineAdapter(engine["base_url"], engine["username"], engine["password"])
         if PROFILE.workers_enabled:
             kwargs["workflow_runtime"] = WorkflowRuntimeConfiguration(
@@ -854,22 +843,28 @@ def main(argv: list[str] | None = None) -> int:
             kwargs["notification_runtime_enabled"] = False  # it needs the workflow runtime
         kwargs["business_policy_management_enabled"] = True
         kwargs["business_policy_runtime_enabled"] = PROFILE.workers_enabled
-        from tools.local_runtime import connector_runtime as connector_module
-        from tools.local_runtime import rc2_runtime as content_module
+        content_enabled = PROFILE.optional("content") is not None
+        connector_enabled = PROFILE.optional("connector") is not None
+        content_network = content_catalog = None
+        if content_enabled:
+            from tools.local_runtime import rc2_runtime as content_module
+        if connector_enabled:
+            from tools.local_runtime import connector_runtime as connector_module
 
-        content_configuration, content_network, content_catalog = content_module.configurations(
-            PROFILE.file("content.facts_file"),
-            PROFILE.pins["content.facts_file"],
-            PROFILE.file("launch.certificate"),
-            PROFILE.file("launch.private_key"),
-            ca_bundle=PROFILE.file("content.ca_bundle"),
-            engine_token_file=PROFILE.file("content.engine_token_file"),
-            engine_origin=PROFILE.get("content.engine_origin"),
-            broker_origin=PROFILE.get("content.broker_origin"),
-            normal_facts_path=PROFILE.file("content.normal_facts_file"),
-            normal_facts_sha256=PROFILE.pins["content.normal_facts_file"],
-        )
-        kwargs["content_live_runtime"] = content_configuration
+        if content_enabled:
+            content_configuration, content_network, content_catalog = content_module.configurations(
+                PROFILE.file("content.facts_file"),
+                PROFILE.pins["content.facts_file"],
+                PROFILE.file("launch.certificate"),
+                PROFILE.file("launch.private_key"),
+                ca_bundle=PROFILE.file("content.ca_bundle"),
+                engine_token_file=PROFILE.file("content.engine_token_file"),
+                engine_origin=PROFILE.get("content.engine_origin"),
+                broker_origin=PROFILE.get("content.broker_origin"),
+                normal_facts_path=PROFILE.file("content.normal_facts_file"),
+                normal_facts_sha256=PROFILE.pins["content.normal_facts_file"],
+            )
+            kwargs["content_live_runtime"] = content_configuration
         reader_key = "PLATFORM_ACCOUNT_LABEL_READER_FILE"
         previous_reader_path = os.environ.get(reader_key)
         os.environ[reader_key] = str(PROFILE.file("account_label_reader_file"))
@@ -879,16 +874,17 @@ def main(argv: list[str] | None = None) -> int:
         previous_integrations = platform_main.read_integration_settings
         from agent_platform_api.launcher_extras import operator_integration_settings
 
-        settings = operator_integration_settings(
-            connector_module.configuration(
-                PROFILE.file("launch.certificate"),
-                here=PROFILE.file("connector.dir"),
-                api_port=PROFILE.get("connector.api_port"),
-                postgres_port=PROFILE.get("connector.postgres_port"),
-                postgres_database=PROFILE.get("connector.postgres_database"),
+        if connector_enabled:
+            settings = operator_integration_settings(
+                connector_module.configuration(
+                    PROFILE.file("launch.certificate"),
+                    here=PROFILE.file("connector.dir"),
+                    api_port=PROFILE.get("connector.api_port"),
+                    postgres_port=PROFILE.get("connector.postgres_port"),
+                    postgres_database=PROFILE.get("connector.postgres_database"),
+                )
             )
-        )
-        platform_main.read_integration_settings = lambda: settings
+            platform_main.read_integration_settings = lambda: settings
         try:
             server = original_factory(*args, **kwargs)
         finally:
@@ -902,15 +898,16 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 os.environ[admin_key] = previous_admin_path
         app = server.config.app
-        if PROFILE.workers_enabled:
+        if PROFILE.workers_enabled and connector_enabled:
             connector_module.install(app, here=PROFILE.file("connector.dir"))
-        from agent_platform_api.plugins.calendar_adapter import CalendarAdapter
+        if PROFILE.optional("calendar") is not None:
+            from agent_platform_api.plugins.calendar_adapter import CalendarAdapter
 
-        app.state.plugin_service.calendar = CalendarAdapter.from_artifacts(
-            PROFILE.file("calendar.opening_hours_wheel"),
-            PROFILE.file("calendar.candidate_site"),
-            PROFILE.file("calendar.pytz_wheel"),
-        )
+            app.state.plugin_service.calendar = CalendarAdapter.from_artifacts(
+                PROFILE.file("calendar.opening_hours_wheel"),
+                PROFILE.file("calendar.candidate_site"),
+                PROFILE.file("calendar.pytz_wheel"),
+            )
         if PROFILE.workers_enabled:
             from agent_platform_api.automation.composition import install_sla
 
@@ -919,7 +916,8 @@ def main(argv: list[str] | None = None) -> int:
 
             install_triggers(app)
         platform_main.install_release_center(app, os.environ["PLATFORM_DATABASE_URL"])
-        app.state.configured_generation_service.catalog = content_catalog
+        if content_catalog is not None:
+            app.state.configured_generation_service.catalog = content_catalog
         probe = app.state.manual_connection_probe
         assert probe.thread is None and probe.transport.contract == "platform-dsh-model/1"
         install_approval_scope(probe, on_selected=approval(probe))
@@ -958,8 +956,10 @@ def main(argv: list[str] | None = None) -> int:
         qualification = None
         active = None
         model_gate = "qualified"
+        if not references:
+            model_gate = "not_configured"
         try:
-            for reference in references:
+            for reference in references if references else ():
                 assert (
                     services.worker.policies.resolve(
                         reference,
@@ -969,6 +969,8 @@ def main(argv: list[str] | None = None) -> int:
                     ).evidence.evidence_kind
                     == "real_provider"
                 )
+            if not references:
+                raise _NotConfigured
             scope_binding = governed_resolver(references[0])
             assert scope_binding is not None
             scope = scope_binding.provider.scope()
@@ -1008,6 +1010,8 @@ def main(argv: list[str] | None = None) -> int:
                 except ExecutionError as budget_error:
                     assert str(budget_error) == "policy_limit_daily_money"
                 assert probe.repository.admission(candidate.id) is None
+        except _NotConfigured:
+            qualification, active = None, None
         except Exception as gate_error:  # noqa: BLE001 -- the model is verified after boot
             model_gate = "unqualified:" + type(gate_error).__name__
             qualification, active = None, None
@@ -1088,7 +1092,7 @@ def main(argv: list[str] | None = None) -> int:
             },
         )
         if mode == "preflight":
-            preflight_valid = True
+            state["preflight_valid"] = True
             server.run = lambda: None
             return server
         if mode == "worker":
@@ -1096,11 +1100,36 @@ def main(argv: list[str] | None = None) -> int:
             return server
         if not PROFILE.workers_enabled:
             return server  # API only: no content engine/broker listeners, Gateway or workers
+        if content_network is None:
+            return server
         from agent_platform_api.content.live_network_runner import content_network_runner
 
         return content_network_runner(server, content_network)
 
     local_credential_server.configured_server = factory
+    return state
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = parse_arguments(sys.argv[1:] if argv is None else argv)
+    mode = arguments.mode
+    configure(load_profile(arguments.profile))
+    if arguments.resolve:
+        print(json.dumps(resolve(mode), ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+    if not sys.flags.isolated or not sys.flags.dont_write_bytecode:
+        raise ValueError("isolated_entry_required")
+    from tools.local_runtime.build import verify_build
+
+    build_info = verify_build(CANDIDATE)
+    PROFILE.verify_pins()
+    sys.path[:0] = [
+        str(CANDIDATE),
+        str(CANDIDATE / "apps/api"),
+        str(CANDIDATE / "services/workflow-adapter"),
+    ]
+    state = install_composition(mode, build_info)
+    from tools.local_acceptance import api, launch
     if PROFILE.rehearsal:
         launch.override_ports(
             api=PROFILE.rehearsal["api_port"],
@@ -1108,7 +1137,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     result = api.main(api_arguments())
     if mode == "preflight":
-        return 0 if preflight_valid and result == 2 else 1
+        return 0 if state["preflight_valid"] and result == 2 else 1
     return result
 
 
