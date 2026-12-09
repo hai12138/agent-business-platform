@@ -1,6 +1,6 @@
 """Which hosts the knowledge-engine/broker TLS origins may name.
 
-The local installation talks to everything on `localhost` over loopback and nothing else is accepted.
+The local installation talks to everything on `localhost` over loopback; nothing else is accepted.
 A container installation names its internal services (`platform`, `ragflow`): `configure_container`
 is called once at startup, only when the runtime profile says `"installation": "container"`; TLS
 server-name pinning then uses the configured name and addresses must be private (not public)."""
@@ -35,7 +35,7 @@ def reset() -> None:
 
 
 def engine_upstream() -> tuple[str, int]:
-    """The plaintext RAGFlow hop behind the engine edge: localhost:19380 locally, the internal service in a container."""
+    """Plaintext RAGFlow hop behind the engine edge: localhost:19380, or the internal service."""
     return _upstream
 
 
@@ -64,7 +64,7 @@ def origin_pattern(host: str) -> str:
 
 
 def listen_host(origin_host: str) -> str:
-    """Bind address of a secondary TLS listener: loopback name locally, all interfaces in a container."""
+    """Bind address of a secondary TLS listener: loopback locally, all interfaces in a container."""
     return LOCAL_HOST if origin_host == LOCAL_HOST else "0.0.0.0"  # noqa: S104 -- container network only
 
 

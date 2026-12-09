@@ -1,4 +1,4 @@
-"""Knowledge-engine origins: localhost only locally, internal service names only in container mode."""
+"""Knowledge-engine origins: localhost locally, internal service names in container mode."""
 
 from collections.abc import Iterator
 from uuid import uuid4
