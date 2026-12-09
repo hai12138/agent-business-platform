@@ -565,6 +565,10 @@
     {
       "path": "migrations/platform/0148_wechat_enrollment.up.sql",
       "sha256": "73f7ebc8114a34e5b0f2d8f4a62a906f8cb885bc411a2f0075063e719886e53d"
+    },
+    {
+      "path": "migrations/platform/0149_single_environment.up.sql",
+      "sha256": "d0817a276f4b6a8affafc4eee4e9e391c672f73bebd73e83190b1511e0601f53"
     }
   ],
   "chain": [
@@ -1218,6 +1222,10 @@
     {
       "path": "migrations/platform/0148_wechat_enrollment.up.sql",
       "sha256": "73f7ebc8114a34e5b0f2d8f4a62a906f8cb885bc411a2f0075063e719886e53d"
+    },
+    {
+      "path": "migrations/platform/0149_single_environment.up.sql",
+      "sha256": "d0817a276f4b6a8affafc4eee4e9e391c672f73bebd73e83190b1511e0601f53"
     }
   ],
   "excluded": [

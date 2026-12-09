@@ -92,3 +92,73 @@ def test_prod_is_rejected_and_requests_default_to_test() -> None:
         "environment" in EgressRequest.model_fields
         and EgressRequest.model_fields["environment"].default == "TEST"
     )
+
+
+# -- migration 0149 --------------------------------------------------------------------------------
+import psycopg  # noqa: E402
+from test_access_postgres import DSN  # noqa: E402
+from test_access_postgres import database as database  # noqa: E402,F401
+
+from agent_platform_api.persistence.migrations import MIGRATION_ROOT  # noqa: E402
+
+UP = (MIGRATION_ROOT / "0149_single_environment.up.sql").read_text(encoding="utf-8")
+DOWN = (MIGRATION_ROOT / "0149_single_environment.down.sql").read_text(encoding="utf-8")
+TABLES = (
+    ("platform_integration", "bindings"),
+    ("platform_model_governance", "registry"),
+    ("platform_model_governance", "policy"),
+    ("platform_content", "file"),
+    ("platform_content", "command_receipt"),
+    ("platform_content", "asset"),
+    ("platform_release", "candidate"),
+    ("platform_release", "deployment"),
+    ("platform_release", "channel"),
+)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(DSN is None, reason="isolated DB required")
+def test_migration_0149_up_down_up_closes_and_reopens_the_environment_checks(
+    database: str,  # noqa: F811
+) -> None:
+    with psycopg.connect(database, autocommit=True) as c:
+        for schema, table in TABLES:
+            c.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+            c.execute(
+                f"CREATE TABLE {schema}.{table} (id int, environment text NOT NULL "
+                f"CONSTRAINT {table}_environment_check CHECK (environment IN ('TEST','PROD')))"
+            )
+        try:
+            c.execute("INSERT INTO platform_release.channel VALUES (1, 'PROD')")
+            with pytest.raises(
+                psycopg.Error,
+                match="environment other than TEST exists in platform_release.channel",
+            ):
+                c.execute(UP)  # the guard refuses while a PROD row exists
+            c.execute("DELETE FROM platform_release.channel")
+            c.execute(UP)
+            for schema, table in TABLES:
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    c.execute(f"INSERT INTO {schema}.{table} VALUES (1, 'PROD')")
+                c.execute(f"INSERT INTO {schema}.{table} VALUES (1, 'TEST')")
+            names = {
+                (row[0], row[1])
+                for row in c.execute(
+                    "SELECT conrelid::regclass::text, conname FROM pg_constraint "
+                    "WHERE conname LIKE '%_environment_check' AND contype = 'c' "
+                    "AND pg_get_constraintdef(oid) = $$CHECK ((environment = 'TEST'::text))$$"
+                )
+            }
+            assert names == {
+                (f"{schema}.{table}", f"{table}_environment_check") for schema, table in TABLES
+            }
+            c.execute(DOWN)
+            for schema, table in TABLES:
+                c.execute(f"INSERT INTO {schema}.{table} VALUES (2, 'PROD')")
+                c.execute(f"DELETE FROM {schema}.{table} WHERE environment = 'PROD'")
+            c.execute(UP)
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute("INSERT INTO platform_release.candidate VALUES (3, 'PROD')")
+        finally:
+            for schema, table in TABLES:
+                c.execute(f"DROP TABLE IF EXISTS {schema}.{table}")
