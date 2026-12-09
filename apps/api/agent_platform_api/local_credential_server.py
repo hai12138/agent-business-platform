@@ -82,6 +82,11 @@ def verify_server_tls(origin: str, certificate: str, private_key: str) -> int:
     raise ValueError("local_tls_verification_incomplete")
 
 
+def bind_host() -> str:
+    """Loopback unless the container entry sets PLATFORM_BIND_HOST (the edge reaches it over TLS)."""
+    return os.environ.get("PLATFORM_BIND_HOST") or "127.0.0.1"
+
+
 class _NotificationOptions(TypedDict, total=False):
     notification_runtime_enabled: bool
 
@@ -226,6 +231,7 @@ def configured_server(
 
             def policy_source(_registry_id: UUID, read: Callable[[], Any] = file_read) -> Any:
                 return read()
+
         selected_transport: ExecutionTransport | ClaimExecutionTransport
         if dsh_artifact is None:
             selected_transport = AdmittedHTTPStransport()
@@ -261,7 +267,7 @@ def configured_server(
     return uvicorn.Server(
         uvicorn.Config(
             application,
-            host="127.0.0.1",
+            host=bind_host(),
             port=port,
             workers=1,
             reload=False,
