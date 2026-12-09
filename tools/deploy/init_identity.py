@@ -144,7 +144,10 @@ def client_representations(
             "serviceAccountsEnabled": False,
             "redirectUris": [public + "/login"],
             "webOrigins": [public],
-            "attributes": {"pkce.code.challenge.method": "S256"},
+            "attributes": {
+                "pkce.code.challenge.method": "S256",
+                "login_theme": "agent-business-platform",
+            },
             "protocolMappers": [
                 {
                     "name": "api-audience",

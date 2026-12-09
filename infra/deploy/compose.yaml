@@ -45,6 +45,8 @@ services:
       KC_HOSTNAME_STRICT: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${ABP_KEYCLOAK_BOOTSTRAP_PASSWORD:?}
+    volumes:
+      - ${ABP_THEME_DIR:-./keycloak-theme}:/opt/keycloak/themes/agent-business-platform:ro
     networks: [internal]
   flowable-db:
     image: ${ABP_POSTGRES_IMAGE:?}
