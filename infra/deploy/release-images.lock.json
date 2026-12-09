@@ -1,0 +1,43 @@
+{
+  "schema": "release-images/1",
+  "images": {
+    "python": {
+      "version": "3.12.7-slim-bookworm",
+      "index": "sha256:60d9996b6a8a3689d36db740b49f4327be3be09a21122bd02fb8895abb38b50d",
+      "linux/amd64": "sha256:1c44018d7eb40488f29e7c6ad4991d3200507e14dca71b94fe61011815e98155",
+      "linux/arm64": "sha256:c1e796504c1c7191de63503047df381ea18675482b5679d536f6b10870ee4857"
+    },
+    "node": {
+      "version": "24.13.0-bookworm-slim",
+      "index": "sha256:4660b1ca8b28d6d1906fd644abe34b2ed81d15434d26d845ef0aced307cf4b6f",
+      "linux/amd64": "sha256:46feb5752989c05b8606e6323fbbc3db667d14ade1c24f5d0d44d9ca9909d607",
+      "linux/arm64": "sha256:39d7b5d7dbd148ee6b48a4755b06fa15338b3b0bbd59695d3980055596bae3c4"
+    },
+    "caddy": {
+      "version": "2.11.8",
+      "index": "sha256:4fcafa98afd1c2e642e353e3c5cf9ddbe892fcee14bc990e7ba2c5b78e51f9cf",
+      "linux/amd64": "sha256:84202bd39c87ddba4611c3c85e7cb9c96d529bd536acf96a6d66cee4057fe8a3",
+      "linux/arm64": "sha256:d48486623b1522f9e6d0fd0407e2929eb66bf2cc5bfbf71c2d89611d6fd24c35"
+    },
+    "keycloak": {
+      "version": "26.7.4",
+      "index": "sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c",
+      "linux/amd64": "sha256:3d911baa186f352563854039b95f21a7e2c01c76b527fdc64f24a0885b927bdf",
+      "linux/arm64": "sha256:1f91ac24e8d68b8189d5d53a8381464c1db0fcff479348d5de973a86b63d621c"
+    },
+    "flowable-rest": {
+      "version": "8.0.0",
+      "index": "sha256:708dfa32f27b93180bb6e7a30684d881d995fe257f5b8413e14b20a55c25672d",
+      "linux/amd64": "sha256:85fdcc11ef434cd49a4e5e101054390caa740096c5f75feeeecb26bdcc2f81d6",
+      "linux/arm64": "sha256:c17c32718ea3ac056002eb155d4714df75d7294dec8210f22745e7cede89df11",
+      "note": "amd64/arm64 are the pins of images.lock / the arm64 lock (members of the tag index)"
+    },
+    "postgres": {
+      "version": "16.15-alpine3.24",
+      "index": null,
+      "linux/amd64": "sha256:1a66d744c1b459e13b05a8fca341da84cb63383e99ce262210efee5a319d4551",
+      "linux/arm64": "sha256:2c942175a1255a9abe0366e48c1b401d9f50f835b04dfea13f111609b5530df7",
+      "note": "no single index is pinned: the amd64 pin is under tag 16-alpine (images.lock), the arm64 pin under 16.15-alpine3.24 (arm64 lock); both are postgres 16.15 / alpine 3.24.2"
+    }
+  }
+}
