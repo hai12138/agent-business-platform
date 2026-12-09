@@ -13,21 +13,41 @@ from pathlib import Path
 sys.path[:0] = ["/opt/abp/app"]
 os.environ.setdefault("PLATFORM_SANDBOX_EXEC", "/usr/local/bin/abp-sandbox-exec")
 
-from agent_platform_api.agent.agent_session_host import AgentSessionArtifact, AgentSessionHost  # noqa: E402
+from agent_platform_api.agent.agent_session_host import (
+    AgentSessionArtifact,
+    AgentSessionHost,
+)
 
 
 def chunked(text: str) -> dict[str, object]:
     events = [
-        {"choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": None}]},
+        {
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {"role": "assistant", "content": text},
+                    "finish_reason": None,
+                }
+            ]
+        },
         {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
-        {"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24}},
+        {
+            "choices": [],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24},
+        },
     ]
-    body = "".join("data: " + json.dumps(e) + "\n\n" for e in events) + "data: [DONE]\n\n"
+    body = (
+        "".join("data: " + json.dumps(e) + "\n\n" for e in events) + "data: [DONE]\n\n"
+    )
     return {"status": 200, "chunks": [body]}
 
 
 def main() -> int:
-    manifest = Path(os.environ.get("AGENT_SESSION_ARTIFACT", "/run/abp/secrets/agent-session-manifest.json"))
+    manifest = Path(
+        os.environ.get(
+            "AGENT_SESSION_ARTIFACT", "/run/abp/secrets/agent-session-manifest.json"
+        )
+    )
     host = AgentSessionHost(AgentSessionArtifact.from_manifest(manifest))
     seen: list[dict[str, object]] = []
 
