@@ -353,7 +353,7 @@ cmd_rollback() {
   [ -f "$ABP_HOME/backups/LAST_UPGRADE" ] || die "no recorded upgrade to roll back"
   stamp=$(env_get "$ABP_HOME/backups/LAST_UPGRADE" STAMP)
   previous=$(env_get "$ABP_HOME/backups/LAST_UPGRADE" PREVIOUS)
-  say "回滚到 $previous，并恢复升级前的备份（$stamp）。升级之后写入的数据将丢失。"
+  say "回滚到 ${previous}，并恢复升级前的备份（${stamp}）。升级之后写入的数据将丢失。"
   confirm_word ROLLBACK "$yes"
   stop_apps
   restore_from "$ABP_HOME/backups/$stamp" || die "restore failed"
@@ -394,7 +394,7 @@ cmd_restore() {
   dir="$1"; yes=no; [ "${2:-}" = "--yes" ] && yes=yes
   home_abs
   [ -s "$dir/platform.dump" ] || die "not a backup directory: $dir"
-  say "恢复 $dir：当前数据库内容将被替换，备份之后写入的数据将丢失。"
+  say "恢复 ${dir}：当前数据库内容将被替换，备份之后写入的数据将丢失。"
   confirm_word RESTORE "$yes"
   stop_apps
   restore_from "$dir" || die "restore failed"
