@@ -13,7 +13,7 @@ if [ -n "$(git status --porcelain --untracked-files=no -- $PACKAGED)" ]; then
   echo "refusing: uncommitted changes in packaged paths" >&2; git status --short -- $PACKAGED >&2; exit 1
 fi
 git archive HEAD apps/api/agent_platform_api apps/api/pyproject.toml apps/api/uv.lock services/workflow-adapter services/dsh-gateway/model-validation \
-  tools/local_runtime tools/local_acceptance tools/deploy migrations infra/local-acceptance contracts \
+  tools/local_runtime tools/local_acceptance tools/deploy migrations infra/local-acceptance infra/deploy/release-images.lock.json contracts \
   | tar -x -C "$OUT/src"
 # Hash-pinned requirements from the lock (no dev group)
 (cd apps/api && uv export --frozen --no-dev --no-emit-project --format requirements-txt) > "$OUT/requirements.txt"
