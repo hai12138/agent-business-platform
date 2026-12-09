@@ -19,7 +19,7 @@ git archive HEAD apps/api/agent_platform_api apps/api/pyproject.toml apps/api/uv
 (cd apps/api && uv export --frozen --no-dev --no-emit-project --format requirements-txt) > "$OUT/requirements.txt"
 # Verified DSH / calendar artifacts from the local installation (a D1 gap until they are built reproducibly);
 # every file must match infra/deploy/artifacts.lock.json or the context is not made.
-LOCAL="$ROOT/.local"
+LOCAL="${ABP_LOCAL:-$ROOT/.local}"
 mkdir -p "$OUT/artifacts/agent-session" "$OUT/artifacts/model-host" "$OUT/artifacts/calendar"
 cp -R "$LOCAL/s5-forwarding-review-fixed-install" "$OUT/artifacts/gateway"
 S="$LOCAL/local-system-completion-20261104/l08/step7z-20261118/r4-artifact/artifact"
