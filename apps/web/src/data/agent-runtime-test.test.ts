@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { FrozenAgentVersion } from './agent-assembly';
-import { AgentRuntimeTestClient, decodeAgentEntryPolicy, type AgentTestConfiguration } from './agent-runtime-test';
+import { AgentRuntimeTestClient, decodeAgentEntryPolicy, testChannels, type AgentTestConfiguration } from './agent-runtime-test';
 import { DataError, HttpResponseError } from './contracts';
 
 const id = 'a1100000-0000-4000-8000-000000000001', other = 'a1100000-0000-4000-8000-000000000002', digest = 'ab'.repeat(32);
@@ -210,4 +210,27 @@ it('lost external deployment uses only the original configuration availability a
   row = availabilityRow;
   expect((await client.recoverDeployReference(configuration, 0, reference, id)).resultId).toBe(id);
   expect(methods).toEqual(['POST', undefined, undefined, undefined, undefined, undefined, undefined]);
+});
+
+it('saves and recovers an entry configuration whose channels are web, h5 and wechat', async () => {
+  const wide = { ...version, configuration: { ...version.configuration, channel_intent: ['web', 'h5', 'wechat'] as ('web' | 'h5' | 'wechat')[] } } as FrozenAgentVersion;
+  const policy = { access: { kind: 'users' as const, user_ids: [id] }, test_audience_user_ids: [id], channels: ['web', 'h5', 'wechat'] as ('web' | 'h5' | 'wechat')[] };
+  const row = { ...configurationRow, revision: 1, policy };
+  const client = new AgentRuntimeTestClient({ request: async (_path, method) => method === 'PUT' ? row : row });
+  const saved = await client.configure(wide, null, policy);
+  expect(saved.channels).toEqual(['web', 'h5', 'wechat']);
+  expect(saved.policy).toEqual(policy);
+  expect((await client.recoverConfiguration(wide, null, policy)).revision).toBe(1);
+  expect(testChannels(saved.channels)).toEqual(['web', 'h5']);
+});
+
+it('does not mistake a reordered channel list for a different configuration', async () => {
+  const wide = { ...version, configuration: { ...version.configuration, channel_intent: ['web', 'h5', 'wechat'] as ('web' | 'h5' | 'wechat')[] } } as FrozenAgentVersion;
+  const asked = { access: { kind: 'users' as const, user_ids: [id] }, test_audience_user_ids: [id], channels: ['web', 'h5', 'wechat'] as ('web' | 'h5' | 'wechat')[] };
+  const answered = { ...asked, channels: ['wechat', 'web', 'h5'] };
+  const client = new AgentRuntimeTestClient({ request: async () => ({ ...configurationRow, revision: 1, policy: answered }) });
+  expect((await client.configure(wide, null, asked)).revision).toBe(1);
+  expect((await client.recoverConfiguration(wide, null, asked)).revision).toBe(1);
+  const other = { ...asked, channels: ['web', 'h5'] as ('web' | 'h5' | 'wechat')[] };
+  await expect(new AgentRuntimeTestClient({ request: async () => ({ ...configurationRow, revision: 1, policy: other }) }).configure(wide, null, asked)).rejects.toBeTruthy();
 });

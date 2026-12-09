@@ -190,7 +190,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
   };
   const debugCard = <Card title="调试工作台"><p>智能体版本 {configuration.version.id}</p><p>配置 {configuration.id} · 修订 {configuration.revision}</p>
     {draft.revision !== configuration.version.revision && <Alert tone="amber">当前选择为历史冻结修订 {configuration.version.revision}，不代表当前草稿修订 {draft.revision}。</Alert>}
-    <Field label="测试渠道"><Select value={channel} disabled={!!request.current || !!claimId || busy} onChange={event => setChannel(event.target.value as 'web' | 'h5')}>{configuration.channels.map(item => <option key={item} value={item}>{displayAgentChannel(item)}</option>)}</Select></Field>
+    <Field label="测试渠道"><Select value={channel} disabled={!!request.current || !!claimId || busy} onChange={event => setChannel(event.target.value as 'web' | 'h5')}>{testChannels(configuration.channels).map(item => <option key={item} value={item}>{displayAgentChannel(item)}</option>)}</Select></Field>
     <Field label="测试输入"><Textarea value={input} maxLength={16000} disabled={!!claimId || busy} onChange={event => setInput(event.target.value)} /></Field>
     <p>当前平台用户 <HumanAccountPeople ids={[ownerId]} enabled={current()} />；执行独立核验当前权限。</p>
     {request.current && !claimId && <Alert tone="amber">已保留同一申请 {request.current.key}。刷新后请重新输入原文核对；本地只保存输入摘要，没有保存输入明文。</Alert>}

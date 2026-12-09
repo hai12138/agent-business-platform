@@ -59,6 +59,12 @@ const text = (value: unknown, maximum: number) => { if (typeof value !== 'string
 const capabilityKeys: (keyof AssembledCapability)[] = ['publication_id', 'candidate_id', 'digest', 'business_id', 'business_version_id', 'business_hash', 'capability_id', 'capability_version'];
 const sameCapability = (a: Record<string, unknown>, b: AssembledCapability) => capabilityKeys.every(key => a[key] === b[key]);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Entry policies compare as sets: the order of channels and people carries no meaning. */
+const canonicalPolicy = (policy: AgentEntryPolicy) => ({
+  access: policy.access.kind === 'users' ? { ...policy.access, user_ids: [...policy.access.user_ids].sort() } : policy.access.kind === 'business_roles' ? { ...policy.access, role_ids: [...policy.access.role_ids].sort() } : policy.access,
+  test_audience_user_ids: [...policy.test_audience_user_ids].sort(), channels: [...policy.channels].sort(),
+});
+const samePolicy = (a: AgentEntryPolicy, b: AgentEntryPolicy) => same(canonicalPolicy(a), canonicalPolicy(b));
 export const agentWriteUncertain = (reason: unknown) => !(reason instanceof HttpResponseError && [400, 401, 403, 404, 409, 422].includes(reason.status));
 
 export function decodeAgentEntryPolicy(value: unknown, version: FrozenAgentVersion): AgentEntryPolicy {
@@ -125,13 +131,13 @@ export class AgentRuntimeTestClient {
     const input = decodeAgentEntryPolicy(policy, version), expected = previous?.revision ?? 0;
     if (previous && previous.version.id !== version.id) throw invalid();
     const result = decodeConfiguration(await this.transport.request('/agents/' + platformId(version.agent_id) + '/versions/' + platformId(version.id) + '/runtime-configuration', 'PUT', { expected_revision: expected, policy: input }), version);
-    if (result.revision !== expected + 1 || previous && result.id !== previous.id || !same(result.policy, input)) throw invalid();
+    if (result.revision !== expected + 1 || previous && result.id !== previous.id || !samePolicy(result.policy, input)) throw invalid();
     return result;
   }
   /** Read-only recovery. Later revisions never prove that this write succeeded. */
   async recoverConfiguration(version: FrozenAgentVersion, previous: AgentTestConfiguration | null, policy: AgentEntryPolicy): Promise<AgentTestConfiguration> {
     const input = decodeAgentEntryPolicy(policy, version), current = await this.configuration(version);
-    if (!current || current.revision !== (previous?.revision ?? 0) + 1 || previous && current.id !== previous.id || !same(current.policy, input)) throw new DataError('conflict', '未读到本次配置的精确下一修订；请对比最新配置，不要重复写入');
+    if (!current || current.revision !== (previous?.revision ?? 0) + 1 || previous && current.id !== previous.id || !samePolicy(current.policy, input)) throw new DataError('conflict', '未读到本次配置的精确下一修订；请对比最新配置，不要重复写入');
     return current;
   }
   async availability(configuration: AgentTestConfiguration): Promise<AgentTestAvailability | null> {

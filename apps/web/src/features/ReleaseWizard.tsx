@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { access } from '../data/access';
 import { ADDRESS_NOTE, agentAddress } from '../data/agent-deep-link';
 import { ReleaseCenterClient, ReleaseJournal, checkLabels, releaseErrorMessage, type Candidate, type Channel, type Check, type Deployment, type TestVersion } from '../data/release-center';
-import { WIZARD_KINDS, actionLabel, deriveWizard, kindText, type WizardAction } from '../data/release-wizard';
+import { actionLabel, deriveWizard, kindText, type WizardAction } from '../data/release-wizard';
 import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Checkbox, Skeleton } from '../ui/components';
 import { recoverReleaseCommand, runReleaseCommand } from './release-commands';
@@ -98,12 +98,12 @@ export function ReleaseWizard({ configurationId, onChanged }: { configurationId:
     {pendingNote && <Alert tone="amber">有一个未核实的发布请求。<Button variant="secondary" disabled={!!busy} onClick={() => void recover()}>核实原请求</Button></Alert>}
     <ol className="release-wizard-steps">{state.steps.map(item => <li key={item.id} className="release-wizard-step"><span className="release-wizard-label">{item.label}</span><Badge tone={STATE_BADGE[item.state].tone}>{STATE_BADGE[item.state].text}</Badge><span className="release-wizard-detail">{item.detail}</span></li>)}</ol>
     {preflight && <div className="stack"><h4>预检结果</h4><ul>{preflight.checks.map(check => <li key={check.code}>{check.passed ? '✓' : '✗'} {checkLabels[check.code] ?? check.code}{check.passed ? '' : '：未通过'}</li>)}</ul></div>}
-    {state.next && <><Checkbox checked={confirmed} label="我确认把这个智能体发布到测试环境，并为网页与 H5 创建渠道入口" onChange={event => setConfirmed(event.target.checked)} />
+    {state.next && <><Checkbox checked={confirmed} label={"我确认把这个智能体发布到测试环境，并为" + state.kinds.map(kind => kindText[kind]).join("、") + "创建渠道入口"} onChange={event => setConfirmed(event.target.checked)} />
       <div className="actions spaced"><Button disabled={!confirmed || !!busy || pendingNote} busy={busy === 'one'} onClick={() => void step(false)}>{actionLabel(state.next)}</Button>
         <Button variant="secondary" disabled={!confirmed || !!busy || pendingNote} busy={busy === 'all'} onClick={() => void step(true)}>一键完成全部步骤</Button></div></>}
     {error && <Alert tone="red">{error}</Alert>}
     {state.steps.find(item => item.id === 'address')?.state === 'done' && <div className="stack"><h4>访问地址</h4>
-      {WIZARD_KINDS.map(kind => <div key={kind}><strong>{kindText[kind]}</strong> <CopyOpen url={agentAddress(origin, agentId, kind)} /></div>)}
+      {state.kinds.map(kind => kind === 'wechat' ? <div key={kind}><strong>{kindText[kind]}</strong> 员工在「绑定微信」或通过下方开通码绑定后，在微信里使用</div> : <div key={kind}><strong>{kindText[kind]}</strong> <CopyOpen url={agentAddress(origin, agentId, kind)} /></div>)}
       <p className="muted">{ADDRESS_NOTE}。H5 二维码需要获准的二维码依赖，当前只提供链接。</p></div>}
     <p className="muted">晋升到正式环境将在后续步骤开放。</p>
     <WechatEnrollmentCard agentId={agentId} />

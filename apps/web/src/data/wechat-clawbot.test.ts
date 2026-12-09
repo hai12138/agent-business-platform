@@ -8,7 +8,8 @@ import { decodeChannelConfig } from './release-center';
 import { testChannels } from './agent-runtime-test';
 import { BindPageBody } from '../features/WechatBindPage';
 import { BindingStatus } from '../features/WechatBindingPage';
-import { WechatEnrollmentCard, isLocalHost } from '../features/WechatEnrollmentCard';
+import { CHANNEL_NEEDED, WechatEnrollmentCard, isLocalHost, message } from '../features/WechatEnrollmentCard';
+import { HttpResponseError } from './contracts';
 
 const id = 'a9010000-0000-4000-8000-000000000001';
 const binding = { state: 'active', bot: 'bot123…', current_agent_id: id, last_inbound_at: '2026-12-08T01:00:00Z', push_ready: true, paused_until: null };
@@ -134,5 +135,14 @@ describe('wechat views', () => {
     const html = renderToStaticMarkup(createElement(WechatEnrollmentCard, { agentId: id, client: client as never, host: 'platform.example.com' }));
     expect(html).not.toContain('需要平台部署在公网');
     expect(html).toContain('生成开通码');
+  });
+});
+
+describe('enrollment card errors', () => {
+  it('explains a missing wechat channel instead of showing the status code', () => {
+    expect(message(new HttpResponseError(409, 'conflict', '服务请求失败（409）'))).toBe(CHANNEL_NEEDED);
+    expect(CHANNEL_NEEDED).toBe('需要先为这个智能体启用并绑定微信渠道（完成上面的发布向导）');
+    expect(message(new Error('其他错误'))).toBe('其他错误');
+    expect(message('x')).toBe('操作失败，请稍后再试');
   });
 });
