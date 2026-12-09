@@ -287,6 +287,7 @@ class AgentEntryService:
             self.knowledge.validate(
                 version.configuration.extra_knowledge, subject=subject, trace_id=trace_id
             )
-        return AgentEntryContext(
-            config, version, subject, "web" if channel == "web" else "h5", mode
+        kind: Literal["web", "h5", "wechat"] = (
+            "web" if channel == "web" else "wechat" if channel == "wechat" else "h5"
         )
+        return AgentEntryContext(config, version, subject, kind, mode)
