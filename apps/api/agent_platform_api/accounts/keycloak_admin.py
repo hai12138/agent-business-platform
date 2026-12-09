@@ -17,6 +17,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import (
+    HTTPHandler,
     HTTPRedirectHandler,
     HTTPSHandler,
     ProxyHandler,
@@ -127,6 +128,7 @@ class KeycloakUserAdmin:
         *,
         opener: Any = None,
         timeout: float = 10.0,
+        internal_base_url: str | None = None,
     ) -> None:
         try:
             validate_keycloak_issuer(issuer)
@@ -147,8 +149,23 @@ class KeycloakUserAdmin:
             self._origin = f"{target.scheme}://{target.hostname}"
             if target.port is not None:
                 self._origin += f":{target.port}"
+            self._prefix = realm[1]
             self._token_path = target.path + "/protocol/openid-connect/token"
-            self._admin_base = realm[1] + "/admin/realms/" + realm[2]
+            plain_http = False
+            if internal_base_url is not None:
+                # Calls go to the internal URL (realm path rebuilt from the public issuer).
+                internal = urlsplit(internal_base_url)
+                if internal.scheme not in ("http", "https") or internal.hostname is None:
+                    raise ValueError
+                plain_http = internal.scheme == "http"
+                self._origin = f"{internal.scheme}://{internal.hostname}"
+                if internal.port is not None:
+                    self._origin += f":{internal.port}"
+                self._prefix = internal.path.rstrip("/")
+                self._token_path = (
+                    self._prefix + "/realms/" + realm[2] + "/protocol/openid-connect/token"
+                )
+            self._admin_base = self._prefix + "/admin/realms/" + realm[2]
             self._credentials = urlencode(
                 {
                     "grant_type": "client_credentials",
@@ -161,6 +178,7 @@ class KeycloakUserAdmin:
                 ProxyHandler({}),
                 _RejectRedirects(),
                 HTTPSHandler(context=ssl.create_default_context()),
+                *((HTTPHandler(),) if plain_http else ()),
             )
             self._token: str | None = None
             self._token_expiry = 0.0
@@ -178,6 +196,8 @@ class KeycloakUserAdmin:
             or ".." in path.split("/")
         ):
             raise IdentityAdminUnavailableError("identity_admin_request")
+        if path.startswith("/admin/realms") and self._prefix and not path.startswith(self._prefix):
+            path = self._prefix + path
         payload = None
         headers = {"Authorization": "Bearer " + self._authorization()}
         if body is not None:

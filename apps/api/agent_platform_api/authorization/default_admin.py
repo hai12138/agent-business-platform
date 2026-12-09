@@ -39,7 +39,7 @@ class DefaultAdminInitializer:
             or parsed.password
             or parsed.query
             or parsed.fragment
-            or parsed.path != "/realms/" + realm
+            or not parsed.path.endswith("/realms/" + realm)
             or not realm
             or "/" in realm
         ):

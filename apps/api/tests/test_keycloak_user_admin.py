@@ -261,12 +261,8 @@ def test_empty_body_responses_accepted_without_content_type():
     opener.routes[("GET", "/users/subject-1")] = FakeResponse(
         status=200, raw=b"", content_type=None, headers={"content-length": "0"}
     )
-    assert (
-        instance.request("GET", "/realms/test/admin/realms/test/users/subject-1") is None
-    )
-    opener.routes[("PUT", "/reset-password")] = FakeResponse(
-        status=204, raw=b"", content_type=None
-    )
+    assert instance.request("GET", "/realms/test/admin/realms/test/users/subject-1") is None
+    opener.routes[("PUT", "/reset-password")] = FakeResponse(status=204, raw=b"", content_type=None)
     instance.reset_password("subject-1", SecretStr(PASSWORD))
 
 
@@ -343,3 +339,37 @@ def test_create_user_without_profile_fields_unchanged():
     body = bodies[0]
     assert "firstName" not in body and "lastName" not in body
     assert "email" not in body and "emailVerified" not in body
+
+
+def test_internal_base_url_routes_calls_internally_with_the_public_realm():
+    opener = FakeOpener()
+    opener.routes[("POST", "/protocol/openid-connect/token")] = token_response
+    opener.routes[("GET", "/users")] = lambda _r: FakeResponse(payload=[])
+    instance = KeycloakUserAdmin(
+        "https://public.example.test/auth/realms/abp",
+        "platform-identity-admin",
+        SECRET,
+        opener=opener,
+        internal_base_url="http://keycloak:8080/auth",
+    )
+    instance.request("GET", "/admin/realms/abp/users")
+    urls = [r.full_url for r in opener.requests]
+    assert urls[0] == "http://keycloak:8080/auth/realms/abp/protocol/openid-connect/token"
+    assert urls[1] == "http://keycloak:8080/auth/admin/realms/abp/users"
+
+
+def test_without_an_internal_base_url_the_public_issuer_is_used():
+    opener = FakeOpener()
+    opener.routes[("POST", "/protocol/openid-connect/token")] = token_response
+    opener.routes[("GET", "/users")] = lambda _r: FakeResponse(payload=[])
+    instance = KeycloakUserAdmin(
+        "https://public.example.test/auth/realms/abp",
+        "platform-identity-admin",
+        SECRET,
+        opener=opener,
+    )
+    instance.request("GET", "/auth/admin/realms/abp/users")
+    assert (
+        opener.requests[0].full_url
+        == "https://public.example.test/auth/realms/abp/protocol/openid-connect/token"
+    )

@@ -50,6 +50,11 @@ def build_identity_admin(trusted_issuer: str | None) -> KeycloakUserAdmin | None
     ):
         return None
     try:
-        return KeycloakUserAdmin(raw["issuer"], raw["client_id"], raw["client_secret"])
+        return KeycloakUserAdmin(
+            raw["issuer"],
+            raw["client_id"],
+            raw["client_secret"],
+            internal_base_url=os.getenv("KEYCLOAK_INTERNAL_BASE_URL") or None,
+        )
     except (ValueError, OSError):
         return None
