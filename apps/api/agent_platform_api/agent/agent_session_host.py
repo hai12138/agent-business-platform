@@ -6,6 +6,7 @@ them through callbacks owned by the trusted worker. Frames are single JSON lines
 
 import hashlib
 import json
+import os
 import queue
 import shutil
 import subprocess
@@ -67,8 +68,10 @@ def _pump(process: "subprocess.Popen[str]", frames: "queue.Queue[str | None]") -
 
 
 class AgentSessionHost:
-    def __init__(self, artifact: AgentSessionArtifact, *, launcher: str = SANDBOX_EXEC) -> None:
-        self.artifact, self.launcher = artifact, launcher
+    def __init__(self, artifact: AgentSessionArtifact, *, launcher: str | None = None) -> None:
+        """`launcher`: PLATFORM_SANDBOX_EXEC (container) when unset, else macOS sandbox-exec."""
+        self.artifact = artifact
+        self.launcher = launcher or os.environ.get("PLATFORM_SANDBOX_EXEC") or SANDBOX_EXEC
 
     def run_turn(
         self,

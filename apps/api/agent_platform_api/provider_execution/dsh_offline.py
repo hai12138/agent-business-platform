@@ -80,6 +80,7 @@ def _finish_process(
 DSH_MAX_OUTPUT_TOKENS = 393216
 DSH_MAX_REASONING_OUTPUT_TOKENS = 65536
 
+
 class _DshExecutionTransport:
     """Shared claim/receipt/stdio mechanics; transport selection is trusted composition."""
 
@@ -345,7 +346,7 @@ class _DshExecutionTransport:
             "OFFLINE_CANONICAL": str(validation / "canonical_hash.py"),
         }
         command = [
-            "/usr/bin/sandbox-exec",
+            os.environ.get("PLATFORM_SANDBOX_EXEC") or "/usr/bin/sandbox-exec",
             "-f",
             str(profile),
             str(self.node),
