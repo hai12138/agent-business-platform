@@ -67,6 +67,13 @@ def prepare(env: dict[str, str]) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     Path("/var/lib/abp/install").mkdir(parents=True, exist_ok=True)
     internal_ca.generate(tls_dir)
+    bundle = tls_dir / "ca-bundle.pem"
+    if not bundle.exists():
+        # System roots plus the internal CA: the platform's own TLS self-check and any client of
+        # `https://platform` trust it without losing the public roots (SSL_CERT_FILE points here).
+        system = Path("/etc/ssl/certs/ca-certificates.crt")
+        roots = system.read_bytes() if system.exists() else b""
+        bundle.write_bytes(roots + b"\n" + (tls_dir / "ca.pem").read_bytes())
     _private_json(
         secrets_dir / "model-credentials.key.json",
         {
