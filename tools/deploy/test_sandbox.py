@@ -210,14 +210,21 @@ def test_bounded_concurrency_and_kill_on_client_close(box, monkeypatch) -> None:
     )
     assert r1["ok"] and r2["ok"] and r3 == {"ok": False, "error": "busy"}
     c1.close()
-    time.sleep(0.6)
-    c4, r4 = open_conn(
-        box,
-        {
-            "argv": [lock["node"]["path"], lock["agent-host"]["path"]],
-            "cwd": str(box["work"]),
-        },
-    )
+    # The server frees the slot once the killed/finished child is reaped: poll that condition (bounded)
+    # instead of sleeping a fixed time.
+    deadline = time.monotonic() + 15
+    while True:
+        c4, r4 = open_conn(
+            box,
+            {
+                "argv": [lock["node"]["path"], lock["agent-host"]["path"]],
+                "cwd": str(box["work"]),
+            },
+        )
+        if r4.get("ok") is True or time.monotonic() > deadline:
+            break
+        assert r4 == {"ok": False, "error": "busy"}
+        c4.close()
     assert r4["ok"] is True
     c2.close()
     c4.close()

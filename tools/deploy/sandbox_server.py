@@ -228,6 +228,23 @@ def bind(path: Path) -> socket.socket:
     return listener
 
 
+def _refuse_busy(connection: socket.socket) -> None:
+    """Read the client's header line first so the refusal is never lost to a connection reset."""
+    try:
+        connection.settimeout(2)
+        buffer = b""
+        while b"\n" not in buffer and len(buffer) < HEADER_LIMIT:
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            buffer += chunk
+        connection.sendall(b'{"ok": false, "error": "busy"}\n')
+    except OSError:
+        pass
+    finally:
+        connection.close()
+
+
 def serve(
     listener: socket.socket,
     lock: dict[str, Any],
@@ -241,8 +258,7 @@ def serve(
         except OSError:
             return
         if not slots.acquire(blocking=False):
-            connection.sendall(b'{"ok": false, "error": "busy"}\n')
-            connection.close()
+            _refuse_busy(connection)
             continue
 
         def run(c: socket.socket = connection) -> None:
