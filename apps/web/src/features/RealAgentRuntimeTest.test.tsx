@@ -229,8 +229,9 @@ it('submits pinned knowledge for server admission and retains a definite source 
  expect(pinned.version.configuration.extra_knowledge).toEqual([{resource_id:uuid(80),version:'2'}]);
 });
 
-it('still requires matching evidence for a knowledge Agent and preserves server deployment denial',async()=>{
- const pinned={...configuration,version:{...version,configuration:{...version.configuration,extra_knowledge:[{resource_id:uuid(80),version:'2'}]}}};
+it('still requires matching evidence for an Agent with capabilities and knowledge and preserves server deployment denial',async()=>{
+ const capability={publication_id:uuid(81),candidate_id:uuid(82),digest,business_id:uuid(83),business_version_id:uuid(84),business_hash:digest,capability_id:uuid(85),capability_version:'1'};
+ const pinned={...configuration,version:{...version,capabilities:[capability],configuration:{...version.configuration,extra_knowledge:[{resource_id:uuid(80),version:'2'}]}}};
  const render=(result:AgentTestReadback|undefined)=>capture(()=>AvailabilityControls({configuration:pinned,result,client,ownerId:id}));
  expect(button(render(undefined),'确认启用测试入口').props.disabled).toBe(true);
  expect(button(render({...evidence,matches:false}),'确认启用测试入口').props.disabled).toBe(true);
@@ -241,6 +242,17 @@ it('still requires matching evidence for a knowledge Agent and preserves server 
  const html=renderToStaticMarkup(render(evidence));
  expect(html).toContain('agent_knowledge_policy_unresolved');
  expect(html).not.toContain('已保存：测试入口启用');
+});
+
+it('enables a knowledge-only Agent without any test result and says why',async()=>{
+ const pinned={...configuration,version:{...version,configuration:{...version.configuration,extra_knowledge:[{resource_id:uuid(80),version:'2'}]}}};
+ const render=()=>capture(()=>AvailabilityControls({configuration:pinned,client,ownerId:id}));
+ startEffects();
+ expect(button(render(),'确认启用测试入口').props.disabled).toBe(false);
+ expect(renderToStaticMarkup(render())).toContain('这个智能体只装配了知识库，无需能力测试即可启用');
+ const deploy=vi.spyOn(client,'deployWithoutResult').mockResolvedValue({...availability,enabled:true,matches:true,actorId:id,revision:1} as never);
+ click(render(),'确认启用测试入口');await flush();
+ expect(deploy).toHaveBeenCalledExactlyOnceWith(pinned,null,id);
 });
 
 const externalPanel = (ownerId=id, config=configuration) => capture(() => AvailabilityControls({ configuration:config, client, ownerId }));

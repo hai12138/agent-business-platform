@@ -70,6 +70,9 @@ const canonicalPolicy = (policy: AgentEntryPolicy) => ({
 const samePolicy = (a: AgentEntryPolicy, b: AgentEntryPolicy) => same(canonicalPolicy(a), canonicalPolicy(b));
 export const agentWriteUncertain = (reason: unknown) => !(reason instanceof HttpResponseError && [400, 401, 403, 404, 409, 422].includes(reason.status));
 
+/** Only knowledge is assembled: nothing to test for capability coverage (freeze requires knowledge in that case). */
+export const isKnowledgeOnly = (version: FrozenAgentVersion) => version.capabilities.length === 0 && !version.configuration.data_qa_models?.length && version.configuration.extra_knowledge.length > 0;
+
 export function decodeAgentEntryPolicy(value: unknown, version: FrozenAgentVersion): AgentEntryPolicy {
   const row = object(value), selector = object(row.access);
   const ids = (value: unknown) => {
@@ -158,6 +161,14 @@ export class AgentRuntimeTestClient {
     platformId(actorId);
     const value = decodeAvailability(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/deploy', 'POST', { expected_configuration_revision: configuration.revision, expected_availability_revision: previousRevision, result_id: platformId(reference.resultId) }), configuration);
     if (!this.referencedDeploymentMatches(value, previousRevision, reference, actorId)) throw invalid();
+    return value;
+  }
+  /** A version with no capabilities and no data-QA models has no test result to cite: the API enables it without one. */
+  async deployWithoutResult(configuration: AgentTestConfiguration, previous: AgentTestAvailability | null, actorId: string): Promise<AgentTestAvailability> {
+    platformId(actorId);
+    if (!isKnowledgeOnly(configuration.version) || previous && previous.configurationId !== configuration.id) throw invalid();
+    const value = decodeAvailability(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/deploy', 'POST', { expected_configuration_revision: configuration.revision, expected_availability_revision: previous?.revision ?? 0 }), configuration);
+    if (!value.enabled || !value.matches || value.actorId !== actorId || value.revision !== (previous?.revision ?? 0) + 1) throw invalid();
     return value;
   }
   async recoverDeployReference(configuration: AgentTestConfiguration, previousRevision: number, reference: AgentDeploymentReference, actorId: string): Promise<AgentTestAvailability> {

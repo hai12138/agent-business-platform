@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
 import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
-import { testChannels, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { testChannels, isKnowledgeOnly, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentAvailabilityJournal, type AgentAvailabilityPending } from '../data/agent-availability-pending';
 import { AgentTestPendingStore, type PendingAgentTest } from '../data/agent-test-pending';
 import { platform } from '../data/service';
@@ -236,7 +236,8 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
   const localPassed = result?.state === 'passed' && result.matches && !!result.resultId && !!result.resultHash;
   let validExternal = false;
   try { validExternal = platformId(externalId.trim()) === externalId.trim(); } catch { /* Unsaved input is not a result reference. */ }
-  const canDeploy = ready && !retained && !busy && (result ? localPassed : externalReferenceAllowed && validExternal && confirmed);
+  const knowledgeOnly = isKnowledgeOnly(configuration.version);
+  const canDeploy = ready && !retained && !busy && (knowledgeOnly || (result ? localPassed : externalReferenceAllowed && validExternal && confirmed));
   function retain(record: AgentAvailabilityPending | undefined) { pending.current = record; if (current()) setRetained(record); }
   function settle(record: AgentAvailabilityPending) {
     try { journal.clear(record, configuration); retain(journal.read(ownerId, configuration)); }
@@ -246,7 +247,17 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
       throw reason;
     }
   }
+  async function enableKnowledgeOnly() {
+    if (inFlight.current || !current() || !canDeploy || pending.current) return;
+    inFlight.current = true; setBusy(true); setError(''); setNotice('');
+    try {
+      const value = await client.deployWithoutResult(configuration, availability ?? null, ownerId);
+      if (current()) { setSaved(value); setNotice('已保存：测试入口启用 · 修订 ' + value.revision); }
+    } catch (reason) { if (current()) setError(errorText(reason)); }
+    finally { inFlight.current = false; if (current()) setBusy(false); }
+  }
   async function change(kind: 'deploy' | 'disable', recover = false) {
+    if (kind === 'deploy' && !recover && knowledgeOnly) { await enableKnowledgeOnly(); return; }
     if (inFlight.current || !current() || storageError || !recover && (pending.current || !ready || kind === 'deploy' && !canDeploy || kind === 'disable' && !availability?.enabled)) return;
     inFlight.current = true; setBusy(true); setError(''); setNotice('');
     let action: AgentAvailabilityPending | undefined;
@@ -273,11 +284,12 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
   return <Card title="测试入口可用性"><p>请提供当前配置的通过结果。</p>
     {loading ? <Skeleton /> : readError ? <Alert tone="red">{displayAgentError(readError)}</Alert> : availability ? <><p>保存的状态：{availability.enabled ? '已启用测试入口' : '已停用测试入口'} · 可用性修订 {availability.revision}</p><p>配置修订 {availability.configurationRevision} · 结果 {availability.resultId}</p>{!availability.matches && <Alert tone="amber">启用记录对应旧配置，当前入口尚未确认可用。仍可停用。</Alert>}</> : <p>尚无测试入口启用记录</p>}
 
-    {!result && !retained && externalReferenceAllowed && <><Field label="已有通过结果 ID"><Input value={externalId} maxLength={36} disabled={busy || !!storageError} onChange={event => { setExternalId(event.target.value); setConfirmed(false); }} /></Field>
+    {knowledgeOnly && <Alert tone="green">这个智能体只装配了知识库，无需能力测试即可启用。</Alert>}
+    {!knowledgeOnly && !result && !retained && externalReferenceAllowed && <><Field label="已有通过结果 ID"><Input value={externalId} maxLength={36} disabled={busy || !!storageError} onChange={event => { setExternalId(event.target.value); setConfirmed(false); }} /></Field>
       <p>可填写测试者提供的结果 ID。</p>
       <Checkbox checked={confirmed} disabled={!ready || busy || !validExternal} label="已核对版本、配置与测试结果，确认启用测试入口" onChange={event => setConfirmed(event.target.checked)} /></>}
-    {!result && !externalReferenceAllowed && <Alert tone="amber">已有测试申请，请先读取原申请结果。</Alert>}
-    {result && !localPassed && <Alert tone="amber">尚无匹配的通过结果，不能启用测试入口。</Alert>}
+    {!knowledgeOnly && !result && !externalReferenceAllowed && <Alert tone="amber">已有测试申请，请先读取原申请结果。</Alert>}
+    {!knowledgeOnly && result && !localPassed && <Alert tone="amber">尚无匹配的通过结果，不能启用测试入口。</Alert>}
     <div className="actions spaced"><Button busy={busy} disabled={!canDeploy} onClick={() => void change('deploy')}>确认启用测试入口</Button><Button variant="danger" disabled={!ready || !availability?.enabled || !!retained || busy} onClick={() => void change('disable')}>确认停用测试入口</Button></div>
     {notice && !storageError && <Alert>{notice}</Alert>}{error && <Alert tone="red">{displayAgentError(error)}</Alert>}{storageError && <Alert tone="red">{storageError}</Alert>}
     {retained && <><Alert tone="amber">操作结果待核实；保留结果 ID {retained.reference.resultId}。只读取原请求对应状态，不重复发送启停。</Alert><Button busy={busy} disabled={!!storageError} onClick={() => void change(retained.operation, true)}>读取本次可用性结果</Button></>}

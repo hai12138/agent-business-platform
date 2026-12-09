@@ -234,3 +234,22 @@ it('does not mistake a reordered channel list for a different configuration', as
   const other = { ...asked, channels: ['web', 'h5'] as ('web' | 'h5' | 'wechat')[] };
   await expect(new AgentRuntimeTestClient({ request: async () => ({ ...configurationRow, revision: 1, policy: other }) }).configure(wide, null, asked)).rejects.toBeTruthy();
 });
+
+const knowledgeOnlyVersion: FrozenAgentVersion = { ...version, capabilities: [], configuration: { ...version.configuration, extra_knowledge: [{ resource_id: id, version: '2' }] } };
+const knowledgeOnlyConfiguration: AgentTestConfiguration = { ...configuration, version: knowledgeOnlyVersion };
+const knowledgeOnlyRow = { ...availabilityRow, claim_id: null, claim_hash: null, result_id: null, result_hash: null, model_evidence_hash: null, capabilities: [] };
+
+it('enables a knowledge-only version without any test result id', async () => {
+  const calls: { path: string; method?: string; body?: unknown }[] = [];
+  const client = new AgentRuntimeTestClient({ request: async (path, method, body) => { calls.push({ path, method, body }); return knowledgeOnlyRow; } });
+  const value = await client.deployWithoutResult(knowledgeOnlyConfiguration, null, id);
+  expect(value.enabled && value.matches && value.resultId === '').toBe(true);
+  expect(calls).toEqual([{ path: '/agent-runtime-configurations/' + id + '/deploy', method: 'POST', body: { expected_configuration_revision: 2, expected_availability_revision: 0 } }]);
+});
+
+it('never enables a version that has capabilities without a result', async () => {
+  let called = false;
+  const client = new AgentRuntimeTestClient({ request: async () => { called = true; return knowledgeOnlyRow; } });
+  await expect(client.deployWithoutResult(configuration, null, id)).rejects.toMatchObject({ code: 'validation' });
+  expect(called).toBe(false);
+});
