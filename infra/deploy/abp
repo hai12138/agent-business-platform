@@ -6,17 +6,33 @@
 #                            [--port-https N --port-http N] [--bind ADDR]
 #   abp upgrade <bundle.tar> [--force]
 #   abp rollback [--yes]
-#   abp status | logs <service> [--tail N] | backup | restore <backup dir> [--yes]
+#   abp status | logs <service> [--tail N] | backup [--offline] | restore <backup dir> [--yes]
 #   abp cert <cert.pem> <key.pem> | prune [--yes]
 #
 # ABP_HOME (default /opt/abp): releases/<version>/ current config/{abp.env,secrets,tls} backups/<stamp>/
 set -eu
+trap 'rm -f "${ABP_HOME:-/nonexistent}"/tmp/pgenv.* 2>/dev/null || true' EXIT
 
 ABP_HOME="${ABP_HOME:-/opt/abp}"
 HEALTH_WAIT="${ABP_HEALTH_WAIT:-300}"
 
 die() { echo "abp: $*" >&2; exit 1; }
 say() { echo "abp: $*"; }
+
+LOG=/dev/null
+init_log() {  # init_log <command>: compose output goes to $ABP_HOME/logs/<command>-<stamp>.log
+  mkdir -p "$ABP_HOME/logs"
+  LOG="$ABP_HOME/logs/$1-$(date -u +%Y%m%dT%H%M%SZ).log"
+  : > "$LOG"
+  chmod 600 "$LOG"
+}
+
+compose_up() {
+  if compose up -d --remove-orphans >>"$LOG" 2>&1; then return 0; fi
+  echo "abp: docker compose up failed (full log: $LOG); last 30 lines:" >&2
+  tail -n 30 "$LOG" >&2
+  return 1
+}
 
 home_abs() {
   mkdir -p "$ABP_HOME"
@@ -81,7 +97,11 @@ health() {  # health SECONDS
 
 # ---- bundle handling ------------------------------------------------------------------------------
 STAGE=""
-cleanup_stage() { [ -n "$STAGE" ] && rm -rf "$STAGE"; STAGE=""; }
+cleanup_stage() {
+  [ -n "$STAGE" ] && rm -rf "$STAGE"
+  rm -f "$ABP_HOME"/tmp/pgenv.* 2>/dev/null || true
+  STAGE=""
+}
 
 verify_bundle() {  # verify_bundle <tar>  -> extracts to $STAGE
   [ -f "$1" ] || die "bundle not found: $1"
@@ -142,15 +162,22 @@ DATABASES="platform:platform-db:platform:platform:ABP_PLATFORM_DB_PASSWORD
 keycloak:keycloak-db:keycloak:keycloak:ABP_KEYCLOAK_DB_PASSWORD
 flowable:flowable-db:workflow:workflow:ABP_FLOWABLE_DB_PASSWORD"
 
-pg_run() {  # pg_run <env password> <command...>   (one-shot on the internal network)
+pg_run() {  # pg_run <password> <command...>   (one-shot on the internal network; the password goes
+  # through a 0600 env file that is removed right after, never through argv or `docker inspect`)
   password="$1"; shift
-  docker run --rm -i --network "$(project)_internal" -e PGPASSWORD="$password" \
-    "$(env_get "$ABP_HOME/current/images.env" ABP_POSTGRES_IMAGE)" "$@"
+  mkdir -p "$ABP_HOME/tmp"
+  pg_envfile=$(umask 077; mktemp "$ABP_HOME/tmp/pgenv.XXXXXX")
+  printf 'PGPASSWORD=%s\n' "$password" > "$pg_envfile"
+  status=0
+  docker run --rm -i --network "$(project)_internal" --env-file "$pg_envfile" \
+    "$(env_get "$ABP_HOME/current/images.env" ABP_POSTGRES_IMAGE)" "$@" || status=$?
+  rm -f "$pg_envfile"
+  return "$status"
 }
 
 secret() { env_get "$(cfg)/secrets/secrets.env" "$1"; }
 
-start_databases() { compose up -d --no-deps platform-db keycloak-db flowable-db >/dev/null; sleep 5; }
+start_databases() { compose up -d --no-deps platform-db keycloak-db flowable-db >>"$LOG" 2>&1; sleep 5; }
 
 backup_to() {  # backup_to <dir>
   dir="$1"
@@ -169,11 +196,11 @@ ENTRY
   current_release > "$dir/RELEASE"
 }
 
-stop_apps() { compose stop edge platform dsh-sandbox >/dev/null 2>&1 || true; }
+stop_apps() { compose stop edge platform dsh-sandbox keycloak flowable >>"$LOG" 2>&1 || true; }
 
 restore_from() {  # restore_from <dir>   (apps stopped by the caller; keycloak/flowable stopped here)
   dir="$1"
-  compose stop keycloak flowable >/dev/null 2>&1 || true
+  compose stop keycloak flowable >>"$LOG" 2>&1 || true
   start_databases
   for entry in $DATABASES; do
     IFS=: read -r label host name user pwkey <<ENTRY
@@ -208,6 +235,7 @@ cmd_install() {
     esac
   done
   home_abs
+  init_log install
   [ ! -e "$(cfg)/abp.env" ] || die "$ABP_HOME is already installed (use abp upgrade)"
   command -v docker >/dev/null 2>&1 || die "docker is required"
   docker compose version >/dev/null 2>&1 || die "the docker compose plugin is required"
@@ -279,7 +307,7 @@ cmd_install() {
     } > "$(cfg)/abp.env"
   )
   say "starting (migration and identity initialisation run first)"
-  compose up -d --remove-orphans || die "start failed; see: abp logs init / abp logs migrate"
+  compose_up || die "start failed (abp logs init / abp logs migrate)"
   if health "$HEALTH_WAIT"; then
     say "完成：$public"
     say "首次登录使用内置管理员 admin（初始密码见部署说明），登录后请修改密码"
@@ -293,7 +321,7 @@ record_failure_rollback() {  # restore backup $1 and previous release $2 after a
   stop_apps
   restore_from "$1" || say "WARNING: database restore failed, restore manually from $1"
   point_current "$2"
-  compose up -d --remove-orphans >/dev/null 2>&1 || true
+  compose up -d --remove-orphans >>"$LOG" 2>&1 || true
   if health "$HEALTH_WAIT"; then say "已自动回滚到 $2，数据库已从备份恢复"
   else say "回滚后健康检查未通过，请检查 abp status / abp logs"; fi
 }
@@ -307,6 +335,7 @@ cmd_upgrade() {
   [ -e "$(cfg)/abp.env" ] || die "not installed"
   previous=$(current_release)
   [ -n "$previous" ] || die "no current release"
+  init_log upgrade
   verify_bundle "$bundle"
   if [ "$force" != yes ]; then
     [ "$BUNDLE_VERSION" != "$previous" ] || die "version $BUNDLE_VERSION is already installed (--force to reinstall)"
@@ -320,9 +349,13 @@ cmd_upgrade() {
   load_images
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   backup="$ABP_HOME/backups/$stamp"
-  say "backup -> $backup"
-  backup_to "$backup" || die "backup failed; nothing changed"
+  say "停止服务（备份期间不接受写入）"
   stop_apps
+  say "backup -> $backup"
+  if ! backup_to "$backup"; then
+    compose_up || true
+    die "backup failed; nothing was changed, services were started again"
+  fi
   install_release
   point_current "$BUNDLE_VERSION"
   [ -f "$ABP_HOME/backups/LAST_UPGRADE" ] && cp "$ABP_HOME/backups/LAST_UPGRADE" "$ABP_HOME/backups/LAST_UPGRADE.prev"
@@ -332,7 +365,7 @@ cmd_upgrade() {
     echo "NEW=$BUNDLE_VERSION"
   } > "$ABP_HOME/backups/LAST_UPGRADE"
   say "starting $BUNDLE_VERSION (pending migrations run first)"
-  if compose up -d --remove-orphans && health "$HEALTH_WAIT"; then
+  if compose_up && health "$HEALTH_WAIT"; then
     rm -f "$ABP_HOME/backups/LAST_UPGRADE.prev"
     say "升级完成：$previous -> $BUNDLE_VERSION"
     return 0
@@ -350,6 +383,7 @@ cmd_upgrade() {
 cmd_rollback() {
   yes=no; [ "${1:-}" = "--yes" ] && yes=yes
   home_abs
+  init_log rollback
   [ -f "$ABP_HOME/backups/LAST_UPGRADE" ] || die "no recorded upgrade to roll back"
   stamp=$(env_get "$ABP_HOME/backups/LAST_UPGRADE" STAMP)
   previous=$(env_get "$ABP_HOME/backups/LAST_UPGRADE" PREVIOUS)
@@ -358,7 +392,7 @@ cmd_rollback() {
   stop_apps
   restore_from "$ABP_HOME/backups/$stamp" || die "restore failed"
   point_current "$previous"
-  compose up -d --remove-orphans || die "start failed"
+  compose_up || die "start failed"
   health "$HEALTH_WAIT" || die "unhealthy after rollback"
   rm -f "$ABP_HOME/backups/LAST_UPGRADE"
   say "已回滚到 $previous"
@@ -383,16 +417,29 @@ cmd_logs() {
 }
 
 cmd_backup() {
+  mode=online; [ "${1:-}" = "--offline" ] && mode=offline
   home_abs
+  init_log backup
   dir="$ABP_HOME/backups/$(date -u +%Y%m%dT%H%M%SZ)"
-  backup_to "$dir" || die "backup failed"
-  say "backup: $dir"
+  if [ "$mode" = offline ]; then
+    say "离线备份：先停止服务，备份后重新启动"
+    stop_apps
+    if backup_to "$dir"; then echo "offline" > "$dir/MODE"; else compose_up || true; die "backup failed"; fi
+    compose_up || die "start failed after the backup"
+    say "backup (offline, consistent): $dir"
+  else
+    say "在线备份：服务仍在运行，备份之后到恢复点之间不一致的写入可能丢失；用于恢复点请使用 abp backup --offline"
+    backup_to "$dir" || die "backup failed"
+    echo "online" > "$dir/MODE"
+    say "backup (online): $dir"
+  fi
 }
 
 cmd_restore() {
   [ $# -ge 1 ] || die "usage: abp restore <backup dir> [--yes]"
   dir="$1"; yes=no; [ "${2:-}" = "--yes" ] && yes=yes
   home_abs
+  init_log restore
   [ -s "$dir/platform.dump" ] || die "not a backup directory: $dir"
   say "恢复 ${dir}：当前数据库内容将被替换，备份之后写入的数据将丢失。"
   confirm_word RESTORE "$yes"
@@ -400,12 +447,13 @@ cmd_restore() {
   restore_from "$dir" || die "restore failed"
   rel=$(cat "$dir/RELEASE" 2>/dev/null || true)
   if [ -n "$rel" ] && [ -d "$ABP_HOME/releases/$rel" ]; then point_current "$rel"; fi
-  compose up -d --remove-orphans || die "start failed"
+  compose_up || die "start failed"
   health "$HEALTH_WAIT" || die "unhealthy after restore"
   say "已恢复"
 }
 
 cmd_cert() {
+  init_log cert
   [ $# -eq 2 ] || die "usage: abp cert <cert.pem> <key.pem>"
   home_abs
   [ "$(env_get "$(cfg)/abp.env" ABP_TLS_MODE)" = file ] || die "abp cert applies to TLS mode file"
@@ -415,7 +463,7 @@ cmd_cert() {
     || die "certificate and key do not match or are not valid PEM"
   cp "$1" "$(cfg)/tls/cert.pem"; cp "$2" "$(cfg)/tls/key.pem"
   chmod 644 "$(cfg)/tls/cert.pem"; chmod 600 "$(cfg)/tls/key.pem"
-  compose restart edge >/dev/null
+  compose restart edge >>"$LOG" 2>&1
   health 60 || die "edge unhealthy after the certificate change"
   say "证书已更换"
 }
