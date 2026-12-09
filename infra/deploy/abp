@@ -325,6 +325,7 @@ cmd_upgrade() {
   stop_apps
   install_release
   point_current "$BUNDLE_VERSION"
+  [ -f "$ABP_HOME/backups/LAST_UPGRADE" ] && cp "$ABP_HOME/backups/LAST_UPGRADE" "$ABP_HOME/backups/LAST_UPGRADE.prev"
   {
     echo "STAMP=$stamp"
     echo "PREVIOUS=$previous"
@@ -332,11 +333,17 @@ cmd_upgrade() {
   } > "$ABP_HOME/backups/LAST_UPGRADE"
   say "starting $BUNDLE_VERSION (pending migrations run first)"
   if compose up -d --remove-orphans && health "$HEALTH_WAIT"; then
+    rm -f "$ABP_HOME/backups/LAST_UPGRADE.prev"
     say "升级完成：$previous -> $BUNDLE_VERSION"
     return 0
   fi
   record_failure_rollback "$backup" "$previous"
-  rm -f "$ABP_HOME/backups/LAST_UPGRADE"
+  # the failed attempt is undone: the record of the last successful upgrade stays valid
+  if [ -f "$ABP_HOME/backups/LAST_UPGRADE.prev" ]; then
+    mv "$ABP_HOME/backups/LAST_UPGRADE.prev" "$ABP_HOME/backups/LAST_UPGRADE"
+  else
+    rm -f "$ABP_HOME/backups/LAST_UPGRADE"
+  fi
   exit 1
 }
 
