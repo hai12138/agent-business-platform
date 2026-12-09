@@ -37,7 +37,7 @@ from .service import ProviderExecutionService
 from .transport import AdmittedHTTPStransport, ExecutionTransport
 
 PURPOSE = "business_analysis"
-PROMPT_SCHEMA = "routing-failure-diagnosis-prompt/1"
+PROMPT_SCHEMA = "routing-failure-diagnosis-prompt/2"
 
 TASK = (
     "You diagnose why a business assistant failed routing test cases and propose fixes. The "
@@ -51,6 +51,8 @@ TASK = (
     "another capability; flow when the workflow cannot support the request, for example a "
     "step is unreachable, an action is missing at a step, or role assignment prevents "
     "handling. Cases in platform_flow_cases are already classified as flow by the platform. "
+    "Every case in cases_to_classify failed again on each platform retest, so it is a stable "
+    "failure, not chance. "
     "Give a reason of at most 40 characters per classified case. Keep the whole answer compact, "
     "well under 900 output tokens; the answer is cut off and discarded above the limit. "
     "Then propose only the fixes "
@@ -62,7 +64,10 @@ TASK = (
     "business analyst, stating what must change in the workflow and why, when any case is "
     "flow or platform_flow_cases is not empty. Rewrite a case only when the original is not "
     "what a real user would say for the expected capability; never weaken a case just to make "
-    "it pass. Use only capabilities, steps, roles and actions present in the input and refer "
+    "it pass. A rewritten utterance must not add people, record names, identifiers, dates, "
+    "numbers or field values that are not in the input; when the user means their own open "
+    "task, say so generically (for example 我当前这条待办) instead of naming a record. "
+    "Use only capabilities, steps, roles and actions present in the input and refer "
     "to them by name, except in publication_id fields. Write in Simplified Chinese unless the "
     "business text is in another language. A case may carry follow_ups: the messages the "
     "platform answered with after the assistant's first reply, with the assistant's replies; "

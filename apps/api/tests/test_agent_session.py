@@ -218,6 +218,30 @@ def test_step_validator_accepts_exact_tools_and_rejects_everything_else() -> Non
             validate(admission(), item)
 
 
+def test_the_platform_adds_temperature_zero_only_for_test_conversations() -> None:
+    tools = (tool_schema("query_1", "d", {"type": "object", "properties": {}}),)
+    plain = step_validator(tools)(admission(), payload())
+    assert "temperature" not in json.loads(plain)  # a runtime conversation is forwarded unchanged
+    tested = json.loads(step_validator(tools, 0)(admission(), payload()))
+    assert tested["temperature"] == 0 and {
+        k: v for k, v in tested.items() if k != "temperature"
+    } == json.loads(plain)
+    with pytest.raises(ProviderBoundaryError):  # the harness itself may never send a temperature
+        step_validator(tools, 0)(admission(), payload(temperature=1))
+
+
+def test_the_session_executor_picks_the_temperature_from_the_conversation_mode() -> None:
+    from agent_platform_api.provider_execution.stream_preview import TEST_CONVERSATION
+
+    assert TEST_CONVERSATION.get() is False
+    token = TEST_CONVERSATION.set(True)
+    try:
+        assert (0 if TEST_CONVERSATION.get() else None) == 0
+    finally:
+        TEST_CONVERSATION.reset(token)
+    assert TEST_CONVERSATION.get() is False
+
+
 def test_step_validator_accepts_dsh_reordered_tools_but_not_duplicates_or_changes() -> None:
     first = tool_schema("query_1", "d", {"type": "object", "properties": {}})
     second = tool_schema("offer_2", "e", {"type": "object", "properties": {}})

@@ -48,6 +48,10 @@ class PreparationEntry(Definition):
 class AgentFailureDiagnosisRequest(Definition):
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
     preparation: tuple[PreparationEntry, ...] = Field(default=(), max_length=50)
+    # The stable failures after the platform retests; absent means every failure is diagnosed.
+    case_indexes: tuple[int, ...] | None = Field(
+        default=None, max_length=50, exclude_if=lambda value: value is None
+    )
 
 
 class FailureDiagnosisModel(Definition):
@@ -76,6 +80,9 @@ class AgentFailureDiagnosis(Definition):
     to_classify: tuple[int, ...] = Field(default=(), max_length=50)
     platform_flow: tuple[int, ...] = Field(default=(), max_length=50)
     environment_cases: tuple[int, ...] = Field(default=(), max_length=50)
+    unstable_case_indexes: tuple[int, ...] = Field(
+        default=(), max_length=50, exclude_if=lambda value: not value
+    )
     model: FailureDiagnosisModel | None = None
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
     actor_id: UUID

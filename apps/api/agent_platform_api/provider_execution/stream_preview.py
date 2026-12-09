@@ -12,6 +12,9 @@ MAX_PAYLOAD_BYTES = 7000
 FLUSH_SECONDS = 0.06
 FLUSH_CHARS = 1500
 CURRENT_TURN: ContextVar[UUID | None] = ContextVar("agent_turn_stream_turn", default=None)
+# True while the running turn belongs to a candidate_test conversation (agent test, multi-turn
+# test, routing evaluation): the platform then asks the model for temperature 0.
+TEST_CONVERSATION: ContextVar[bool] = ContextVar("agent_turn_test_conversation", default=False)
 
 Kind = Literal["text", "thinking", "step_end", "turn_end"]
 Publish = Callable[[str], None]

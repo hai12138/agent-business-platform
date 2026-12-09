@@ -53,9 +53,9 @@ export function decodeDiagnosis(value: unknown): DiagnosisReadback {
 
 export class FailureDiagnosisClient {
   constructor(private readonly transport: Transport) {}
-  async request(runId: string, key: string, preparation: readonly PreparationEntry[]): Promise<{ id: string }> {
+  async request(runId: string, key: string, preparation: readonly PreparationEntry[], caseIndexes?: readonly number[]): Promise<{ id: string }> {
     if (!/^[A-Za-z0-9.:-]{1,160}$/.test(key) || preparation.some(item => !PREPARATION_CODE.test(item.code))) throw invalid();
-    const row = object(await this.transport.request('/routing-evaluations/' + platformId(runId) + '/diagnoses', 'POST', { idempotency_key: key, preparation }));
+    const row = object(await this.transport.request('/routing-evaluations/' + platformId(runId) + '/diagnoses', 'POST', { idempotency_key: key, preparation, ...(caseIndexes ? { case_indexes: caseIndexes } : {}) }));
     if (platformId(row.run_id) !== runId) throw invalid();
     return { id: platformId(row.id) };
   }

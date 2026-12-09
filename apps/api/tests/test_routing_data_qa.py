@@ -986,3 +986,75 @@ def test_an_unexpected_failure_is_logged_with_type_and_location_before_routing_f
         and "secret-material" not in line.getMessage()
         and line.exc_info
     )
+
+
+# -- "先查再办": business QUERY calls are preparatory when the expected target is an action ------------
+def calls_evidence(*calls: tuple[str, uuid.UUID, int]) -> dict[str, Any]:
+    return {
+        "ending": "completed",
+        "first_capability_call_at": None,
+        "data_qa_calls": [],
+        "calls": [
+            {"id": uuid.UUID(int=300 + n), "kind": kind, "capability": {"publication_id": str(pub)}}
+            for kind, pub, n in calls
+        ],
+    }
+
+
+def test_a_query_before_the_action_is_preparatory_and_the_action_decides() -> None:
+    query, action = uuid.UUID(int=61), uuid.UUID(int=62)
+    ev = calls_evidence(("Query", query, 0), ("Action", action, 1))
+    run = only_data_qa_run(())
+    assert worker_for(ev)._session_outcome(uuid.uuid4(), run, True) == (
+        "single_match",
+        (action,),
+        uuid.UUID(int=301),
+        (),
+    )
+    assert worker_for(ev)._session_outcome(uuid.uuid4(), run) == (
+        "single_match",
+        (query,),
+        uuid.UUID(int=300),
+        (),
+    )  # unchanged judgement
+    assert worker_for(ev)._preparatory(uuid.uuid4()) == (query,)
+    only_queries = calls_evidence(("Query", query, 0))
+    assert worker_for(only_queries)._session_outcome(uuid.uuid4(), run, True) == (
+        "no_match",
+        (),
+        None,
+        (),
+    )  # the follow-up loop continues
+    assert worker_for(calls_evidence(("Action", action, 0)))._preparatory(uuid.uuid4()) == ()
+
+
+def test_the_expected_kind_comes_from_the_tools_the_session_offers() -> None:
+    from agent_platform_api.agent import routing_evaluation_worker as module
+
+    action, query = uuid.UUID(int=62), uuid.UUID(int=61)
+    tools = [
+        SimpleNamespace(
+            kind="Action",
+            capability=SimpleNamespace(reference=SimpleNamespace(publication_id=action)),
+        ),
+        SimpleNamespace(
+            kind="Query",
+            capability=SimpleNamespace(reference=SimpleNamespace(publication_id=query)),
+        ),
+    ]
+    worker = worker_for(None)
+    worker.sessions = SimpleNamespace(
+        routing=SimpleNamespace(_context_under_shared_latch=lambda *a, **k: object())
+    )  # type: ignore[assignment]
+    original = module.build_tools
+    module.build_tools = lambda context: tools  # type: ignore[assignment]
+    try:
+        run = SimpleNamespace(actor_id=uuid.uuid4(), trace_id=uuid.uuid4())
+        assert worker._expects_action(run, uuid.uuid4(), "x", action) is True  # type: ignore[arg-type]
+        assert worker._expects_action(run, uuid.uuid4(), "x", query) is False  # type: ignore[arg-type]
+        assert worker._expects_action(run, uuid.uuid4(), "x", None) is False  # a negative case
+        assert (
+            worker._expects_action(run, uuid.uuid4(), "x", uuid.uuid4()) is False
+        )  # unknown / 问数 target  # type: ignore[arg-type]
+    finally:
+        module.build_tools = original  # type: ignore[assignment]

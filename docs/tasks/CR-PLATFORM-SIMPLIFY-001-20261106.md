@@ -361,7 +361,7 @@ TEST 业务执行该五项操作。其余约束不变（仅 TEST、仅人员、�
   外发：业务名称与描述；流程步骤（名称、类型、处理角色名称、声明的动作）；能力（发布 ID、名称、类型、描述、
   对应步骤与动作）；当前智能体说明；失败用例（序号、原话、预期能力名或“不应匹配”、类别、实际选中能力名、
   准备结果代码）；最多 10 条通过用例。不含字段值、人员或知识。
-  - 提示词（`routing-failure-diagnosis-prompt/1`，原文）：
+  - 提示词（`routing-failure-diagnosis-prompt/2`，原文；2026-12-09 自 /1 起加入两句，见 CR-ROUTING-EVAL-RELIABILITY-20261209 第 3 节）：
     > You diagnose why a business assistant failed routing test cases and propose fixes. The routing model
     > sees only the agent instruction, the capability list (name, kind, description) and the user message;
     > a task-action capability is offered only when the user holds an open task where that action is
@@ -371,7 +371,8 @@ TEST 业务执行该五项操作。其余约束不变（仅 TEST、仅人员、�
     > capability when a capability's description is unclear or cannot be told apart from another
     > capability; flow when the workflow cannot support the request, for example a step is unreachable, an
     > action is missing at a step, or role assignment prevents handling. Cases in platform_flow_cases are
-    > already classified as flow by the platform. Give a reason of at most 40 characters per classified
+    > already classified as flow by the platform. Every case in cases_to_classify failed again on each
+    > platform retest, so it is a stable failure, not chance. Give a reason of at most 40 characters per classified
     > case. Keep the whole answer compact, well under 900 output tokens; the answer is cut off and
     > discarded above the limit. Then propose only the fixes the classes need: for each corpus case a
     > rewritten utterance with its expected publication_id, or null when no capability should match; a
@@ -380,7 +381,10 @@ TEST 业务执行该五项操作。其余约束不变（仅 TEST、仅人员、�
     > capability's meaning; and one flow request of at most 2000 characters, addressed to the business
     > analyst, stating what must change in the workflow and why, when any case is flow or
     > platform_flow_cases is not empty. Rewrite a case only when the original is not what a real user
-    > would say for the expected capability; never weaken a case just to make it pass. Use only
+    > would say for the expected capability; never weaken a case just to make it pass. A rewritten
+    > utterance must not add people, record names, identifiers, dates, numbers or field values that are not in
+    > the input; when the user means their own open task, say so generically (for example 我当前这条待办)
+    > instead of naming a record. Use only
     > capabilities, steps, roles and actions present in the input and refer to them by name, except in
     > publication_id fields. Write in Simplified Chinese unless the business text is in another language.
     > A case may carry follow_ups: the messages the platform answered with after the assistant's first

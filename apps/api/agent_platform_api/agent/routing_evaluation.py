@@ -149,9 +149,25 @@ class AgentRoutingEvaluations:
                     or previous.channel != request.channel
                     or previous.cases != request.cases
                     or previous.field_values != request.field_values
+                    or previous.purpose != request.purpose
+                    or previous.retest_of != request.retest_of
                 ):
                     raise AgentError("routing_evaluation_idempotency_conflict")
                 return previous
+            if request.retest_of is not None:
+                source = self.repository.run(request.retest_of)
+                if (
+                    source.actor_id != subject.id
+                    or source.configuration_id != configuration.id
+                    or source.agent_version_id != version.id
+                    or source.purpose is not None
+                    or any(
+                        item.source_case_index is None
+                        or item.source_case_index >= len(source.cases)
+                        for item in request.cases
+                    )
+                ):
+                    raise AgentError("routing_retest_source_invalid")
             if self.repository.has_incomplete(configuration.id, subject.id):
                 raise AgentError("routing_evaluation_in_progress")
             run = AgentRoutingEvaluationRun(
@@ -170,6 +186,8 @@ class AgentRoutingEvaluations:
                 cases=request.cases,
                 idempotency_key=request.idempotency_key,
                 field_values=request.field_values,
+                purpose=request.purpose,
+                retest_of=request.retest_of,
                 actor_id=subject.id,
                 trace_id=trace_id,
                 created_at=datetime.now(UTC),

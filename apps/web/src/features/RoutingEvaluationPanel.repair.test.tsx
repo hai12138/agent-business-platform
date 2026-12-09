@@ -60,10 +60,18 @@ const readbackOf = (id: string, categories: string[]) => ({
   results: categories.map((category, index) => ({ caseIndex: index, verdict: category === 'passed' ? 'passed' : 'failed', outcome: 'no_match', selectedPublicationIds: [], errorCode: null, presentedPublicationIds: [u(10)], category })),
 });
 
+const retestOf = (categories: string[]) => {
+  const failed = categories.map((category, index) => category === 'passed' ? -1 : index).filter(index => index >= 0);
+  const cases = failed.flatMap(index => [index, index].map(source => ({ utterance: 'u' + source, expectedPublicationId: null, sourceCaseIndex: source })));
+  const base = readbackOf(u(70), cases.map(() => 'not_recognized'));
+  return { ...base, run: { ...base.run, cases, purpose: 'retest' } };
+};
+
 async function mountWith(categories: string[]) {
   vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
   vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([{ run: runOf(u(50), categories.length), state: 'completed', summary: summary(1, categories.length) }] as never);
-  const read = vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockResolvedValue(readbackOf(u(50), categories) as never);
+  const read = vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockImplementation((async (id: string) => id === u(50) ? readbackOf(u(50), categories) : retestOf(categories)) as never);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'request').mockResolvedValue({ id: u(70), configurationId: u(5), channel: 'web', cases: [], createdAt: '' } as never);
   render(); h.effects.forEach(effect => effect()); await flush();
   let tree = render();
   const table = [...raw(tree)].find(item => item.props.caption === '历史自动测试')!;
@@ -109,10 +117,10 @@ it('shows the cost disclosure, needs the confirmation, requests the diagnosis wi
   vi.spyOn(FailureDiagnosisClient.prototype, 'read').mockResolvedValue(diagnosis());
   expect(html(tree)).toContain('将调用业务分析模型诊断失败原因（产生费用）');
   expect(button(tree, '一键修复')!.props.disabled).toBe(true);
-  (check(tree, '我确认调用一次业务分析模型').props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  (check(tree, '我确认运行 ').props.onChange as (event: unknown) => void)({ target: { checked: true } });
   await (button(render(), '一键修复')!.props.onClick as () => Promise<void>)();
   await flush();
-  expect(request).toHaveBeenCalledWith(u(50), expect.stringMatching(/^failure-diagnosis:/), [{ case_index: 0, code: 'environment' }, { case_index: 1, code: 'environment' }]);
+  expect(request).toHaveBeenCalledWith(u(50), expect.stringMatching(/^failure-diagnosis:/), [{ case_index: 1, code: 'environment' }]);  // only the stable failure is diagnosed
   const page = html(render());
   expect(page).toContain('智能体说明（1）');
   expect(page).toContain('缺少业务背景');
@@ -124,7 +132,7 @@ it('shows the Chinese reason when the diagnosis fails', async () => {
   const { tree } = await mountWith(['not_recognized']);
   vi.spyOn(FailureDiagnosisClient.prototype, 'request').mockResolvedValue({ id: u(60) });
   vi.spyOn(FailureDiagnosisClient.prototype, 'read').mockResolvedValue(diagnosis({ state: 'failed', errorCode: 'failure_diagnosis_model_unavailable', cases: [], instruction: null }));
-  (check(tree, '我确认调用一次业务分析模型').props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  (check(tree, '我确认运行 ').props.onChange as (event: unknown) => void)({ target: { checked: true } });
   await (button(render(), '一键修复')!.props.onClick as () => Promise<void>)();
   await flush();
   expect(html(render())).toContain('请先在系统设置 → 模型配置中设置“业务分析”默认模型');
@@ -134,7 +142,7 @@ async function toDiagnosis(patch: Partial<DiagnosisReadback> = {}) {
   const mounted = await mountWith(['passed', 'not_recognized', 'wrong_capability']);
   vi.spyOn(FailureDiagnosisClient.prototype, 'request').mockResolvedValue({ id: u(60) });
   vi.spyOn(FailureDiagnosisClient.prototype, 'read').mockResolvedValue(diagnosis(patch));
-  (check(mounted.tree, '我确认调用一次业务分析模型').props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  (check(mounted.tree, '我确认运行 ').props.onChange as (event: unknown) => void)({ target: { checked: true } });
   await (button(render(), '一键修复')!.props.onClick as () => Promise<void>)();
   await flush();
 }
@@ -143,6 +151,21 @@ const fakeDeps = () => ({
   capabilityExists: vi.fn(async () => true), saveCapabilityDescriptions: vi.fn(async () => 0), readiness: vi.fn(async () => ({ ready: true, gaps: [] })),
   freezeBusiness: vi.fn(async () => 'bv'), publishAll: vi.fn(async () => new Map()), terminateLeftovers: vi.fn(async () => undefined),
   updateAgent: vi.fn(async () => ({ draft: { id: u(4), revision: 5 }, version: { id: u(30), revision: 2 }, configuration: { id: u(31), revision: 1, version: { id: u(30), capabilities: version.capabilities, configuration: baseConfig }, channels: ['web'], digest } })),
+});
+
+it('retests first and stops without a diagnosis when every failure passes on retest', async () => {
+  const { tree } = await mountWith(['passed', 'not_recognized']);
+  const diagnose = vi.spyOn(FailureDiagnosisClient.prototype, 'request').mockResolvedValue({ id: u(60) });
+  const retest = retestOf(['passed', 'not_recognized']);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'read').mockImplementation((async (id: string) => id === u(50) ? readbackOf(u(50), ['passed', 'not_recognized']) : { ...retest, results: retest.results.map(item => ({ ...item, category: 'passed', verdict: 'passed' })) }) as never);
+  expect(html(tree)).toContain('2 次复测调用、1 次诊断调用和 2 次整体重跑调用');
+  (check(tree, '我确认运行 ').props.onChange as (event: unknown) => void)({ target: { checked: true } });
+  await (button(render(), '一键修复')!.props.onClick as () => Promise<void>)();
+  await flush();
+  expect(diagnose).not.toHaveBeenCalled();
+  const page = html(render());
+  expect(page).toContain('失败用例复测后都能通过，属于结果不稳定，未做修复');
+  expect(page).toContain('结果不稳定，未修复（1）');
 });
 
 it('applies an instruction-only repair, reruns the same cases and compares pass rates', async () => {
@@ -156,7 +179,7 @@ it('applies an instruction-only repair, reruns the same cases and compares pass 
   expect(d.updateAgent).toHaveBeenCalledWith('新的智能体说明', expect.any(Map));
   expect(d.sendFlow).not.toHaveBeenCalled();
   expect(d.publishAll).not.toHaveBeenCalled();
-  const [, , cases] = request.mock.calls[0] as unknown as [unknown, string, { utterance: string }[]];
+  const [, , cases] = request.mock.calls.at(-1) as unknown as [unknown, string, { utterance: string }[]];
   expect(cases.map(item => item.utterance)).toEqual(['u0', 'u1', 'u2']);
   const page = html(render());
   expect(page).toContain('更新智能体并冻结、复制测试入口：完成');

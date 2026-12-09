@@ -13,13 +13,15 @@ export type EffectiveVerdict = EvaluationVerdict | 'manual_passed';
 export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';
 export type EvaluationState = 'pending' | 'running' | 'completed';
 export type EvaluationCategory = 'passed' | 'capability_unavailable' | 'not_recognized' | 'clarification' | 'wrong_capability' | 'data_qa_mismatch' | 'negative_matched' | 'error';
-export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; expectedDataQaModelId?: string; source?: 'published_example'; rewrittenFrom?: string; followUp?: string }
+export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; expectedDataQaModelId?: string; source?: 'published_example'; rewrittenFrom?: string; followUp?: string; sourceCaseIndex?: number }
 export interface EvaluationOverride { id: string; caseIndex: number; reason: string; createdAt: string; actorId: string }
 export interface EvaluationResult {
   caseIndex: number; verdict: EvaluationVerdict; outcome: EvaluationOutcome | null; selectedPublicationIds: string[]; selectedDataQaModelIds?: string[]; errorCode: string | null;
   presentedPublicationIds: string[]; category: EvaluationCategory;
   verdictEffective?: EffectiveVerdict; override?: EvaluationOverride | null;
   followUpOutcome?: EvaluationOutcome | null; followUpSelectedPublicationIds?: string[];
+  /** Query capabilities called before the judged action ("先查再办"). */
+  preparatoryPublicationIds?: string[];
 }
 export interface EvaluationSummary {
   total: number; passed: number; failed: number; error: number; pending: number; passedAfterFollowUp?: number; manualPassed?: number;
@@ -31,7 +33,9 @@ export interface RepairRollbackResult {
   agentVersionId: string; agentRevision: number; configurationId: string; configurationRevision: number; reused: boolean;
   cases: EvaluationCase[]; restoredCaseIndexes: number[]; leftUnreverted: RepairRollbackChange[];
 }
-export interface EvaluationRun { id: string; configurationId: string; agentVersionId?: string; channel: 'web' | 'h5'; cases: EvaluationCase[]; createdAt: string }
+export interface EvaluationRun { id: string; configurationId: string; agentVersionId?: string; channel: 'web' | 'h5'; cases: EvaluationCase[]; createdAt: string; purpose?: 'retest'; retestOf?: string }
+/** A retest repeats failures before diagnosis; it never counts for the gate, history or the latest run. */
+export const countsForRelease = (run: Pick<EvaluationRun, 'purpose'>) => run.purpose !== 'retest';
 export interface EvaluationReadback { run: EvaluationRun; results: EvaluationResult[]; summary: EvaluationSummary; state: EvaluationState; followUps?: FollowUpRound[]; gate?: RoutingGateView }
 export interface RoutingGateView { passed: boolean; ratePercent: number; uncoveredPublicationIds: string[]; hasNegative: boolean; manualPassed: number }
 export interface EvaluationListItem { run: EvaluationRun; summary: EvaluationSummary; state: EvaluationState; gate?: RoutingGateView }
@@ -54,6 +58,7 @@ export function decodeRun(value: unknown): EvaluationRun {
   return {
     id: platformId(row.id), configurationId: platformId(row.configuration_id), channel: row.channel, createdAt: row.created_at,
     ...(typeof row.agent_version_id === 'string' ? { agentVersionId: platformId(row.agent_version_id) } : {}),
+    ...(row.purpose === 'retest' && typeof row.retest_of === 'string' ? { purpose: 'retest' as const, retestOf: platformId(row.retest_of) } : {}),
     cases: row.cases.map(item => {
       const entry = object(item);
       if (typeof entry.utterance !== 'string' || !entry.utterance.trim()) throw invalid();
@@ -63,6 +68,7 @@ export function decodeRun(value: unknown): EvaluationRun {
         ...(entry.source === 'published_example' ? { source: 'published_example' as const } : {}),
         ...(typeof entry.rewritten_from === 'string' ? { rewrittenFrom: entry.rewritten_from } : {}),
         ...(typeof entry.follow_up === 'string' ? { followUp: entry.follow_up } : {}),
+        ...(typeof entry.source_case_index === 'number' && Number.isInteger(entry.source_case_index) ? { sourceCaseIndex: entry.source_case_index } : {}),
       };
     }),
   };
@@ -107,6 +113,7 @@ function decodeResult(value: unknown, run: EvaluationRun): EvaluationResult {
     verdictEffective, override: decodeOverride(row.override),
     followUpOutcome: (row.follow_up_outcome as EvaluationOutcome | undefined) ?? null,
     followUpSelectedPublicationIds: Array.isArray(row.follow_up_selected_publication_ids) ? row.follow_up_selected_publication_ids.map(platformId) : [],
+    ...(Array.isArray(row.preparatory_publication_ids) && row.preparatory_publication_ids.length ? { preparatoryPublicationIds: row.preparatory_publication_ids.map(platformId) } : {}),
   };
 }
 
@@ -124,18 +131,20 @@ function decodeGate(value: unknown): RoutingGateView | undefined {
 
 export class RoutingEvaluationClient {
   constructor(private readonly transport: Transport) {}
-  async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string, fieldValues: Readonly<Record<string, string>> = {}): Promise<EvaluationRun> {
+  async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string, fieldValues: Readonly<Record<string, string>> = {}, retestOf?: string): Promise<EvaluationRun> {
     const allowed = new Set(configuration.version.configuration.publication_ids);
     const texts = cases.map(item => item.utterance.trim());
     if (!configuration.channels.includes(channel) || !cases.length || cases.length > MAX_EVALUATION_CASES || !/^[A-Za-z0-9.:-]{1,160}$/.test(key) ||
-      texts.some(text => !text || text.length > 2000) || cases.some(item => (item.followUp?.trim().length ?? 0) > 2000) || new Set(texts).size !== texts.length ||
+      texts.some(text => !text || text.length > 2000) || cases.some(item => (item.followUp?.trim().length ?? 0) > 2000) || (retestOf === undefined && new Set(texts).size !== texts.length) ||
+      (retestOf !== undefined && cases.some(item => item.sourceCaseIndex === undefined)) ||
       cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) ||
       cases.some(item => item.expectedDataQaModelId !== undefined && (item.expectedPublicationId !== null || !(configuration.version.configuration.data_qa_models ?? []).includes(item.expectedDataQaModelId))) ||
       cases.every(item => item.expectedPublicationId === null && item.expectedDataQaModelId === undefined)) throw invalid();
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
+      ...(retestOf ? { purpose: 'retest', retest_of: platformId(retestOf) } : {}),
       ...(Object.keys(fieldValues).length ? { field_values: fieldValues } : {}),
-      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.expectedDataQaModelId ? { expected_data_qa_model_id: item.expectedDataQaModelId } : {}), ...(item.source ? { source: item.source } : {}), ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}), ...(item.followUp?.trim() ? { follow_up: item.followUp.trim() } : {}) })),
+      cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.expectedDataQaModelId ? { expected_data_qa_model_id: item.expectedDataQaModelId } : {}), ...(item.source ? { source: item.source } : {}), ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}), ...(item.followUp?.trim() ? { follow_up: item.followUp.trim() } : {}), ...(retestOf && item.sourceCaseIndex !== undefined ? { source_case_index: item.sourceCaseIndex } : {}) })),
     }));
     if (run.configurationId !== configuration.id || run.cases.length !== cases.length) throw invalid();
     return run;

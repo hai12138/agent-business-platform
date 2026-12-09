@@ -6,7 +6,7 @@ import { testChannels, AgentRuntimeTestClient, agentDeploymentReference, agentWr
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import type { CapabilityResultRow } from '../data/business-testing';
 import { checklist, evidenceInput, type CheckRow, type RowState } from '../data/pre-release-check';
-import { RoutingEvaluationClient, type EvaluationListItem } from '../data/routing-evaluation';
+import { RoutingEvaluationClient, countsForRelease, type EvaluationListItem } from '../data/routing-evaluation';
 import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Skeleton } from '../ui/components';
 import { navigate } from '../ui/router';
@@ -42,7 +42,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
       const configuration = await client.configuration(version);
       if (!configuration) { if (live) setFacts({ configuration, ownerId, run: null, test: null, availability: null }); return; }
       const [runs, test, availability] = await Promise.all([new RoutingEvaluationClient(platform.http).list(configuration, 5), client.latest(configuration, ownerId), client.availability(configuration)]);
-      const run = [...runs].sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))[0] ?? null;
+      const run = [...runs].filter(item => countsForRelease(item.run)).sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))[0] ?? null;
       if (live && mounted.current) { setFacts({ configuration, ownerId, run, test, availability }); setError(''); }
     })().catch(reason => { if (live && mounted.current) setError(errorText(reason)); });
     return () => { live = false; };

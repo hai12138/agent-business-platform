@@ -100,7 +100,8 @@ class PostgresAgentRoutingEvaluationRepository:
         with platform_connection(self._dsn) as connection:
             row = connection.execute(
                 "SELECT r.payload,r.integrity_hash FROM platform_agent.routing_evaluation_runs r "
-                "WHERE r.agent_version_id=%s AND r.agent_hash=%s AND "
+                "WHERE r.agent_version_id=%s AND r.agent_hash=%s "
+                "AND r.payload->>'purpose' IS NULL AND "
                 "(SELECT count(*) FROM platform_agent.routing_evaluation_results x "
                 "WHERE x.run_id=r.id)=jsonb_array_length(r.payload->'cases') "
                 "ORDER BY r.created_at DESC,r.id DESC LIMIT 1",

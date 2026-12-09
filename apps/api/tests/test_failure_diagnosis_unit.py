@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -130,7 +131,7 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
         "data_qa_models",
     }
     assert prompt["data_qa_models"] == []
-    assert prompt["schema"] == "routing-failure-diagnosis-prompt/1"
+    assert prompt["schema"] == "routing-failure-diagnosis-prompt/2"
     assert prompt["business"] == {"name": "招聘", "description": "招聘流程"}
     assert prompt["workflow_steps"] == [
         {"name": "初试", "kind": "human_task", "handling_role": "面试官", "actions": ["approve"]}
@@ -663,3 +664,46 @@ def test_data_qa_models_are_described_as_the_routing_model_sees_them_with_a_meta
         AgentFailureDiagnoses._data_qa_models(service, run)[published]["description"]
         == "元数据用途"
     )  # type: ignore[arg-type]
+
+
+def test_a_diagnosis_request_may_name_the_stable_failures_only() -> None:
+    plain = AgentFailureDiagnosisRequest(idempotency_key="k")
+    assert plain.case_indexes is None and "case_indexes" not in plain.model_dump(mode="json")
+    subset = AgentFailureDiagnosisRequest(idempotency_key="k", case_indexes=(2, 5))
+    assert subset.model_dump(mode="json")["case_indexes"] == [2, 5]
+
+
+def test_a_retest_run_request_carries_its_source_and_each_case_index() -> None:
+    from agent_platform_api.agent.routing_evaluation_domain import (
+        AgentRoutingEvaluationCase,
+        AgentRoutingEvaluationRequest,
+    )
+
+    case = AgentRoutingEvaluationCase(utterance="办理我的待办", source_case_index=3)
+    from uuid import uuid4
+
+    run = uuid4()
+    request = AgentRoutingEvaluationRequest(
+        expected_configuration_revision=1, channel="web", cases=(case, case),
+        idempotency_key="r", purpose="retest", retest_of=run,
+    )  # fmt: skip
+    assert request.model_dump(mode="json")["purpose"] == "retest"
+    ordinary = AgentRoutingEvaluationRequest(
+        expected_configuration_revision=1, channel="web", cases=(AgentRoutingEvaluationCase(utterance="x"),), idempotency_key="o"
+    )  # fmt: skip
+    assert "purpose" not in ordinary.model_dump(
+        mode="json"
+    ) and "retest_of" not in ordinary.model_dump(mode="json")
+    with pytest.raises(ValueError):
+        AgentRoutingEvaluationRequest(
+            expected_configuration_revision=1,
+            channel="web",
+            cases=(case,),
+            idempotency_key="r",
+            purpose="retest",
+        )
+    with pytest.raises(ValueError):  # a retest case must say which case it repeats
+        AgentRoutingEvaluationRequest(
+            expected_configuration_revision=1, channel="web",
+            cases=(AgentRoutingEvaluationCase(utterance="x"),), idempotency_key="r", purpose="retest", retest_of=run,
+        )  # fmt: skip

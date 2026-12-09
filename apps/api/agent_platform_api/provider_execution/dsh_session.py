@@ -87,8 +87,13 @@ def _message_ok(message: object) -> bool:
 
 def step_validator(
     tools: tuple[dict[str, JsonValue], ...],
+    temperature: int | None = None,
 ) -> Callable[[ProviderAdmission, JsonValue], str]:
-    """Closed request check: exact model, endpoint and tools, no response_format, bounded size."""
+    """Closed request check: exact model, endpoint and tools, no response_format, bounded size.
+
+    The harness body never carries a temperature (`_KEYS`). For test conversations the platform
+    adds `temperature` here, after the check and before the provider request; the harness is
+    unchanged and the checked body is what is sent."""
 
     def validate(admission: ProviderAdmission, payload: JsonValue) -> str:
         config, options = admission.configuration, admission.configuration.deepseek
@@ -137,6 +142,8 @@ def step_validator(
             raise ProviderBoundaryError("provider_step_messages_invalid")
         if not all(_message_ok(message) for message in messages):
             raise ProviderBoundaryError("provider_step_message_shape_invalid")
+        if temperature is not None:
+            return json.dumps({**wire, "temperature": temperature}, ensure_ascii=False)
         return body
 
     return validate
@@ -184,9 +191,10 @@ class DshSessionStepTransport:
         self,
         tools: tuple[dict[str, JsonValue], ...],
         stream: Callable[[bytes], None] | None = None,
+        temperature: int | None = None,
     ) -> None:
         self.tools = tools
-        self.validate = step_validator(tools)
+        self.validate = step_validator(tools, temperature)
         self.stream = stream
 
     def run_claim(

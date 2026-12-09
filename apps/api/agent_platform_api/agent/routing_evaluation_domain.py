@@ -78,6 +78,10 @@ class AgentRoutingEvaluationCase(Definition):
         ]
         | None
     ) = Field(default=None, exclude_if=lambda value: value is None)
+    # A retest repeats a failed case of another run: its index there, so results map back.
+    source_case_index: int | None = Field(
+        default=None, ge=0, lt=MAX_CASES, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def _one_target(self) -> "AgentRoutingEvaluationCase":
@@ -94,6 +98,17 @@ class AgentRoutingEvaluationRequest(Definition):
     cases: tuple[AgentRoutingEvaluationCase, ...] = Field(min_length=1, max_length=MAX_CASES)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
     field_values: FieldValues = Field(default_factory=dict, exclude_if=lambda value: not value)
+    # A retest repeats failures of `retest_of`; it never counts for the publication gate.
+    purpose: Literal["retest"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    retest_of: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def _retest_pair(self) -> "AgentRoutingEvaluationRequest":
+        if (self.purpose == "retest") != (self.retest_of is not None):
+            raise ValueError("routing_retest_invalid")
+        if self.purpose == "retest" and any(c.source_case_index is None for c in self.cases):
+            raise ValueError("routing_retest_invalid")
+        return self
 
 
 class AgentRoutingEvaluationRun(Definition):
@@ -115,6 +130,8 @@ class AgentRoutingEvaluationRun(Definition):
     cases: tuple[AgentRoutingEvaluationCase, ...] = Field(min_length=1, max_length=MAX_CASES)
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
     field_values: FieldValues = Field(default_factory=dict, exclude_if=lambda value: not value)
+    purpose: Literal["retest"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    retest_of: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     actor_id: UUID
     trace_id: UUID
     created_at: datetime
@@ -155,6 +172,8 @@ class AgentRoutingEvaluationResult(Definition):
     follow_up_selected_publication_ids: tuple[UUID, ...] = Field(
         default=(), exclude_if=lambda value: not value
     )
+    # query capabilities the agent called before the judged action ("先查再办"); display only
+    preparatory_publication_ids: tuple[UUID, ...] = Field(default=(), exclude_if=lambda v: not v)
     verdict: RoutingVerdict
     error_code: str | None = Field(default=None, min_length=1, max_length=120)
     actor_id: UUID

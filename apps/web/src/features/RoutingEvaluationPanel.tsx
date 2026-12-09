@@ -28,6 +28,7 @@ import { planPreparation, planSummaryText, planTaskContexts, runPreparation, typ
 import { terminateAll, type BatchResult } from '../data/runtime-terminate';
 import { runtimeClient } from '../data/runtime-client';
 import { compareRuns } from '../data/instruction-repair';
+import { ALL_UNSTABLE_TEXT, RETEST_COST, UNSTABLE_NOTE, buildRetestCases, classifyRetests, failedIndexes, repairEffect } from '../data/retest';
 import { CLASS_ORDER, CLASS_TEXT, DISCLOSURE, FailureDiagnosisClient, REPAIR_STEPS, StopError, applyFailureRepair, diagnosisErrorText, diagnosisRequestError, environmentOnly, groupFailures, hasFailure, loadEntries, preparationEntries, saveEntries, type DiagnosisReadback, type PreparationEntry, type RepairProgress, type RepairReport } from '../data/failure-repair';
 import { buildRepairDeps } from '../data/failure-repair-deps';
 import { buildTestRuntimeDriver, listExistingTasks } from '../data/test-runtime-driver';
@@ -91,6 +92,9 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [stop, setStop] = useState<{ message: string; link?: { href: string; label: string } }>();
   const [repair, setRepair] = useState<DiagnosisReadback>();
   const [repairConfirmed, setRepairConfirmed] = useState(false);
+  const [stable, setStable] = useState<number[]>([]);
+  const [unstable, setUnstable] = useState<number[]>([]);
+  const [retestNote, setRetestNote] = useState('');
   const [repairBusy, setRepairBusy] = useState(false);
   const [repairError, setRepairError] = useState('');
   const [applying, setApplying] = useState(false);
@@ -295,11 +299,24 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const requestRepair = async () => {
     if (!active) return;
     setRepair(undefined); setRepairError(''); setApplyResults([]); setStop(undefined); applyProgress.current = {};
+    setStable([]); setUnstable([]); setRetestNote('');
     if (environmentOnly(active, entries)) { setBaseline(active); await execute(configuration, active.run.cases); return; }
     setRepairBusy(true);
     const runId = active.run.id;
     try {
-      const run = await repairClient.request(runId, 'failure-diagnosis:' + crypto.randomUUID(), entries);
+      const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
+      const retestRun = await client.request(configuration, active.run.channel, buildRetestCases(active.run.cases, failedIndexes(active)), 'retest:' + crypto.randomUUID(), fieldValues, runId);
+      let retest = await client.read(retestRun.id);
+      while (retest.state !== 'completed') {
+        await new Promise(resolve => setTimeout(resolve, POLL_MS));
+        if (!mounted.current) return;
+        retest = await client.read(retestRun.id);
+      }
+      const verdict = classifyRetests(active, retest);
+      setStable(verdict.stable); setUnstable(verdict.unstable);
+      if (!verdict.stable.length) { setRetestNote(ALL_UNSTABLE_TEXT); setRepairBusy(false); return; }
+      const stableEntries = entries.filter(item => verdict.stable.includes(item.case_index));
+      const run = verdict.unstable.length ? await repairClient.request(runId, 'failure-diagnosis:' + crypto.randomUUID(), stableEntries, verdict.stable) : await repairClient.request(runId, 'failure-diagnosis:' + crypto.randomUUID(), stableEntries);
       const tick = async () => {
         try {
           const readback = await repairClient.read(run.id, runId);
@@ -330,6 +347,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       if (mounted.current) setStop(reason instanceof StopError ? { message: reason.message, link: reason.link } : { message: reason instanceof Error ? reason.message : '应用修复失败' });
     } finally { if (mounted.current) setApplying(false); }
   };
+  const effect = baseline && active && active.state === 'completed' && active.run.id !== baseline.run.id && stable.length ? repairEffect(baseline, active, stable, !!repair && (repair.instruction !== null || repair.capabilityFixes.length > 0)) : undefined;
   const comparison = baseline && active && active.state === 'completed' && active.run.id !== baseline.run.id ? compareRuns(baseline, active) : undefined;
   const undoRepair = async () => {
     if (!baseline || !active || !baseline.run.agentVersionId || rollingBack) return;
@@ -417,6 +435,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     <Button disabled={!confirmed || !valid || anyRunning || (needsPlan.needs.length > 0 && (!preparationPlan || !driver))} onClick={() => void submit()}>{busy ? '测试进行中…' : '开始自动测试'}</Button>
     {error && <Alert tone="red">{error}</Alert>}
     {(applying || applyResults.length > 0) && <div className="stack"><h4>应用修复进度</h4><ul>{REPAIR_STEPS.map(item => { const result = applyResults.find(entry => entry.step === item.step); return <li key={item.step}>{item.label}：{result ? (result.ok ? '完成' + (result.skipped?.length ? '（跳过 ' + result.skipped.length + ' 项已不存在的能力）' : '') : '失败：' + result.message) : '等待'}</li>; })}</ul>{stop && <Alert tone="red">{stop.message}{stop.link && <> <Link href={stop.link.href}>{stop.link.label}</Link></>}</Alert>}</div>}
+    {effect && <Alert tone="blue" title="修复效果"><p>修复目标用例：修复前 失败 {effect.total} → 修复后 通过 {effect.fixed} / {effect.total}</p><ul>{effect.targets.map(row => <li key={row.caseIndex}>{row.utterance}：{row.after === 'passed' ? '通过' : row.after === 'failed' ? '仍失败' : '未运行'}</li>)}</ul><p>其余用例的变化：{effect.otherChanged} 条。{effect.note}</p></Alert>}
     {comparison && <Alert tone="blue" title="修复前后对比">
       <p>通过率：{comparison.before.rate}% → {comparison.after.rate}%</p>
       {Object.keys({ ...comparison.before.byCategory, ...comparison.after.byCategory }).filter(key => key !== 'passed').map(key => <p key={key}>{CATEGORY_TEXT[key as keyof typeof CATEGORY_TEXT].reason}：{comparison.before.byCategory[key] ?? 0} → {comparison.after.byCategory[key] ?? 0}</p>)}
@@ -443,9 +462,11 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         <h4>失败归类与一键修复</h4>
         {CLASS_ORDER.map(klass => { const rows = groupFailures(active, repair, entries)[klass]; return rows.length ? <div key={klass}><h5>{CLASS_TEXT[klass]}（{rows.length}）</h5><ul>{rows.map(row => <li key={row.caseIndex}>{active.run.cases[row.caseIndex].utterance}：{repair?.cases.find(item => item.caseIndex === row.caseIndex)?.reason || (row.category === 'passed' ? '' : CATEGORY_TEXT[row.category].reason)}</li>)}</ul></div> : null; })}
         {!environmentOnly(active, entries) && <p>{DISCLOSURE}</p>}
-        <Checkbox label={environmentOnly(active, entries) ? '我确认重新准备待办并重跑（每条用例一次调用，产生费用）' : '我确认调用一次业务分析模型并接受产生的费用'} checked={repairConfirmed} onChange={event => setRepairConfirmed(event.target.checked)} />
+        <Checkbox label={environmentOnly(active, entries) ? '我确认重新准备待办并重跑（每条用例一次调用，产生费用）' : '我确认运行 ' + RETEST_COST(failedIndexes(active).length) + ' 次复测调用、1 次诊断调用和 ' + active.run.cases.length + ' 次整体重跑调用，并接受产生的费用'} checked={repairConfirmed} onChange={event => setRepairConfirmed(event.target.checked)} />
         <Button variant="secondary" disabled={!repairConfirmed || anyRunning} onClick={() => void requestRepair()}>{environmentOnly(active, entries) ? '重新准备并重跑' : repairBusy ? '诊断中…' : '一键修复'}</Button>
         {repairError && <Alert tone="red">{repairError}</Alert>}
+        {retestNote && <Alert tone="blue">{retestNote}</Alert>}
+        {unstable.length > 0 && <div><h5>{UNSTABLE_NOTE}（{unstable.length}）</h5><ul>{unstable.map(index => <li key={index}>{active.run.cases[index]?.utterance}：{UNSTABLE_NOTE}</li>)}</ul></div>}
         {repair?.state === 'failed' && <Alert tone="red">{diagnosisErrorText(repair.errorCode)}</Alert>}
         {repair?.state === 'completed' && <div className="repair-result">
           {repair.instruction !== null && <div className="grid-2"><div><h5>当前说明</h5><pre aria-label="当前说明">{version.configuration.instruction || '（空）'}</pre></div><div><h5>修复后的说明</h5><pre aria-label="修复后的说明">{repair.instruction}</pre></div></div>}
@@ -459,7 +480,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         { key: 'utterance', title: '用户话术', className: 'case-cell case-wide', render: row => active.run.cases[row.caseIndex].utterance },
         { key: 'verdict', title: '判定', className: 'case-cell case-verdict', render: row => <Status value={VERDICT_TEXT[effectiveVerdict(row)]} /> },
         { key: 'expected', title: '预期', className: 'case-cell', render: row => caseLabel(active.run.cases[row.caseIndex]) },
-        { key: 'actual', title: '实际', className: 'case-cell case-wide', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + ((row.selectedPublicationIds.length || row.selectedDataQaModelIds?.length) ? '：' + selectedTargetText(row, names, dataQaNames) : '') + (followRounds(active, row.caseIndex).length ? '；追问 ' + followRounds(active, row.caseIndex).length + ' 轮：' + followRounds(active, row.caseIndex).map(item => item.text).join(' / ') + ' → ' + (row.followUpSelectedPublicationIds?.length ? '选中 ' + row.followUpSelectedPublicationIds.map(label).join('、') : '仍未调用能力') : row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
+        { key: 'actual', title: '实际', className: 'case-cell case-wide', render: row => row.verdict === 'error' ? evaluationErrorText(row.errorCode) : (row.outcome ? OUTCOME_TEXT[row.outcome] : '—') + (row.preparatoryPublicationIds?.length ? '（先查询进度，再办理）' : '') + ((row.selectedPublicationIds.length || row.selectedDataQaModelIds?.length) ? '：' + selectedTargetText(row, names, dataQaNames) : '') + (followRounds(active, row.caseIndex).length ? '；追问 ' + followRounds(active, row.caseIndex).length + ' 轮：' + followRounds(active, row.caseIndex).map(item => item.text).join(' / ') + ' → ' + (row.followUpSelectedPublicationIds?.length ? '选中 ' + row.followUpSelectedPublicationIds.map(label).join('、') : '仍未调用能力') : row.followUpOutcome ? '；补充后：' + OUTCOME_TEXT[row.followUpOutcome] + (row.followUpSelectedPublicationIds?.length ? '：' + row.followUpSelectedPublicationIds.map(label).join('、') : '') : '') },
         { key: 'reason', title: '原因与建议', className: 'case-cell case-wide', render: row => {
           const failing = ['failed', 'error'].includes(effectiveVerdict(row)) && row.category !== 'passed';
           return failing ? <><div>{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].reason}</div><div className="muted">{CATEGORY_TEXT[row.category as Exclude<typeof row.category, 'passed'>].suggestion}</div></> : '—';

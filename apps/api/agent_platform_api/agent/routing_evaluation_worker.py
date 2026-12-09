@@ -187,10 +187,15 @@ class AgentRoutingEvaluationWorker:
         }
 
     def _session_outcome(
-        self, turn_id: UUID, run: AgentRoutingEvaluationRun | None = None
+        self,
+        turn_id: UUID,
+        run: AgentRoutingEvaluationRun | None = None,
+        skip_queries: bool = False,
     ) -> tuple[str, tuple[UUID, ...], UUID | None, tuple[UUID, ...]]:
         """Outcome of one completed session turn by its first tool call: a business capability
-        call, or a `query_data_<8 hex>` call mapped back to the assembled 问数 model."""
+        call, or a `query_data_<8 hex>` call mapped back to the assembled 问数 model. With
+        `skip_queries` (the expected target is an action) business QUERY calls are preparatory
+        ("先查再办"): the first non-query call decides, and only queries mean no selection."""
         assert self.sessions is not None
         evidence = self.sessions.repository.turn_evidence(turn_id)
         if evidence is None or evidence["ending"] != "completed":
@@ -207,6 +212,8 @@ class AgentRoutingEvaluationWorker:
                 return "no_match", (), None, ()
             return "single_match", (), UUID(str(call["id"])), (model,)
         for call in evidence["calls"]:
+            if skip_queries and call.get("kind") == "Query":
+                continue
             return (
                 "single_match",
                 (UUID(str(call["capability"]["publication_id"])),),
@@ -214,6 +221,37 @@ class AgentRoutingEvaluationWorker:
                 (),
             )
         return "no_match", (), None, ()
+
+    def _expects_action(
+        self,
+        run: AgentRoutingEvaluationRun,
+        conversation_id: UUID,
+        text: str,
+        expected: UUID | None,
+    ) -> bool:
+        """True when the case expects an Action capability (start / task action), by the kind the
+        session itself offers; query, 问数 and negative cases keep the first-call judgement."""
+        routing = getattr(self.sessions, "routing", None)
+        if expected is None or not hasattr(routing, "_context_under_shared_latch"):
+            return False
+        subject = Subject(run.actor_id, SubjectKind.HUMAN)
+        assert routing is not None
+        context = routing._context_under_shared_latch(  # noqa: SLF001
+            conversation_id, text, subject, run.trace_id, cached=True
+        )
+        return any(
+            tool.kind == "Action" and tool.capability.reference.publication_id == expected
+            for tool in build_tools(context)
+        )
+
+    def _preparatory(self, turn_id: UUID) -> tuple[UUID, ...]:
+        assert self.sessions is not None
+        evidence = self.sessions.repository.turn_evidence(turn_id) or {}
+        return tuple(
+            UUID(str(call["capability"]["publication_id"]))
+            for call in evidence.get("calls", ())
+            if call.get("kind") == "Query"
+        )
 
     def _classify_session(
         self,
@@ -232,8 +270,14 @@ class AgentRoutingEvaluationWorker:
         if recorded != {"resource_id": str(expected.resource_id), "version": expected.version}:
             raise AgentError("routing_evaluation_model_mismatch")
         self.sessions.run(turn_id)
-        outcome, selected, call_id, selected_data_qa = self._session_outcome(turn_id, run)
         case = run.cases[index]
+        skip_queries = self._expects_action(
+            run, conversation_id, case.utterance, case.expected_publication_id
+        )
+        outcome, selected, call_id, selected_data_qa = self._session_outcome(
+            turn_id, run, skip_queries
+        )
+        preparatory = self._preparatory(turn_id) if skip_queries else ()
         verdict: str = routing_verdict(
             case.expected_publication_id,
             outcome,  # type: ignore[arg-type]
@@ -255,6 +299,7 @@ class AgentRoutingEvaluationWorker:
                 if call_id
                 else {}
             ),
+            **({"preparatory_publication_ids": preparatory} if preparatory else {}),
             **ids,
         }
         expected_id = case.expected_publication_id
@@ -297,7 +342,9 @@ class AgentRoutingEvaluationWorker:
             self.sessions.run(follow.id)
             sent.append(message)
             self._record_follow_up(run, index, conversation_id, len(sent), follow.id, kind, text)
-            second, second_selected, second_call, _ = self._session_outcome(follow.id, run)
+            second, second_selected, second_call, _ = self._session_outcome(
+                follow.id, run, skip_queries
+            )
             last = (follow.id, second, second_selected, second_call)
             current, current_text = follow.id, text
             if second_selected:

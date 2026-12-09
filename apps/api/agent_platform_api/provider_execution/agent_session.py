@@ -27,7 +27,7 @@ from .configured_model import ConfiguredModelRuntime
 from .dsh_session import DshSessionStepTransport
 from .observer import ProviderObserver
 from .policy_limits import PolicyUsageRepository
-from .stream_preview import CURRENT_TURN, StepStream, StreamPublisher
+from .stream_preview import CURRENT_TURN, TEST_CONVERSATION, StepStream, StreamPublisher
 
 SESSION_LIMITS = AgentAdmissionLimits(
     profile=AGENT_SESSION_EXECUTION_PROFILE,
@@ -86,7 +86,9 @@ class ProviderStepExecutor:
         if scope is None:
             raise AgentError("agent_session_unconfigured")
         sink = self._step_stream()
-        transport = DshSessionStepTransport(tools, sink)
+        transport = DshSessionStepTransport(
+            tools, sink, temperature=0 if TEST_CONVERSATION.get() else None
+        )
         with self.runtime.credentials.repository.transaction():
             model_policy, admission, execution = candidate_admission(
                 self.runtime,

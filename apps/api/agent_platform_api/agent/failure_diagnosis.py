@@ -135,6 +135,16 @@ class AgentFailureDiagnoses:
             if all(item.category == "passed" for item in analysed):
                 raise AgentError("failure_diagnosis_nothing_to_diagnose")
             to_classify, flow, environment = classify_failures(analysed, preparation)
+            unstable: tuple[int, ...] = ()
+            if request.case_indexes is not None:
+                failing = {item.case_index for item in analysed if item.category != "passed"}
+                stable = set(request.case_indexes)
+                if not stable or not stable <= failing:
+                    raise AgentError("failure_diagnosis_case_indexes_invalid")
+                to_classify = tuple(i for i in to_classify if i in stable)
+                flow = tuple(i for i in flow if i in stable)
+                environment = tuple(i for i in environment if i in stable)
+                unstable = tuple(sorted(failing - stable))
             for reference in version.capabilities:
                 candidate = self.publications.resolve_available(reference.publication_id)
                 mapping = candidate.mapping
@@ -157,6 +167,7 @@ class AgentFailureDiagnoses:
                     or previous.agent_version_id != version.id
                     or previous.current_instruction != version.configuration.instruction
                     or previous.preparation != request.preparation
+                    or previous.unstable_case_indexes != unstable
                 ):
                     raise AgentError("failure_diagnosis_idempotency_conflict")
                 return previous
@@ -182,6 +193,7 @@ class AgentFailureDiagnoses:
                 to_classify=to_classify,
                 platform_flow=flow,
                 environment_cases=environment,
+                unstable_case_indexes=unstable,
                 model=model,
                 idempotency_key=request.idempotency_key,
                 actor_id=subject.id,

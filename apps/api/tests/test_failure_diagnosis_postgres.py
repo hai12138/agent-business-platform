@@ -318,7 +318,7 @@ def test_worker_makes_one_call_stores_platform_classes_and_never_provider_text(
     ]
     assert worker.run(diagnosis.id) == result and len(generator.calls) == 1
     prompt = generator.calls[0]
-    assert prompt["schema"] == "routing-failure-diagnosis-prompt/1"
+    assert prompt["schema"] == "routing-failure-diagnosis-prompt/2"
     classify = prompt["cases_to_classify"]
     assert isinstance(classify, list) and [item["case_index"] for item in classify] == [1]
     assert classify[0]["category"] == "not_recognized" and classify[0]["preparation"] == "none"

@@ -42,7 +42,7 @@ from agent_platform_api.persistence.connection import (
 from agent_platform_api.provider_boundary import AGENT_SESSION_TIMEOUT_SECONDS
 from agent_platform_api.provider_execution.domain import PRE_SEND_FAILURE_CODE, ExecutionError
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
-from agent_platform_api.provider_execution.stream_preview import CURRENT_TURN
+from agent_platform_api.provider_execution.stream_preview import CURRENT_TURN, TEST_CONVERSATION
 
 from .action_confirmation_domain import (
     ActionPreparation,
@@ -247,11 +247,12 @@ class DshAgentSessionWorker:
             return bool(self.routing.turns.repository.get(turn_id).status == "cancelled")
 
     def run(self, turn_id: UUID) -> None:
-        token = CURRENT_TURN.set(turn_id)
+        token, test_token = CURRENT_TURN.set(turn_id), TEST_CONVERSATION.set(False)
         try:
             self._run(turn_id)
         finally:
             CURRENT_TURN.reset(token)
+            TEST_CONVERSATION.reset(test_token)
             if self.turn_end is not None:
                 try:
                     self.turn_end(turn_id)
@@ -301,6 +302,7 @@ class DshAgentSessionWorker:
             )
             if conversation.revision != accepted.conversation_revision:
                 raise AgentError("conversation_revision_conflict")
+            TEST_CONVERSATION.set(getattr(conversation, "mode", None) == "candidate_test")
             message = turns.repository.message(accepted.message_id)
             context = (
                 prebuilt
