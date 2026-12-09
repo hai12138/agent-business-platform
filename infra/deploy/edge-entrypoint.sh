@@ -11,4 +11,22 @@ window.__ABP_CONFIG__ = {
   dataMode: "api"
 };
 JS
-exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+MODE="${ABP_TLS_MODE:-file}"
+SITE="${ABP_SITE_ADDRESS:-localhost}"
+case "$MODE" in
+  file)
+    [ -r /etc/abp/tls/cert.pem ] && [ -r /etc/abp/tls/key.pem ] || { echo "ABP_TLS_MODE=file needs /etc/abp/tls/cert.pem and key.pem" >&2; exit 1; }
+    GLOBAL="	auto_https disable_redirects"
+    TLS="tls /etc/abp/tls/cert.pem /etc/abp/tls/key.pem" ;;
+  acme)
+    : "${ABP_ACME_EMAIL:?ABP_TLS_MODE=acme needs ABP_ACME_EMAIL}"
+    case "$SITE" in localhost|*:*|"") echo "ABP_TLS_MODE=acme needs a public ABP_SITE_ADDRESS (DNS name)" >&2; exit 1 ;; esac
+    GLOBAL="	email ${ABP_ACME_EMAIL}"
+    TLS="" ;;
+  internal)
+    GLOBAL="	auto_https disable_redirects"
+    TLS="tls internal" ;;
+  *) echo "ABP_TLS_MODE must be file, acme or internal" >&2; exit 1 ;;
+esac
+sed -e "s|@@GLOBAL@@|${GLOBAL}|" -e "s|@@SITE@@|${SITE}|" -e "s|@@TLS@@|${TLS}|" /etc/caddy/Caddyfile.tmpl > /tmp/Caddyfile
+exec caddy run --config /tmp/Caddyfile --adapter caddyfile
