@@ -503,3 +503,15 @@ def test_container_profile_leaves_the_feature_sections_and_agent_keys_out(tmp_pa
     assert parsed.optional("agent.model_policies") is None and parsed.optional("content.facts_file") is None
     raw["agent"] = {"model_policies": []}
     assert profile.parse(raw).optional("agent.model_policies") == []
+
+
+def test_the_dsh_probe_gate_is_strict_only_when_an_artifact_is_configured() -> None:
+    from types import SimpleNamespace
+
+    dsh = SimpleNamespace(transport=SimpleNamespace(contract="platform-dsh-model/1"))
+    other = SimpleNamespace(transport=SimpleNamespace())
+    assert serve.dsh_probe_expected(dsh, True) is True
+    assert serve.dsh_probe_expected(dsh, False) is True
+    assert serve.dsh_probe_expected(other, False) is False
+    with pytest.raises(AssertionError):
+        serve.dsh_probe_expected(other, True)

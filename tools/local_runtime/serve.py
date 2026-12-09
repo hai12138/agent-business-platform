@@ -758,6 +758,16 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
         time.sleep(1.0)
 
 
+def dsh_probe_expected(probe: object, artifact_configured: bool) -> bool:
+    """True when the DSH-only approval scope and stage observer apply. With a DSH model-host artifact
+    configured the transport must be the DSH one (startup fails otherwise); without an artifact (a
+    container installation without the offline host) they are skipped."""
+    is_dsh = getattr(getattr(probe, "transport", None), "contract", None) == "platform-dsh-model/1"
+    if artifact_configured:
+        assert is_dsh
+    return is_dsh
+
+
 class _NotConfigured(Exception):
     """No agent model policy is listed in the profile: the startup model gate is skipped."""
 
@@ -919,7 +929,7 @@ def install_composition(mode: str, build_info: dict) -> dict:
         if content_catalog is not None:
             app.state.configured_generation_service.catalog = content_catalog
         probe = app.state.manual_connection_probe
-        if getattr(probe.transport, "contract", None) == "platform-dsh-model/1":
+        if dsh_probe_expected(probe, PROFILE.optional("launch.dsh_artifact_manifest") is not None):
             assert probe.thread is None
             install_approval_scope(probe, on_selected=approval(probe))
             original_execution = probe._execution
@@ -931,8 +941,6 @@ def install_composition(mode: str, build_info: dict) -> dict:
                 return credentials, service
 
             probe._execution = observed_execution
-        # Without a DSH model-host artifact (container installation before the sandbox) the DSH-only
-        # approval scope and stage observer are not installed.
         runtime_holder["runtime"] = probe
         app.state.governed_agent_policy_resolver = governed_resolver
         services = app.state.agent_runtime_services
