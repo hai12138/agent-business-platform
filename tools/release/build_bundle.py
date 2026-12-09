@@ -36,6 +36,7 @@ PACKAGED = (
     "infra/local-acceptance",
     "infra/deploy",
     "infra/keycloak",
+    "infra/browser-sandbox",
     "contracts",
     "package.json",
     "pnpm-lock.yaml",
@@ -46,6 +47,12 @@ THIRD_PARTY = {  # lock key -> (repository, images.env variable)
     "postgres": ("docker.io/library/postgres", "ABP_POSTGRES_IMAGE"),
     "keycloak": ("quay.io/keycloak/keycloak", "ABP_KEYCLOAK_IMAGE"),
     "flowable-rest": ("docker.io/flowable/flowable-rest", "ABP_FLOWABLE_IMAGE"),
+    "ragflow": ("docker.io/infiniflow/ragflow", "ABP_RAGFLOW_IMAGE"),
+    "elasticsearch": ("docker.io/library/elasticsearch", "ABP_ES_IMAGE"),
+    "mysql": ("docker.io/library/mysql", "ABP_MYSQL_IMAGE"),
+    "silo": ("docker.io/pgsty/silo", "ABP_MINIO_IMAGE"),
+    "nats": ("docker.io/library/nats", "ABP_NATS_IMAGE"),
+    "kvrocks": ("docker.io/apache/kvrocks", "ABP_KVROCKS_IMAGE"),
 }
 
 
@@ -99,6 +106,10 @@ def edge_tag(version: str, arch: str) -> str:
     return f"abp-edge:{version}-{arch}"
 
 
+def browser_tag(version: str, arch: str) -> str:
+    return f"abp-browser-sandbox:{version}-{arch}"
+
+
 def tar_image_info(archive: Path) -> tuple[str, str]:
     """(image id, architecture) of a `type=docker` / `docker save` tar, read from its manifest and config."""
     with tarfile.open(archive) as tar:
@@ -147,6 +158,7 @@ def images_env(
         f"ABP_KIND={kind}",
         f"ABP_PLATFORM_IMAGE={platform_tag(version, arch)}",
         f"ABP_EDGE_IMAGE={edge_tag(version, arch)}",
+        f"ABP_BROWSER_SANDBOX_IMAGE={browser_tag(version, arch)}",
     ]
     for variable, (ref, identifier) in third_party.items():
         lines += [
@@ -213,6 +225,12 @@ def build(
             "infra/deploy/edge.Dockerfile",
             work / "webctx",
         ),
+        (
+            "browser-sandbox",
+            browser_tag(version, arch),
+            "infra/browser-sandbox/Dockerfile",
+            root / "infra/browser-sandbox",
+        ),
     ):
         archive = bundle / "images" / f"{name}.tar"
         run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--output",
@@ -262,6 +280,7 @@ def build(
         root / "infra/keycloak/themes/agent-business-platform",
         bundle / "keycloak-theme",
     )
+    shutil.copytree(root / "infra/deploy/ragflow", bundle / "ragflow")
     if kind == "app":
         previous = _recorded_third_party_ids(root)
         third = {v: (ref, previous.get(v, "")) for v, (ref, _) in third.items()}

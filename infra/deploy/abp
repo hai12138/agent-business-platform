@@ -131,7 +131,8 @@ load_images() {
 }
 
 third_party_images_present() {  # every ABP_*_IMAGE except platform/edge must already be loaded
-  for key in ABP_POSTGRES_IMAGE ABP_KEYCLOAK_IMAGE ABP_FLOWABLE_IMAGE; do
+  for key in ABP_POSTGRES_IMAGE ABP_KEYCLOAK_IMAGE ABP_FLOWABLE_IMAGE ABP_RAGFLOW_IMAGE ABP_ES_IMAGE \
+      ABP_MYSQL_IMAGE ABP_MINIO_IMAGE ABP_NATS_IMAGE ABP_KVROCKS_IMAGE; do
     ref=$(env_get "$STAGE/images.env" "$key")
     want=$(env_get "$STAGE/images.env" "${key%_IMAGE}_ID")
     have=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)
@@ -147,6 +148,7 @@ install_release() {  # copy the staged release into releases/<version>
     [ -f "$STAGE/$f" ] && cp "$STAGE/$f" "$dest/$f"
   done
   [ -d "$STAGE/keycloak-theme" ] && cp -R "$STAGE/keycloak-theme" "$dest/keycloak-theme"
+  [ -d "$STAGE/ragflow" ] && cp -R "$STAGE/ragflow" "$dest/ragflow"
   chmod +x "$dest/abp"
 }
 
@@ -161,6 +163,20 @@ point_current() {  # point_current <version>
 DATABASES="platform:platform-db:platform:platform:ABP_PLATFORM_DB_PASSWORD
 keycloak:keycloak-db:keycloak:keycloak:ABP_KEYCLOAK_DB_PASSWORD
 flowable:flowable-db:workflow:workflow:ABP_FLOWABLE_DB_PASSWORD"
+
+# RAGFlow's MySQL (metadata: knowledge bases, documents, users) is dumped with mysqldump. Elasticsearch
+# indexes and MinIO objects are not dumped: indexes can be rebuilt by re-indexing the documents, and the
+# uploaded files live in the minio_data volume (back that volume up at the host level if you need it).
+mysql_run() {  # mysql_run <command...>   (password via a 0600 env file, like pg_run)
+  mkdir -p "$ABP_HOME/tmp"
+  my_envfile=$(umask 077; mktemp "$ABP_HOME/tmp/pgenv.XXXXXX")
+  printf 'MYSQL_PWD=%s\n' "$(secret ABP_RAGFLOW_MYSQL_PASSWORD)" > "$my_envfile"
+  status=0
+  docker run --rm -i --network "$(project)_internal" --env-file "$my_envfile" \
+    "$(env_get "$ABP_HOME/current/images.env" ABP_MYSQL_IMAGE)" "$@" || status=$?
+  rm -f "$my_envfile"
+  return "$status"
+}
 
 pg_run() {  # pg_run <password> <command...>   (one-shot on the internal network; the password goes
   # through a 0600 env file that is removed right after, never through argv or `docker inspect`)
@@ -177,7 +193,7 @@ pg_run() {  # pg_run <password> <command...>   (one-shot on the internal network
 
 secret() { env_get "$(cfg)/secrets/secrets.env" "$1"; }
 
-start_databases() { compose up -d --no-deps platform-db keycloak-db flowable-db >>"$LOG" 2>&1; sleep 5; }
+start_databases() { compose up -d --no-deps platform-db keycloak-db flowable-db ragflow-mysql >>"$LOG" 2>&1; sleep 10; }
 
 backup_to() {  # backup_to <dir>
   dir="$1"
@@ -191,16 +207,19 @@ ENTRY
       || { echo "abp: backup of $label failed" >&2; return 1; }
     [ -s "$dir/$label.dump" ] || { echo "abp: backup of $label is empty" >&2; return 1; }
   done
+  mysql_run mysqldump -h ragflow-mysql -uroot --single-transaction --routines rag_flow > "$dir/ragflow-mysql.sql" \
+    || { echo "abp: backup of the RAGFlow MySQL failed" >&2; return 1; }
+  [ -s "$dir/ragflow-mysql.sql" ] || { echo "abp: backup of the RAGFlow MySQL is empty" >&2; return 1; }
   tar -C "$ABP_HOME" -cf "$dir/config.tar" config
   chmod 600 "$dir/config.tar"
   current_release > "$dir/RELEASE"
 }
 
-stop_apps() { compose stop edge platform dsh-sandbox keycloak flowable >>"$LOG" 2>&1 || true; }
+stop_apps() { compose stop edge platform dsh-sandbox browser-sandbox ragflow keycloak flowable >>"$LOG" 2>&1 || true; }
 
 restore_from() {  # restore_from <dir>   (apps stopped by the caller; keycloak/flowable stopped here)
   dir="$1"
-  compose stop keycloak flowable >>"$LOG" 2>&1 || true
+  compose stop keycloak flowable ragflow >>"$LOG" 2>&1 || true
   start_databases
   for entry in $DATABASES; do
     IFS=: read -r label host name user pwkey <<ENTRY
@@ -214,6 +233,12 @@ ENTRY
     pg_run "$pw" pg_restore -h "$host" -U "$user" -d "$name" --no-owner < "$dir/$label.dump" \
       || { echo "abp: restore of $label failed" >&2; return 1; }
   done
+  if [ -s "$dir/ragflow-mysql.sql" ]; then
+    mysql_run mysql -h ragflow-mysql -uroot -e 'DROP DATABASE IF EXISTS rag_flow; CREATE DATABASE rag_flow' \
+      || { echo "abp: could not recreate the RAGFlow database" >&2; return 1; }
+    mysql_run mysql -h ragflow-mysql -uroot rag_flow < "$dir/ragflow-mysql.sql" \
+      || { echo "abp: restore of the RAGFlow MySQL failed" >&2; return 1; }
+  fi
 }
 
 # ---- commands -------------------------------------------------------------------------------------
@@ -291,6 +316,11 @@ cmd_install() {
       echo "ABP_FLOWABLE_DB_PASSWORD=$(random_secret)"
       echo "ABP_KEYCLOAK_BOOTSTRAP_PASSWORD=$(random_secret)"
       echo "ABP_FLOWABLE_ADMIN_PASSWORD=$(random_secret)"
+      echo "ABP_ELASTIC_PASSWORD=$(random_secret)"
+      echo "ABP_RAGFLOW_MYSQL_PASSWORD=$(random_secret)"
+      echo "ABP_MINIO_PASSWORD=$(random_secret)"
+      echo "ABP_REDIS_PASSWORD=$(random_secret)"
+      echo "ABP_RAGFLOW_ADMIN_PASSWORD=$(random_secret)"
     } > "$(cfg)/secrets/secrets.env"
     {
       echo "ABP_PROJECT=${ABP_PROJECT:-abp}"
