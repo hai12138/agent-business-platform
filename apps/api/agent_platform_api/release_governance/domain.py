@@ -10,8 +10,8 @@ from agent_platform_api.agent.domain import AgentVersion
 from agent_platform_api.agent.entry_domain import AgentRuntimeConfiguration
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.environment import Environment as Environment
 
-Environment = Literal["TEST", "PROD"]
 ChannelKind = Literal["web", "h5", "wechat", "wecom", "feishu", "api"]
 Operation = Literal[
     "capture",
@@ -49,7 +49,7 @@ class Capture(Command):
     configuration_id: UUID
     expected_configuration_revision: int = Field(ge=1)
     expected_availability_revision: int = Field(ge=1)
-    environment: Environment
+    environment: Environment = "TEST"
 
 
 class Check(Definition):
@@ -203,7 +203,7 @@ class ChannelConfiguration(Definition):
 
 class CreateChannel(Command):
     agent_id: UUID
-    environment: Environment
+    environment: Environment = "TEST"
     configuration: ChannelConfiguration
 
 

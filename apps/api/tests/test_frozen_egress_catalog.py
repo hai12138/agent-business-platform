@@ -65,7 +65,6 @@ def catalog(*policies: EgressPolicy) -> FrozenEgressCatalog:
         ({"scope": "business", "business_id": OTHER}, False),
         ({"scope": "deployment", "business_id": BUSINESS, "deployment_id": uuid4()}, False),
         ({"enabled": False}, False),
-        ({"environment": "PROD"}, False),
     ],
 )
 def test_exact_trusted_read_by_scope_environment_and_enabled(
@@ -77,6 +76,11 @@ def test_exact_trusted_read_by_scope_environment_and_enabled(
     assert (catalog(item).get(K.EGRESS, item.id) is not None) is visible
     if visible:
         assert found is not None and found.version == "9" and found.kind == K.EGRESS
+
+
+def test_prod_egress_policy_cannot_exist() -> None:
+    with pytest.raises(ValueError, match="Input should be 'TEST'"):
+        policy(environment="PROD")
 
 
 def test_platform_policy_follows_by_id_business_scope_stays_exact_and_unknown_is_missing() -> None:

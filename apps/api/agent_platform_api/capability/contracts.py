@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from agent_platform_api.environment import Environment
+
 from .mapping import MappingDefinition
 from .models import ContractModel
 
@@ -85,7 +87,7 @@ class CapabilityContract(ContractModel):
     classification: Literal["Public", "Internal", "Sensitive", "Restricted"]
     authorization_action: Literal["query", "action", "subscribe"]
     provider: ProviderReference
-    environment: Literal["TEST", "PROD"]
+    environment: Environment = "TEST"
     input_schema: ValueSchema
     output_schema: ValueSchema
     intent: Literal["sync", "async"]

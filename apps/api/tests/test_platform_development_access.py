@@ -131,7 +131,6 @@ def test_default_and_reenabled_strict_mode_retain_real_rbac() -> None:
         ("unknown", "unknown_action"),
         ("owner", "credential_owner_mismatch"),
         ("organization", "organization_context_mismatch"),
-        ("prod", "development_prod_forbidden"),
     ],
 )
 def test_development_retains_invariants(case: str, code: str) -> None:
@@ -155,8 +154,6 @@ def test_development_retains_invariants(case: str, code: str) -> None:
         )
     elif case == "organization":
         target = replace(target, organization_id=uuid4())
-    else:
-        target = replace(target, resource=replace(target.resource, environment="PROD"))
     decision = service().authorize(target, (), policy_version=1)
     assert not decision.allowed and decision.decision_code == code
 

@@ -391,7 +391,7 @@ def test_revision_and_digest_conflict_and_current_authority_on_recovery() -> Non
 
 def test_missing_environment_and_dependency_evidence_cannot_promote() -> None:
     s = Scenario()
-    with pytest.raises(ReleaseError, match="preflight_blocked"):
+    with pytest.raises(ValueError, match="Input should be 'TEST'"):
         s.publish("PROD")
     assert not s.repo.deployments
     s.sources.healthy = False

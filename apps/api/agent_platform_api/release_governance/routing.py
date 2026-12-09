@@ -13,6 +13,7 @@ from agent_platform_api.agent.publication import publication_resolution_cache
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.environment import Environment
 from agent_platform_api.request_scope import request_read_memo
 
 from .domain import Candidate, Channel, ReleaseError
@@ -35,7 +36,7 @@ class MyAgent(Definition):
     agent_id: UUID
     name: str
     description: str
-    environment: Literal["TEST", "PROD"]
+    environment: Environment
     channel_id: UUID
     deployment_id: UUID
     configuration_id: UUID

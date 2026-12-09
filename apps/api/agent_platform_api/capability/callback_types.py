@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, JsonValue
 
 from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.environment import Environment
 
 from .contracts import CapabilityReference, ProviderReference
 from .models import ContractModel
@@ -18,7 +19,7 @@ class CallbackEvent(ContractModel):
     invocation_id: UUID
     capability: CapabilityReference
     provider: ProviderReference
-    environment: Literal["TEST", "PROD"]
+    environment: Environment
     name: str = Field(min_length=1, max_length=160)
     output: dict[str, JsonValue]
 

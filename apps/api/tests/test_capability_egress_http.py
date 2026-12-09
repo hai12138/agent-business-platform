@@ -83,7 +83,7 @@ def test_egress_http_requires_independent_grants_and_tightening_is_immediate(
             },
             headers,
         )[0]
-        == 409
+        == 422  # PROD is no longer a valid environment
     )
     assert (
         access_request(

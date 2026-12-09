@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.environment import Environment
 
 
 class RuntimeConflict(ValueError):
@@ -23,7 +24,7 @@ class WorkflowDeployment(Definition):
     id: UUID
     business_id: UUID
     version_id: UUID
-    environment: Literal["TEST", "PROD"] = "TEST"
+    environment: Environment = "TEST"
     snapshot_hash: str
     artifact_hash: str
     process_key: str

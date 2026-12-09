@@ -7,8 +7,8 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from agent_platform_api.business.domain import Definition, ResourceReference
+from agent_platform_api.environment import Environment as Environment
 
-Environment = Literal["TEST", "PROD"]
 Kind = Literal["registry", "policy"]
 PLATFORM_TASKS = frozenset(
     (
@@ -44,7 +44,7 @@ class ModelConfiguration(Definition):
     endpoint: str = Field(min_length=1, max_length=2048)
     type: Literal["Chat", "Embedding", "Vision", "Reranker"]
     location: Literal["local", "cloud"]
-    environment: Environment
+    environment: Environment = "TEST"
     call_settings: ModelCallSettings | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -119,7 +119,7 @@ class PolicyConfiguration(Definition):
     name: str = Field(min_length=1, max_length=160)
     scope: Literal["platform", "agent"]
     pool: Literal["platform_ai", "agent_runtime"]
-    environment: Environment
+    environment: Environment = "TEST"
     agent_id: UUID | None = None
     parent_policy: ResourceReference | None = None
     bindings: dict[str, ResourceReference] = Field(default_factory=dict, max_length=6)
@@ -212,9 +212,7 @@ class ConstraintProjection(Definition):
     effective: Literal[False] = False
 
 
-Purpose = Literal[
-    "business_analysis", "agent_default", "knowledge_embedding", "knowledge_rerank"
-]
+Purpose = Literal["business_analysis", "agent_default", "knowledge_embedding", "knowledge_rerank"]
 PURPOSES: tuple[Purpose, ...] = (
     "business_analysis",
     "agent_default",

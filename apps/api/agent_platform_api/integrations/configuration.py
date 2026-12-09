@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from agent_platform_api.capability.mapping import MappingDefinition
 from agent_platform_api.capability.models import ContractModel
+from agent_platform_api.environment import Environment
 
 
 class RestBinding(ContractModel):
@@ -16,7 +17,7 @@ class RestBinding(ContractModel):
     kind: Literal["rest"] = "rest"
     revision: int = Field(ge=1)
     source_id: UUID
-    environment: Literal["TEST", "PROD"]
+    environment: Environment = "TEST"
     origin: str = Field(max_length=500)
     path: str = Field(max_length=1000)
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET"
@@ -73,7 +74,7 @@ class PgBinding(ContractModel):
     kind: Literal["postgresql"] = "postgresql"
     revision: int = Field(ge=1)
     source_id: UUID
-    environment: Literal["TEST", "PROD"]
+    environment: Environment = "TEST"
     host: str = Field(min_length=1, max_length=253, pattern="^[A-Za-z0-9.:-]+$")
     port: int = Field(ge=1, le=65535)
     database: str = Field(pattern="^[A-Za-z_][A-Za-z0-9_]{0,62}$")
@@ -136,7 +137,7 @@ class CallbackBinding(ContractModel):
     kind: Literal["event"] = "event"
     source_id: UUID
     revision: int = Field(ge=1)
-    environment: Literal["TEST", "PROD"]
+    environment: Environment = "TEST"
     service_identity_id: UUID
     signing_credential_ref: UUID
     enabled: bool = True

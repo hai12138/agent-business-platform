@@ -63,9 +63,7 @@ def scenario(database: str, secured: SecuredHttp) -> Iterator[Scenario]:
     secured.app.state.content_service = ContentService(
         PostgresContentRepository(database), secured.access
     )
-    role = secured.roles.create_role(
-        code="content-fixture", name="Explicit content fixture"
-    )
+    role = secured.roles.create_role(code="content-fixture", name="Explicit content fixture")
     secured.roles.assign_user(role.id, secured.reader_id)
     rules = tuple(
         PermissionPolicy(
@@ -96,9 +94,7 @@ def origin(scenario: Scenario) -> Iterator[str]:
     listener.bind(("127.0.0.1", 0))
     listener.listen(64)
     server = uvicorn.Server(uvicorn.Config(scenario.secured.app, log_level="critical"))
-    thread = threading.Thread(
-        target=server.run, kwargs={"sockets": [listener]}, daemon=True
-    )
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5
     while not server.started and time.monotonic() < deadline:
@@ -155,10 +151,13 @@ def test_content_capabilities_are_authenticated_and_honestly_blocked(
     assert request(origin, "content-capabilities", token="invalid")[0] == 401
     assert request(origin, "files", "POST", upload_body(), "admin-token")[0] == 403
     assert request(origin, "files", "POST", upload_body())[0] == 403
-    scenario.grant(tuple(
-        rule for rule in scenario.rules
-        if rule.resource_type == "file" and rule.action == "create"
-    ))
+    scenario.grant(
+        tuple(
+            rule
+            for rule in scenario.rules
+            if rule.resource_type == "file" and rule.action == "create"
+        )
+    )
     status, capabilities = request(origin, "content-capabilities")
     assert status == 200
     assert capabilities["processing_available"] is False
@@ -191,43 +190,55 @@ def create_asset(origin: str) -> str:
     [
         ("file", "create", "TEST", DataScope.ALL, True, 200),
         ("knowledge_asset", "create", "TEST", DataScope.ALL, True, 200),
-        ("file", "create", "PROD", DataScope.ALL, True, 200),
+        ("file", "create", "PROD", DataScope.ALL, True, 403),
         ("file", "read", "TEST", DataScope.ALL, True, 403),
         ("file", "create", "TEST", DataScope.EXPLICIT_RESOURCES, True, 403),
         ("file", "create", "TEST", DataScope.ALL, False, 403),
     ],
 )
 def test_capability_requires_current_installation_creation_authority(
-    scenario: Scenario, origin: str, resource: str, action: str,
-    environment: str, scope: DataScope, enabled: bool, expected: int,
+    scenario: Scenario,
+    origin: str,
+    resource: str,
+    action: str,
+    environment: str,
+    scope: DataScope,
+    enabled: bool,
+    expected: int,
 ) -> None:
-    rule = next(rule for rule in scenario.rules
-                if rule.resource_type == resource and rule.action == action)
+    rule = next(
+        rule for rule in scenario.rules if rule.resource_type == resource and rule.action == action
+    )
     ids = (uuid4(),) if scope == DataScope.EXPLICIT_RESOURCES else ()
-    scenario.grant((replace(rule, environment=environment, scope=scope,
-                            resource_ids=ids),))
+    scenario.grant((replace(rule, environment=environment, scope=scope, resource_ids=ids),))
     if not enabled:
         scenario.secured.roles.set_role_status(scenario.role, RoleStatus.DISABLED)
     assert request(origin, "content-capabilities")[0] == expected
 
 
 def test_capability_deny_does_not_imply_other_independent_create_authority(
-    scenario: Scenario, origin: str,
+    scenario: Scenario,
+    origin: str,
 ) -> None:
-    file = next(rule for rule in scenario.rules
-                if rule.resource_type == "file" and rule.action == "create")
+    file = next(
+        rule for rule in scenario.rules if rule.resource_type == "file" and rule.action == "create"
+    )
     denial = replace(file, id=uuid4(), effect=DecisionEffect.DENY)
     scenario.grant((file, denial))
     assert request(origin, "content-capabilities")[0] == 403
-    asset = next(rule for rule in scenario.rules
-                 if rule.resource_type == "knowledge_asset" and rule.action == "create")
+    asset = next(
+        rule
+        for rule in scenario.rules
+        if rule.resource_type == "knowledge_asset" and rule.action == "create"
+    )
     scenario.grant((file, denial, asset))
     assert request(origin, "content-capabilities")[0] == 200
     assert request(origin, "files", "POST", upload_body())[0] == 403
 
 
 def test_committed_upload_and_source_association_lost_replies_recover_without_replay(
-    scenario: Scenario, origin: str,
+    scenario: Scenario,
+    origin: str,
 ) -> None:
     scenario.grant(scenario.rules)
     identity = create_asset(origin)
@@ -236,9 +247,15 @@ def test_committed_upload_and_source_association_lost_replies_recover_without_re
     class LostReply(BaseHTTPRequestHandler):
         def handle_write(self) -> None:
             data = self.rfile.read(int(self.headers["Content-Length"]))
-            upstream = Request(origin + self.path, data=data, method=self.command,
-                               headers={"Authorization": "Bearer reader-token",
-                                        "Content-Type": "application/json"})
+            upstream = Request(
+                origin + self.path,
+                data=data,
+                method=self.command,
+                headers={
+                    "Authorization": "Bearer reader-token",
+                    "Content-Type": "application/json",
+                },
+            )
             with urlopen(upstream, timeout=5) as accepted:
                 assert accepted.status in (200, 201)
                 json.load(accepted)
@@ -263,10 +280,17 @@ def test_committed_upload_and_source_association_lost_replies_recover_without_re
         with pytest.raises(RemoteDisconnected):
             request(fault_origin, "files", "POST", upload)
         scope = "00000000-0000-0000-0000-000000000000"
-        file_receipt = (f"content-command-receipts/{upload['idempotency_key']}"
-                        f"?operation=file.create&scope_id={scope}")
-        scenario.grant(tuple(rule for rule in scenario.rules
-                             if not (rule.resource_type == "file" and rule.action == "create")))
+        file_receipt = (
+            f"content-command-receipts/{upload['idempotency_key']}"
+            f"?operation=file.create&scope_id={scope}"
+        )
+        scenario.grant(
+            tuple(
+                rule
+                for rule in scenario.rules
+                if not (rule.resource_type == "file" and rule.action == "create")
+            )
+        )
         assert request(origin, file_receipt)[0] == 403
         scenario.grant(scenario.rules)
         status, saved = request(origin, file_receipt)
@@ -276,8 +300,10 @@ def test_committed_upload_and_source_association_lost_replies_recover_without_re
         with pytest.raises(RemoteDisconnected):
             request(fault_origin, "knowledge-assets/" + identity, "PUT", association)
         assert calls == ["POST", "PUT"]
-        receipt_path = (f"content-command-receipts/{association['idempotency_key']}"
-                        f"?operation=knowledge_asset.update&scope_id={identity}")
+        receipt_path = (
+            f"content-command-receipts/{association['idempotency_key']}"
+            f"?operation=knowledge_asset.update&scope_id={identity}"
+        )
         status, linked = request(origin, receipt_path)
         assert status == 200 and linked["accepted_revision"] == 2
         current = request(origin, "knowledge-assets/" + identity)[1]
@@ -346,31 +372,21 @@ def test_real_http_sources_history_blockers_conflict_and_idempotent_receipts(
         )[0]
         == 409
     )
-    assert (
-        request(origin, f"knowledge-assets/{identity}/revisions/1")[1]["sources"] == []
-    )
+    assert request(origin, f"knowledge-assets/{identity}/revisions/1")[1]["sources"] == []
     current = request(origin, "knowledge-assets/" + identity)[1]
     assert current["revision"] == 2 and len(current["sources"]) == 1
     capture = {"expected_revision": 2, "idempotency_key": str(uuid4())}
-    status, receipt = request(
-        origin, f"knowledge-assets/{identity}/ingestions", "POST", capture
-    )
+    status, receipt = request(origin, f"knowledge-assets/{identity}/ingestions", "POST", capture)
     assert status == 200
-    assert request(
-        origin, f"knowledge-assets/{identity}/ingestions", "POST", capture
-    ) == (
+    assert request(origin, f"knowledge-assets/{identity}/ingestions", "POST", capture) == (
         200,
         receipt,
     )
-    intent = request(
-        origin, f"knowledge-assets/{identity}/ingestions/{receipt['target_id']}"
-    )[1]
+    intent = request(origin, f"knowledge-assets/{identity}/ingestions/{receipt['target_id']}")[1]
     assert intent["state"] == "blocked" and intent["attempt"] == 0
     assert intent["generation"]["sources"] == current["sources"]
     assert intent["runtime_eligible"] is False and intent["published"] is False
-    assert request(origin, f"knowledge-assets/{identity}/ingestions")[1]["items"] == [
-        intent
-    ]
+    assert request(origin, f"knowledge-assets/{identity}/ingestions")[1]["items"] == [intent]
     with urlopen(
         Request(
             origin + "/v1/files/" + uploaded["resource_id"] + "/content",
@@ -388,7 +404,7 @@ def test_revocation_disable_and_cross_environment_fail_closed(
 ) -> None:
     scenario.grant(scenario.rules)
     body = upload_body()
-    assert request(origin, "files", "POST", {**body, "environment": "PROD"})[0] == 403
+    assert request(origin, "files", "POST", {**body, "environment": "PROD"})[0] == 422
     file_id = request(origin, "files", "POST", body)[1]["resource_id"]
     identity = create_asset(origin)
     assert (
@@ -400,9 +416,7 @@ def test_revocation_disable_and_cross_environment_fail_closed(
         )[0]
         == 200
     )
-    scenario.grant(
-        tuple(rule for rule in scenario.rules if rule.resource_type != "file")
-    )
+    scenario.grant(tuple(rule for rule in scenario.rules if rule.resource_type != "file"))
     assert request(origin, "files/" + file_id)[0] == 403
     assert request(origin, "knowledge-assets/" + identity)[0] == 403
     assert request(origin, "knowledge-assets")[1]["items"] == []
@@ -444,19 +458,14 @@ def test_revocation_disable_and_cross_environment_fail_closed(
     assert error.value.code == 409
 
 
-def test_closed_inputs_body_limits_and_empty_capture(
-    scenario: Scenario, origin: str
-) -> None:
+def test_closed_inputs_body_limits_and_empty_capture(scenario: Scenario, origin: str) -> None:
     scenario.grant(scenario.rules)
     body = upload_body()
     assert request(origin, "files", "POST", {**body, "actor_id": str(uuid4())}) == (
         422,
         {"code": "invalid_content_input"},
     )
-    assert (
-        request(origin, "files", "POST", {**body, "content_base64": "A" * 3145728})[0]
-        == 413
-    )
+    assert request(origin, "files", "POST", {**body, "content_base64": "A" * 3145728})[0] == 413
     assert request(origin, "content-capabilities?caller_grant=all")[0] == 422
     assert request(origin, "knowledge-assets?limit=1&limit=2")[0] == 422
     assert request(origin, "knowledge-assets?limit=101")[0] == 422
@@ -489,9 +498,7 @@ def test_receipt_outbox_and_capture_rollback_on_database_failure(
         == 200
     )
     with psycopg.connect(scenario.dsn) as connection:
-        before = connection.execute(
-            "SELECT count(*) FROM platform_content.outbox"
-        ).fetchone()
+        before = connection.execute("SELECT count(*) FROM platform_content.outbox").fetchone()
         connection.execute("""CREATE FUNCTION platform_content.fixture_receipt_failure()
             RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
             RAISE EXCEPTION 'isolated injected persistence failure'; END $$""")
@@ -501,16 +508,11 @@ def test_receipt_outbox_and_capture_rollback_on_database_failure(
     body = {"expected_revision": 2, "idempotency_key": str(uuid4())}
     try:
         assert (
-            request(
-                origin, "knowledge-assets/" + identity + "/ingestions", "POST", body
-            )[0]
-            == 503
+            request(origin, "knowledge-assets/" + identity + "/ingestions", "POST", body)[0] == 503
         )
         with psycopg.connect(scenario.dsn) as connection:
             assert (
-                connection.execute(
-                    "SELECT count(*) FROM platform_content.outbox"
-                ).fetchone()
+                connection.execute("SELECT count(*) FROM platform_content.outbox").fetchone()
                 == before
             )
             assert connection.execute(
@@ -532,13 +534,8 @@ def test_receipt_outbox_and_capture_rollback_on_database_failure(
             connection.execute(
                 "DROP TRIGGER fixture_receipt_failure ON platform_content.command_receipt"
             )
-            connection.execute(
-                "DROP FUNCTION platform_content.fixture_receipt_failure()"
-            )
-    assert (
-        request(origin, "knowledge-assets/" + identity + "/ingestions", "POST", body)[0]
-        == 200
-    )
+            connection.execute("DROP FUNCTION platform_content.fixture_receipt_failure()")
+    assert request(origin, "knowledge-assets/" + identity + "/ingestions", "POST", body)[0] == 200
 
 
 def test_content_outbox_future_only_and_deduplicated_local_delivery(
@@ -601,31 +598,46 @@ def test_content_outbox_future_only_and_deduplicated_local_delivery(
 
 
 def test_upload_envelope_is_not_a_global_request_limit_relaxation(
-    scenario: Scenario, origin: str,
+    scenario: Scenario,
+    origin: str,
 ) -> None:
     scenario.grant(scenario.rules)
     body = upload_body()
     body["content_base64"] = base64.b64encode(b"x" * 1100000).decode()
     assert request(origin, "files", "POST", body)[0] == 201
-    assert request(origin, "knowledge-assets", "POST", {
-        "name": "not accepted", "description": "x" * 1100000,
-        "reason": "oversized nonupload", "environment": "TEST", "idempotency_key": str(uuid4()),
-    })[0] == 413
+    assert (
+        request(
+            origin,
+            "knowledge-assets",
+            "POST",
+            {
+                "name": "not accepted",
+                "description": "x" * 1100000,
+                "reason": "oversized nonupload",
+                "environment": "TEST",
+                "idempotency_key": str(uuid4()),
+            },
+        )[0]
+        == 413
+    )
 
 
 def test_explicit_resource_scope_filters_reads_and_preserves_sparse_pagination(
-    scenario: Scenario, origin: str,
+    scenario: Scenario,
+    origin: str,
 ) -> None:
     from agent_platform_api.authorization.domain import DataScope
 
     scenario.grant(scenario.rules)
     identities = [create_asset(origin) for _ in range(3)]
     selected = max(identities)
-    scenario.grant(tuple(
-        replace(rule, scope=DataScope.EXPLICIT_RESOURCES, resource_ids=(UUID(selected),))
-        for rule in scenario.rules
-        if rule.resource_type == "knowledge_asset" and rule.action == "read"
-    ))
+    scenario.grant(
+        tuple(
+            replace(rule, scope=DataScope.EXPLICIT_RESOURCES, resource_ids=(UUID(selected),))
+            for rule in scenario.rules
+            if rule.resource_type == "knowledge_asset" and rule.action == "read"
+        )
+    )
     assert request(origin, "knowledge-assets/" + min(identities))[0] == 403
     first = request(origin, "knowledge-assets?limit=1&offset=0")[1]
     second = request(origin, "knowledge-assets?limit=1&offset=1")[1]
@@ -637,7 +649,8 @@ def test_explicit_resource_scope_filters_reads_and_preserves_sparse_pagination(
 
 
 def test_production_composition_uses_lowered_tested_limits_and_rejects_expansion(
-    scenario: Scenario, monkeypatch: pytest.MonkeyPatch,
+    scenario: Scenario,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from agent_platform_api.main import create_app
 

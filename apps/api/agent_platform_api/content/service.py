@@ -10,6 +10,7 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.environment import SINGLE_ENVIRONMENT
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.content_repository import PostgresContentRepository
 
@@ -111,7 +112,7 @@ class ContentService:
             # CR-S6-002 A3: profile metadata requires independent installation creation
             # authority. This is an OR, not a new grant or an administrator exception.
             permitted = False
-            environments: tuple[Environment, ...] = ("TEST", "PROD")
+            environments: tuple[Environment, ...] = (SINGLE_ENVIRONMENT,)
             for environment in environments:
                 for resource in ("file", "knowledge_asset"):
                     try:

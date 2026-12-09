@@ -22,13 +22,11 @@ def development_verdict(
     """Called only after authoritative identity/resource invariants have passed.
 
     Platform RBAC (including explicit role/menu DENY) is temporarily suspended.
-    Business Runtime, Service principals and actual PROD resources are not widened.
+    Business Runtime and Service principals are not widened.
     The installation's environment is retained; menus are not necessarily TEST-only.
     """
     if mode is not PlatformAccessMode.DEVELOPMENT:
         return None
-    if context.resource.environment.upper() == "PROD":
-        return EngineVerdict(DecisionEffect.DENY, "development_prod_forbidden")
     if (
         context.principal.subject.kind is SubjectKind.HUMAN
         and context.resource.domain is PermissionDomain.PLATFORM

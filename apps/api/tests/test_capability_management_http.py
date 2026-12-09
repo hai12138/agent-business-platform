@@ -147,7 +147,7 @@ def test_source_list_filters_exact_scope_and_binding_cannot_move_between_sources
             },
             headers,
         )[0]
-        == 409
+        == 422  # PROD is no longer a valid environment
     )
     assert (
         access_request(

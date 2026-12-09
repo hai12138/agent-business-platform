@@ -12,9 +12,9 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.environment import Environment as Environment
 from agent_platform_api.knowledge_engine.domain import KnowledgeSource
 
-Environment = Literal["TEST", "PROD"]
 MAX_SOURCES = 20
 State = Literal["blocked", "queued", "dispatching", "pending_verification", "failed", "complete"]
 
@@ -51,7 +51,9 @@ class Command(Definition):
 
 MEDIA_TYPE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$")
 KNOWLEDGE_MEDIA_TYPES = (
-    "text/plain", "text/markdown", "application/pdf",
+    "text/plain",
+    "text/markdown",
+    "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 )
 OPAQUE_MEDIA_TYPE = "application/octet-stream"
@@ -60,7 +62,7 @@ OPAQUE_MEDIA_TYPE = "application/octet-stream"
 class Upload(Command):
     name: str = Field(min_length=1, max_length=160)
     media_type: str = Field(max_length=127)
-    environment: Environment
+    environment: Environment = "TEST"
     content_base64: str = Field(repr=False)
     purpose: Literal["knowledge", "attachment"] = "knowledge"
 
@@ -95,7 +97,7 @@ class KnowledgeModelSelection(Definition):
 class CreateAsset(Command):
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=4000)
-    environment: Environment
+    environment: Environment = "TEST"
     reason: str = Field(min_length=1, max_length=2000)
     embedding_model: KnowledgeModelSelection | None = None
     reranker_model: KnowledgeModelSelection | None = None

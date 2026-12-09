@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import Field, ValidationError, model_validator
 
+from agent_platform_api.environment import Environment
+
 from .models import ContractModel
 
 Classification = Literal["Public", "Internal", "Sensitive", "Restricted"]
@@ -12,7 +14,7 @@ class EgressRequest(ContractModel):
     business_id: UUID
     deployment_id: UUID
     destination_id: UUID
-    environment: Literal["TEST", "PROD"]
+    environment: Environment = "TEST"
     classifications: tuple[Classification, ...] = Field(min_length=1, max_length=200)
 
 
@@ -28,7 +30,7 @@ class EgressPolicy(ContractModel):
     scope: Literal["platform", "business", "deployment"]
     business_id: UUID | None = None
     deployment_id: UUID | None = None
-    environment: Literal["TEST", "PROD"]
+    environment: Environment
     destinations: tuple[UUID, ...] = Field(min_length=1, max_length=1000)
     classifications: tuple[Classification, ...] = Field(min_length=1, max_length=4)
     effect: Literal["allow", "deny"] = "allow"

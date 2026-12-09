@@ -25,7 +25,7 @@ from agent_platform_api.authorization.domain import (
     SubjectKind,
 )
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.model_governance.domain import MetadataError
+from agent_platform_api.model_governance.domain import MetadataError, ModelConfiguration
 from agent_platform_api.model_governance.service import ModelGovernanceService
 from agent_platform_api.persistence.model_governance_migrations import (
     ModelGovernanceMigrationRunner,
@@ -96,9 +96,7 @@ def scenario(agent_database: str, secured: SecuredHttp) -> Iterator[DefaultsScen
 
 def registry(scenario: DefaultsScenario, **changes: object):
     configuration = model().model_copy(update=changes)
-    return scenario.service.save(
-        configuration, "synthetic registry", scenario.manager, uuid4()
-    )
+    return scenario.service.save(configuration, "synthetic registry", scenario.manager, uuid4())
 
 
 def test_defaults_reports_all_four_purposes_unset(scenario: DefaultsScenario) -> None:
@@ -150,9 +148,7 @@ def test_save_default_revises_and_conflicts(scenario: DefaultsScenario) -> None:
         scenario.service.save_default("agent_default", second.id, 7, scenario.manager, uuid4())
     with pytest.raises(MetadataError, match="metadata_revision_conflict"):
         scenario.service.save_default("agent_default", second.id, None, scenario.manager, uuid4())
-    saved = scenario.service.save_default(
-        "agent_default", second.id, 1, scenario.manager, uuid4()
-    )
+    saved = scenario.service.save_default("agent_default", second.id, 1, scenario.manager, uuid4())
     assert saved.revision == 2 and saved.registry_id == second.id
     item = next(
         row
@@ -166,13 +162,10 @@ def test_save_default_validates_type_and_availability(scenario: DefaultsScenario
     chat = registry(scenario)
     embedding = registry(scenario, type="Embedding")
     reranker = registry(scenario, type="Reranker")
-    prod = scenario.service.repository.save(
-        "registry",
-        model().model_copy(update={"environment": "PROD"}),
-        scenario.secured.reader_id,
-        uuid4(),
-        "synthetic prod registry",
-    )
+    with pytest.raises(ValueError, match="Input should be 'TEST'"):
+        ModelConfiguration.model_validate(
+            {**model().model_dump(mode="json"), "environment": "PROD"}
+        )
     with pytest.raises(MetadataError, match="model_default_type_mismatch"):
         scenario.service.save_default(
             "business_analysis", embedding.id, None, scenario.manager, uuid4()
@@ -185,36 +178,23 @@ def test_save_default_validates_type_and_availability(scenario: DefaultsScenario
         scenario.service.save_default(
             "knowledge_rerank", embedding.id, None, scenario.manager, uuid4()
         )
-    with pytest.raises(MetadataError, match="model_default_unavailable"):
-        scenario.service.save_default(
-            "agent_default", prod.id, None, scenario.manager, uuid4()
-        )
     scenario.service.save_default(
         "knowledge_embedding", embedding.id, None, scenario.manager, uuid4()
     )
-    scenario.service.save_default(
-        "knowledge_rerank", reranker.id, None, scenario.manager, uuid4()
-    )
-    items = {
-        row.purpose: row
-        for row in scenario.service.defaults(scenario.manager, uuid4()).items
-    }
+    scenario.service.save_default("knowledge_rerank", reranker.id, None, scenario.manager, uuid4())
+    items = {row.purpose: row for row in scenario.service.defaults(scenario.manager, uuid4()).items}
     assert items["knowledge_embedding"].status == "set"
     assert items["knowledge_rerank"].status == "set"
 
 
 def test_save_default_rejects_missing_registry(scenario: DefaultsScenario) -> None:
     with pytest.raises(MetadataError, match="metadata_not_found"):
-        scenario.service.save_default(
-            "business_analysis", uuid4(), None, scenario.manager, uuid4()
-        )
+        scenario.service.save_default("business_analysis", uuid4(), None, scenario.manager, uuid4())
 
 
 def test_disabled_registry_reports_unavailable(scenario: DefaultsScenario) -> None:
     chat = registry(scenario)
-    scenario.service.save_default(
-        "business_analysis", chat.id, None, scenario.manager, uuid4()
-    )
+    scenario.service.save_default("business_analysis", chat.id, None, scenario.manager, uuid4())
     scenario.service.disable(chat.id, chat.revision, "retire", scenario.manager, uuid4())
     item = next(
         row
@@ -223,9 +203,7 @@ def test_disabled_registry_reports_unavailable(scenario: DefaultsScenario) -> No
     )
     assert item.status == "unavailable" and item.registry_id == chat.id
     with pytest.raises(MetadataError, match="model_default_unavailable"):
-        scenario.service.save_default(
-            "business_analysis", chat.id, 1, scenario.manager, uuid4()
-        )
+        scenario.service.save_default("business_analysis", chat.id, 1, scenario.manager, uuid4())
 
 
 def test_clear_default_removes_row_and_emits_event(scenario: DefaultsScenario) -> None:
@@ -263,13 +241,9 @@ def test_defaults_require_authorization(scenario: DefaultsScenario) -> None:
         scenario.service.defaults(scenario.admin, uuid4())
     chat = registry(scenario)
     with pytest.raises(AccessDeniedError):
-        scenario.service.save_default(
-            "business_analysis", chat.id, None, scenario.admin, uuid4()
-        )
+        scenario.service.save_default("business_analysis", chat.id, None, scenario.admin, uuid4())
     with pytest.raises(AccessDeniedError):
-        scenario.service.save_default(
-            "business_analysis", None, 0, scenario.admin, uuid4()
-        )
+        scenario.service.save_default("business_analysis", None, 0, scenario.admin, uuid4())
 
 
 def test_update_without_read_still_denied_for_ungranted(scenario: DefaultsScenario) -> None:
@@ -297,9 +271,7 @@ def test_update_without_read_still_denied_for_ungranted(scenario: DefaultsScenar
     reader = Subject(outsider.id, SubjectKind.HUMAN)
     assert scenario.service.defaults(reader, uuid4()).items
     with pytest.raises(AccessDeniedError):
-        scenario.service.save_default(
-            "business_analysis", chat.id, None, reader, uuid4()
-        )
+        scenario.service.save_default("business_analysis", chat.id, None, reader, uuid4())
 
 
 def test_http_routes_shape_conflict_and_validation(scenario: DefaultsScenario) -> None:

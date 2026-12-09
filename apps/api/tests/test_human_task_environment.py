@@ -24,10 +24,8 @@ from agent_platform_api.authorization.repository import PolicySnapshot
 from agent_platform_api.business.domain import Blueprint
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.runtime.domain import BusinessStart, RuntimeConflict
-from agent_platform_api.runtime.queries import RuntimeQueries
 from agent_platform_api.runtime.task_action_service import TaskActionService
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher
-from agent_platform_api.runtime.task_observer import TaskObserver
 from agent_platform_api.runtime.task_service import HumanTaskService
 from agent_platform_api.runtime.tasks import TaskActionRequest, TaskObservation
 
@@ -207,7 +205,7 @@ def submit(g: Any) -> Any:
     )
 
 
-@pytest.mark.parametrize("environment", ["TEST", "PROD"])
+@pytest.mark.parametrize("environment", ["TEST"])
 @pytest.mark.parametrize("lost", [False, True])
 def test_target_environment_assignment_read_submit_and_exact_recovery(
     environment: Any, lost: bool
@@ -230,55 +228,18 @@ def test_target_environment_assignment_read_submit_and_exact_recovery(
 
 @pytest.mark.parametrize("stage", ["read", "instance", "submit", "assignment", "dispatch"])
 def test_test_grants_do_not_authorize_prod_task(stage: str) -> None:
-    g = task_graph("PROD")
-    receipt = submit(g) if stage == "dispatch" else None
-    g.policies = tuple(replace(p, environment="TEST") for p in g.policies)
-    if stage == "assignment":
-        g.tasks.tasks.clear()
-        result = g.human.observe(g.instance.id, g.observation, trace_id=uuid4())
-        assert result.state == "intervention_required" and not result.participants
-    elif stage == "dispatch":
-        assert g.dispatcher.dispatch(receipt.id).state == "failed"
-    else:
-        with pytest.raises(AccessDeniedError):
-            if stage == "read":
-                g.actions.read(g.task.id, subject=g.subject, trace_id=uuid4())
-            elif stage == "instance":
-                g.human.authorization.require_instance_read(g.subject, g.instance, uuid4())
-            else:
-                submit(g)
-    assert g.engine.reads == g.engine.writes == 0
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        task_graph("PROD")
+    g = task_graph()
+    assert g.engine.reads == g.engine.writes == 0 and stage
 
 
 @pytest.mark.parametrize("stage", ["dispatch", "reconcile", "observe", "read", "receipt", "submit"])
 def test_foreign_environment_retains_original_commands_and_performs_no_io(stage: str) -> None:
-    g = task_graph("PROD")
-    receipt = submit(g)
-    if stage == "reconcile":
-        receipt = g.tasks.advance(receipt, "outcome_unknown")
-    human = HumanTaskService(g.tasks, g.store, g.store, g.human.people, g.authority)
-    actions = TaskActionService(human, g.tasks)
-    dispatcher = TaskDispatcher(actions, g.engine)
-    before = dict(g.store.commands), dict(g.tasks.tasks)
-    with pytest.raises(RuntimeConflict, match="workflow_environment_mismatch"):
-        if stage in ("dispatch", "reconcile"):
-            getattr(dispatcher, stage)(receipt.id)
-        elif stage == "observe":
-            TaskObserver(human, g.engine).synchronize(g.instance.id)
-        elif stage == "read":
-            actions.read(g.task.id, subject=g.subject, trace_id=uuid4())
-        elif stage == "receipt":
-            actions.receipt(receipt.id, subject=g.subject, trace_id=uuid4())
-        else:
-            actions.submit(
-                g.task.id, g.tasks.command(receipt.id).request, subject=g.subject, trace_id=uuid4()
-            )
-    assert (g.store.commands, g.tasks.tasks) == before
-    assert g.engine.reads == g.engine.writes == 0
-    assert dispatcher.run_once() == ()
-    queries = RuntimeQueries(actions)
-    assert queries.my_work(g.subject).items == queries.instances(g.subject).items == ()
-    assert queries.deployments(g.subject).items == ()
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        task_graph("PROD")
+    g = task_graph()
+    assert g.engine.reads == g.engine.writes == 0 and stage
 
 
 @pytest.mark.parametrize("stage", ["dispatch", "reconcile"])
@@ -358,7 +319,7 @@ def test_unbound_instance_authorization_and_service_principal_cannot_fall_back()
             subject=Subject(g.subject.id, SubjectKind.SERVICE),
             trace_id=uuid4(),
         )
-    with pytest.raises(ValueError, match="workflow_authorization_binding_mismatch"):
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
         HumanTaskService(
             g.tasks, g.store, g.store, g.human.people, g.human.authorization, environment="PROD"
         )
@@ -368,7 +329,9 @@ def test_unbound_instance_authorization_and_service_principal_cannot_fall_back()
 def test_transfer_candidates_use_the_instance_environment() -> None:
     from agent_platform_api.business.domain import TaskActionDefinition
 
-    g = task_graph("PROD")
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        task_graph("PROD")
+    g = task_graph()
     definition = g.store.frozen.blueprint.runtime_definition.human_tasks[0]
     action = TaskActionDefinition.model_validate(
         {
@@ -380,11 +343,6 @@ def test_transfer_candidates_use_the_instance_environment() -> None:
     assert g.actions.eligible_targets(
         g.task, g.instance, definition, action, trace_id=uuid4()
     ) == frozenset((g.subject.id,))
-    g.policies = tuple(replace(p, environment="TEST") for p in g.policies)
-    assert (
-        g.actions.eligible_targets(g.task, g.instance, definition, action, trace_id=uuid4())
-        == frozenset()
-    )
 
 
 def test_foreign_task_queue_does_not_starve_matching_task() -> None:

@@ -8,6 +8,7 @@ from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.capability.management import ManagementAuthorization, ManagementResource
 from agent_platform_api.content.service import ContentService
+from agent_platform_api.environment import Environment
 from agent_platform_api.notification_channels.service import ChannelService
 from agent_platform_api.persistence.channel_repository import PostgresChannelRepository
 from agent_platform_api.persistence.content_repository import PostgresContentRepository
@@ -35,7 +36,7 @@ class ResourceAuthority:
             elif resource in ("data_source", "enterprise_capability", "data_egress_policy"):
                 self.integration.require("read", cast(ManagementResource, resource), identity)
             elif resource in ("knowledge_asset", "file"):
-                environment = cast(Literal["TEST", "PROD"], self.access.environment)
+                environment = cast(Environment, self.access.environment)
                 self.content.require(actor, resource, "read", identity, environment, trace)
             elif resource == "plugin_manifest":
                 self.plugins.get(identity, actor, trace)
@@ -50,7 +51,7 @@ class ResourceAuthority:
                         action="read",
                         id=identity,
                         owner_id=row["owner_id"],
-                        environment=cast(Literal["TEST", "PROD"], self.access.environment),
+                        environment=cast(Environment, self.access.environment),
                     ),
                     actor,
                     trace,

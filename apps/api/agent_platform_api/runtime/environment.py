@@ -1,14 +1,14 @@
 """Trusted workflow target resolution; a command never selects its own engine/environment."""
 
 from dataclasses import dataclass
-from typing import Literal
 
+from agent_platform_api.environment import SINGLE_ENVIRONMENT, Environment
 from agent_platform_api.request_scope import memoized
 
 from .domain import BusinessInstance, CommandReceipt, RuntimeConflict, WorkflowDeployment
 from .repository import RuntimeRepository
 
-type WorkflowEnvironment = Literal["TEST", "PROD"]
+WorkflowEnvironment = Environment
 
 
 @dataclass(frozen=True)
@@ -16,7 +16,7 @@ class WorkflowExecutionBinding:
     environment: WorkflowEnvironment = "TEST"
 
     def __post_init__(self) -> None:
-        if self.environment not in ("TEST", "PROD"):
+        if self.environment != SINGLE_ENVIRONMENT:
             raise ValueError("workflow_environment_invalid")
 
     def require_deployment(self, deployment: WorkflowDeployment) -> None:

@@ -1,7 +1,6 @@
 """Memory persistence and a synthetic engine; no live PROD or database operations."""
 
 from contextlib import nullcontext
-from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -21,7 +20,6 @@ from agent_platform_api.authorization.domain import (
     Subject,
     SubjectKind,
 )
-from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.repository import PolicySnapshot
 from agent_platform_api.authorization.service import AuthorizationService
 from agent_platform_api.business.domain import Blueprint
@@ -199,7 +197,7 @@ def graph(environment: WorkflowEnvironment = "TEST") -> Any:
     )
 
 
-@pytest.mark.parametrize("environment", ["TEST", "PROD"])
+@pytest.mark.parametrize("environment", ["TEST"])
 def test_exact_environment_deploy_start_and_lost_response_reconcile(
     environment: WorkflowEnvironment,
 ) -> None:
@@ -221,47 +219,17 @@ def test_exact_environment_deploy_start_and_lost_response_reconcile(
 
 def test_same_immutable_version_has_distinct_environment_identity_and_command_hash() -> None:
     g = graph()
-    prod = RuntimeService(g.store, g.store, environment="PROD")
-    receipt = prod.deploy(
-        g.store.frozen.business_id,
-        g.store.frozen.id,
-        actor_id=g.subject.id,
-        key="deploy-PROD",
-        trace_id=uuid4(),
-    )
-    first, second = [g.store.deployment(c.target_id) for c in (g.command, receipt)]
-    assert first.snapshot_hash == second.snapshot_hash == g.store.frozen.integrity_hash
-    assert first.id != second.id and first.process_key != second.process_key
-    assert g.command.request_hash != receipt.request_hash
-    with pytest.raises(RuntimeConflict, match="idempotency_key_conflict"):
-        prod.deploy(
-            g.store.frozen.business_id,
-            g.store.frozen.id,
-            actor_id=g.subject.id,
-            key=g.command.key,
-            trace_id=uuid4(),
-        )
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        RuntimeService(g.store, g.store, environment="PROD")  # type: ignore[arg-type]
+    assert g.store.deployment(g.command.target_id).environment == "TEST"
 
 
 @pytest.mark.parametrize("stage", ["deploy", "start", "reconcile-deploy", "reconcile-start"])
 def test_foreign_environment_never_reaches_engine_or_changes_command(stage: str) -> None:
-    g = graph("PROD")
-    receipt = g.command
-    if stage.endswith("start"):
-        g.dispatcher.dispatch(receipt.id)
-        receipt = g.service.start(
-            BusinessStart(deployment_id=receipt.target_id, source="api", idempotency_key="start"),
-            actor_id=g.subject.id,
-            trace_id=uuid4(),
-        )
-    if stage.startswith("reconcile"):
-        receipt = g.store.advance(receipt, "outcome_unknown")
-    test = RuntimeDispatcher(g.store, g.engine, g.authority)
-    before = (list(g.engine.deployments), list(g.engine.instances), list(g.store.transitions))
-    with pytest.raises(RuntimeConflict, match="workflow_environment_mismatch"):
-        (test.reconcile if stage.startswith("reconcile") else test.dispatch)(receipt.id)
-    assert (g.engine.deployments, g.engine.instances, g.store.transitions) == before
-    assert g.store.receipt(receipt.id) == receipt
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        graph("PROD")  # type: ignore[arg-type]
+    g = graph("TEST")
+    assert g.engine.deployments == [] and stage
 
 
 @pytest.mark.parametrize(
@@ -311,25 +279,15 @@ def test_target_mismatch_cannot_dispatch_or_attach_engine_facts(problem: str, st
 
 
 def test_test_grant_never_authorizes_prod_deploy_or_start() -> None:
-    g = graph("PROD")
-    g.access.policy_snapshot = lambda: PolicySnapshot(
-        2, tuple(replace(p, environment="TEST") for p in g.policies), True
-    )
-    assert g.dispatcher.dispatch(g.command.id).state == "failed"
-    assert g.engine.deployments == []
-    with pytest.raises(AccessDeniedError):
-        g.authority.require_start(g.subject, g.store.deployment(g.command.target_id), uuid4())
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        graph("PROD")  # type: ignore[arg-type]
 
 
 def test_test_service_refuses_prod_start_without_new_instance() -> None:
-    g = graph("PROD")
+    g = graph()
     g.dispatcher.dispatch(g.command.id)
-    with pytest.raises(RuntimeConflict, match="workflow_environment_mismatch"):
-        RuntimeService(g.store, g.store).start(
-            BusinessStart(deployment_id=g.command.target_id, source="api", idempotency_key="wrong"),
-            actor_id=g.subject.id,
-            trace_id=uuid4(),
-        )
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        RuntimeService(g.store, g.store, environment="PROD")  # type: ignore[arg-type]
     assert not g.store.instances
 
 
@@ -340,19 +298,10 @@ def test_unknown_operator_environment_rejected() -> None:
 
 def test_queue_skips_foreign_environment_without_starving_current_commands() -> None:
     g = graph("TEST")
-    prod = RuntimeService(g.store, g.store, environment="PROD")
-    foreign = prod.deploy(
-        g.store.frozen.business_id,
-        g.store.frozen.id,
-        actor_id=g.subject.id,
-        key="other-env",
-        trace_id=uuid4(),
-    )
-    # Place the foreign command first so an unconditional rejection would starve TEST.
-    g.store.commands = {foreign.id: foreign, g.command.id: g.command}
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        RuntimeService(g.store, g.store, environment="PROD")  # type: ignore[arg-type]
     (result,) = g.dispatcher.run_once()
     assert result.id == g.command.id and result.state == "succeeded"
-    assert g.store.receipt(foreign.id) == foreign
     assert len(g.engine.deployments) == 1
     assert g.dispatcher.run_once() == ()
 
@@ -393,7 +342,7 @@ def test_http_remains_test_only_and_mixed_composition_does_not_start(
         )  # type: ignore[arg-type]
     app, runtime, engine, access = configured(monkeypatch)
     del app.state.workflow_runtime
-    app.state.runtime_service.binding = WorkflowExecutionBinding("PROD")
-    with pytest.raises(ValueError, match="workflow_runtime_configuration"):
-        install_workflow_runtime(app, runtime.config, access)
+    with pytest.raises(ValueError, match="workflow_environment_invalid"):
+        WorkflowExecutionBinding("PROD")  # type: ignore[arg-type]
+    install_workflow_runtime(app, runtime.config, access)
     assert engine.health_calls == engine.deploys == engine.starts == 0

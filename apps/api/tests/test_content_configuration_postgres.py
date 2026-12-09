@@ -306,12 +306,10 @@ def test_foreign_asset_generation_and_environment_mismatch_reject(configured: Fi
     ).seed()
     with pytest.raises(ContentError, match="not_found"):
         f.service.read(other_asset, accepted.id, f.actor, uuid4())
-    foreign = f.configuration.model_copy(update={"environment": "PROD"})
-    body = CaptureConfiguredGeneration(
-        expected_revision=1, configuration=foreign.reference(), idempotency_key=uuid4()
-    )
-    with pytest.raises(ContentError, match="environment_conflict"):
-        f.rebuild((foreign,)).capture(f.asset, body, f.actor, uuid4())
+    with pytest.raises(ValueError, match="Input should be 'TEST'"):  # PROD is no longer valid
+        type(f.configuration).model_validate(
+            {**f.configuration.model_dump(mode="json"), "environment": "PROD"}
+        )
 
 
 def test_capture_rolls_back_event_and_receipt_together(

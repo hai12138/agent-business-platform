@@ -312,7 +312,7 @@ def test_no_bootstrap_grant_revocation_service_denial_and_environment_scope(
     data: dict[str, Any] = {"configuration": model().model_dump(mode="json"), "reason": "metadata"}
     assert request(origin, "model-registry", "POST", data, "admin-token")[0] == 403
     data["configuration"]["environment"] = "PROD"
-    assert request(origin, "model-registry", "POST", data)[0] == 403
+    assert request(origin, "model-registry", "POST", data)[0] == 422
     first = create(origin)
     scenario.grant(())
     assert request(origin, "model-registry/" + first["id"])[0] == 403
