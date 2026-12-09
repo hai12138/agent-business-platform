@@ -38,6 +38,48 @@
       "linux/amd64": "sha256:1a66d744c1b459e13b05a8fca341da84cb63383e99ce262210efee5a319d4551",
       "linux/arm64": "sha256:2c942175a1255a9abe0366e48c1b401d9f50f835b04dfea13f111609b5530df7",
       "note": "no single index is pinned: the amd64 pin is under tag 16-alpine (images.lock), the arm64 pin under 16.15-alpine3.24 (arm64 lock); both are postgres 16.15 / alpine 3.24.2"
+    },
+    "ragflow": {
+      "version": "v1.0.0-rc2",
+      "index": "sha256:2fc19b4c8bbb589e6ea2debd641e1e83a92ad5f9b398c121d46c9f56f296ba6e",
+      "linux/amd64": "sha256:141670c7d25b4421f6378152e583a0fe7e5280ed750c42f7507759192d0dad82",
+      "linux/arm64": "sha256:f76da80539ff47ec999b03a5f45e131c93d2c77dea875df6e6a277a48d7572f5"
+    },
+    "elasticsearch": {
+      "version": "8.11.3",
+      "index": "sha256:58a3a280935d830215802322e9a0373faaacdfd646477aa7e718939c2f29292a",
+      "linux/amd64": "sha256:0e47a784b266b7f30d8071a25f774b10a38f3bb9bb41e23a2767ba464aafcb21",
+      "linux/arm64": "sha256:dfd29b525bbcab4db2a4331ceec6afad439b575876a33031d20d28066636ddc8"
+    },
+    "mysql": {
+      "version": "8.0.40",
+      "index": "sha256:d58ac93387f644e4e040c636b8f50494e78e5afc27ca0a87348b2f577da2b7ff",
+      "linux/amd64": "sha256:ed04aca46b6fe0bdc192becc17d358b46eeb82762b81ee65b80feff3d0873e9d",
+      "linux/arm64": "sha256:8f440d72abf5fe4b62b257bd2eeafcd44876502e6475b4b9561c35e10fe174f3"
+    },
+    "silo": {
+      "version": "RELEASE.2026-08-06T00-00-00Z",
+      "index": "sha256:29a498b24669cae1fed11c1a2fb2b3d73c68829a0a9c0b14e71b386671d38fac",
+      "linux/amd64": "sha256:da1284931914c3de5fc8e8ad0c43b88e4eb930d20064b36867daba4dfd546a00",
+      "linux/arm64": "sha256:2c00469c7b3b9537115727c059873869ec6d82b15fcabf8c75ff9961ae89161f"
+    },
+    "nats": {
+      "version": "2.14.2",
+      "index": "sha256:bbfbb6c4cdaeb8a2e3ca57d3de30463a66a6c5181f324f3b680bcf858833d377",
+      "linux/amd64": "sha256:65713a1834b75d00256f847cc7b8db5fea12121bbf341edfff76f84a76b56ef2",
+      "linux/arm64": "sha256:cfd028112c875c7eda23860b3554e5e990356a1057bb17dd09a20a243372f064"
+    },
+    "kvrocks": {
+      "version": "2.16.0",
+      "index": "sha256:9e632c317c83c80d92f1c9d22ac6aa9f64d149e1f04ff2af5f15a5768a01c4b7",
+      "linux/amd64": "sha256:3fda9cf42b27ff7252333146139d5e9c157f98f288e3b09dcbf127c49c132526",
+      "linux/arm64": "sha256:009435d3375c9e666f4c8ef583286b4eda1949a4baf8b8a9cefab6ea678b8d45"
+    },
+    "playwright": {
+      "version": "v1.65.2-noble",
+      "index": "sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5",
+      "linux/amd64": "sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c",
+      "linux/arm64": "sha256:84e34788d938177a099ac64088e9419d3c470800a50c0c2ff1244e67136fb17a"
     }
   }
 }
