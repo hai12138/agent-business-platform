@@ -91,7 +91,7 @@ class BridgeHandler:
             return NO_PERMISSION
         except Exception as error:  # noqa: BLE001 - the person gets a fixed text, the log a code
             logger.warning(
-                "clawbot bridge failed: %s", getattr(error, "code", type(error).__name__)
+                "clawbot bridge failed: %s %s", type(error).__name__, getattr(error, "code", error)
             )
             return FAILED
 
