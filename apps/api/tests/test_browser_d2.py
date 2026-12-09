@@ -1255,3 +1255,17 @@ def test_a_filled_account_is_shown_as_filled_in_pending_actions(world: World) ->
         for f in world.pending.get(uuid.UUID(again["pending_id"]), OWNER)["form_fields"]
     }
     assert shown["user"]["value"] == "someone-else"
+
+
+def test_an_explicit_site_key_file_wins_over_the_walk_up_and_a_missing_one_means_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = tmp_path / "secrets" / "site.key"
+    key.parent.mkdir()
+    key.write_text("x")
+    monkeypatch.setenv(site_key.ENVIRONMENT_FILE, str(key))
+    assert site_key.discover() == key
+    monkeypatch.setenv(site_key.ENVIRONMENT_FILE, str(tmp_path / "missing"))
+    assert site_key.discover() is None
+    monkeypatch.delenv(site_key.ENVIRONMENT_FILE)
+    assert site_key.discover(tmp_path / "nowhere") is None

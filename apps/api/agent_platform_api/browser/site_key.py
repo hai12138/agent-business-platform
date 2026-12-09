@@ -31,7 +31,14 @@ class SiteKey:
         return "SiteKey(secret_material=REDACTED)"
 
 
+ENVIRONMENT_FILE = "PLATFORM_SITE_CREDENTIAL_KEY_FILE"
+
+
 def discover(start: Path | None = None) -> Path | None:
+    explicit = os.environ.get(ENVIRONMENT_FILE)
+    if explicit and start is None:
+        path = Path(explicit)
+        return path if path.is_file() else None
     base = (start or Path(__file__)).resolve()
     for directory in (base, *base.parents):
         candidate = directory / KEY_NAME
