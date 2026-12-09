@@ -122,8 +122,13 @@ class PlatformReleaseSource:
             model = availability.model_policies.resolve(
                 policy, pool="agent_runtime", task="intent_classification", environment="TEST"
             )
-            model_valid = snapshot_hash(model.evidence.model_dump(mode="json")) == (
-                source.availability.model_evidence_hash
+            # No capabilities means no test claim to compare with (knowledge-only):
+            # valid when the model policy still resolves.
+            model_valid = (
+                source.availability.model_evidence_hash is None
+                and not (source.version.capabilities)
+                or snapshot_hash(model.evidence.model_dump(mode="json"))
+                == (source.availability.model_evidence_hash)
             )
         except AgentError:
             pass
@@ -147,6 +152,9 @@ class PlatformReleaseSource:
     def _routing_check(self, source: Source) -> Check:
         repository = self.runtime.routing_evaluations.repository
         version = source.version
+        if not version.capabilities and not version.configuration.data_qa_models:
+            # Nothing to route between: the capability-routing gate does not apply.
+            return Check(code="routing_evaluation_passed", passed=True)
         with repository.transaction():
             run = repository.latest_completed(version.id, version.integrity_hash)
             if run is None:

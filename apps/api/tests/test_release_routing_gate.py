@@ -70,7 +70,14 @@ def _reader(run: SimpleNamespace | None, verdicts: list[str]) -> PlatformRelease
 
 
 def _source() -> SimpleNamespace:
-    return SimpleNamespace(version=SimpleNamespace(id=uuid4(), integrity_hash="d" * 64))
+    return SimpleNamespace(
+        version=SimpleNamespace(
+            id=uuid4(),
+            integrity_hash="d" * 64,
+            capabilities=(object(),),
+            configuration=SimpleNamespace(data_qa_models=()),
+        )
+    )
 
 
 def test_no_completed_run_for_the_version_blocks() -> None:

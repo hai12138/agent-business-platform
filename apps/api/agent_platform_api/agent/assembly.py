@@ -176,7 +176,11 @@ class AgentAssemblyService:
             if current.revision != expected:
                 raise AgentError("agent_revision_conflict")
             config = current.configuration
-            if not config.publication_ids and not config.data_qa_models:
+            if (
+                not config.publication_ids
+                and not config.data_qa_models
+                and not config.extra_knowledge
+            ):
                 raise AgentError("published_capability_required")
             self._require_published_models(config)
             if resolve_agent_model(config) is None or config.model_policy is None:
