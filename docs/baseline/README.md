@@ -1,5 +1,9 @@
 # Canonical Baseline
 
+CR-SINGLE-ENVIRONMENT was explicitly approved on 2026-12-09: the platform has one environment, the
+stored value `TEST` is retained, `PROD` and promotion are removed, and pre-release test runs remain.
+See the [approved CR](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) and the amendment sections in the affected baselines.
+
 CR-K01-BPP-001 A–F was explicitly approved on 2026-10-23. It defines an independent Business-owned
 policy registry, finite Business-targeted management permissions, immutable definitions intersected
 with current runtime authority, bounded B03 UI and revocation/compatibility guarantees. Its new

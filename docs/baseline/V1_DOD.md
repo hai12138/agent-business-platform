@@ -1,5 +1,15 @@
 # V1 Definition of Done
 
+## Single environment — CR-SINGLE-ENVIRONMENT (approved 2026-12-09)
+
+[CR-SINGLE-ENVIRONMENT](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) makes the platform single-environment. The only environment value is
+`TEST`; it is kept unchanged in stored records, hashes and contracts, and `PROD` can no longer be
+created (validation and migration 0149). In this document, "TEST" means that single environment;
+statements about PROD, TEST-to-PROD promotion and separately qualified per-environment bindings
+are superseded. Pre-release test runs (test entry, test audience, routing evaluation, admin test
+instances, candidate tests) are retained and are not an environment. The authorization scope
+string `PLATFORM_AUTHORIZATION_ENVIRONMENT` is a separate concept and is unchanged.
+
 V1 is done only when the platform proves general dynamic-business behavior and the required real
 integrations. A polished Mock/Hybrid preview alone is not V1 completion.
 
@@ -47,7 +57,8 @@ Failure of this third case is a failure of the general platform claim.
   scenarios.
 - Flowable, DSH Gateway, Keycloak, Casbin, PostgreSQL and any admitted model/RAG adapter pass their
   hard gates using promoted immutable artifacts.
-- TEST to PROD proves the same immutable version and dependency snapshot.
+- Publishing proves the same immutable version and dependency snapshot that passed pre-release test
+  and preflight (single environment, CR-SINGLE-ENVIRONMENT).
 - Rollback proves routing change while retaining existing-instance version, Business Facts,
   external-effect evidence and Audit Log.
 - Transactional Outbox delivery, retry, deduplication and recovery are verified.

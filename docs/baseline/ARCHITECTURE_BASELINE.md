@@ -1,5 +1,15 @@
 # Architecture Baseline
 
+## Single environment — CR-SINGLE-ENVIRONMENT (approved 2026-12-09)
+
+[CR-SINGLE-ENVIRONMENT](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) makes the platform single-environment. The only environment value is
+`TEST`; it is kept unchanged in stored records, hashes and contracts, and `PROD` can no longer be
+created (validation and migration 0149). In this document, "TEST" means that single environment;
+statements about PROD, TEST-to-PROD promotion and separately qualified per-environment bindings
+are superseded. Pre-release test runs (test entry, test audience, routing evaluation, admin test
+instances, candidate tests) are retained and are not an environment. The authorization scope
+string `PLATFORM_AUTHORIZATION_ENVIRONMENT` is a separate concept and is unchanged.
+
 ## Approved TEST Agent replies — 2026-10-31
 
 Human approved CR-WORKORDER-AGENT-REPLY-001 A–C in
@@ -174,7 +184,7 @@ credentials, private DTOs, engine persistence types, policy text or prompts acro
   exact Business dependency snapshot before testing, with release evidence/lifecycle stored
   separately. Later publication retains that snapshot rather than rebuilding it. Frozen does not
   authorize execution. Existing instances retain creation-time version association.
-- TEST to PROD promotes one immutable version. Rollback changes routing to a prior approved version
+- Publishing routes one immutable version (single environment, no promotion). Rollback changes routing to a prior approved version
   and never rewrites Business Facts or claims compensation for external effects.
 
 ## Events and evidence
@@ -393,7 +403,7 @@ immutable candidate/preflight/deployment/receipt and routing lifecycle, separate
 conversation channel configuration and shared runtime admission. Independent `agent_release`
 read/capture/preflight/promote/rollback/pause/resume/disable and `conversation_channel_binding`
 read/create/update/verify use current Human authority and target environment; no automatic grants.
-TEST and PROD retain identical immutable content with separately qualified environment bindings.
+One environment: the released immutable content is routed directly after pre-release test and preflight (CR-SINGLE-ENVIRONMENT).
 Rollback changes future entry routing only; old conversations, tasks and facts remain pinned.
 Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute preview facts.
 This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation

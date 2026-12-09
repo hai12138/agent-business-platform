@@ -1,5 +1,15 @@
 # Frozen UI Rules
 
+## Single environment — CR-SINGLE-ENVIRONMENT (approved 2026-12-09)
+
+[CR-SINGLE-ENVIRONMENT](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) makes the platform single-environment. The only environment value is
+`TEST`; it is kept unchanged in stored records, hashes and contracts, and `PROD` can no longer be
+created (validation and migration 0149). In this document, "TEST" means that single environment;
+statements about PROD, TEST-to-PROD promotion and separately qualified per-environment bindings
+are superseded. Pre-release test runs (test entry, test audience, routing evaluation, admin test
+instances, candidate tests) are retained and are not an environment. The authorization scope
+string `PLATFORM_AUTHORIZATION_ENVIRONMENT` is a separate concept and is unchanged.
+
 ## Approved independent Business policy exception — K01-BPP P4
 
 [CR-K01-BPP-001 A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) narrowly
@@ -68,8 +78,9 @@ per-board residuals remain in `docs/frontend/`.
     approver. Public commands recheck current authorization; a hidden button is not authorization.
 12. **Conversation API separation.** Conversation API and Business Capability API are different
     contracts. Web, H5, WeCom and Feishu consume shared interaction semantics with trusted identity.
-13. **Immutable release chain.** Immutable Agent Version -> Deployment -> Channel Binding. TEST to
-    PROD promotes the same exact version. Rollback changes routing only; existing facts and
+13. **Immutable release chain.** Immutable Agent Version -> Deployment -> Channel Binding in one
+    environment; publishing routes the same exact version, with no environment selector or
+    promotion step. Rollback changes routing only; existing facts and
     instance Business Version remain.
 14. **Examples are not product modules.** Procurement, work order/ticket and contract data are
     fixtures and acceptance scenarios. They are not core modules, Business Templates or implicit

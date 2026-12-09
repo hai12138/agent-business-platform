@@ -172,6 +172,11 @@ A governed composition of Published Business Capabilities, interaction settings,
 model policy.
 _Avoid_: Business Definition, workflow editor
 
+**Environment**:
+The platform has one environment, stored as `TEST` in records and contracts (CR-SINGLE-ENVIRONMENT).
+Pre-release test runs (test entry, routing evaluation, admin test instances) are not an environment.
+_Avoid_: PROD, promotion, 测试环境 / 生产环境
+
 **TEST Publication**:
 An explicit evidence-backed eligibility record for an immutable Business Capability in TEST,
 separate from its Frozen source and from any future PROD release approval.

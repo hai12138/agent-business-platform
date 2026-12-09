@@ -1,5 +1,15 @@
 # Access Control Baseline
 
+## Single environment — CR-SINGLE-ENVIRONMENT (approved 2026-12-09)
+
+[CR-SINGLE-ENVIRONMENT](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) makes the platform single-environment. The only environment value is
+`TEST`; it is kept unchanged in stored records, hashes and contracts, and `PROD` can no longer be
+created (validation and migration 0149). In this document, "TEST" means that single environment;
+statements about PROD, TEST-to-PROD promotion and separately qualified per-environment bindings
+are superseded. Pre-release test runs (test entry, test audience, routing evaluation, admin test
+instances, candidate tests) are retained and are not an environment. The authorization scope
+string `PLATFORM_AUTHORIZATION_ENVIRONMENT` is a separate concept and is unchanged.
+
 ## Approved Business policy management boundary — 2026-10-23
 
 [CR-K01-BPP-001 A–F](../tasks/CR-K01-BPP-001-business-permission-policy-20261023.md) adds the
@@ -247,7 +257,7 @@ Business `enterprise_capability` query/action/subscribe and `capability_invocati
 read/reconcile/compensate/receive_event are independently scoped. Catalog membership is not a
 grant. ADMIN_ACTIONS/bootstrap remain unchanged; generic Business execute cannot imply these actions.
 Trusted runtime entry points require current Service Identity for machine operations and retain
-Human causation separately. Capability/version, Business/version and TEST/PROD boundaries apply.
+Human causation separately. Capability/version, Business/version boundaries apply (single environment).
 
 Access permission does not authorize data egress. Current platform, Business and deployment
 constraints intersect for the classified payload and exact provider destination; a matching denial
@@ -336,7 +346,7 @@ immutable candidate/preflight/deployment/receipt and routing lifecycle, separate
 conversation channel configuration and shared runtime admission. Independent `agent_release`
 read/capture/preflight/promote/rollback/pause/resume/disable and `conversation_channel_binding`
 read/create/update/verify use current Human authority and target environment; no automatic grants.
-TEST and PROD retain identical immutable content with separately qualified environment bindings.
+One environment: the released immutable content is routed directly after pre-release test and preflight (CR-SINGLE-ENVIRONMENT).
 Rollback changes future entry routing only; old conversations, tasks and facts remain pinned.
 Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute preview facts.
 This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation

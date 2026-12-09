@@ -1,5 +1,15 @@
 # Domain Model
 
+## Single environment — CR-SINGLE-ENVIRONMENT (approved 2026-12-09)
+
+[CR-SINGLE-ENVIRONMENT](../tasks/CR-SINGLE-ENVIRONMENT-20261209.md) makes the platform single-environment. The only environment value is
+`TEST`; it is kept unchanged in stored records, hashes and contracts, and `PROD` can no longer be
+created (validation and migration 0149). In this document, "TEST" means that single environment;
+statements about PROD, TEST-to-PROD promotion and separately qualified per-environment bindings
+are superseded. Pre-release test runs (test entry, test audience, routing evaluation, admin test
+instances, candidate tests) are retained and are not an environment. The authorization scope
+string `PLATFORM_AUTHORIZATION_ENVIRONMENT` is a separate concept and is unchanged.
+
 This document defines canonical domain boundaries and invariants. The compact glossary used for
 day-to-day terminology is `CONTEXT.md`.
 
@@ -201,8 +211,8 @@ or Agent assembly eligibility. Existing instances keep the version recorded at c
 
 ### Deployment, Promotion and Rollback
 
-Deployment makes an immutable Agent/Business dependency set available in an environment. Promotion
-moves the same validated immutable version from TEST to PROD. Rollback changes routing; it does not
+Deployment makes an immutable Agent/Business dependency set available in the platform's single
+environment after pre-release test and preflight; there is no promotion step. Rollback changes routing; it does not
 rewrite history or compensate external facts.
 
 ### Runtime Task and Business Instance
@@ -309,7 +319,7 @@ immutable candidate/preflight/deployment/receipt and routing lifecycle, separate
 conversation channel configuration and shared runtime admission. Independent `agent_release`
 read/capture/preflight/promote/rollback/pause/resume/disable and `conversation_channel_binding`
 read/create/update/verify use current Human authority and target environment; no automatic grants.
-TEST and PROD retain identical immutable content with separately qualified environment bindings.
+One environment: the released immutable content is routed directly after pre-release test and preflight (CR-SINGLE-ENVIRONMENT).
 Rollback changes future entry routing only; old conversations, tasks and facts remain pinned.
 Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute preview facts.
 This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation
