@@ -9,8 +9,7 @@
   - 实际验证用的版本：Docker Engine 29.8.2，compose 插件 5.5.1（在 arm64 的 Docker Desktop 上）。
   - 平台依赖的功能：compose 文件使用多个 `--env-file`、`depends_on` 的 `service_completed_successfully`、`network_mode: none`、命名卷。这些需要较新的 compose v2（建议 2.24 及以上）；更低版本没有验证过。
 - 资源（建议）：8 核 CPU、32 GB 内存、200 GB 磁盘。
-  - 当前安装包不含知识引擎（RAGFlow、Elasticsearch 等）和浏览器沙箱。只含平台、网关/后台任务、DSH 沙箱、边缘代理、PostgreSQL（三个库）、Keycloak、Flowable。这部分在本机空闲时约占 1.5 GB 内存；磁盘上镜像约 2 GB，数据随使用增长。
-  - 建议的 8 核 / 32 GB / 200 GB 是为将来加入知识引擎和浏览器能力预留的。
+  - 完整包包含平台、后台任务、DSH 沙箱、浏览器沙箱、边缘代理、PostgreSQL、Keycloak、Flowable 和知识引擎（RAGFlow、Elasticsearch、MySQL、MinIO、NATS、Kvrocks）。全部运行时本机实测约 4 GB 内存（Elasticsearch 约 1.5 GB），完整包 2.9–3.1 GB；数据随使用增长。
 - 网络：服务器不需要访问镜像仓库；镜像都在安装包里。申请证书（acme 方式）时需要能访问证书机构。
 
 ## 2. 端口
@@ -62,6 +61,18 @@ sudo sh ./abp install abp-full-0.1.0-amd64.tar --domain platform.example.com --t
 - 在平台的“模型”页添加模型和 API 密钥，之后智能体才能调用模型。安装包不含任何模型密钥。
 - 业务、智能体、渠道等按产品使用说明配置。
 
+### 启用知识库
+
+知识引擎随安装包一起启动，但平台需要一次启用步骤。先在“模型”页添加一个**嵌入模型**（公网 https 地址）并保存它的 API 密钥，然后运行：
+
+```sh
+sudo sh ./abp knowledge enable --admin admin --embedding-model "<模型名称>"
+```
+
+`--admin` 是批准启用的平台管理员的登录名（运行命令的人和这位管理员共同承担这一步的责任，系统记录会写明由其批准）。命令会创建知识引擎的服务账号和令牌、两条数据外发目标和一条外发策略、并在知识引擎里登记嵌入模型，然后关闭知识引擎的公开注册并重启平台。创建的记录列在屏幕上和 `logs/knowledge-enable-<时间>.log` 里（不含密钥）。模型不存在、未启用、不是嵌入模型或没有保存密钥时，命令会拒绝并提示先去“模型”页配置。
+
+启用后请做一次验证：新建知识库，上传一个小文档，等待处理完成，再做一次检索测试。
+
 ## 5. 目录和文件
 
 `ABP_HOME` 下：
@@ -99,7 +110,9 @@ sudo sh ./abp rollback
 - `abp backup --offline`：先停止服务，备份后重新启动，得到一致的恢复点。
 - `abp restore <备份目录>`：停止服务，删除并重建三个数据库后从备份恢复，切回备份时的版本并启动。备份之后写入的数据会丢失。要求输入 `RESTORE` 确认（`--yes` 跳过）。
 
-备份文件含全部数据，请保存到安全位置；`config.tar` 含密钥。
+备份内容：三个数据库、知识引擎的 MySQL（知识库、文档元数据）、配置目录、以及存放生成的密钥/内部 CA/知识库启用文件的密钥卷。**不包含**：MinIO 里上传的原始文件和 Elasticsearch 索引。MinIO 数据在卷 `<项目名>_minio_data` 里，需要时在停止服务后用 `docker run --rm -v <卷>:/v alpine tar -C /v -cf - .` 另行快照；Elasticsearch 索引可通过重新处理文档重建。
+
+备份文件含全部数据和密钥，请保存到安全位置。
 
 ## 9. 更换证书
 
@@ -122,7 +135,8 @@ sudo sh ./abp cert /path/to/new-cert.pem /path/to/new-key.pem
 
 ## 12. 当前限制
 
-- 知识引擎（RAGFlow、Elasticsearch、MySQL、MinIO、NATS、Kvrocks）和浏览器沙箱尚未包含在安装包中，相关功能在容器安装里不可用。
+- 知识库的端到端检索（上传、处理、检索）还没有用真实的公网嵌入模型验证；启用步骤本身已在安装环境中验证。
+- 知识引擎的备份只含 MySQL，不含 MinIO 文件和 Elasticsearch 索引（见第 8 节）。
 - 自动申请证书（`acme`）尚未在真实服务器上验证。
 - x86（amd64）镜像已构建并检查架构，但尚未在真实 x86 服务器上运行。
 - 模型相关的启动检查在没有配置模型策略时记录为 `not_configured`，需管理员在“模型”页配置。
