@@ -250,6 +250,7 @@ services:
     image: ${ABP_RAGFLOW_IMAGE:?}
     command: ["--enable-adminserver", "--init-superuser"]
     depends_on:
+      init: {condition: service_completed_successfully}
       ragflow-mysql: {condition: service_healthy}
       es01: {condition: service_healthy}
       minio: {condition: service_healthy}
@@ -288,18 +289,31 @@ services:
       DOC_BULK_SIZE: "4"
       EMBEDDING_BATCH_SIZE: "16"
       RERANK_TOKEN_LIMIT_MODE: truncate
-      REGISTER_ENABLED: "1"
-      ENABLE_REGISTER: "1"
+      REGISTER_ENABLED: ${ABP_RAGFLOW_REGISTER:-1}
+      ENABLE_REGISTER: ${ABP_RAGFLOW_REGISTER:-1}
+      SSL_CERT_FILE: /run/abp/tls/ca-bundle.pem
       USE_DOCLING: "false"
       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
       THREAD_POOL_MAX_WORKERS: "128"
       OAUTH_AUTO_REGISTER: "true"
     volumes:
       - ragflow-logs:/ragflow/logs
+      - run-tls:/run/abp/tls:ro
       - ./ragflow/service_conf.yaml.template:/ragflow/conf/service_conf.yaml.template:ro
       - ./ragflow/entrypoint.sh:/ragflow/entrypoint.sh:ro
     networks: [internal]
     restart: unless-stopped
+  init-content:
+    profiles: ["tools"]
+    image: ${ABP_PLATFORM_IMAGE:?}
+    command: ["python", "-m", "tools.deploy.init_content"]
+    environment:
+      PLATFORM_ADMIN_DSN: postgresql://platform:${ABP_PLATFORM_DB_PASSWORD}@platform-db:5432/platform
+    volumes:
+      - run-secrets:/run/abp/secrets
+      - run-tls:/run/abp/tls:ro
+    restart: "no"
+    networks: [internal]
   browser-sandbox:
     image: ${ABP_BROWSER_SANDBOX_IMAGE:?}
     networks: [browser]

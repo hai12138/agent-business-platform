@@ -127,7 +127,9 @@ def test_embedding_model_refusals_tell_the_deployer_to_configure_it_first(
     )
     with pytest.raises(init_content.InitError, match="“模型”页"):
         init_content.resolve_model(
-            FakeConnection(model_answers(**{"model_governance.registry r": []})), "emb", public
+            FakeConnection(model_answers(**{"model_governance.registry r": []})),
+            "emb",
+            public,
         )
     wrong = model_answers()
     row = list(wrong["model_governance.registry r"][0])
@@ -136,7 +138,9 @@ def test_embedding_model_refusals_tell_the_deployer_to_configure_it_first(
     }
     with pytest.raises(init_content.InitError, match="不是已启用的嵌入模型"):
         init_content.resolve_model(
-            FakeConnection({**wrong, "model_governance.registry r": [tuple(row)]}), "emb", public
+            FakeConnection({**wrong, "model_governance.registry r": [tuple(row)]}),
+            "emb",
+            public,
         )
     with pytest.raises(init_content.InitError, match="还没有保存 API 密钥"):
         init_content.resolve_model(
