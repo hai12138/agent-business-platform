@@ -35,8 +35,9 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> Any:
             self.closed = True
 
     class Transport:
-        def __init__(self, host: str, port: int) -> None:
+        def __init__(self, host: str, port: int, *, plain_http: bool = False) -> None:
             state.origins.append((host, port))
+            state.plain = plain_http
 
         def exchange(self, method: str, path: str, body: object,
                      headers: object, deadline: object) -> dict[str, object]:
@@ -146,3 +147,19 @@ def test_invalid_issuer_never_constructs_transport(wire: Any, issuer: str) -> No
     with pytest.raises(ValueError, match="^account_reader_configuration$"):
         KeycloakAccountReader(issuer, "reader", "synthetic-secret")
     assert wire.origins == [("trusted.invalid", 443)]
+
+
+def test_internal_base_url_uses_the_internal_origin_and_paths(wire: Any) -> None:
+    reader = KeycloakAccountReader(
+        ISSUER, "dedicated-reader", "synthetic-secret", internal_base_url="http://keycloak:8080/auth"
+    )
+    assert wire.origins[-1] == ("keycloak", 8080) and wire.plain is True
+    assert reader._token_path == "/auth/realms/test/protocol/openid-connect/token"
+    assert reader._users_path == "/auth/admin/realms/test/users/"
+    with pytest.raises(ValueError):
+        KeycloakAccountReader(ISSUER, "dedicated-reader", "synthetic-secret", internal_base_url="ftp://x")
+
+
+def test_without_an_internal_base_url_the_public_https_origin_is_used(wire: Any) -> None:
+    KeycloakAccountReader(ISSUER, "dedicated-reader", "synthetic-secret")
+    assert wire.origins[-1] == ("trusted.invalid", 443) and wire.plain is False

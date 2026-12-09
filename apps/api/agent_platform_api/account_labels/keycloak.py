@@ -25,7 +25,14 @@ def _subject(value: str) -> bool:
 
 
 class KeycloakAccountReader:
-    def __init__(self, issuer: str, client_id: str, client_secret: str) -> None:
+    def __init__(
+        self,
+        issuer: str,
+        client_id: str,
+        client_secret: str,
+        *,
+        internal_base_url: str | None = None,
+    ) -> None:
         try:
             validate_keycloak_issuer(issuer)
             target = urlsplit(issuer)
@@ -42,6 +49,17 @@ class KeycloakAccountReader:
                 raise ValueError
             self._token_path = target.path + "/protocol/openid-connect/token"
             self._users_path = realm[1] + "/admin/realms/" + realm[2] + "/users/"
+            host, port, plain_http = target.hostname, target.port or 443, False
+            if internal_base_url is not None:
+                # Calls go to the internal URL (plain HTTP only there); `issuer` stays public.
+                internal = urlsplit(internal_base_url)
+                if internal.scheme not in ("http", "https") or internal.hostname is None:
+                    raise ValueError
+                prefix = internal.path.rstrip("/")
+                host, plain_http = internal.hostname, internal.scheme == "http"
+                port = internal.port or (80 if plain_http else 443)
+                self._token_path = prefix + "/realms/" + realm[2] + "/protocol/openid-connect/token"
+                self._users_path = prefix + "/admin/realms/" + realm[2] + "/users/"
             self._credentials = urlencode(
                 {
                     "grant_type": "client_credentials",
@@ -50,7 +68,7 @@ class KeycloakAccountReader:
                 }
             ).encode("ascii")
             # TLS/CA preparation is deliberately before any batch starts its clock.
-            self._transport = AccountLabelTransport(target.hostname, target.port or 443)
+            self._transport = AccountLabelTransport(host, port, plain_http=plain_http)
         except (ValueError, OSError):
             raise ValueError("account_reader_configuration") from None
 

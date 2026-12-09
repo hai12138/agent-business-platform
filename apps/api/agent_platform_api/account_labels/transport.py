@@ -75,8 +75,8 @@ def _body(response: http.client.HTTPResponse, deadline: NetworkDeadline) -> byte
 
 
 class AccountLabelTransport:
-    def __init__(self, host: str, port: int) -> None:
-        self._host, self._port = host, port
+    def __init__(self, host: str, port: int, *, plain_http: bool = False) -> None:
+        self._host, self._port, self._plain_http = host, port, plain_http
         self._context = account_tls_context()
 
     def exchange(
@@ -110,7 +110,11 @@ class AccountLabelTransport:
             ):
                 raise ValueError
             connection = AccountHTTPSConnection(
-                self._host, self._port, deadline, context=self._context
+                self._host,
+                self._port,
+                deadline,
+                context=self._context,
+                plain_http=self._plain_http,
             )
             connection.request(
                 method,

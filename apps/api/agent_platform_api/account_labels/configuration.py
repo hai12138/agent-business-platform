@@ -8,6 +8,11 @@ from agent_platform_api.provider_execution.probe_policy_file import read_private
 from .keycloak import KeycloakAccountReader
 
 
+def _internal() -> dict[str, str]:
+    value = os.getenv("KEYCLOAK_INTERNAL_BASE_URL")
+    return {"internal_base_url": value} if value else {}
+
+
 def build_account_reader(trusted_issuer: str | None) -> KeycloakAccountReader | None:
     configured = os.getenv("PLATFORM_ACCOUNT_LABEL_READER_FILE")
     if not configured or not trusted_issuer or "SSLKEYLOGFILE" in os.environ:
@@ -29,6 +34,8 @@ def build_account_reader(trusted_issuer: str | None) -> KeycloakAccountReader | 
     ):
         return None
     try:
-        return KeycloakAccountReader(raw["issuer"], raw["client_id"], raw["client_secret"])
+        return KeycloakAccountReader(
+            raw["issuer"], raw["client_id"], raw["client_secret"], **_internal()
+        )
     except (ValueError, OSError):
         return None

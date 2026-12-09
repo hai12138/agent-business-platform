@@ -22,7 +22,13 @@ def account_tls_context() -> ssl.SSLContext:
 
 class AccountHTTPSConnection(http.client.HTTPSConnection):
     def __init__(
-        self, host: str, port: int, deadline: NetworkDeadline, *, context: ssl.SSLContext
+        self,
+        host: str,
+        port: int,
+        deadline: NetworkDeadline,
+        *,
+        context: ssl.SSLContext,
+        plain_http: bool = False,
     ) -> None:
         deadline.remaining()
         if (
@@ -41,6 +47,7 @@ class AccountHTTPSConnection(http.client.HTTPSConnection):
             raise ValueError("account_reader_tls")
         super().__init__(host, port, timeout=deadline.remaining(), context=context)
         self._trusted_context, self._deadline = context, deadline
+        self._plain_http = plain_http
 
         class Response(http.client.HTTPResponse):
             def _read_status(self) -> tuple[str, int, str]:
@@ -76,6 +83,9 @@ class AccountHTTPSConnection(http.client.HTTPSConnection):
             self._deadline.remaining()
             if ipaddress.ip_address(raw.getpeername()[0]) != expected:
                 raise ValueError("account_reader_origin")
+            if self._plain_http:  # internal Keycloak URL only (container network)
+                self.sock = raw
+                return
             self.sock = self._trusted_context.wrap_socket(
                 raw, server_hostname=self.host, do_handshake_on_connect=False
             )
