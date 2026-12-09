@@ -422,3 +422,49 @@ def test_connections_are_reused_between_verifications(monkeypatch: pytest.Monkey
     for _ in range(3):
         assert verifier.verify("same-token").subject == "external-subject"
     assert len(created) == 1 and created[0].log.count("request") == 3
+
+
+def test_internal_base_url_routes_the_call_internally_but_keeps_the_public_issuer_check() -> None:
+    with introspection_endpoint() as endpoint:
+        public = "https://platform.example.test/auth/realms/synthetic"
+        # the endpoint answers `iss` with endpoint.issuer; a different public issuer is refused
+        verifier = KeycloakIntrospectionVerifier(
+            issuer=public,
+            audience="platform-api",
+            client_id="introspection-client",
+            client_secret="synthetic-test-secret",
+            internal_base_url=endpoint.issuer.rsplit("/realms/", 1)[0],
+        )
+        assert verifier._endpoint.startswith(
+            endpoint.issuer.rsplit("/realms/", 1)[0] + "/realms/synthetic"
+        )
+        with pytest.raises(AuthenticationError):
+            verifier.verify("opaque.synthetic.access-token")
+        assert endpoint.received  # the call reached the internal endpoint
+        accepting = KeycloakIntrospectionVerifier(
+            issuer=endpoint.issuer,
+            audience="platform-api",
+            client_id="introspection-client",
+            client_secret="synthetic-test-secret",
+            allow_loopback_http=True,
+            internal_base_url=endpoint.issuer.rsplit("/realms/", 1)[0],
+        )
+        assert accepting.verify("opaque.synthetic.access-token").issuer == endpoint.issuer
+
+
+def test_without_an_internal_base_url_the_issuer_is_used_and_a_bad_one_is_refused() -> None:
+    verifier = KeycloakIntrospectionVerifier(
+        "https://id.example.test/realms/r", "a", "c", "synthetic-secret"
+    )
+    assert (
+        verifier._endpoint
+        == "https://id.example.test/realms/r/protocol/openid-connect/token/introspect"
+    )
+    with pytest.raises(ValueError):
+        KeycloakIntrospectionVerifier(
+            "https://id.example.test/realms/r",
+            "a",
+            "c",
+            "synthetic-secret",
+            internal_base_url="ftp://x",
+        )

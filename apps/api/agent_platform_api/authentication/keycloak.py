@@ -32,6 +32,7 @@ class KeycloakIntrospectionVerifier:
         timeout: float = 5.0,
         *,
         allow_loopback_http: bool = False,
+        internal_base_url: str | None = None,
     ) -> None:
         if (
             not _valid_issuer(issuer, allow_loopback_http)
@@ -44,7 +45,22 @@ class KeycloakIntrospectionVerifier:
             raise ValueError("Invalid authentication configuration")
         self._issuer = issuer
         self._audience = audience
-        self._endpoint = issuer.rstrip("/") + "/protocol/openid-connect/token/introspect"
+        base = issuer.rstrip("/")
+        if internal_base_url is not None:
+            # Calls go to the internal URL; `iss` is still compared with the public issuer.
+            parts_internal = urlsplit(internal_base_url)
+            if (
+                parts_internal.scheme not in ("http", "https")
+                or not parts_internal.hostname
+                or "/realms/" not in issuer
+            ):
+                raise ValueError("Invalid authentication configuration")
+            base = (
+                internal_base_url.rstrip("/")
+                + "/realms/"
+                + issuer.rstrip("/").rsplit("/realms/", 1)[1]
+            )
+        self._endpoint = base + "/protocol/openid-connect/token/introspect"
         credentials = f"{quote_plus(client_id)}:{quote_plus(client_secret)}".encode("ascii")
         self._authentication = "Basic " + b64encode(credentials).decode("ascii")
         self._timeout = timeout

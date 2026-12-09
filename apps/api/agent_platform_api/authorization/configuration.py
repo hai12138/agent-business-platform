@@ -89,6 +89,7 @@ def _build_access_application(mode: PlatformAccessMode) -> AccessApplication | N
             client_id=os.getenv("KEYCLOAK_INTROSPECTION_CLIENT_ID", ""),
             client_secret=os.getenv("KEYCLOAK_INTROSPECTION_CLIENT_SECRET", ""),
             timeout=float(os.getenv("KEYCLOAK_INTROSPECTION_TIMEOUT_SECONDS", "5")),
+            internal_base_url=os.getenv("KEYCLOAK_INTERNAL_BASE_URL") or None,
         )
     except (ValueError, OSError):
         return None
