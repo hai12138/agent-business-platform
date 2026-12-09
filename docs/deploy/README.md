@@ -10,18 +10,18 @@
 - **证书**，二选一：
   - 有证书文件：准备好 `cert.pem`、`key.pem`；
   - 没有证书文件：服务器能访问公网，并同时开放 80 端口，安装时自动申请。
-- **安装包**：把 `abp-full-1.0.0-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
+- **安装包**：把 `abp-full-1.0.1-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
 
 ## 1. 安装
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing        # 应显示 OK
-tar -xf abp-full-1.0.0-amd64.tar abp
+tar -xf abp-full-1.0.1-amd64.tar abp
 
 # 有证书文件
-sudo sh ./abp install abp-full-1.0.0-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
+sudo sh ./abp install abp-full-1.0.1-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
 # 或：自动申请证书
-sudo sh ./abp install abp-full-1.0.0-amd64.tar --domain ai.example.com --tls acme --email you@example.com
+sudo sh ./abp install abp-full-1.0.1-amd64.tar --domain ai.example.com --tls acme --email you@example.com
 ```
 
 几分钟后屏幕会打印访问地址。安装目录是 `/opt/abp`。
