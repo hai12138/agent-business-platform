@@ -1,8 +1,10 @@
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
+from agent_platform_api.agent.domain import AgentVersion
 from agent_platform_api.agent.entry_domain import AgentRuntimeConfiguration
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
@@ -49,6 +51,8 @@ class Sources(Protocol):
 class ReleaseService:
     def __init__(self, repository: Repository, authority: Authority, sources: Sources) -> None:
         self.repository, self.authority, self.sources = repository, authority, sources
+        # version -> stable code when the version may not be opened to visitors.
+        self.visitor_policy: Callable[[AgentVersion], str | None] | None = None
 
     @staticmethod
     def target(
@@ -399,6 +403,14 @@ class ReleaseService:
             not in candidate.source.configuration.policy.channels
         ):
             raise ReleaseError("release_channel_not_declared")
+        if getattr(channel.configuration.settings, "audience", "entry") == "visitor":
+            code = (
+                self.visitor_policy(candidate.source.version)
+                if self.visitor_policy
+                else "agent_public_unavailable"
+            )
+            if not candidate.source.configuration.policy.public_visitor or code is not None:
+                raise ReleaseError("release_visitor_ineligible")
         return candidate
 
     def require_new_entry(

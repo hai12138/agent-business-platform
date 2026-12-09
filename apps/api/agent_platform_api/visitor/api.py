@@ -235,5 +235,7 @@ def install_visitor_access(application: FastAPI, dsn: str) -> None:
         key,
     )
     conversations.entry.visitor_policy = service.policy
+    conversations.entry.administration.visitor_policy = service.policy
+    releases.visitor_policy = service.policy
     application.state.visitor_runtime = VisitorRuntime(service, VisitorCookies(key))
     application.include_router(router)

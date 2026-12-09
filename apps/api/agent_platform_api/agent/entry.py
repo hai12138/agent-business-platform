@@ -42,6 +42,7 @@ class AgentRuntimeAdministration:
         references: Guard | None = None,
     ) -> None:
         self.references = references
+        self.visitor_policy: Callable[[AgentVersion], str | None] | None = None
         self.repository, self.agents, self.authority, self.roles = (
             repository,
             agents,
@@ -72,6 +73,14 @@ class AgentRuntimeAdministration:
                 raise AgentError("agent_runtime_revision_conflict")
             self.validate_policy(policy, version)
             self._require_tenant(agent_id, policy)
+            if policy.public_visitor:
+                code = (
+                    self.visitor_policy(version)
+                    if self.visitor_policy
+                    else "agent_public_unavailable"
+                )
+                if code is not None:
+                    raise AgentError(code)
             config = AgentRuntimeConfiguration(
                 id=previous.id if previous else uuid4(),
                 agent_id=agent_id,
@@ -185,8 +194,8 @@ class AgentEntryService:
         self.administration, self.availability = administration, availability
         self.knowledge = knowledge
         self.new_admission: NewEntryAdmission | None = None
-        # (version, tenant) -> Chinese reason when the version may not be opened to visitors.
-        self.visitor_policy: Callable[[AgentVersion, UUID], str | None] | None = None
+        # version -> stable code when the version may not be opened to visitors.
+        self.visitor_policy: Callable[[AgentVersion], str | None] | None = None
 
     def require_new_admission(
         self, context: AgentEntryContext, subject: Subject, trace: UUID
@@ -267,7 +276,7 @@ class AgentEntryService:
             or channel not in version.configuration.channel_intent
             or self.visitor_policy is None
             or self.administration.authority.directory.agent_tenant(config.agent_id) != tenant
-            or self.visitor_policy(version, tenant) is not None
+            or self.visitor_policy(version) is not None
         ):
             raise AccessDeniedError()
         kind: Literal["web", "h5", "wechat"] = "web" if channel == "web" else "h5"

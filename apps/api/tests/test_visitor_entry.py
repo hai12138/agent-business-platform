@@ -18,6 +18,7 @@ from test_business_publication import publication_database as publication_databa
 from test_runtime_postgres import runtime_database as runtime_database  # noqa: F401
 
 from agent_platform_api.agent.entry_domain import AgentEntryPolicy, HumanEntrySelector
+from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.persistence.migrations import MIGRATION_ROOT
@@ -48,6 +49,26 @@ def test_visitor_path_needs_public_entry_eligible_version_and_the_system_user(
         tenant = scenario.administration.authority.directory.agent_tenant(agent_id) or uuid4()
         system = PostgresVisitorRepository(entry_database).system_user(tenant)
         visitor = Subject(id=system, kind=SubjectKind.HUMAN)
+        with pytest.raises(AgentError, match="agent_public_unavailable"):
+            scenario.configure(
+                AgentEntryPolicy(
+                    access=HumanEntrySelector(user_ids=(person.id,)),
+                    test_audience_user_ids=(person.id,),
+                    channels=("web",),
+                    public_visitor=True,
+                )
+            )
+        scenario.administration.visitor_policy = lambda version: "agent_public_business"
+        with pytest.raises(AgentError, match="agent_public_business"):
+            scenario.configure(
+                AgentEntryPolicy(
+                    access=HumanEntrySelector(user_ids=(person.id,)),
+                    test_audience_user_ids=(person.id,),
+                    channels=("web",),
+                    public_visitor=True,
+                )
+            )
+        scenario.administration.visitor_policy = lambda version: None
         public = scenario.configure(
             AgentEntryPolicy(
                 access=HumanEntrySelector(user_ids=(person.id,)),
@@ -60,8 +81,8 @@ def test_visitor_path_needs_public_entry_eligible_version_and_the_system_user(
         grant = VisitorGrant(tenant, system, uuid4())
         calls: list[UUID] = []
 
-        def policy(version: object, owner: UUID) -> str | None:
-            calls.append(owner)
+        def policy(version: object) -> str | None:
+            calls.append(tenant)
             return None
 
         def open_entry(subject: Subject = visitor, channel: str = "h5") -> object:
@@ -83,7 +104,7 @@ def test_visitor_path_needs_public_entry_eligible_version_and_the_system_user(
                         open_entry()
             with pytest.raises(AccessDeniedError):  # wechat is never a visitor channel
                 open_entry(channel="wechat")
-            entry.visitor_policy = lambda version, owner: "对外开放的智能体不能装配业务能力"
+            entry.visitor_policy = lambda version: "agent_public_business"
             with pytest.raises(AccessDeniedError):  # eligibility is re-checked on every open
                 open_entry()
             entry.visitor_policy = policy

@@ -24,7 +24,7 @@ from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.persistence.content_repository import PostgresContentRepository
 from agent_platform_api.release_governance.service import ReleaseService
 
-from .eligibility import ineligible_reason
+from .eligibility import ineligible_code
 from .repository import PostgresVisitorRepository
 from .scope import VisitorGrant, visitor_scope
 
@@ -57,9 +57,9 @@ class VisitorService:
         self.repository, self.content, self.salt = repository, content, salt
 
     # -- eligibility (shared with the entry service) --------------------------------------------
-    def policy(self, version: AgentVersion, tenant: UUID) -> str | None:
+    def policy(self, version: AgentVersion) -> str | None:
         references = tuple(r.resource_id for r in version.configuration.extra_knowledge)
-        return ineligible_reason(version.configuration, self.content.public_assets(references))
+        return ineligible_code(version.configuration, self.content.public_assets(references))
 
     def ip_hash(self, address: str) -> str:
         return hmac.new(self.salt, address.encode(), hashlib.sha256).hexdigest()
@@ -92,7 +92,7 @@ class VisitorService:
                 tenant is None
                 or deployment.state != "active"
                 or not configuration.policy.public_visitor
-                or self.policy(version, tenant) is not None
+                or self.policy(version) is not None
             ):
                 raise LinkUnavailable(True)
         user = self.repository.system_user(tenant)

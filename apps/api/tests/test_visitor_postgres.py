@@ -25,7 +25,8 @@ UP = (MIGRATION_ROOT / "0150_visitor_access.up.sql").read_text(encoding="utf-8")
 DOWN = (MIGRATION_ROOT / "0150_visitor_access.down.sql").read_text(encoding="utf-8")
 STUB = (
     "CREATE SCHEMA IF NOT EXISTS platform_content;"
-    " CREATE TABLE IF NOT EXISTS platform_content.asset (id uuid PRIMARY KEY);"
+    " CREATE TABLE IF NOT EXISTS platform_content.asset ("
+    " id uuid PRIMARY KEY, disabled boolean NOT NULL DEFAULT false);"
 )
 
 
@@ -102,3 +103,27 @@ def test_conversation_mapping_is_per_visitor_and_link(visitor_database: str) -> 
     assert not repository.owns(visitor, conversation, uuid4())
     assert not repository.owns(visitor, uuid4(), link)
     assert datetime.now(UTC)
+
+
+def test_public_flag_is_per_knowledge_base_and_cleared_or_disabled_bases_are_not_public(
+    visitor_database: str,
+) -> None:
+    from agent_platform_api.persistence.content_repository import PostgresContentRepository
+
+    repository = PostgresContentRepository(visitor_database)
+    first, second = uuid4(), uuid4()
+    with psycopg.connect(visitor_database, autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO platform_content.asset (id) VALUES (%s), (%s)", (first, second)
+        )
+    assert repository.public_assets((first, second)) == frozenset()
+    repository.set_public(first, True)
+    assert repository.public_assets((first, second)) == {first}
+    repository.set_public(first, False)
+    assert repository.public_assets((first, second)) == frozenset()
+    repository.set_public(second, True)
+    with psycopg.connect(visitor_database, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE platform_content.asset SET disabled = true WHERE id = %s", (second,)
+        )
+    assert repository.public_assets((second,)) == frozenset()
