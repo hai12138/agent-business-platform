@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import subprocess
 import tarfile
@@ -67,6 +68,17 @@ def test_third_party_refs_use_the_per_arch_digest_of_the_lock() -> None:
     assert refs["postgres"]["local"].endswith("-amd64")
 
 
+def fake_image_tar(dest: Path, arch: str, name: str) -> None:
+    config = json.dumps({"architecture": arch}).encode()
+    config_name = "blobs/sha256/" + hashlib.sha256(config).hexdigest()
+    manifest = json.dumps([{"Config": config_name, "RepoTags": [name]}]).encode()
+    with tarfile.open(dest, "w") as tar:
+        for member, data in (("manifest.json", manifest), (config_name, config)):
+            info = tarfile.TarInfo(member)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
 def fake_run(calls: list[list[str]], arch: str):
     def run(*command: str, cwd: Path | None = None, capture: bool = False) -> str:
         command = tuple(command)
@@ -85,6 +97,11 @@ def fake_run(calls: list[list[str]], arch: str):
                 if "{{.Architecture}}" in command
                 else "sha256:" + hashlib.sha256(command[-1].encode()).hexdigest() + "\n"
             )
+        if list(command[:3]) == ["docker", "buildx", "build"]:
+            spec = command[command.index("--output") + 1]
+            dest = Path(spec.split("dest=")[1].split(",")[0])
+            fake_image_tar(dest, arch, spec.split("name=")[1])
+            return ""
         if list(command[:2]) == ["docker", "save"]:
             Path(command[3]).write_bytes(b"image:" + command[4].encode())
         return ""

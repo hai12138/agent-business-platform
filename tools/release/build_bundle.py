@@ -91,6 +91,25 @@ def migrations(root: Path) -> list[dict[str, str]]:
     ]
 
 
+def platform_tag(version: str, arch: str) -> str:
+    return f"abp-platform:{version}-{arch}"
+
+
+def edge_tag(version: str, arch: str) -> str:
+    return f"abp-edge:{version}-{arch}"
+
+
+def tar_image_info(archive: Path) -> tuple[str, str]:
+    """(image id, architecture) of a `type=docker` / `docker save` tar, read from its manifest and config."""
+    with tarfile.open(archive) as tar:
+        manifest = json.loads(tar.extractfile("manifest.json").read())  # type: ignore[union-attr]
+        config_path = manifest[0]["Config"]
+        config = json.loads(tar.extractfile(config_path).read())  # type: ignore[union-attr]
+    return "sha256:" + Path(config_path).name.removeprefix("sha256:").split(".")[
+        0
+    ], config["architecture"]
+
+
 def image_id(ref: str) -> str:
     return run(
         "docker", "image", "inspect", "--format", "{{.Id}}", ref, capture=True
@@ -126,8 +145,8 @@ def images_env(
         f"ABP_COMMIT={commit}",
         f"ABP_ARCH={arch}",
         f"ABP_KIND={kind}",
-        f"ABP_PLATFORM_IMAGE=abp-platform:{version}",
-        f"ABP_EDGE_IMAGE=abp-edge:{version}",
+        f"ABP_PLATFORM_IMAGE={platform_tag(version, arch)}",
+        f"ABP_EDGE_IMAGE={edge_tag(version, arch)}",
     ]
     for variable, (ref, identifier) in third_party.items():
         lines += [
@@ -177,19 +196,35 @@ def build(
     work.mkdir(parents=True)
     context = work / "ctx"
     run("sh", str(root / "tools/release/build_context.sh"), str(context), cwd=root)
-    run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--load", "-t",
-        f"abp-platform:{version}", "-f", str(root / "infra/deploy/platform.Dockerfile"), str(context))  # fmt: skip
-    run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--load", "-t",
-        f"abp-edge:{version}", "-f", str(root / "infra/deploy/edge.Dockerfile"), str(work / "webctx"))  # fmt: skip
-
     bundle = work / "bundle"
     (bundle / "images").mkdir(parents=True)
     image_rows: list[dict[str, str]] = []
+    # Per-arch tags and a tar output: the build never touches the daemon's tags of another architecture.
+    for name, tag, dockerfile, build_context in (
+        (
+            "platform",
+            platform_tag(version, arch),
+            "infra/deploy/platform.Dockerfile",
+            context,
+        ),
+        (
+            "edge",
+            edge_tag(version, arch),
+            "infra/deploy/edge.Dockerfile",
+            work / "webctx",
+        ),
+    ):
+        archive = bundle / "images" / f"{name}.tar"
+        run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--output",
+            f"type=docker,dest={archive},name={tag}", "-f", str(root / dockerfile), str(build_context))  # fmt: skip
+        identifier, architecture = tar_image_info(archive)
+        if architecture != arch:
+            raise BundleError(f"{tag} is {architecture}, expected {arch}")
+        image_rows.append(
+            {"name": name, "ref": tag, "id": identifier, "arch": architecture}
+        )
     third: dict[str, tuple[str, str]] = {}
-    to_save: list[tuple[str, str]] = [
-        (f"abp-platform:{version}", "platform"),
-        (f"abp-edge:{version}", "edge"),
-    ]
+    to_save: list[tuple[str, str]] = []
     if kind == "full":
         for item in third_party_refs(root, arch, version):
             run("docker", "pull", "--platform", f"linux/{arch}", item["ref"])

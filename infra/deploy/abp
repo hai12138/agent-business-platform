@@ -482,7 +482,7 @@ cmd_prune() {
   for rel in $old_releases; do
     [ "$rel" = "$keep_current" ] || [ "$rel" = "$previous" ] && continue
     rm -rf "$ABP_HOME/releases/$rel"
-    docker image rm "abp-platform:$rel" "abp-edge:$rel" >/dev/null 2>&1 || true
+    docker image rm "abp-platform:$rel-$(env_get "$ABP_HOME/current/images.env" ABP_ARCH)" "abp-edge:$rel-$(env_get "$ABP_HOME/current/images.env" ABP_ARCH)" >/dev/null 2>&1 || true
   done
   for backup in $old_backups; do rm -rf "$backup"; done
   say "完成"
