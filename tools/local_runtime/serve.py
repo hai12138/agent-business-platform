@@ -919,17 +919,20 @@ def install_composition(mode: str, build_info: dict) -> dict:
         if content_catalog is not None:
             app.state.configured_generation_service.catalog = content_catalog
         probe = app.state.manual_connection_probe
-        assert probe.thread is None and probe.transport.contract == "platform-dsh-model/1"
-        install_approval_scope(probe, on_selected=approval(probe))
-        original_execution = probe._execution
-        observer = BoundedObserver(PROVIDER_STAGES)
+        if getattr(probe.transport, "contract", None) == "platform-dsh-model/1":
+            assert probe.thread is None
+            install_approval_scope(probe, on_selected=approval(probe))
+            original_execution = probe._execution
+            observer = BoundedObserver(PROVIDER_STAGES)
 
-        def observed_execution():
-            credentials, service = original_execution()
-            service._observer = observer
-            return credentials, service
+            def observed_execution():
+                credentials, service = original_execution()
+                service._observer = observer
+                return credentials, service
 
-        probe._execution = observed_execution
+            probe._execution = observed_execution
+        # Without a DSH model-host artifact (container installation before the sandbox) the DSH-only
+        # approval scope and stage observer are not installed.
         runtime_holder["runtime"] = probe
         app.state.governed_agent_policy_resolver = governed_resolver
         services = app.state.agent_runtime_services
