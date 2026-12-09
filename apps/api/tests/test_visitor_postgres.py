@@ -1,0 +1,104 @@
+"""Visitor storage: migration 0150 up/down/up, the system visitor user, listings."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import psycopg
+import pytest
+from test_access_postgres import DSN
+from test_access_postgres import database as database  # noqa: F401  (fixture)
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
+from agent_platform_api.persistence.access_repository import PostgresAccessRepository
+from agent_platform_api.persistence.migrations import MIGRATION_ROOT
+from agent_platform_api.visitor.repository import PostgresVisitorRepository
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(DSN is None, reason="isolated DB required"),
+]
+
+UP = (MIGRATION_ROOT / "0150_visitor_access.up.sql").read_text(encoding="utf-8")
+DOWN = (MIGRATION_ROOT / "0150_visitor_access.down.sql").read_text(encoding="utf-8")
+STUB = (
+    "CREATE SCHEMA IF NOT EXISTS platform_content;"
+    " CREATE TABLE IF NOT EXISTS platform_content.asset (id uuid PRIMARY KEY);"
+)
+
+
+@pytest.fixture
+def visitor_database(database: str):  # noqa: F811
+    with psycopg.connect(database, autocommit=True) as connection:
+        connection.execute(STUB)
+        connection.execute(UP)
+    yield database
+    with psycopg.connect(database, autocommit=True) as connection:
+        connection.execute("DROP SCHEMA IF EXISTS platform_visitor CASCADE")
+        connection.execute("DROP SCHEMA IF EXISTS platform_content CASCADE")
+
+
+def test_migration_up_down_up_and_down_refuses_while_visitors_exist(visitor_database: str) -> None:
+    dsn = visitor_database
+    repository = PostgresVisitorRepository(dsn)
+    tenant = uuid4()
+    repository.touch(uuid4(), tenant, "a" * 64)
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        with pytest.raises(psycopg.errors.RaiseException, match="visitor records exist"):
+            connection.execute(DOWN)
+        connection.execute("DELETE FROM platform_visitor.visitors")
+        system = repository.system_user(tenant)
+        connection.execute(DOWN)
+        assert connection.execute("SELECT to_regclass('platform_visitor.visitors')").fetchone() == (
+            None,
+        )
+        assert (
+            connection.execute(
+                "SELECT 1 FROM platform_identity.platform_users WHERE id = %s", (system,)
+            ).fetchone()
+            is None
+        )
+        connection.execute(UP)
+        assert connection.execute("SELECT count(*) FROM platform_visitor.visitors").fetchone() == (
+            0,
+        )
+
+
+def test_system_user_is_unique_per_tenant_listed_nowhere_and_cannot_authenticate(
+    visitor_database: str,
+) -> None:
+    dsn = visitor_database
+    repository = PostgresVisitorRepository(dsn)
+    tenant, other = uuid4(), uuid4()
+    first = repository.system_user(tenant)
+    assert repository.system_user(tenant) == first
+    assert repository.system_user(other) != first
+    assert repository.system_user_tenant(first) == tenant
+    listed = {user.id for user in PostgresAccessRepository(dsn).users()}
+    assert first not in listed
+    with psycopg.connect(dsn) as connection:
+        bindings = connection.execute(
+            "SELECT count(*) FROM platform_identity.identity_bindings WHERE platform_user_id = %s",
+            (first,),
+        ).fetchone()
+        assert bindings == (0,)
+    principal = PostgresPrincipalDirectory(dsn).principal(Subject(id=first, kind=SubjectKind.HUMAN))
+    assert principal.enabled and principal.facts_complete
+    assert principal.tenant_ids == (tenant,)
+    assert not principal.platform_roles and not principal.business_roles
+
+
+def test_conversation_mapping_is_per_visitor_and_link(visitor_database: str) -> None:
+    repository = PostgresVisitorRepository(visitor_database)
+    tenant, visitor, stranger, link = uuid4(), uuid4(), uuid4(), uuid4()
+    for who in (visitor, stranger):
+        repository.touch(who, tenant, "b" * 64)
+    conversation = uuid4()
+    repository.link_conversation(visitor, conversation, link)
+    assert repository.owns(visitor, conversation, link)
+    assert not repository.owns(stranger, conversation, link)
+    assert not repository.owns(visitor, conversation, uuid4())
+    assert not repository.owns(visitor, uuid4(), link)
+    assert datetime.now(UTC)

@@ -21,6 +21,7 @@ from agent_platform_api.authorization.domain import (
 from agent_platform_api.request_scope import memoized
 
 from .connection import platform_connection
+from .visitor_filter import visitor_schema_present
 
 _PLATFORM_TYPES = frozenset(
     action.resource_type for action in ACTION_CATALOG if action.domain is PermissionDomain.PLATFORM
@@ -219,6 +220,17 @@ class PostgresPrincipalDirectory:
                 "WHERE leader_user_id = %s AND status = 'enabled' ORDER BY id",
                 (subject.id,),
             ).fetchall() if _has_leader_column(connection) else []
+            tenants = _tenant_ids(memberships, datetime.now(UTC))
+            if not tenants and visitor_schema_present(connection):
+                # The tenant's system visitor user belongs to exactly that tenant, without a
+                # membership row (it appears in no organization listing).
+                owned = connection.execute(
+                    "SELECT tenant_id FROM platform_visitor.system_users "
+                    "WHERE platform_user_id = %s",
+                    (subject.id,),
+                ).fetchone()
+                if owned is not None:
+                    tenants = (owned["tenant_id"],)
             return PrincipalFacts(
                 subject,
                 enabled=True,
@@ -227,7 +239,7 @@ class PostgresPrincipalDirectory:
                 memberships=tuple(memberships),
                 facts_complete=complete,
                 leader_of=tuple(unit["id"] for unit in led),
-                tenant_ids=_tenant_ids(memberships, datetime.now(UTC)),
+                tenant_ids=tenants,
             )
 
     def resource(

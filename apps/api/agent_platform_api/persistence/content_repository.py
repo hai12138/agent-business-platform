@@ -229,6 +229,35 @@ class PostgresContentRepository:
             ).fetchall()
         return tuple(SourceRecord.model_validate(row) for row in rows)
 
+    def public_available(self) -> bool:
+        with platform_connection(self.dsn) as connection:
+            return (
+                connection.execute(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema='platform_content' AND table_name='asset' "
+                    "AND column_name='public'"
+                ).fetchone()
+                is not None
+            )
+
+    def public_assets(self, identities: tuple[UUID, ...]) -> frozenset[UUID]:
+        """The given knowledge bases that are marked public (none when the column is absent)."""
+        if not identities or not self.public_available():
+            return frozenset()
+        with platform_connection(self.dsn) as connection:
+            rows = connection.execute(
+                "SELECT id FROM platform_content.asset "
+                "WHERE id = ANY(%s) AND public AND NOT disabled",
+                (list(identities),),
+            ).fetchall()
+        return frozenset(row[0] for row in rows)
+
+    def set_public(self, identity: UUID, public: bool) -> None:
+        with platform_connection(self.dsn) as connection:
+            connection.execute(
+                "UPDATE platform_content.asset SET public = %s WHERE id = %s", (public, identity)
+            )
+
     def model_pins_available(self) -> bool:
         if self._model_pins is None:
             with platform_connection(self.dsn) as connection:
@@ -319,6 +348,8 @@ class PostgresContentRepository:
                 "id": row["reranker_registry_id"],
                 "revision": row["reranker_revision"],
             }
+        if self.public_assets((identity,)):
+            payload["public"] = True
         return AssetRecord.model_validate(payload)
 
     def ids(self, limit: int, offset: int) -> tuple[UUID, ...]:

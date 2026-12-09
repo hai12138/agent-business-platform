@@ -259,6 +259,18 @@ def intent(
     return service.intent(identity, intent_id, actor, uuid4())
 
 
+class SetPublic(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    public: bool
+
+
+@router.put("/v1/knowledge-assets/{identity}/public", response_model=AssetRecord)
+def set_asset_public(
+    identity: UUID, body: SetPublic, service: Service, actor: Actor
+) -> AssetRecord:
+    return service.set_public(identity, body.public, actor, uuid4())
+
+
 @router.post("/v1/knowledge-assets/{identity}/disable", response_model=CommandReceipt)
 def disable_asset(
     identity: UUID,

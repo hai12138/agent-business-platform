@@ -27,6 +27,7 @@ from agent_platform_api.security_maintenance.domain import (
 )
 
 from .connection import platform_connection
+from .visitor_filter import not_system_visitor
 
 _ORGANIZATION_COLUMNS = "id, name, code, status, created_at, updated_at, revision"
 _UNIT_COLUMNS = (
@@ -125,13 +126,15 @@ class PostgresSecurityMaintenanceRepository:
 
     def list_people(self) -> tuple[PersonRecord, ...]:
         with platform_connection(self._dsn) as connection:
+            hidden = not_system_visitor(connection, "human.id")
             rows = connection.execute(
-                """SELECT human.id, human.status, human.created_at,
+                f"""SELECT human.id, human.status, human.created_at,
                           COALESCE(profile.revision, 0) AS revision,
                           profile.name, profile.username, profile.phone, profile.email
                    FROM platform_identity.platform_users human
                    LEFT JOIN platform_identity.human_profiles profile
                        ON profile.platform_user_id = human.id
+                   WHERE {hidden}
                    ORDER BY human.created_at DESC, human.id"""
             ).fetchall()
         return tuple(

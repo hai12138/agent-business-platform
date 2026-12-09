@@ -179,6 +179,7 @@ class AssetRecord(Definition):
     reranker_model: KnowledgeModelSelection | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    public: bool = Field(default=False, exclude_if=lambda value: value is False)
     published: Literal[False] = False
     runtime_eligible: Literal[False] = False
 

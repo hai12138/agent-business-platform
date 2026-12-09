@@ -378,6 +378,21 @@ class ContentService:
                 )
             )
 
+    def set_public(
+        self, identity: UUID, public: bool, actor: Subject, trace: UUID
+    ) -> AssetRecord:
+        """Marks a knowledge base as usable by public (visitor) agents; needs update permission."""
+        with (
+            event_context(actor_id=actor.id, actor_kind=actor.kind.value, trace_id=trace),
+            self.repository.transaction(),
+        ):
+            record = self.asset(identity, actor, trace)
+            self.require(actor, "knowledge_asset", "update", identity, record.environment, trace)
+            if record.disabled:
+                raise ContentError("content_revision_conflict")
+            self.repository.set_public(identity, public)
+            return self.asset(identity, actor, trace)
+
     def disable(
         self,
         kind: str,

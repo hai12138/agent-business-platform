@@ -36,6 +36,8 @@ class AgentEntryPolicy(Definition):
     ]
     test_audience_user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=200)
     channels: tuple[Literal["web", "h5", "wechat"], ...] = Field(min_length=1, max_length=3)
+    # Omitted from the stored/hashed form while false so every existing revision keeps its digest.
+    public_visitor: bool = Field(default=False, exclude_if=lambda value: value is False)
 
     @model_validator(mode="after")
     def unique_selectors(self) -> Self:

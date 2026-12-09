@@ -135,6 +135,10 @@ class Deployment(Definition):
 
 class BrowserSettings(Definition):
     kind: Literal["web", "h5"]
+    # "visitor": a public link for anonymous visitors (omitted from the stored form while "entry").
+    audience: Literal["entry", "visitor"] = Field(
+        default="entry", exclude_if=lambda value: value == "entry"
+    )
 
 
 class WechatSettings(Definition):

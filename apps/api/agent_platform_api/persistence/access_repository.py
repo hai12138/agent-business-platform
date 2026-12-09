@@ -26,6 +26,7 @@ from agent_platform_api.authorization.service import validate_policy
 from agent_platform_api.identity.domain import LifecycleStatus, PlatformUser
 
 from .connection import platform_connection
+from .visitor_filter import not_system_visitor
 
 _INSERT_POLICY = """INSERT INTO platform_access.policy_revisions
     (id, domain, platform_role_id, business_role_id, action, resource_type, effect,
@@ -133,8 +134,10 @@ class PostgresAccessRepository:
 
     def users(self) -> tuple[PlatformUser, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
+            hidden = not_system_visitor(connection, "id")
             rows = connection.execute(
-                "SELECT * FROM platform_identity.platform_users ORDER BY created_at, id"
+                "SELECT * FROM platform_identity.platform_users "
+                f"WHERE {hidden} ORDER BY created_at, id"
             ).fetchall()
             return tuple(_user(row) for row in rows)
 

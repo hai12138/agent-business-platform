@@ -569,6 +569,10 @@
     {
       "path": "migrations/platform/0149_single_environment.up.sql",
       "sha256": "d0817a276f4b6a8affafc4eee4e9e391c672f73bebd73e83190b1511e0601f53"
+    },
+    {
+      "path": "migrations/platform/0150_visitor_access.up.sql",
+      "sha256": "07924a7c15e735b8743c3d6da3910a436f6a5c7ef2975bb9dfd6ea4423a1fca3"
     }
   ],
   "chain": [
@@ -1226,6 +1230,10 @@
     {
       "path": "migrations/platform/0149_single_environment.up.sql",
       "sha256": "d0817a276f4b6a8affafc4eee4e9e391c672f73bebd73e83190b1511e0601f53"
+    },
+    {
+      "path": "migrations/platform/0150_visitor_access.up.sql",
+      "sha256": "07924a7c15e735b8743c3d6da3910a436f6a5c7ef2975bb9dfd6ea4423a1fca3"
     }
   ],
   "excluded": [
