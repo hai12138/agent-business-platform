@@ -92,8 +92,8 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
     try{const page=await service.requirements(assetId,shown.next);if(page.next_offset!==null&&page.next_offset<=shown.next)throw new DataError('validation','需求分页无法核实');if(active(target,seq))setState(value=>({...value,businesses:[...value.businesses.filter(item=>!page.items.some(next=>next.business_id===item.business_id)),...page.items],next:page.next_offset,busy:false}));}
     catch(error){if(active(target,seq))setState(value=>({...value,busy:false,error:explain(error)}));}finally{if(active(target,seq))flight.current=false;}
   };
-  const securityNotice=caps?.security_acceptance&&<Alert tone="amber" title="测试环境安全豁免">
-    <p>{`${caps.security_acceptance.open_findings} 项安全发现未关闭；状态仍为 OPEN，仅限测试环境。`}</p>
+  const securityNotice=caps?.security_acceptance&&<Alert tone="amber" title="安全豁免">
+    <p>{`${caps.security_acceptance.open_findings} 项安全发现未关闭；状态仍为 OPEN，。`}</p>
     {caps.current_publication&&<p>发布时的风险接受记录；安全问题仍未修复，当前运行资格另行核验。</p>}
     <details><summary>安全接受记录摘要</summary><p style={{overflowWrap:'anywhere'}}>决定摘要 {caps.security_acceptance.decision_digest}<br/>扫描摘要 {caps.security_acceptance.scan_digest}</p></details>
   </Alert>;
@@ -145,8 +145,8 @@ export function ContentPublicationReview({assetId,revision,disabled=false,histor
     </div>
     <Modal open={shown.publishOpen} title="确认知识版本发布" onClose={()=>setState(value=>({...value,publishOpen:false}))}>
       {securityNotice}
-      <p>将知识修订 {revision} 与已逐项确认的 {report?.requirements.length??0} 条需求覆盖记录发布到测试环境。</p><p style={{overflowWrap:'anywhere'}}>已审阅报告：{report?.digest}</p>
-      <footer className="modal-footer"><Button variant="secondary" onClick={()=>setState(value=>({...value,publishOpen:false}))}>取消</Button><Button disabled={baseLocked||!allConfirmed||!caps?.publish_allowed} onClick={publish}>确认发布到测试环境</Button></footer>
+      <p>将知识修订 {revision} 与已逐项确认的 {report?.requirements.length??0} 条需求覆盖记录发布。</p><p style={{overflowWrap:'anywhere'}}>已审阅报告：{report?.digest}</p>
+      <footer className="modal-footer"><Button variant="secondary" onClick={()=>setState(value=>({...value,publishOpen:false}))}>取消</Button><Button disabled={baseLocked||!allConfirmed||!caps?.publish_allowed} onClick={publish}>确认发布</Button></footer>
     </Modal>
     <Modal open={!!shown.budget} title={shown.budget?.offer.purpose==='document_embedding'?'确认本次来源处理':'确认本次检索调用'} onClose={()=>setState(value=>({...value,budget:null}))}>
       {shown.budget&&budgetBounds&&<div className="stack">

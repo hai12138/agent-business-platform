@@ -10,7 +10,7 @@ import { ProgressBlock } from '../ui/Progress';
 function ReasonDialog({ title, summary, busy, error, onCancel, onConfirm }: { title: string; summary: string; busy: boolean; error: string; onCancel: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState(''), [confirmed, setConfirmed] = useState(false);
   return <Modal open title={title} onClose={onCancel} dismissible={!busy} footer={<><Button variant="secondary" disabled={busy} onClick={onCancel}>取消</Button><Button disabled={busy || !confirmed || !reason.trim()} onClick={() => onConfirm(reason.trim())}>确认终止</Button></>}>
-    <div className="stack"><p>{summary}</p><p className="muted">终止后流程不可恢复，未办理的待办会被取消；仅限测试环境，操作会被审计。</p>
+    <div className="stack"><p>{summary}</p><p className="muted">终止后流程不可恢复，未办理的待办会被取消；，操作会被审计。</p>
       {error && <Alert tone="red">{error}</Alert>}
       <Field label="终止原因" required><Textarea aria-label="终止原因" value={reason} maxLength={500} disabled={busy} onChange={event => setReason(event.target.value)} /></Field>
       <Checkbox label="我已确认终止测试流程" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} /></div>

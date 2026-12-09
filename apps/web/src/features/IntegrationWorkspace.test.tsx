@@ -35,7 +35,7 @@ afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('localizes preview plugin metadata while preserving names, manifest fields, references, versions and status tone',()=>{
  const row={...record('plugins','plugin',{type:'Capability Provider',version:'1.0.0',origin:'Built-in',compatibility:'compatible',security_review:'Approved',lifecycle:'Enabled',manifest:'configuration_schema / accepted_events / credential_refs / credential://preview/plugin',configuration_snapshot:'{"mechanism":"notification","version":"raw-v1"}',network_policy:'仅 https://approved.example'},'enabled'),name:'notification'},before=structuredClone(row);h.rows.plugins=[row];
  const tree=workspace('plugins'),html=renderToStaticMarkup(tree);
- for(const value of ['通用插件注册表','清单 / 配置结构定义','企业能力提供方','来源：内置','运行兼容性：兼容','安全审查：已批准','插件版本 1.0.0','配置快照','测试环境 / 生产环境运行绑定分离','业务绑定锁定版本与配置快照','默认无全库、全部凭据或任意网络权限','notification','configuration_schema / accepted_events / credential_refs / credential://preview/plugin','https://approved.example'])expect(html).toContain(value);
+ for(const value of ['通用插件注册表','清单 / 配置结构定义','企业能力提供方','来源：内置','运行兼容性：兼容','安全审查：已批准','插件版本 1.0.0','配置快照','业务绑定锁定版本与配置快照','默认无全库、全部凭据或任意网络权限','notification','configuration_schema / accepted_events / credential_refs / credential://preview/plugin','https://approved.example'])expect(html).toContain(value);
  expect(html).toContain('badge tone-blue">已启用');expect(html).toContain('badge tone-green">启用');
  expect(elements(tree).some(element=>element.type==='p'&&element.props.children===row.fields.manifest)).toBe(true);
  expect(elements(tree).some(element=>element.type==='p'&&Children.toArray(element.props.children as ReactNode).includes(String(row.fields.configuration_snapshot)))).toBe(true);
@@ -88,22 +88,20 @@ it('translates preview environment options while preserving the exact saved conn
  const wrapper=elements(tree).find(element=>typeof element.type==='function'&&element.type.name==='ConnectionModal')!;
  const preview=(wrapper.type as (props:typeof wrapper.props)=>ReactElement)(wrapper.props);
  h.states=[];const view=()=>capture(()=>(preview.type as (props:typeof preview.props)=>ReactElement)(preview.props));
- const environment=()=>find<Parameters<typeof Select>[0]>(view(),Select);
- expect(options(environment())).toEqual([['TEST','测试环境'],['PROD','生产环境']]);
+ expect(renderToStaticMarkup(view())).not.toContain('运行环境');
  expect(renderToStaticMarkup(view())).toContain("创建独立数据源。");
  for(const [label,value] of [['数据源名称','Original PostgreSQL'],['主机 / 端口','db.example.test:5432'],['数据库名称','raw_database'],['发现范围','public.raw_table'],['凭据引用','credential://preview/raw']]){
   const field=find<Parameters<typeof Field>[0]>(view(),Field,props=>props.label===label);find<Parameters<typeof Input>[0]>(field,Input).props.onChange?.({target:{value}} as ChangeEvent<HTMLInputElement>);
  }
- environment().props.onChange?.({target:{value:'PROD'}} as ChangeEvent<HTMLSelectElement>);
  const saved=record('data-sources','source'),save=vi.spyOn(registry,'registerDataSource').mockResolvedValue(saved);
  await find<{onSubmit:(event:{preventDefault:()=>void})=>Promise<void>}>(view(),'form').props.onSubmit({preventDefault:vi.fn()});
- expect(save).toHaveBeenCalledExactlyOnceWith({type:'PostgreSQL',environment:'PROD',name:'Original PostgreSQL',endpoint:'db.example.test:5432',database:'raw_database',discovery_scope:'public.raw_table',credential_ref:'credential://preview/raw'},'');
+ expect(save).toHaveBeenCalledExactlyOnceWith({type:'PostgreSQL',environment:'TEST',name:'Original PostgreSQL',endpoint:'db.example.test:5432',database:'raw_database',discovery_scope:'public.raw_table',credential_ref:'credential://preview/raw'},'');
 });
 
 it('translates preview discovery guidance without rewriting candidate names or schema fields',()=>{
  const source=record('data-sources','source',{type:'PostgreSQL',environment:'TEST',discovery_scope:'public.raw_table',schema:JSON.stringify([{name:'raw_table',fields:[{name:'raw_id',type:'uuid',required:true,sensitivity:'内部'}]}]),discovery_candidates:JSON.stringify([{name:'Custom Query',kind:'Query',input:'id: string',output:'raw_id: uuid'}])});h.rows['data-sources']=[source];const before=structuredClone(source);
  const html=renderToStaticMarkup(capture(()=>SchemaDiscovery({id:source.id})));
- for(const text of ['候选企业能力','测试环境','查询','提交 1 项候选审查','Custom Query','raw_id','uuid','raw_id: uuid','结构变化需要重新验证'])expect(html).toContain(text);
+ for(const text of ['候选企业能力','查询','提交 1 项候选审查','Custom Query','raw_id','uuid','raw_id: uuid','结构变化需要重新验证'])expect(html).toContain(text);
  expect(html).not.toContain('Candidate Review');expect(source).toEqual(before);
 });
 

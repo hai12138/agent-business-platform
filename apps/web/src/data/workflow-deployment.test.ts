@@ -36,7 +36,7 @@ it('sends TEST and exact scope once, then reads command and deployment through t
  expect(h.grants.require).toHaveBeenCalledWith({resource_type:'workflow_deployment',action:'deploy',resource_id:target.businessId});
  expect(controller.snapshot()).toMatchObject({phase:'pending',intent:{commandId,deploymentId},deployment:metadata});
  h.reply.read={...command,state:'succeeded',revision:3};await controller.refresh();await controller.submit();
- expect(controller.snapshot()).toMatchObject({phase:'succeeded',message:'测试环境已就绪'});expect(h.posts()).toHaveLength(1);
+ expect(controller.snapshot()).toMatchObject({phase:'succeeded',message:'已就绪'});expect(h.posts()).toHaveLength(1);
  const persisted=[...h.values.values()].join('');expect(persisted).not.toContain('succeeded');expect(persisted).not.toContain('synthetic-engine');expect(persisted).not.toContain('request_hash');
 });
 

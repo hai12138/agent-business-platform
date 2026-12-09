@@ -40,7 +40,7 @@ it('localizes the model editor while preserving raw option values, custom fields
  const row=model(),original=structuredClone(row);h.rows.models=[row];const save=vi.spyOn(system,'saveModelDraft').mockResolvedValue(row);
  click(preview(),'新增模型');let tree=preview();
  expect(options(field(tree,'模型类型')).map(option=>[option.props.value,option.props.children])).toEqual([['Chat','对话 / 推理'],['Embedding','文本向量'],['Vision','多模态 / 视觉'],['Reranker','检索重排']]);
- expect(options(field(tree,'运行环境')).map(option=>option.props.value)).toEqual(['TEST','PROD']);expect(options(field(tree,'部署位置')).map(option=>option.props.value)).toEqual(['local','cloud']);
+ expect(elements(tree).some(e=>e.type===Field&&e.props.label==='运行环境')).toBe(false);expect(options(field(tree,'部署位置')).map(option=>option.props.value)).toEqual(['local','cloud']);
  expect(options(field(tree,'服务提供方 / 兼容协议')).map(option=>option.props.children)).toEqual(['OpenAI-compatible']);
  for(const [label,value] of [['显示名称','Custom Chat（虚构）'],['模型 ID','raw-Chat'],['基础地址','https://custom.example.test/v1']] as const)find<Parameters<typeof Input>[0]>(field(preview(),label),Input).props.onChange?.({target:{value}} as ChangeEvent<HTMLInputElement>);
  find<Parameters<typeof Select>[0]>(field(preview(),'模型类型'),Select).props.onChange?.({target:{value:'Embedding'}} as ChangeEvent<HTMLSelectElement>);
@@ -63,12 +63,12 @@ it('keeps model capability search, filters, pagination, metrics and exact row se
 it('renders reference lifecycle and unknown display values without changing claims or reference identity',()=>{
  const row=model(),reference=record('agents','custom-Agent',{},'Published');row.fields.verified_capabilities='[]';row.fields.claimed_capabilities='["Vision","constructor","__proto__"]';row.fields.location='future-location';row.fields.environment='future-environment';const original=structuredClone({row,reference});
  h.states=['','','',1,{[row.id]:[reference]},false,''];const html=renderToStaticMarkup(capture(()=>ModelRegistryView({records:[row],loading:false,error:'',onReload:vi.fn(),selected:row,onSelect:vi.fn(),onTest:vi.fn(),onEdit:vi.fn(),onImpact:vi.fn(),onSynchronize:vi.fn(),busy:false})));
- for(const text of ['声明：视觉理解 / constructor / __proto__','没有已验证能力','future-location / future-environment','custom-Agent（虚构）','已发布','/agents/custom-Agent/model-policy'])expect(html).toContain(text);expect({row,reference}).toEqual(original);
+ for(const text of ['声明：视觉理解 / constructor / __proto__','没有已验证能力','future-location','custom-Agent（虚构）','已发布','/agents/custom-Agent/model-policy'])expect(html).toContain(text);expect({row,reference}).toEqual(original);
 });
 
 it('shows translated verification evidence while retaining the original capability and environment values',()=>{
  const row=model(),original=structuredClone(row);h.states=[row,'passed',false,''];const saved=renderToStaticMarkup(capture(()=>ModelVerification({model:row,actorId:'u1',onClose:vi.fn(),onSaved:vi.fn()})));
- for(const text of ['服务提供方 / 兼容协议','测试环境','本地','对话生成 · 通过','文本向量 · 通过','检索重排 · 通过','凭据引用'])expect(saved).toContain(text);
+ for(const text of ['服务提供方 / 兼容协议','本地','对话生成 · 通过','文本向量 · 通过','检索重排 · 通过','凭据引用'])expect(saved).toContain(text);
  const input={name:row.name,fields:row.fields},result:system.ModelConnectionPreview={input,health:'healthy',capabilities:['Chat','Embedding'],evidence:[{stage:'能力探测',status:'passed',detail:'仅合成证据'}],evidenceKind:'synthetic-preview',checkedAt:row.updatedAt};
  h.states=[result,'',0,false];const draft=renderToStaticMarkup(capture(()=>ModelDraftVerification({input,actorId:'u1',onReturn:vi.fn()})));for(const text of ['用途能力：对话生成 / 文本向量','证据来源：合成预览','>通过</span>','未创建模型记录'])expect(draft).toContain(text);expect(result.capabilities).toEqual(['Chat','Embedding']);expect(row).toEqual(original);
 });

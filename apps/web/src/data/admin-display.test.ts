@@ -30,7 +30,7 @@ describe('role policy display',()=>{
  });
  it('keeps scope, effect, environment and full menu permissions in separate contexts',()=>{
   expect(['self_owned','explicit_resources','organization','organization_unit','organization_subtree','all'].map(adminScope)).toEqual(['当前主体所有','精确资源 ID','有效成员所属组织','直接成员部门','成员部门及有效子树','当前策略边界内全部']);
-  expect(['allow','deny'].map(adminEffect)).toEqual(['允许','明确拒绝']);expect(['TEST','PROD','default'].map(adminEnvironment)).toEqual(['测试环境','生产环境','默认环境']);
+  expect(['allow','deny'].map(adminEffect)).toEqual(['允许','明确拒绝']);expect(['TEST','default'].map(adminEnvironment)).toEqual(['全平台','默认范围']);
   expect(adminPermission('security.view')).toBe('组织与安全 · 查看');expect(adminPermission('businesses.versions.publish')).toBe('业务版本 · 发布');expect(adminPermission('businesses.designer.nodes.edit')).toBe('节点配置 · 编辑');
   expect(adminEnvironment('read')).toBe('read');expect(adminAction('TEST')).toBe('TEST');expect(adminPermission('security.publish')).toBe('security.publish');
  });

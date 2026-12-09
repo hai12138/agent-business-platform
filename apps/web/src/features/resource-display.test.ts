@@ -7,11 +7,11 @@ import {initialRecords} from '../data/fixtures';
 import {contentOperationDisplay,pluginDisplay,resourceDisplay,resourceError,resourceTone} from './resource-display';
 
 it('maps resource labels while retaining unknown identifiers, names and schema tokens',()=>{
- const values=['Query','Action','Event','TEST','PROD','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock'];
- expect(values.map(resourceDisplay)).toEqual(['查询','操作','事件','测试环境','生产环境','候选','审查中','Passed','通过','预期拒绝通过','模拟预览']);
+ const values=['Query','Action','Event','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock'];
+ expect(values.map(resourceDisplay)).toEqual(['查询','操作','事件','候选','审查中','Passed','通过','预期拒绝通过','模拟预览']);
  for(const value of ['Custom Business（虚构）','PostgreSQL','REST API','string','$.fields.name','constructor','__proto__','future_state'])expect(resourceDisplay(value)).toBe(value);
  expect(resourceDisplay(null)).toBe('—');expect(resourceDisplay(0)).toBe('0');
- expect(values).toEqual(['Query','Action','Event','TEST','PROD','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock']);
+ expect(values).toEqual(['Query','Action','Event','Candidate','Review','Passed','PASS','预期拒绝 PASS','Simulation / Mock']);
 });
 it('localizes all six content receipt operations without modifying their wire values',()=>{
  const receipts=['file.create','file.disable','knowledge_asset.create','knowledge_asset.update','knowledge_asset.ingest','knowledge_asset.disable'].map(operation=>({operation,key:'receipt-key（虚构）'})),before=structuredClone(receipts);
@@ -26,9 +26,9 @@ it('localizes knowledge references without changing generated-only catalog struc
  expect(knowledge.initialStatus).toBe('Draft');expect(knowledge.path).toBe('/resources/knowledge');expect(knowledge.fields.map(field=>field.key)).toEqual(['version','access','model','documents']);
 });
 it('localizes plugin metadata only at display boundaries without broadening general schema mapping',()=>{
- const values=['sla','calendar','trigger','notification','boolean','integer','text','resource_reference','plugin','service_identity','channel','data_egress_policy','Capability Provider','Service','Built-in','compatible','Approved','TEST','Installed'];
+ const values=['sla','calendar','trigger','notification','boolean','integer','text','resource_reference','plugin','service_identity','channel','data_egress_policy','Capability Provider','Service','Built-in','compatible','Approved','Installed'];
  const before=[...values];
- expect(values.map(pluginDisplay)).toEqual(['服务时限','日历','触发器','通知','布尔值','整数','文本','资源引用','插件','服务身份','渠道','数据外发策略','企业能力提供方','服务','内置','兼容','已批准','测试环境','已安装']);
+ expect(values.map(pluginDisplay)).toEqual(['服务时限','日历','触发器','通知','布尔值','整数','文本','资源引用','插件','服务身份','渠道','数据外发策略','企业能力提供方','服务','内置','兼容','已批准','已安装']);
  for(const value of ['constructor','__proto__','Future plugin（虚构）','string','platform.capability.v1','config-demo-v1','credential://demo/adapter'])expect(pluginDisplay(value)).toBe(value);
  for(const value of ['boolean','integer','text','notification'])expect(resourceDisplay(value)).toBe(value);
  expect(values).toEqual(before);
@@ -54,7 +54,7 @@ it('gives opaque codes a Chinese explanation without rewriting existing explanat
 it('translates only integration catalog labels while preserving all option values and routes',()=>{
  const source=catalogFor('data-sources'),capability=catalogFor('capabilities'),asset=catalogFor('assets');
  expect(source.fields.map(field=>[field.key,field.label])).toEqual([['type','类型'],['endpoint','连接地址'],['credential_ref','凭据引用'],['environment','环境']]);
- expect(source.fields.find(field=>field.key==='environment')?.options).toEqual(['TEST','PROD']);expect(source.path).toBe('/resources/data-sources');
+ expect(source.fields.find(field=>field.key==='environment')?.options).toEqual(['TEST']);expect(source.path).toBe('/resources/data-sources');
  expect(capability.description).toBe('企业能力、已发布业务能力与提供方绑定。');expect(capability.fields.find(field=>field.key==='scope')?.options).toEqual(['enterprise','business']);expect(capability.fields.find(field=>field.key==='kind')?.options).toEqual(['Query','Action']);
  expect(asset.title).toBe('资产注册与谱系');expect(asset.initialStatus).toBe('Published');expect(asset.fields.find(field=>field.key==='lineage')?.label).toBe('谱系');
 });

@@ -27,7 +27,7 @@ function find<T>(node:ReactNode,type:unknown):ReactElement<T>{const found=elemen
 beforeEach(()=>{h.states=[];h.cursor=0;h.capture=false;h.location='/my-work';h.subject='a5500000-0000-4000-8000-000000000001';vi.mocked(navigate).mockReset();h.subjectType='human';h.names.clear();h.labels.mockReset().mockImplementation(()=>h.names);});
 it.each([false,true])('localizes global work and keeps original filters and mobile routes (%s)',mobile=>{
  h.location='/my-work?business_id=business-original&query=Original+Query&view=tasks';const tree=view({mobile}),html=renderToStaticMarkup(tree);
- for(const text of ['Agent业务产出平台','全局我的工作','智能体首页','搜索全局我的工作','测试环境 · 我的工作','待我处理','测试环境运行时'])expect(html).toContain(text);
+ for(const text of ['Agent业务产出平台','全局我的工作','智能体首页','搜索全局我的工作','我的工作','待我处理','运行时'])expect(html).toContain(text);
  expect(find<Parameters<typeof RealWorkItems>[0]>(tree,RealWorkItems).props).toEqual({businessId:'business-original',initialQuery:'Original Query',activeOnly:true,endUser:true,mobile});
  const links=elements(tree).filter(element=>element.type===Link).map(element=>element.props.href);expect(links).toContain(mobile?'/h5':'/portal');expect(links).toContain(mobile?'/my-work?channel=h5':'/my-work');expect(links).toContain(mobile?'/my-work?channel=h5&view=tasks':'/my-work?view=tasks');expect(navigate).not.toHaveBeenCalled();
 });

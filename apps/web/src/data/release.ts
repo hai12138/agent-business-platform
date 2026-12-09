@@ -83,7 +83,7 @@ export function channelConfigurationChecks(channel:RecordModel,fields:Record<str
   return [{id:'identity',label:api?'独立服务身份':'可信企业 / 应用标识',passed:!enterprise||(api?String(fields.service_identity??'').startsWith('service://'):!!fields.application_id),detail:api?'服务主体必须使用 service:// 引用，不能使用人员 ID':'企业来源不按展示名称自动合并'},
     {id:'credential',label:'凭据引用',passed:!enterprise||String(fields.credential_ref??'').startsWith('credential://'),detail:'仅保存凭据引用，不接收真实密钥'},
     {id:'signature',label:'回调验证配置',passed:!enterprise||api||String(fields.verify_ref??'').startsWith('credential://')&&String(fields.encryption_ref??'').startsWith('credential://'),detail:'验签引用、加密引用与回调来源需匹配'},
-    {id:'environment',label:'环境与范围',passed:['TEST','PROD'].includes(String(fields.environment??'TEST')),detail:'对话 API 渠道和 业务能力 API 暴露独立'}];
+    {id:'environment',label:'环境与范围',passed:['TEST'].includes(String(fields.environment??'TEST')),detail:'对话 API 渠道和 业务能力 API 暴露独立'}];
 }
 export async function saveChannelDraft(channel:RecordModel,fields:Record<string,Scalar>,service:PlatformService=platform){
   if(Object.keys(fields).some(key=>/secret|password|token$|api_key/i.test(key)))throw new DataError('validation','只允许凭据引用，不保存密钥');

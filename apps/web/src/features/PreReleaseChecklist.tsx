@@ -57,7 +57,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
 
   if (error && !facts) return <Card title="发布前检查"><Alert tone="red">{error}</Alert><Button variant="secondary" onClick={refresh}>重新读取</Button></Card>;
   if (!facts) return <Card title="发布前检查"><Skeleton /></Card>;
-  if (!facts.configuration) return <Card title="发布前检查"><Alert tone="amber">这个智能体版本还没有测试环境入口配置，请先在下方“手动调试与高级操作”中配置。</Alert></Card>;
+  if (!facts.configuration) return <Card title="发布前检查"><Alert tone="amber">这个智能体版本还没有测试入口配置，请先在下方“手动调试与高级操作”中配置。</Alert></Card>;
   const { configuration, ownerId } = facts;
   const queryName = firstQueryName(version, rows);
   const availability = facts.availability;
@@ -101,7 +101,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
       const value = await new AgentRuntimeTestClient(platform.http).deploy(configuration, action.previous, test);
       if (value.actorId !== ownerId) throw new Error('可用性回执的操作者不匹配；原请求继续待核实。');
       journal.clear(action, configuration);
-      setNotice('测试环境已启用');
+      setNotice('测试入口已启用');
     } catch (reason) {
       if (action && !agentWriteUncertain(reason)) { try { journal.clear(action, configuration); } catch { /* A retained record keeps the lock. */ } }
       setError(errorText(reason));
@@ -116,10 +116,10 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
     <ul className="pre-release-list">
       {line('①', '自动测试', automatic, <Button variant="secondary" onClick={onOpenAutomaticTest}>去自动测试</Button>)}
       {line('②', '发布测试证据', evidence, <Button disabled={!view.canGenerate || !!busy} busy={busy === 'generate'} onClick={() => void generate()}>一键生成</Button>)}
-      {line('③', '启用测试环境', availabilityRow, <Button disabled={!view.canEnable || !!busy} busy={busy === 'enable'} onClick={() => void enable()}>启用测试环境</Button>)}
+      {line('③', '启用测试入口', availabilityRow, <Button disabled={!view.canEnable || !!busy} busy={busy === 'enable'} onClick={() => void enable()}>启用测试入口</Button>)}
       {line('④', '发布', release, view.canRelease ? <Button onClick={() => navigate((configuration.version.agent_id ? '/agents/' + configuration.version.agent_id + '/releases' : '/releases') + '?configuration=' + configuration.id)}>去发布</Button> : <Button disabled>去发布</Button>)}
     </ul>
     {notice && <Alert>{notice}</Alert>}{error && <Alert tone="red">{error}</Alert>}
-    <p className="muted">每次操作后会重新读取最新状态；这里只做测试环境的检查，不会自动发布。</p>
+    <p className="muted">每次操作后会重新读取最新状态；这里只做测试检查，不会自动发布。</p>
   </Card>;
 }

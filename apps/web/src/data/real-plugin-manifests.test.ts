@@ -77,7 +77,7 @@ describe('public Plugin Manifest reads',()=>{
  });
  it.each([new HttpResponseError(403,'permission','private'),new HttpResponseError(404,'not_found','private'),new Error('private'),new DataError('network','private')])('does not reflect raw server details %s',error=>{expect(pluginReadMessage(error)).not.toContain('private');});
  it('localizes denied scope while retaining the exact permission identifier and masking arbitrary error content',()=>{
-  expect(pluginReadMessage(new HttpResponseError(403,'permission','private credentials'))).toBe('读取被拒绝（403）：需要当前测试环境范围的 plugin_manifest/read 权限。目录与精确资源分别授权。');
+  expect(pluginReadMessage(new HttpResponseError(403,'permission','private credentials'))).toBe('读取被拒绝（403）：需要当前范围的 plugin_manifest/read 权限。目录与精确资源分别授权。');
   expect(pluginReadMessage(new DataError('permission','private credentials'))).toBe('身份或权限已变化，请重新验证会话后读取。');
   expect(pluginReadMessage(new Error('private credentials'))).toBe('插件读取未完成或响应无效，请重试；未将失败结果计为零。');
  });

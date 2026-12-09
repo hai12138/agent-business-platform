@@ -24,7 +24,7 @@ const resources:Readonly<Record<string,string>>={
 const actions:Readonly<Record<string,string>>={terminate:'终止',export:'导出',capture:'准备候选',preflight:'预检',promote:'发布版本',rollback:'回滚',pause:'暂停',resume:'恢复',verify:'验证',read:'读取',create:'创建',update:'更新',delete:'删除',assign:'分配',revoke:'撤销',propose:'提议',confirm:'确认',bind:'绑定',freeze:'冻结',test:'测试',publish:'发布',disable:'停用',deploy:'部署',discover:'发现',review:'审查',deprecate:'弃用',test_connection:'测试连接',provision:'录入',use:'使用',ingest:'处理入库',enable:'启用',access:'访问'};
 const scopes:Readonly<Record<string,string>>={self_owned:'当前主体所有',explicit_resources:'精确资源 ID',organization:'有效成员所属组织',organization_unit:'直接成员部门',organization_subtree:'成员部门及有效子树',all:'当前策略边界内全部'};
 const effects:Readonly<Record<string,string>>={allow:'允许',deny:'明确拒绝'};
-const environments:Readonly<Record<string,string>>={TEST:'测试环境',PROD:'生产环境',default:'默认环境'};
+const environments:Readonly<Record<string,string>>={TEST:'全平台',default:'默认范围'};
 const permissions:Readonly<Record<string,string>>={
  'businesses.view':'业务中心 · 查看','businesses.edit':'业务中心 · 编辑','businesses.designer.view':'业务设计器 · 查看','businesses.designer.edit':'业务设计器 · 编辑',
  'businesses.designer.nodes.view':'节点配置 · 查看','businesses.designer.nodes.edit':'节点配置 · 编辑','businesses.designer.roles.view':'角色映射 · 查看','businesses.designer.roles.edit':'角色映射 · 编辑',

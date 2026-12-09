@@ -66,5 +66,5 @@ it('cancels following writes on unmount',async()=>{
 
 it('localizes duplicate-role diagnostics while retaining code and zero-write refusal',async()=>{
   const f=fixture();f.state.roles.push({fields:{code:testAdminRoleCode}} as unknown as RecordModel);
-  await expect(f.operation.inspect()).rejects.toMatchObject({code:'conflict',message:'已有同名测试环境管理员角色，请核对其策略与成员；本次不重复创建或覆盖。'});expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
+  await expect(f.operation.inspect()).rejects.toMatchObject({code:'conflict',message:'已有同名测试管理员角色，请核对其策略与成员；本次不重复创建或覆盖。'});expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
 });

@@ -18,8 +18,8 @@ describe('published agent page and platform entry', () => {
   it('shows 我的智能体 in the top bar and opens each agent page in a new tab, with the empty text', () => {
     expect(appShell).toContain('<MyAgentsMenu/>');
     const opened: string[] = [];
-    const items = myAgentItems([{ agentId: 'a1', name: '甲', environment: 'TEST' } as never, { agentId: 'a2', name: '乙', environment: 'PROD' } as never], url => opened.push(url));
-    expect(items.map(item => item.label)).toEqual(['甲 · 测试', '乙 · 生产']);
+    const items = myAgentItems([{ agentId: 'a1', name: '甲', environment: 'TEST' } as never, { agentId: 'a2', name: '乙', environment: 'TEST' } as never], url => opened.push(url));
+    expect(items.map(item => item.label)).toEqual(['甲', '乙']);
     items[0].action();
     expect(opened).toEqual(['/portal?agent=a1']);
     expect(myAgentItems([], () => undefined)[0]).toMatchObject({ label: MY_AGENTS_EMPTY, disabled: true });

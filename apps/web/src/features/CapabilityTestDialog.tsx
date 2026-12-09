@@ -38,10 +38,10 @@ export function CapabilityTestDialog({record,onClose}:{record:RecordModel;onClos
   }catch(reason){setError(resourceError(reason instanceof Error?reason.message:'测试请求失败'));}
   finally{setBusy(false);}
  }
- return <Modal open scrollBody footer={<> <Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button>{pending||receipt?<Button busy={busy} onClick={()=>void execute(true)}>{receipt?'刷新测试回执':'读取原测试回执'}</Button>:<Button busy={busy} disabled={intent!==null} onClick={()=>void execute()}>确认运行测试环境测试</Button>}{pending&&receipt&&['passed','failed','rejected'].includes(receipt.state)&&<Button variant="secondary" disabled={busy} onClick={()=>{recovery.clear(pending);setPending(null);setIntent(null);setReceipt(null);setInput('{}');setError('');setAttachSent(false);setAttached(false);}}>准备新测试</Button>} </>} title="测试环境契约测试确认" onClose={onClose} dismissible={!busy} width={720}>
+ return <Modal open scrollBody footer={<> <Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button>{pending||receipt?<Button busy={busy} onClick={()=>void execute(true)}>{receipt?'刷新测试回执':'读取原测试回执'}</Button>:<Button busy={busy} disabled={intent!==null} onClick={()=>void execute()}>确认运行测试运行</Button>}{pending&&receipt&&['passed','failed','rejected'].includes(receipt.state)&&<Button variant="secondary" disabled={busy} onClick={()=>{recovery.clear(pending);setPending(null);setIntent(null);setReceipt(null);setInput('{}');setError('');setAttachSent(false);setAttached(false);}}>准备新测试</Button>} </>} title="契约测试确认" onClose={onClose} dismissible={!busy} width={720}>
   <div className="stack">
    <p>{record.name} / v{String(record.fields.version)}{!pending&&' / 修订 '+record.revision}</p>
-   <Alert tone="amber" title={record.fields.kind==='Event'?'验证签名事件样本':'这是真实测试环境调用，不是模拟预览'}>{record.fields.kind==='Event'?'验证来源签名与样本契约；业务运行使用独立回调。':'操作测试可能改变测试系统状态；事件测试需签名证据。完成后仍需审查与发布。'}</Alert>
+   <Alert tone="amber" title={record.fields.kind==='Event'?'验证签名事件样本':'这是真实调用，不是模拟预览'}>{record.fields.kind==='Event'?'验证来源签名与样本契约；业务运行使用独立回调。':'操作测试可能改变测试系统状态；事件测试需签名证据。完成后仍需审查与发布。'}</Alert>
    {(!pending||intent)&&<><Field label="已确认的输入契约"><pre className="resource-code">{String(record.fields.input)}</pre></Field>
    <Field label="测试输入 JSON" required hint="仅填写契约定义的测试数据；不要输入凭据或真实客户数据。"><Textarea aria-label="测试输入 JSON" disabled={busy||intent!==null||pending!==null} value={input} onChange={event=>setInput(event.target.value)}/></Field></>}
    {(pending||intent)&&<p className="muted">请求 ID：{pending?.requestId??intent?.requestId}</p>}

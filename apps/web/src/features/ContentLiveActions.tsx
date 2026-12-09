@@ -59,7 +59,7 @@ export function ContentLiveActions({assetId,revision,disabled=false,historical=f
   const caps=shown.caps,locked=!accessToken.isAvailable()||disabled||historical||shown.busy||shown.pending||!caps||caps.source_revision!==revision||!caps.generation_id;
   const observation=shown.receipt?.status==='completed'&&shown.receipt.result&&'retrieval' in shown.receipt.result?shown.receipt.result.retrieval:null;
   const publish=()=>{if(locked||!caps?.publish_allowed||!caps.generation_id)return;polls.current=0;void run(()=>service.submit(assetId,caps.generation_id!,{operation:'publish',expected_revision:revision,confirmed:true}));};
-  return <Card title="检索与发布" description="在测试环境检索知识。">
+  return <Card title="检索与发布" description="检索知识。">
     <div className="stack">
       {caps?.current_publication&&<Alert title="已有正式发布记录">知识修订 {caps.current_publication.source_revision} 已发布，草稿变更需另行发布。</Alert>}
       {historical&&<Alert tone="amber">正在查看历史修订，仅可读取状态。</Alert>}
@@ -77,8 +77,8 @@ export function ContentLiveActions({assetId,revision,disabled=false,historical=f
       <div className="actions"><Button variant="secondary" disabled={shown.busy} onClick={()=>void run(async()=>null)}>刷新检索与发布条件</Button><Button disabled={locked||!caps?.publish_allowed} onClick={()=>setState(value=>({...value,confirm:true}))}>发布知识版本</Button></div>
     </div>
     <Modal open={shown.confirm&&!locked} title="发布知识版本" onClose={()=>setState(value=>({...value,confirm:false}))}>
-      <p>确认将当前知识修订 {revision} 发布到测试环境。发布时将重新核验来源、处理结果与权限；已有版本保持不变。</p>
-      <footer className="modal-footer"><Button variant="secondary" onClick={()=>setState(value=>({...value,confirm:false}))}>返回</Button><Button onClick={publish} disabled={locked||!caps?.publish_allowed}>确认发布到测试环境</Button></footer>
+      <p>确认将当前知识修订 {revision} 发布。发布时将重新核验来源、处理结果与权限；已有版本保持不变。</p>
+      <footer className="modal-footer"><Button variant="secondary" onClick={()=>setState(value=>({...value,confirm:false}))}>返回</Button><Button onClick={publish} disabled={locked||!caps?.publish_allowed}>确认发布</Button></footer>
     </Modal>
   </Card>;
 }

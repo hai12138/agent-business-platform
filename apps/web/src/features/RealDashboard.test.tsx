@@ -20,7 +20,7 @@ it('retains the formal regions with explicit unavailable aggregate metrics and b
 });
 it('makes denial visible in its region without replacing it with an empty success or hiding other regions', () => {
   const value = data(); value.businesses = { status: 'denied', message: '业务读取拒绝（403）' };
-  const html = render(value); expect(html).toContain('业务读取拒绝（403）'); expect(html).not.toContain('本页暂无可见业务'); expect(html).toContain('测试环境工作流部署：0'); expect(html).toContain('智能体概况');
+  const html = render(value); expect(html).toContain('业务读取拒绝（403）'); expect(html).not.toContain('本页暂无可见业务'); expect(html).toContain('工作流部署：0'); expect(html).toContain('智能体概况');
 });
 it('uses the verified subject for own candidate tasks and does not display another user or completed tasks', () => {
   const value = data(); value.tasks = { status: 'ok', value: { items: [task('my-task', actor), task('other-task', 'u1'), task('completed-task', actor, 'completed')], next_cursor: 'secret-cursor-not-for-display' } };
@@ -50,7 +50,7 @@ it('does not interpret confirmed requirements as satisfied knowledge or producti
 });
 it('does not convert runtime read errors into zero activity or health', () => {
   const value = data(); value.instances = { status: 'error', message: '实例读取失败' }; value.deployments = { status: 'denied', message: '部署拒绝（403）' };
-  const html = render(value); expect(html).toContain('实例读取失败'); expect(html).toContain('部署拒绝（403）'); expect(html).not.toContain('活动业务实例：0'); expect(html).not.toContain('测试环境工作流部署：0');
+  const html = render(value); expect(html).toContain('实例读取失败'); expect(html).toContain('部署拒绝（403）'); expect(html).not.toContain('活动业务实例：0'); expect(html).not.toContain('工作流部署：0');
 });
 
 it.each([['unclaimed','待领取'],['assigned','已分配'],['in_progress','处理中'],['intervention_required','需人工介入']] as const)('labels visible task state %s without changing ownership or tone', (state,label)=>{

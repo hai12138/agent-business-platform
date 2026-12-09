@@ -55,7 +55,7 @@ export class ModelCredentialGrantOperation {
     if(row.id!==this.registryId)throw new ModelGrantInspectionError('model','wrong_model','返回的模型 ID 与批准目标不一致，已停止核对。');
     if(row.disabled)throw new ModelGrantInspectionError('model','disabled_model','已批准的模型已停用（当前修订 '+row.revision+'）。请返回模型页面核对；此链接不能自动改为其他模型。');
     if(row.selected_revision!==row.revision)throw new ModelGrantInspectionError('model','historical_model','读取到历史模型修订，尚未核对当前修订。请刷新后复核。');
-    if(row.configuration.environment!=='TEST')throw new ModelGrantInspectionError('model','wrong_environment','已批准模型不在测试环境，已停止核对，未扩大授权范围。');
+    if(row.configuration.environment!=='TEST')throw new ModelGrantInspectionError('model','wrong_environment','已批准模型不可用，已停止核对，未扩大授权范围。');
     return row;
   }
   private sameModel(row:MetadataRecord<ModelConfiguration>){if(!this.reviewed||JSON.stringify(row)!==JSON.stringify(this.reviewed))fail();}

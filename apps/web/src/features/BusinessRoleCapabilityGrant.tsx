@@ -155,7 +155,7 @@ export function BusinessRoleCapabilityGrant({ role, onClose, onSaved }: { role: 
   return <Modal open title="业务权限" width={1000} dismissible={!busy} onClose={close} footer={<Button variant="secondary" disabled={busy} onClick={close}>关闭</Button>}>
     <div className="stack">
       <p>{role.name} · {role.id}</p>
-      <Alert>追加一条指定业务版本的 测试环境许可，保留已有规则与明确拒绝；不分配成员。</Alert>
+      <Alert>追加一条指定业务版本的 测试许可，保留已有规则与明确拒绝；不分配成员。</Alert>
       {notice && <Alert tone={receipt ? 'green' : 'amber'}>{notice}</Alert>}
       {paused && <Alert tone="amber">会话暂不可用或身份已改变；保存已停止，普通输入保留在本页。</Alert>}
       {operation?.restored && <Alert>已从本地待核实记录恢复原请求，基线版本 {operation.base.snapshot.policy_version}。未保存原规则正文与普通草稿；只有原精确下一版本和完整规则摘要均匹配，才会确认成功。</Alert>}

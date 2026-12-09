@@ -43,7 +43,7 @@ export function matchingCandidatePublication(item: BusinessPublicationItem, cand
   return decodePublication(item.publication, candidate);
 }
 const base = '/business-capability-publications';
-const invalid = () => new DataError('validation', '业务测试环境回执来源、版本或证据关联无效；未确认成功。');
+const invalid = () => new DataError('validation', '业务测试回执来源、版本或证据关联无效；未确认成功。');
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   return value as Record<string, unknown>;
@@ -213,7 +213,7 @@ export class BusinessTestPublicationClient {
     return decodeTest(await this.transport.request(base + '/action-tests/' + platformId(intent.id) + '/evidence', 'POST', {}), candidate, intent.actor_id);
   }
   async publish(candidate: BusinessTestCandidate, confirmed: boolean) {
-    if (!confirmed) throw new DataError('validation', '请明确确认发布到测试环境。');
+    if (!confirmed) throw new DataError('validation', '请明确确认发布。');
     return decodePublication(await this.transport.request(base + '/candidates/' + candidate.id + '/publish', 'POST', { confirmed: true }), candidate);
   }
   async read(publication: Pick<BusinessTestPublication, 'id' | 'test_id' | 'revision'>, candidate: BusinessTestCandidate) {
@@ -222,7 +222,7 @@ export class BusinessTestPublicationClient {
     return result;
   }
   async disable(publication: BusinessTestPublication, candidate: BusinessTestCandidate, confirmed: boolean) {
-    if (!confirmed) throw new DataError('validation', '请明确确认停用此测试环境发布。');
+    if (!confirmed) throw new DataError('validation', '请明确确认停用此发布。');
     const result = decodePublication(await this.transport.request(base + '/' + platformId(publication.id) + '/disable', 'POST', { confirmed: true }), candidate);
     if (result.id !== publication.id || result.test_id !== publication.test_id || result.enabled || result.revision < publication.revision) throw invalid();
     return result;
@@ -249,7 +249,7 @@ export const RUNTIME_REASON_TEXT: Record<string, string> = {
   attachment_referenced_by_field: '该附件已被字段引用，不能移除',
   instance_already_ended: '该测试流程已经结束',
   instance_not_terminable: '该测试流程当前不能终止',
-  instance_not_test_environment: '只能终止测试环境中的流程',
+  instance_not_test_environment: '只能终止测试流程',
   instance_command_pending: '该流程还有未完成的操作，请稍后重试',
   instance_revision_conflict: '流程状态已变化，请刷新后重试',
   invalid_field_type: '字段值类型不正确',
@@ -269,9 +269,9 @@ export const RUNTIME_REASON_TEXT: Record<string, string> = {
 export function businessPublicationError(reason: unknown): string {
   if (reason instanceof HttpResponseError && reason.reasonCode && RUNTIME_REASON_TEXT[reason.reasonCode]) return RUNTIME_REASON_TEXT[reason.reasonCode];
   if (reason instanceof HttpResponseError) {
-    if (reason.status === 401 || reason.status === 403) return '当前身份未获此项独立测试环境权限或业务执行权限；未确认任何成功状态。';
+    if (reason.status === 401 || reason.status === 403) return '当前身份未获此项独立测试权限或业务执行权限；未确认任何成功状态。';
     if (reason.status === 409) return '前置条件不满足或修订已变化。请核对精确版本、目标修订、当前依赖和保留证据；输入已保留。';
-    if (reason.status === 503) return '测试环境服务尚未装配，当前无法执行；请等待隔离运行环境就绪。';
+    if (reason.status === 503) return '测试服务尚未装配，当前无法执行；请等待隔离运行环境就绪。';
     if (reason.status === 404) return '目标记录不存在或已不可读取，请核对所属业务与版本。';
     if (reason.status === 422) return '提交字段不符合既有契约；请核对输入，未确认成功。';
   }

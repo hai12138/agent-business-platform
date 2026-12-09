@@ -6,7 +6,7 @@ import {credentialError} from './model-credentials';
 export interface ModelConfiguration {
   name:string;provider:string;model_id:string;endpoint:string;
   type:'Chat'|'Embedding'|'Vision'|'Reranker';location:'local'|'cloud';
-  environment:'TEST'|'PROD';credential_reference:string|null;
+  environment:'TEST';credential_reference:string|null;
   embedding_dimensions?:number|null;
   call_settings?:ModelCallSettings|null;
 }
@@ -20,7 +20,7 @@ export interface PolicyLimits {
   daily_tokens?:number|null;daily_money?:Money|null;monthly_money?:Money|null;
 }
 export interface PolicyConfiguration {
-  name:string;scope:'platform'|'agent';pool:'platform_ai'|'agent_runtime';environment:'TEST'|'PROD';
+  name:string;scope:'platform'|'agent';pool:'platform_ai'|'agent_runtime';environment:'TEST';
   agent_id:string|null;parent_policy:AgentResourceReference|null;
   bindings:Record<string,AgentResourceReference>;limits:PolicyLimits;
   data_location:'local'|'cloud';cloud_fallback:boolean;
@@ -78,7 +78,7 @@ export function readMetadata(value:unknown,kind:Kind):MetadataRecord {
   if(revision(row.selected_revision)>revision(row.revision))throw invalid();
   for(const key of ['reason','created_at','updated_at'])if(typeof row[key]!=='string')throw invalid();
   const config=object(row.configuration);
-  if(typeof config.name!=='string'||!['TEST','PROD'].includes(String(config.environment)))throw invalid();
+  if(typeof config.name!=='string'||!['TEST'].includes(String(config.environment)))throw invalid();
   if(kind==='model-registry'){
     closed(config,['name','provider','model_id','endpoint','type','location','environment','credential_reference','embedding_dimensions','call_settings']);
     for(const key of ['provider','model_id','endpoint'])if(typeof config[key]!=='string')throw invalid();
@@ -132,7 +132,7 @@ export class ModelGovernanceClient {
     return readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/disable','POST',{expected_revision:row.revision,reason}),'model-registry') as MetadataRecord<ModelConfiguration>;
   }
   async enable(row:MetadataRecord<ModelConfiguration>,reason:string,confirmed:boolean){
-    if(!row.disabled||row.configuration.environment!=='TEST'||!reason.trim()||confirmed!==true)throw new DataError('validation','请核对测试环境已停用模型并明确确认启用');
+    if(!row.disabled||row.configuration.environment!=='TEST'||!reason.trim()||confirmed!==true)throw new DataError('validation','请核对已停用模型并明确确认启用');
     const result=readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/enable','POST',{expected_revision:row.revision,reason,confirmed:true}),'model-registry') as MetadataRecord<ModelConfiguration>;
     if(result.id!==row.id||result.revision!==row.revision+1||result.selected_revision!==result.revision||result.disabled||Object.entries(row.configuration).some(([key,value])=>result.configuration[key as keyof ModelConfiguration]!==value)||Object.keys(result.configuration).length!==Object.keys(row.configuration).length)throw invalid();
     return result;

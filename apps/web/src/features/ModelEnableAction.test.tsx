@@ -32,17 +32,17 @@ afterEach(()=>{vi.restoreAllMocks();accessToken.clear();});
 
 it('shows Chinese TEST and key boundaries while preserving the exact model and revision',()=>{
  const f=fixture();click(f.view(),'启用模型');const html=renderToStaticMarkup(f.view());
- expect(html).toContain('演示模型（虚构） · 测试环境 · 修订 7');expect(html).toContain(id);
+ expect(html).toContain('演示模型（虚构） · 修订 7');expect(html).toContain(id);
  expect(html).toContain("启用后仍需验证模型连接。");
  expect(html).not.toContain(' · TEST · ');expect(html).not.toContain('API Key');
  expect(h.grants).toHaveBeenCalledWith({resource_type:'model_registry',action:'read',resource_id:id});
  expect(h.grants).toHaveBeenCalledWith({resource_type:'model_registry',action:'enable',resource_id:id});
 });
 it.each(['missing-read','missing-enable','enabled','production'] as const)('keeps %s outside the independent enable action',kind=>{
- const row=record();h.read=kind!=='missing-read';h.enable=kind!=='missing-enable';if(kind==='enabled')row.disabled=false;if(kind==='production')row.configuration.environment='PROD';
+ const row=record();h.read=kind!=='missing-read';h.enable=kind!=='missing-enable';if(kind==='enabled')row.disabled=false;if(kind==='production')row.configuration.environment='PROD' as never;
  const enable=vi.spyOn(ModelGovernanceClient.prototype,'enable'),f=fixture(row);expect(button(f.view(),'启用模型').props.disabled).toBe(true);
  click(f.view(),'启用模型');approve(f.view());click(f.view(),'确认启用');expect(enable).not.toHaveBeenCalled();
- expect(renderToStaticMarkup(f.view())).toContain('仅支持测试环境；请取得模型菜单权限或现有启用及读取授权。');
+ expect(renderToStaticMarkup(f.view())).toContain('请取得模型菜单权限或现有启用及读取授权。');
 });
 it('requires both explicit confirmation and a nonblank reason without changing the target',async()=>{
  const enable=vi.spyOn(ModelGovernanceClient.prototype,'enable').mockResolvedValue({...record(),revision:8,selected_revision:8,disabled:false}),f=fixture();

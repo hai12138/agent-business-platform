@@ -21,7 +21,7 @@ function button(label:string){const found=elements(view()).find(element=>element
 beforeEach(()=>{h.allowed=true;h.identity=1;h.grant.mockClear();h.submit.mockClear();h.refresh.mockClear();h.open.mockClear();h.state={busy:false,loaded:true,phase:'idle',checkError:'',message:'',check:{business_id:id(1),revision:3,executable:true,problem:null}};});
 
 it('uses the exact Business selector and exposes no deployment action to denied users',()=>{
- expect(html()).toContain('部署到测试环境');expect(h.grant).toHaveBeenCalledWith({resource_type:'workflow_deployment',action:'deploy',resource_id:id(1)});
+ expect(html()).toContain('部署');expect(h.grant).toHaveBeenCalledWith({resource_type:'workflow_deployment',action:'deploy',resource_id:id(1)});
  h.allowed=false;expect(html()).toBe('');
 });
 
@@ -32,14 +32,14 @@ it('separates matching Draft readiness from a different revision and missing che
 });
 
 it.each(['submitting','pending','dispatching','unknown','succeeded','failed','blocked'] as const)('locks every %s intent while keeping recovery read-only',phase=>{
- h.state={...h.state,phase,intent,message:'部署结果待核对'};expect(button('部署到测试环境').props.disabled).toBe(true);
+ h.state={...h.state,phase,intent,message:'部署结果待核对'};expect(button('部署').props.disabled).toBe(true);
  button('读取部署结果').props.onClick?.({} as never);expect(h.refresh).toHaveBeenCalledTimes(1);expect(h.submit).not.toHaveBeenCalled();
  expect(html()).toContain('命令 ID');expect(html()).toContain(intent.commandId);expect(html()).toContain(intent.deploymentId);
 });
 
 it('offers one explicit deploy only while idle and blocks even a retained intent with an idle label',()=>{
- expect(button('部署到测试环境').props.disabled).toBe(false);button('部署到测试环境').props.onClick?.({} as never);expect(h.submit).toHaveBeenCalledTimes(1);
- h.state.intent=intent;expect(button('部署到测试环境').props.disabled).toBe(true);h.state.busy=true;expect(button('读取部署结果').props.disabled).toBe(true);
+ expect(button('部署').props.disabled).toBe(false);button('部署').props.onClick?.({} as never);expect(h.submit).toHaveBeenCalledTimes(1);
+ h.state.intent=intent;expect(button('部署').props.disabled).toBe(true);h.state.busy=true;expect(button('读取部署结果').props.disabled).toBe(true);
 });
 
 it('keys the deployment view by identity and exact Business version',()=>{

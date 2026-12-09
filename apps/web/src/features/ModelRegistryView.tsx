@@ -53,7 +53,7 @@ export function ModelRegistryView({records,loading,error,onReload,selected,onSel
     <div><dt>凭据引用</dt><dd>{String(selected.fields.credential_ref??'未选择')}</dd></div>
     <div><dt>凭据标识（掩码）</dt><dd aria-label="密钥不可读取">{selected.fields.credential_ref?'••••••••••••••••':'未选择'}</dd></div>
     {metadataOnly&&selected.fields.type==='Embedding'&&<div><dt>文本向量声明维度</dt><dd>{selected.fields.embedding_dimensions||'未配置'} · 尚未真实验证</dd></div>}
-    <div><dt>部署位置</dt><dd>{modelDisplay(selected.fields.location??'未指定')} / {modelDisplay(selected.fields.environment??'未指定')}</dd></div>
+    <div><dt>部署位置</dt><dd>{modelDisplay(selected.fields.location??'未指定')}</dd></div>
     <div><dt>声明上下文</dt><dd>{Number(selected.fields.context)>0?Number(selected.fields.context).toLocaleString()+' 词元':'未声明'}</dd></div>
     <div><dt>最近检测</dt><dd>{selectedConnection?(selectedConnection.checkedAt?formatDateTime(selectedConnection.checkedAt):selectedConnection.status==='not_tested'?'未检测':'—'):selected.fields.verified_at?formatDateTime(String(selected.fields.verified_at)):selected.fields.health==='healthy'&&selected.source==='mock'?'合成数据（无检测时间）':'未检测'}</dd></div>
    </dl>
@@ -62,7 +62,7 @@ export function ModelRegistryView({records,loading,error,onReload,selected,onSel
    <section className="model-inline-evidence"><h3>能力验证</h3>{verified.length?<div className="model-verified-capabilities">{verified.map(key=><span key={key}>✓ <span>{modelDisplay(key)}</span></span>)}</div>:<p className="muted">没有已验证能力</p>}<small className="muted">推理与长上下文：按测试用例验证，不凭接口名称推断。{selected.source==='mock'?' 当前为合成预览证据。':''}</small></section>
    <h3>被以下策略使用</h3><div className="model-reference-list">{referenceLoading?<p className="muted">正在读取模型引用…</p>:referenceError?<Alert tone="red">{modelError(referenceError)}</Alert>:selectedReferences.length?selectedReferences.map(row=><Link key={row.id} href={referenceHref(row)}>{row.module==='policies'?row.name:row.name+(row.module==='agents'?' / 模型策略':' / 知识索引')}<small>{row.fields.version?'v'+String(row.fields.version)+' · ':''}{modelDisplay(row.status)}</small></Link>):<p className="muted">暂无模型引用</p>}</div>
    <p className="model-credential-note muted">{metadataOnly?'请在编辑配置中填写可选 API 密钥并测试当前配置。':'凭据只显示标识与掩码；更新走凭据管理，不提供明文复制。'}</p>
-   {metadataOnly&&selected.status==='disabled'&&<Alert tone="amber">此模型已停用，不能发起连接测试。可通过独立的启用操作恢复测试环境模型，或从左侧选择启用中的模型。编辑配置不会解除停用。</Alert>}
+   {metadataOnly&&selected.status==='disabled'&&<Alert tone="amber">此模型已停用，不能发起连接测试。可通过独立的启用操作恢复模型，或从左侧选择启用中的模型。编辑配置不会解除停用。</Alert>}
    {enableAction&&<div className="model-enable-action">{enableAction}</div>}
    <div className="actions model-detail-actions"><>{!metadataOnly&&<Button variant="secondary" busy={busy} onClick={()=>onTest(selected)}>测试连接</Button>}</><Button onClick={()=>onEdit(selected)}>编辑配置</Button><Button variant="secondary" disabled={metadataOnly&&selected.status==='disabled'} onClick={()=>onImpact(selected)}>查看停用影响</Button></div>
   </>:<Empty title="未选择模型"/>}</Card></aside></div>

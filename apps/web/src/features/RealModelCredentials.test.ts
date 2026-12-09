@@ -27,7 +27,7 @@ describe('disabled TEST model credential controls',()=>{
     expect(markup).toContain('此模型已停用，不能发起连接测试');
     expect(markup).not.toContain('API 密钥与连接测试');
   });
-  it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as const}}])('keeps historical and PROD targets out of credential actions %o',patch=>{
+  it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as never}}])('keeps historical and PROD targets out of credential actions %o',patch=>{
     const target={...row,...patch};reads.rows=[target];const markup=renderToStaticMarkup(createElement(RealModelRegistry,{id}));
     expect(credentialTargetAllows(target,'read')).toBe(false);
     expect(buttonDisabled(markup,'编辑配置')).toBe(false);
@@ -46,7 +46,7 @@ describe('disabled TEST model credential controls',()=>{
     const markup=renderToStaticMarkup(createElement(CredentialControls,{...controls,...patch}));
     expect(buttonDisabled(markup,'撤销当前凭据')).toBe(true);
   });
-  it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as const}}])('does not let optimistic permission hints open historical/PROD operations %o',patch=>{
+  it.each([{selected_revision:1},{configuration:{...row.configuration,environment:'PROD' as never}}])('does not let optimistic permission hints open historical/PROD operations %o',patch=>{
     const markup=renderToStaticMarkup(createElement(CredentialControls,{...controls,row:{...row,...patch}}));
     for(const label of ['读取凭据状态','撤销当前凭据','保存为临时凭据引用'])expect(buttonDisabled(markup,label)).toBe(true);
   });

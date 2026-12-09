@@ -519,7 +519,7 @@ it('keeps subject and candidate entry barriers with Chinese explanations', async
     reads.push(path); return path === '/access/session' ? { subject_type: 'service' } : { ...conversation, mode: 'candidate_test' };
   } });
   await expect(client.subject()).rejects.toMatchObject({ code: 'permission', message: '普通入口仅接受当前已认证人员' });
-  await expect(client.get(id)).rejects.toMatchObject({ code: 'permission', message: '候选测试环境会话不能作为普通入口' });
+  await expect(client.get(id)).rejects.toMatchObject({ code: 'permission', message: '候选测试会话不能作为普通入口' });
   expect(reads).toEqual(['/access/session', '/conversations/' + id]);
 });
 it('keeps invalid turn sources and absent action/query targets rejected before any writes', async () => {

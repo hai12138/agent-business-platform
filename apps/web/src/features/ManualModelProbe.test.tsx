@@ -24,7 +24,7 @@ beforeEach(()=>{h.slots=[];h.cursor=0;accessToken.accept('synthetic-probe-test',
 afterEach(()=>{vi.restoreAllMocks();accessToken.clear();});
 it('rejects unsupported protocols, addresses and non-Chat configurations while leaving model approval to the server',()=>{
   expect(supportsManualProbe(row.configuration)).toBe(true);
-  for(const change of [{provider:'OpenAI-compatible'},{endpoint:'https://other.invalid'},{type:'Embedding' as const},{environment:'PROD' as const}])expect(supportsManualProbe({...row.configuration,...change})).toBe(false);
+  for(const change of [{provider:'OpenAI-compatible'},{endpoint:'https://other.invalid'},{type:'Embedding' as const},{environment:'PROD' as never}])expect(supportsManualProbe({...row.configuration,...change})).toBe(false);
   expect(supportsManualProbe({...row.configuration,model_id:'other-model'})).toBe(true);
 });
 it('rejects forged, stale, excessive or mismatched quote fields',()=>{
@@ -52,7 +52,7 @@ it('accepts OpenAI-compatible cloud and local quotes bound to the operation endp
 it('gates the probe flow on OpenAI-compatible shape while leaving approval to the server',()=>{
   expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1'})).toBe(true);
   expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible-local',type:'Reranker',model_id:'m',endpoint:'http://127.0.0.1:8000/v1',location:'local'})).toBe(true);
-  for(const change of [{endpoint:'http://api.example.com/v1'},{endpoint:'http://localhost:11434/v1'},{location:'local' as const},{type:'Vision' as const},{environment:'PROD' as const},{endpoint:'https://api.example.com/v1?key=1'},{endpoint:'http://127.1:8000/v1',location:'local' as const}])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1',...change})).toBe(false);
+  for(const change of [{endpoint:'http://api.example.com/v1'},{endpoint:'http://localhost:11434/v1'},{location:'local' as const},{type:'Vision' as const},{environment:'PROD' as never},{endpoint:'https://api.example.com/v1?key=1'},{endpoint:'http://127.1:8000/v1',location:'local' as const}])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1',...change})).toBe(false);
   const node=view(true,state,{...row,configuration:{...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1'}});
   expect(button(node,'读取本次测试条件')).toBeTruthy();
 });

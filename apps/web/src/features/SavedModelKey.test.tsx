@@ -55,7 +55,7 @@ it('hides the saved status for dirty, saving, revision and session changes',asyn
     expect(renderToStaticMarkup(render(patch))).not.toContain('已保存，不支持查看明文');
   }
   expect(renderToStaticMarkup(render({dirty:true}))).toContain("配置已修改，旧密钥已隐藏；重新打开可读取当前保存的密钥。");
-  expect(renderToStaticMarkup(render({row:{...row,selected_revision:6}}))).toContain('测试环境当前修订');
+  expect(renderToStaticMarkup(render({row:{...row,selected_revision:6}}))).toContain('当前修订');
   expect(reveal).not.toHaveBeenCalled();cleanup();
 });
 

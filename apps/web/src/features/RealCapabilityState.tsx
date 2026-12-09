@@ -9,7 +9,7 @@ export function realCapabilityState(location:string,modes:Modes):CapabilityState
  if(!modes.real)return null;
  const [path,search='']=location.split('?');const query=new URLSearchParams(search);
  const state=(title:string,detail:string,links=directoryLinks):CapabilityState=>({title,detail,links});
- if(path==='/testing/regression'||path==='/testing'&&!modes.runtime&&!(modes.agents&&query.has('agent')))return state('调试与测试','通用回归测试尚未开放。已接入的业务或智能体测试请通过对应入口查看。',[{href:'/testing',label:'业务测试环境验证'},{href:'/agents',label:'智能体中心'}]);
+ if(path==='/testing/regression'||path==='/testing'&&!modes.runtime&&!(modes.agents&&query.has('agent')))return state('调试与测试','通用回归测试尚未开放。已接入的业务或智能体测试请通过对应入口查看。',[{href:'/testing',label:'业务测试验证'},{href:'/agents',label:'智能体中心'}]);
  return null;
 }
 export function RealCapabilityState({state}:{state:CapabilityState}){

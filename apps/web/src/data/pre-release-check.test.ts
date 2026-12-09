@@ -31,7 +31,7 @@ describe('pre-release checklist', () => {
   });
   it('enables each action only when its predecessors allow it', () => {
     const base = { run: run(), test: null, availabilityEnabled: false, availabilityMatches: false, queryName: '进度' };
-    expect(checklist(base)).toMatchObject({ canGenerate: true, canEnable: false, canRelease: false, missing: ['发布测试证据', '启用测试环境'] });
+    expect(checklist(base)).toMatchObject({ canGenerate: true, canEnable: false, canRelease: false, missing: ['发布测试证据', '启用测试入口'] });
     expect(checklist({ ...base, test: test({}) })).toMatchObject({ canGenerate: false, canEnable: true, canRelease: false });
     const all = checklist({ ...base, test: test({}), availabilityEnabled: true, availabilityMatches: true });
     expect(all).toMatchObject({ canEnable: false, canRelease: true, missing: [] });

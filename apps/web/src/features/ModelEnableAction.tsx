@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {accessToken} from '../data/access';
 import {ModelGovernanceClient,type MetadataRecord,type ModelConfiguration} from '../data/model-governance';
-import {modelDisplay,modelError} from '../data/model-display';
+import {modelError} from '../data/model-display';
 import {platform} from '../data/service';
 import {useAccessGrant} from '../ui/access';
 import {Alert,Button,Checkbox,Field,Modal,Textarea} from '../ui/components';
@@ -23,9 +23,9 @@ export function ModelEnableAction({row,onChanged}:{row:MetadataRecord<ModelConfi
   finally{lock.current=false;if(current())setBusy(false);}
  }
  return <><Button disabled={!allowed} title={!allowed?'需要模型菜单权限或现有启用授权':undefined} onClick={()=>{setConfirmed(false);setReason('');setError('');setSubmitted(false);setOpen(true);}}>启用模型</Button>
- {!allowed&&<p role="status">仅支持测试环境；请取得模型菜单权限或现有启用及读取授权。</p>}
+ {!allowed&&<p role="status">请取得模型菜单权限或现有启用及读取授权。</p>}
  <Modal open={open} title="确认启用模型" dismissible={!busy} onClose={()=>{if(!busy){setOpen(false);if(submitted)onChanged();}}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>{setOpen(false);if(submitted)onChanged();}}>关闭</Button><Button busy={busy} disabled={!allowed||!confirmed||!reason.trim()||submitted} onClick={()=>void submit()}>确认启用</Button></>}>
-  <p>{row.configuration.name} · {modelDisplay('TEST')} · 修订 {row.revision}</p><p className="muted">模型 ID：{row.id}</p>
+  <p>{row.configuration.name} · 修订 {row.revision}</p><p className="muted">模型 ID：{row.id}</p>
   <Alert>启用后仍需验证模型连接。</Alert>
   <Field label="启用原因" required><Textarea value={reason} maxLength={500} disabled={busy||submitted} onChange={e=>setReason(e.target.value)}/></Field>
   <Checkbox label="我已核对上述模型与修订，确认启用" checked={confirmed} disabled={busy||submitted} onChange={e=>setConfirmed(e.target.checked)}/>

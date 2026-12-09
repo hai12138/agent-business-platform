@@ -35,7 +35,7 @@ export async function testReadiness(agent:RecordModel,service:PlatformService=pl
  const run=(await service.list('traces')).filter(row=>row.fields.kind==='test-run'&&row.fields.agent===current.id&&row.fields.version===current.fields.version).at(-1);
  if(!run)return {testReady:false,productionReady:false,reason:'候选版本尚未完成回归测试'};
  const results=testResults(run);const ready=run.fields.snapshot===lockedSnapshot&&cases.length>0&&cases.every(row=>results.some(result=>result.id===row.id&&result.revision===row.revision&&result.status==='通过'))&&run.fields.critical_fail!==true;
- return {testReady:ready,productionReady:false,reason:ready?'测试就绪；生产就绪仍需生产环境绑定与发布预检':'版本、依赖、用例或关键断言尚未满足，请重新运行回归',run};
+ return {testReady:ready,productionReady:false,reason:ready?'测试就绪；发布仍需发布预检':'版本、依赖、用例或关键断言尚未满足，请重新运行回归',run};
 }
 export async function createPreviewTest(input:Record<string,string>,service:PlatformService=platform) {
  for(const key of ['name','agent','simulated_actor','expected','expected_permission','expected_side_effect'])if(!input[key]?.trim())throw new DataError('validation','请填写目标、模拟身份与预期断言');

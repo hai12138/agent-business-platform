@@ -3,18 +3,16 @@ import { describe, expect, it } from 'vitest';
 import type { MyAgent } from '../data/my-agents';
 import { SelectionView, conversationTitle, shortTime } from './PublishedAgentPage';
 
-const agent = (n: number, environment: 'TEST' | 'PROD'): MyAgent => ({ agentId: 'a' + n, name: '智能体' + n, description: '说明' + n, environment, channelId: 'c', deploymentId: 'd', configurationId: 'f', configurationRevision: 1, agentVersionId: 'v', agentHash: 'h' });
+const agent = (n: number, environment: 'TEST' = 'TEST'): MyAgent => ({ agentId: 'a' + n, name: '智能体' + n, description: '说明' + n, environment, channelId: 'c', deploymentId: 'd', configurationId: 'f', configurationRevision: 1, agentVersionId: 'v', agentHash: 'h' });
 const render = (agents: MyAgent[], mobile = false) => renderToStaticMarkup(<SelectionView agents={agents} channel={mobile ? 'h5' : 'web'} mobile={mobile} userName="张三" />);
 
 describe('agent selection page', () => {
-  it('groups production before test and hides empty groups', () => {
-    const out = render([agent(1, 'TEST'), agent(2, 'PROD')]);
-    expect(out.indexOf('生产环境')).toBeGreaterThan(-1);
-    expect(out.indexOf('生产环境')).toBeLessThan(out.indexOf('测试环境'));
+  it('lists the agents in one list without environment groups or badges', () => {
+    const out = render([agent(1), agent(2)]);
+    expect(out).toContain('href="/portal?agent=a1"');
     expect(out).toContain('href="/portal?agent=a2"');
-    const onlyTest = render([agent(1, 'TEST')]);
-    expect(onlyTest).toContain('测试环境');
-    expect(onlyTest).not.toContain('生产环境');
+    expect(out).not.toContain('测试环境');
+    expect(out).not.toContain('生产环境');
   });
   it('explains an empty list and keeps the sign-out in the frame', () => {
     const out = render([]);

@@ -71,7 +71,7 @@ describe('readiness detail text', () => {
     expect(html).toContain('流程图完整连通，各步骤类型明确');
     expect(html).toContain('需要明确按办理结果走向');
     expect(html).toContain('人工步骤需要指定一个已有的业务角色');
-    expect(html).toContain('测试与生产环境审批不在本阶段范围内');
+    expect(html).toContain('审批不在本阶段范围内');
     expect(html).toContain('检查项未通过（原因见业务设计器）');
     expect(html).toContain('title="Totally unknown English"');
     expect(html).not.toContain('>Connected');

@@ -1,6 +1,6 @@
 import {DataError,HttpResponseError} from './contracts';
 
-export interface CredentialTarget {id:string;revision:number;selected_revision:number;disabled:boolean;configuration:{environment:'TEST'|'PROD'}}
+export interface CredentialTarget {id:string;revision:number;selected_revision:number;disabled:boolean;configuration:{environment:'TEST'}}
 export interface CredentialState {
   registry_id:string;registry_revision:number;credential_reference:string|null;generation:string|null;owner_id:string|null;
   status:'missing'|'available'|'expired'|'revoked'|'unavailable';expires_at:string|null;
@@ -26,7 +26,7 @@ export function credentialTargetAllows(row:CredentialTarget,operation:'read'|'re
   return validId(row.id)&&Number.isSafeInteger(row.revision)&&row.revision>=1&&row.selected_revision===row.revision&&typeof row.disabled==='boolean'&&row.configuration.environment==='TEST'&&(!row.disabled||operation==='read'||operation==='revoke');
 }
 function target(row:CredentialTarget,operation:'read'|'revoke'|'provision'|'test'='read'){
-  if(!credentialTargetAllows(row,operation))throw new DataError('validation','请选择当前测试环境模型修订；停用模型仅可读取或撤销凭据');
+  if(!credentialTargetAllows(row,operation))throw new DataError('validation','请选择当前模型修订；停用模型仅可读取或撤销凭据');
   return '/model-registry/'+row.id;
 }
 export function readCredentialState(value:unknown,id:string,revision:number):CredentialState{

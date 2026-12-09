@@ -12,7 +12,7 @@ const testStates={passed:'已通过',failed:'未通过'};
 const commandStates={pending:'待处理',dispatching:'派发中',succeeded:'已成功',failed:'已失败',outcome_unknown:'结果未知'};
 const sections={'Workflow':'流程','Business Rule':'业务规则','Data / UI Schema':'数据与界面结构','Business Permission':'业务权限','Role / Enterprise Binding':'角色与企业资源绑定','Dependency Snapshot':'依赖快照','SLA':'服务时限','SLA / 日历':'服务时限 / 日历'};
 const evidence={authoritative:'当前服务事实',synthetic:'合成验证'};
-const facts={'Enterprise Capability':'企业能力','Business Required Knowledge':'业务必需知识',workflow:'流程','workflow/executable':'流程执行规则',data_schema:'数据结构',status_model:'业务状态模型',requirements:'资源需求',production_evidence:'生产环境证据',runtime_capability_evidence:'运行能力证据',permission_policies:'业务权限策略','configuration/plugins':'插件配置','configuration/credentials':'凭据配置','configuration/notifications':'通知配置','plugin_runtime/qualification':'插件运行资格'};
+const facts={'Enterprise Capability':'企业能力','Business Required Knowledge':'业务必需知识',workflow:'流程','workflow/executable':'流程执行规则',data_schema:'数据结构',status_model:'业务状态模型',requirements:'资源需求',production_evidence:'运行证据',runtime_capability_evidence:'运行能力证据',permission_policies:'业务权限策略','configuration/plugins':'插件配置','configuration/credentials':'凭据配置','configuration/notifications':'通知配置','plugin_runtime/qualification':'插件运行资格'};
 export const displayBusinessFieldType=(value:string)=>label(fieldTypes,value);
 export const displayBusinessResourceKind=(value:string)=>label(resourceKinds,value);
 export const displayBusinessState=(value:string)=>label(states,value);

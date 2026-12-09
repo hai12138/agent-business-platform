@@ -12,7 +12,7 @@ it('scopes Test Ready to exact candidate and case revisions without declaring Pr
  expect(run.status).toBe('通过');
  const ready=await testReadiness(agent,service);
  expect(ready.testReady).toBe(true);
- expect(ready.productionReady).toBe(false);expect(ready.reason).toBe('测试就绪；生产就绪仍需生产环境绑定与发布预检');expect(testResults(run)[0].steps.map(step=>step.name)).toEqual(['Identity','Permission','Capability','Side Effect','Deterministic Assertion']);expect(testResults(run)[0].steps[0].result).toBe('PASS');
+ expect(ready.productionReady).toBe(false);expect(ready.reason).toBe('测试就绪；发布仍需发布预检');expect(testResults(run)[0].steps.map(step=>step.name)).toEqual(['Identity','Permission','Capability','Side Effect','Deterministic Assertion']);expect(testResults(run)[0].steps[0].result).toBe('PASS');
  const changed=await service.get('tests',cases[0].id);
  await service.save({...changed,fields:{...changed.fields,expected:'不同的预期'}});
  expect((await testReadiness(agent,service)).testReady).toBe(false);

@@ -48,7 +48,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
   const labels=useAccountLabels(humanIds,humanIds.length>0);
   const base='/agents/'+draft.id,test='/agents/'+draft.id+'/testing?revision='+draft.revision;
   return <div className="formal-workspace">
-    <PageHeader title={view==='capabilities'?'业务权限矩阵':configuration.name} description="查看装配与冻结版本。" actions={<><Link className="button button-secondary" href={test}>进入测试环境</Link><Link className="button button-primary" href={base+'/builder'}>编辑智能体装配</Link></>}/>
+    <PageHeader title={view==='capabilities'?'业务权限矩阵':configuration.name} description="查看装配与冻结版本。" actions={<><Link className="button button-secondary" href={test}>进入测试</Link><Link className="button button-primary" href={base+'/builder'}>编辑智能体装配</Link></>}/>
     <AgentTabs id={draft.id} view={view}/>
     <Alert title={configuration.name+' · 草稿修订 '+draft.revision}>{configuration.publication_ids.length} 个已发布业务能力引用 · {configuration.data_qa_models?.length ?? 0} 个问数模型 · {versions.length} 个已冻结智能体版本</Alert>
     {view==='overview'?<div className="formal-overview">
@@ -57,7 +57,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
         <h3 className="spaced">交互指令</h3><p style={{whiteSpace:'pre-wrap'}}>{configuration.instruction||'尚未填写'}</p>
       </Card>
       <Card title="知识与模型"><p>模型策略：<ExactReference reference={configuration.model_policy}/></p><p>补充知识精确引用：{configuration.extra_knowledge.length} 项</p><p>暂无业务必需知识明细。</p><div className="actions spaced"><Link className="button button-secondary" href={base+'/knowledge'}>查看知识引用</Link><Link className="button button-secondary" href={base+'/model-policy'}>查看模型策略</Link></div></Card>
-      <Card title="发布与运行"><p>当前草稿{snapshot?'已有精确冻结快照':'尚无精确冻结快照'}。</p><p>运行状态请进入测试环境查看。</p><p>版本切换不迁移已有实例或撤销已执行动作。</p><Link className="button button-secondary" href={base+'/versions'}>查看冻结版本</Link></Card>
+      <Card title="发布与运行"><p>当前草稿{snapshot?'已有精确冻结快照':'尚无精确冻结快照'}。</p><p>运行状态请进入测试查看。</p><p>版本切换不迁移已有实例或撤销已执行动作。</p><Link className="button button-secondary" href={base+'/versions'}>查看冻结版本</Link></Card>
     </div>:view==='capabilities'?<div className="detail-layout">
       <Card title={configuration.name+' · 权限矩阵'}>
 
@@ -73,7 +73,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
       </Card>
       <Card title="权限与来源证据">
         {snapshot?<VersionProvenance version={snapshot} labels={labels}/>:<Alert tone="amber">尚无当前草稿的冻结快照，请先核对装配。</Alert>}
-        <div className="actions spaced"><Link className="button button-secondary" href={test}>进入权限测试环境</Link></div>
+        <div className="actions spaced"><Link className="button button-secondary" href={test}>进入权限测试</Link></div>
       </Card>
     </div>:view==='knowledge'?<div className="detail-layout">
       <Card title="业务必需知识"><p>由源业务管理，不可在此修改。</p><Alert tone="amber">暂无依赖明细与验证结果。</Alert><Link className="button button-secondary" href={base+'/builder'}>查看智能体装配</Link></Card>
@@ -83,7 +83,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
         {key:'version',title:'智能体版本 ID',render:version=>version.id},{key:'revision',title:'源草稿修订',render:version=>version.revision},{key:'time',title:'冻结时间',render:version=>formatDateTime(version.frozen_at)},
         {key:'capabilities',title:'能力数',render:version=>version.capabilities.length},{key:'state',title:'状态',render:()=> '已冻结'},
         {key:'provenance',title:'精确依赖',render:version=><VersionProvenance version={version} labels={labels}/>},
-        {key:'test',title:'测试环境',render:version=><Link href={'/agents/'+draft.id+'/testing?version='+version.id}>进入此版本测试环境</Link>},
+        {key:'test',title:'测试入口',render:version=><Link href={'/agents/'+draft.id+'/testing?version='+version.id}>进入此版本测试</Link>},
       ]}/>{!versions.length&&<Empty title="尚无已冻结智能体版本" description="请先完成装配并冻结版本。"/>}
     </Card>}
   </div>;

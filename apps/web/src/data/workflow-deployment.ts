@@ -134,7 +134,7 @@ export class WorkflowDeploymentController {
    const deployment=await this.runtime.deployment(receipt.target_id);
    if(deployment.business_id!==intent.businessId||deployment.version_id!==intent.versionId||deployment.snapshot_hash!==this.target.integrityHash||receipt.state==='succeeded'&&(!deployment.engine_deployment_id||!deployment.definition_id))throw invalid();
    if(!this.current(run,epoch))return;
-   this.update({command:receipt,deployment,phase:receipt.state==='outcome_unknown'?'unknown':receipt.state,message:receipt.state==='succeeded'?'测试环境已就绪':receipt.state==='failed'?'部署失败；已保留原命令和错误状态。':pendingMessage});
+   this.update({command:receipt,deployment,phase:receipt.state==='outcome_unknown'?'unknown':receipt.state,message:receipt.state==='succeeded'?'已就绪':receipt.state==='failed'?'部署失败；已保留原命令和错误状态。':pendingMessage});
   }catch{if(this.current(run,epoch))this.update({phase:'unknown',command:undefined,deployment:undefined,message:'命令或部署回读暂不可用、已拒绝或不匹配；保留原请求标识，仅允许继续读取。'});}
  }
 }

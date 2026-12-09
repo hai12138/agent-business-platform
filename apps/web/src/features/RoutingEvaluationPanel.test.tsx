@@ -60,8 +60,8 @@ const completed = (verdict: 'passed' | 'failed') => ({
 it('guides to the entry configuration when the version has no test entry', async () => {
   vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(null);
   const tree = await mount();
-  expect(html(tree)).toContain('还没有配置测试环境入口');
-  expect(html(tree)).toContain('「配置测试环境入口」');
+  expect(html(tree)).toContain('还没有配置测试入口');
+  expect(html(tree)).toContain('「配置测试入口」');
 });
 
 it('seeds template cases, shows the model-call count and gates the run on confirmation', async () => {

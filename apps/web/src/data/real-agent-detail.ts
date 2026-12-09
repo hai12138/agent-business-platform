@@ -30,11 +30,11 @@ export function currentAgentSnapshot({draft,versions}:AgentDetail):FrozenAgentVe
 export function agentDetailError(reason:unknown):string{
   if(reason instanceof HttpResponseError){
     if(reason.status===401)return '登录会话已过期，请重新登录后读取智能体。';
-    if(reason.status===403)return '无权读取此智能体（错误码：403）。需要该智能体的测试环境读取权限（权限标识：agent_definition/read）；不会自动授予。';
+    if(reason.status===403)return '无权读取此智能体（错误码：403）。需要该智能体的读取权限（权限标识：agent_definition/read）；不会自动授予。';
     if(reason.status===503)return '智能体详情服务尚未启用或暂不可用，请稍后重新读取。';
   }
   if(reason instanceof DataError){
-    if(reason.code==='permission')return '当前人员会话或智能体读取权限未通过校验；请确认登录及该智能体的测试环境读取权限（权限标识：agent_definition/read）。';
+    if(reason.code==='permission')return '当前人员会话或智能体读取权限未通过校验；请确认登录及该智能体的读取权限（权限标识：agent_definition/read）。';
     if(reason.code==='not_found')return '未找到此智能体，请返回智能体中心核对。';
     if(reason.code==='conflict')return '智能体草稿与版本读取期间已变化，请重新读取。';
     if(reason.code==='network')return '智能体详情读取失败；请检查连接后重试。';

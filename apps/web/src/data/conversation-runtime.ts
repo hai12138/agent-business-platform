@@ -417,6 +417,6 @@ function decodeConversation(value: unknown): RuntimeConversation {
   const mode = row.mode;
   const channel = row.channel;
   if ((mode !== 'runtime' && mode !== 'candidate_test') || (channel !== 'web' && channel !== 'h5') || !Number.isInteger(row.revision)) throw new DataError('validation', '会话回执无效');
-  if (mode !== 'runtime') throw new DataError('permission', '候选测试环境会话不能作为普通入口');
+  if (mode !== 'runtime') throw new DataError('permission', '候选测试会话不能作为普通入口');
   return { id: platformId(String(row.id)), ownerId: platformId(String(row.owner_id)), agentId: platformId(String(row.agent_id)), mode, channel, title: String(row.title), revision: Number(row.revision), ...(typeof row.created_at === 'string' ? { createdAt: row.created_at } : {}) };
 }

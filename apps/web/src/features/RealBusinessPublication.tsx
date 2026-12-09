@@ -27,12 +27,12 @@ function PublicationSession({ businessId }: { businessId: string }) {
   const params = new URLSearchParams(useLocation().split('?')[1]), requestedVersion = params.get('version'), retainedCandidate = params.get('candidate');
   const read = useCallback(async () => {
     const [versions, session] = await Promise.all([platform.http.businesses.versions(businessId), access.session()]);
-    if (session.subject_type !== 'human') throw new Error('业务测试环境需要当前已验证人员。');
+    if (session.subject_type !== 'human') throw new Error('业务测试需要当前已验证人员。');
     return { versions, ownerId: session.subject_id };
   }, [businessId]);
   const state = useRuntimeRead(read), versions = state.data?.versions ?? [];
   const version = versions.find(item => item.id === requestedVersion) ?? (!requestedVersion ? versions.at(-1) : undefined);
-  return <div className="stack"><Alert title="业务能力 · 测试环境生命周期">选择版本与能力，测试通过后发布到测试环境。</Alert><p><Link href={'/testing/businesses/' + businessId}>查看此业务的测试结果</Link></p>
+  return <div className="stack"><Alert title="业务能力 · 测试生命周期">选择版本与能力，测试通过后发布。</Alert><p><Link href={'/testing/businesses/' + businessId}>查看此业务的测试结果</Link></p>
     {state.loading ? <Skeleton /> : state.error ? <><Alert tone="red">{state.error}</Alert><Button variant="secondary" onClick={state.reload}>重新读取业务版本</Button></> : <>
       <Card title="不可变业务版本"><Field label="业务版本"><Select value={version?.id ?? ''} onChange={event => navigate('/businesses/' + businessId + '/capabilities?version=' + event.target.value)}><option value="">请选择已冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version ? <Empty title="尚无可用的已冻结业务版本" description="请先在设计器声明能力并冻结版本。" action={<Link href={'/businesses/' + businessId + '/designer'}>返回业务设计器</Link>} /> : <><p>修订 {version.revision} · {displayBusinessState(version.status)}</p><p className="muted">哈希 {version.integrity_hash}</p></>}
@@ -92,8 +92,8 @@ export function VersionPublication({ version, ownerId, client, retainedCandidate
     </>}{command.error && <Alert tone="red">{command.error}</Alert>}
   </Card>
     {candidate && <CandidateTest key={ownerId + ':' + candidate.id} version={version} candidate={candidate} ownerId={ownerId} client={client} existing={currentPublication} onChanged={publications.reload} />}
-    <Card title="此版本的测试环境发布" actions={<Button variant="secondary" onClick={publications.reload}>重新读取发布</Button>}>
-      {publications.loading ? <Skeleton /> : publications.error ? <Alert tone="red">{publications.error}</Alert> : <><Table rows={publications.data ?? []} rowKey={item => item.publication.id} columns={[{ key: 'name', title: '能力', render: item => item.candidate.declaration.name }, { key: 'state', title: '当前状态', render: item => !item.publication.enabled ? '测试环境已停用' : item.selectable ? '测试环境已发布 · 可供装配' : '测试环境已发布 · 当前依赖不可用' }, { key: 'id', title: '发布 ID / 修订', render: item => item.publication.id + ' / ' + item.publication.revision }, { key: 'action', title: '操作', render: item => <Button variant="secondary" onClick={() => navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + item.candidate.id)}>查看发布与证据</Button> }]} />
+    <Card title="此版本的发布" actions={<Button variant="secondary" onClick={publications.reload}>重新读取发布</Button>}>
+      {publications.loading ? <Skeleton /> : publications.error ? <Alert tone="red">{publications.error}</Alert> : <><Table rows={publications.data ?? []} rowKey={item => item.publication.id} columns={[{ key: 'name', title: '能力', render: item => item.candidate.declaration.name }, { key: 'state', title: '当前状态', render: item => !item.publication.enabled ? '已停用' : item.selectable ? '已发布 · 可供装配' : '已发布 · 当前依赖不可用' }, { key: 'id', title: '发布 ID / 修订', render: item => item.publication.id + ' / ' + item.publication.revision }, { key: 'action', title: '操作', render: item => <Button variant="secondary" onClick={() => navigate('/businesses/' + version.business_id + '/capabilities?version=' + version.id + '&candidate=' + item.candidate.id)}>查看发布与证据</Button> }]} />
         <p className="muted">仅显示有权读取的记录。停用后保留历史，重复发布不会重新启用。</p>
         <div className="actions"><Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>上一页</Button><Button variant="secondary" onClick={() => setOffset(offset + 100)}>下一页</Button></div></>}
     </Card></>;
@@ -190,14 +190,14 @@ export function CandidateTest({ candidate, ownerId, client, existing, onChanged,
     </> : <BusinessActionTest version={version} candidate={candidate} ownerId={ownerId} client={client} onEvidence={setEvidence} />}
     {evidence && <Alert tone={evidence.state === 'passed' ? 'green' : 'red'} title={evidence.state === 'passed' ? '匹配执行证据已记录' : '测试未通过'}>测试 {evidence.id} · 执行记录 {evidence.execution_ref} · {displayBusinessTestState(evidence.state)}。</Alert>}
     {command.error && <Alert tone="red">{command.error}</Alert>}
-  </Card><Card title="明确发布到测试环境">
+  </Card><Card title="明确发布">
     <p>冻结版本 {candidate.mapping.business_version_id}；能力 {candidate.declaration.name}；当前候选 {candidate.id}。</p>
-    {current && !unresolved ? <Alert tone={current.enabled ? 'green' : 'amber'} title={current.enabled ? '测试环境发布已读取确认' : '测试环境发布已停用'}>发布记录 {current.id} · 修订 {current.revision} · 测试 {current.test_id}。{!current.enabled && '重复发布不会重新启用。'}</Alert> : <Alert tone="amber">{unresolved ? '原发布或停用请求尚未核实。请保留恢复记录，刷新或重开不会解锁；只能读取原记录，不能重新提交。' : '可使用其他测试者已保存的匹配结果；发布前会核验结果、权限与依赖。'}</Alert>}
+    {current && !unresolved ? <Alert tone={current.enabled ? 'green' : 'amber'} title={current.enabled ? '发布已读取确认' : '发布已停用'}>发布记录 {current.id} · 修订 {current.revision} · 测试 {current.test_id}。{!current.enabled && '重复发布不会重新启用。'}</Alert> : <Alert tone="amber">{unresolved ? '原发布或停用请求尚未核实。请保留恢复记录，刷新或重开不会解锁；只能读取原记录，不能重新提交。' : '可使用其他测试者已保存的匹配结果；发布前会核验结果、权限与依赖。'}</Alert>}
     {(recoveryError || associationError) && <Alert tone="red">{recoveryError || associationError}</Alert>}
-    {!current && !pending && <><Checkbox label="已核对候选与测试结果，确认发布到测试环境" checked={confirmed} disabled={command.busy || !!recoveryError || !!associationError} onChange={event => setConfirmed(event.target.checked)} /><Button busy={command.busy} disabled={!confirmed || evidence?.state === 'failed' || !!recoveryError || !!associationError} onClick={() => void command.run(() => mutate('publish'), showVerified)}>确认测试环境发布</Button></>}
+    {!current && !pending && <><Checkbox label="已核对候选与测试结果，确认发布" checked={confirmed} disabled={command.busy || !!recoveryError || !!associationError} onChange={event => setConfirmed(event.target.checked)} /><Button busy={command.busy} disabled={!confirmed || evidence?.state === 'failed' || !!recoveryError || !!associationError} onClick={() => void command.run(() => mutate('publish'), showVerified)}>确认发布</Button></>}
     {pending && <><p className="muted">待核实候选 {candidate.id}{pending.publication && ' · 原发布 ' + pending.publication.id}。仅保存请求标识与回执关联，不保存业务输入。</p><Button variant="secondary" busy={command.busy} onClick={() => void command.run(recover, showVerified)}>核实原发布记录</Button></>}
     {current && <><Button variant="secondary" busy={command.busy} onClick={() => void command.run(recover, showVerified)}>读取发布状态</Button>
-      {current.enabled && <><Checkbox label="确认停用此测试环境发布，保留历史事实" checked={disableConfirmed} disabled={command.busy || unresolved || !!recoveryError} onChange={event => setDisableConfirmed(event.target.checked)} /><Button variant="danger" busy={command.busy} disabled={!disableConfirmed || unresolved || !!recoveryError || !!associationError} onClick={() => void command.run(() => mutate('disable'), showVerified)}>停用测试环境发布</Button></>}
+      {current.enabled && <><Checkbox label="确认停用此发布，保留历史事实" checked={disableConfirmed} disabled={command.busy || unresolved || !!recoveryError} onChange={event => setDisableConfirmed(event.target.checked)} /><Button variant="danger" busy={command.busy} disabled={!disableConfirmed || unresolved || !!recoveryError || !!associationError} onClick={() => void command.run(() => mutate('disable'), showVerified)}>停用测试入口发布</Button></>}
       {current.enabled && !unresolved && !associationError && <Link href="/agents">前往智能体装配</Link>}
     </>}
   </Card></>;
@@ -285,7 +285,7 @@ export function BusinessActionTest({ candidate, ownerId, client, onEvidence, ver
     {recoveryForm?.error && <Alert tone="amber">{recoveryForm.error}</Alert>}
     {recoveryReady && <Alert title="恢复原操作请求">请填写原请求中修改过的字段。任务读取失败不代表原操作失败。</Alert>}
     {recovery && !intent && <Alert tone="amber">存在待核实的操作请求 {recovery.key}。请重新填写原目标、字段和处理意见；仅允许使用相同输入及请求标识恢复，不创建新动作。</Alert>}
-    <Field label={start ? '同版本测试环境工作流部署' : '平台人员任务 ID'}>{start ? <Select value={targetId} disabled={locked || !!intent || !!initialRecovery.error || !!recovery} onChange={event => { setTargetId(event.target.value); setView(undefined); }}><option value="">请选择精确测试环境部署</option>{deployments.data?.map(item => <option key={item.id} value={item.id}>{item.business_name} · {item.id} · {item.ready ? '就绪' : '未就绪'}</option>)}</Select> : <Input value={targetId} disabled={locked || !!intent || !!initialRecovery.error || !!recovery} onChange={event => { setTargetId(event.target.value); setView(undefined); }} />}</Field>
+    <Field label={start ? '同版本工作流部署' : '平台人员任务 ID'}>{start ? <Select value={targetId} disabled={locked || !!intent || !!initialRecovery.error || !!recovery} onChange={event => { setTargetId(event.target.value); setView(undefined); }}><option value="">请选择精确部署</option>{deployments.data?.map(item => <option key={item.id} value={item.id}>{item.business_name} · {item.id} · {item.ready ? '就绪' : '未就绪'}</option>)}</Select> : <Input value={targetId} disabled={locked || !!intent || !!initialRecovery.error || !!recovery} onChange={event => { setTargetId(event.target.value); setView(undefined); }} />}</Field>
     {deployments.error && <Alert tone="red">{deployments.error}</Alert>}
     {start && !deployments.loading && !deployments.error && !deployments.data?.length && <Alert tone="amber">暂无可读的测试部署，请先完成部署与执行授权。</Alert>}
     <Button variant="secondary" busy={command.busy} disabled={!targetId || !!submission.current || !!intent || !!initialRecovery.error} onClick={() => void loadTarget()}>读取目标与前置条件</Button>
@@ -293,7 +293,7 @@ export function BusinessActionTest({ candidate, ownerId, client, onEvidence, ver
       {(!allowed && !recovery || missing) && <Alert tone="amber">操作或字段不可用，请核对目标状态、映射与权限。</Alert>}
       {recovery?.request.kind === 'task_action' && recovery.request.target_user_id && <p>原请求处理人 {recovery.request.target_user_id}</p>}
       {(task || recovery?.request.kind === 'task_action') && <><Field label={action?.requires_reason ? '处理原因' : '处理意见'}><Textarea maxLength={500} value={comment} disabled={locked} onChange={event => setComment(event.target.value)} /></Field>{!!action?.eligible_target_ids.length && !recovery && <Field label="当前允许的处理人"><Select value={targetUser} disabled={locked} onChange={event => setTargetUser(event.target.value)}><option value="">请选择处理人</option>{action.eligible_target_ids.map(id => <option key={id} value={id}>{accountName(id, labels)} · {id}</option>)}</Select></Field>}</>}
-      <Checkbox label="我确认执行此测试环境操作，可能产生隔离环境的业务事实" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />
+      <Checkbox label="我确认执行此操作，可能产生隔离的测试业务事实" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />
       {!intent && <Button busy={command.busy} disabled={!confirmed || !allowed && !restoring || missing || rejected || !!initialRecovery.error} onClick={() => void submit()}>{submission.current || recovery ? '使用同一请求标识恢复操作' : '确认提交操作测试'}</Button>}
       {rejected && <Alert tone="amber">当前授权、修订或前置条件拒绝了请求。输入已保留；首次明确拒绝可重读目标并重新确认。曾有未知响应的请求继续保留原标识和原修订。</Alert>}
       {rejected && <Button variant="secondary" busy={command.busy} onClick={() => void loadTarget()}>重新核对当前目标</Button>}

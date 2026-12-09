@@ -79,8 +79,9 @@ it('permission denial clears the editor and never opens credentials',async()=>{
 it('preserves draft after a conflict without claiming success or entering the key step',async()=>{
   vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockRejectedValue(new DataError('conflict','409 conflict'));change(open(),{name:'keep my draft'});click(view(),'保存配置');await flush();const node=view();expect((fields(node).props.form as ModelConfiguration).name).toBe('keep my draft');expect(elements(node).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);
 });
-it('PROD creation remains metadata only and never opens TEST key entry',async()=>{
-  const record={...saved(),configuration:{...initialModelConfiguration(),environment:'PROD' as const}};vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(record);change(open(),{environment:'PROD'});click(view(),'保存配置');await flush();expect(elements(view()).some(e=>e.type===RealModelCredentials||e.type===ModelFormConnection)).toBe(false);expect(elements(view()).some(e=>e.type===SavedModelKey)).toBe(true);
+it('offers no environment choice and no PROD-only notice in the model form',()=>{
+  const node=open();expect(elements(node).some(e=>e.type===Field&&e.props.label==='运行环境')).toBe(false);
+  
 });
 it('applies declared defaults without overwriting custom existing endpoints or models',()=>{
   const original=initialModelConfiguration();expect(applyModelProviderPreset(original,'OpenAI-compatible')).toMatchObject({provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1'});
@@ -95,7 +96,7 @@ it('keeps original environment and type values in translated options and the exa
     expect(field).toBeDefined();return elements(field).find(element=>element.type===Select) as ReactElement<Parameters<typeof Select>[0]>;
   };
   const choices=(tree:ReactNode,label:string)=>Children.toArray(select(tree,label).props.children).filter(isValidElement<{value:string;children:ReactNode}>).map(option=>[option.props.value,option.props.children]);
-  expect(choices(node,'运行环境')).toEqual([['TEST','测试环境'],['PROD','生产环境']]);
+  expect(elements(node).some(element=>element.type===Field&&element.props.label==='运行环境')).toBe(false);
   expect(choices(node,'模型类型')).toEqual([['Chat','对话生成'],['Embedding','文本向量'],['Vision','视觉理解'],['Reranker','检索重排']]);
   expect(choices(node,'部署位置')).toEqual([['cloud','云端'],['local','本地']]);
   select(node,'模型类型').props.onChange?.({target:{value:'Embedding'}} as ChangeEvent<HTMLSelectElement>);

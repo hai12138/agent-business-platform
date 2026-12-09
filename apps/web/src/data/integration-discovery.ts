@@ -11,7 +11,7 @@ export class IntegrationDiscoveryService {
   return {bindings,runs};
  }
  intent(sourceId:string,binding:DiscoveryBinding):DiscoveryIntent{
-  if(this.data.modeFor('data-sources')!=='api'||sourceId!==binding.sourceId||!binding.enabled)throw new DataError('validation','请选择当前启用的精确测试环境绑定');
+  if(this.data.modeFor('data-sources')!=='api'||sourceId!==binding.sourceId||!binding.enabled)throw new DataError('validation','请选择当前启用的精确绑定');
   return new DiscoveryIntent(this.data,structuredClone(binding));
  }
 }

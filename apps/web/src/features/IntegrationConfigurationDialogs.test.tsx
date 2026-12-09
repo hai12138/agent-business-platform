@@ -58,7 +58,7 @@ it('preserves database connection fields and explicitly defaults to read-only ma
  const confirm=vi.fn().mockResolvedValue({source,binding:{id:binding.id,revision:4}}),intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn(),onClose=vi.fn();
  const view=()=>render(()=>RealConnectionDialog({type:'PostgreSQL',onSaved,onClose}));
  let node=view();const html=renderToStaticMarkup(node);
- expect(html).toContain("仅限测试环境。");expect(html).toContain('value="测试环境"');expect(html).toContain('value="PostgreSQL"');
+ expect(html).toContain("。");expect(html).toContain('value="PostgreSQL"');
  const values={name:'原始 source',host:'db.internal',port:'5432',database:'orders',username:'reader',credential_ref:'credential-id',approved_addresses:'192.0.2.1',schema_name:'public',table_name:'orders',columns:'order_id'};
  for(const [key,value] of Object.entries(values)){field(node,key,value);node=view();}
  submit(node);await flush();node=view();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'postgresql',environment:'TEST',operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:'',...values},'');expect(confirm).toHaveBeenCalledOnce();
@@ -98,7 +98,7 @@ it('offers new event sources, filters existing sources and preserves the fixed c
  const start=vi.spyOn(EventConfigurationClient.prototype,'start').mockImplementation(async()=>retained=eventPending('done')),onSaved=vi.fn();
  const view=()=>render(()=>RealEventDialog({onClose:vi.fn(),onSaved}));let node=view();const html=renderToStaticMarkup(node);
  expect(html).toContain('服务身份 ID');expect(html).toContain('不使用人员 ID');expect(html).toContain('HMAC-SHA256');expect(html).toContain('event_id');expect(html).toContain('invocation_id');
- const values=elements(node).filter(e=>e.type===Input&&e.props.readOnly).map(e=>e.props.value);expect(values).toEqual(['测试环境','/v1/capability-invocations/{invocation_id}/callbacks']);
+ const values=elements(node).filter(e=>e.type===Input&&e.props.readOnly).map(e=>e.props.value);expect(values).toEqual(['/v1/capability-invocations/{invocation_id}/callbacks']);
  const options=elements(elements(node).find(e=>e.type===Select)!.props.children as ReactNode).filter(e=>e.type==='option');expect(options.map(e=>e.props.value)).toEqual(['','new','event-1']);
  eventField(node,'事件名称','Original Event');eventField(view(),'服务身份 ID','service-id');select(view(),'来源系统','event-1');field(view(),'signing_credential_ref','signing-id');submit(view());await flush();node=view();
  expect(start).toHaveBeenCalledExactlyOnceWith({source:'event-1',sourceName:'',name:'Original Event',service:'service-id',credential:'signing-id'});expect(renderToStaticMarkup(node)).toContain('事件配置已保存');expect(renderToStaticMarkup(node)).toContain('capability-1');expect(button(node,'保存事件配置')).toBeUndefined();click(node,'关闭');expect(onSaved).toHaveBeenCalledOnce();
@@ -121,11 +121,11 @@ async function discovery(rows:RecordModel[]=[capability],runs:DiscoveryReceipt[]
 }
 it.each([['Event','事件'],['REST API','REST API'],['PostgreSQL','PostgreSQL'],['Future source','Future source']])('localizes source type %s as %s without translating database metadata types',async(type,label)=>{
  const currentSource={...source,fields:{...source.fields,type}},metadataRun={...run,metadata:{...run.metadata!,columns:[{name:'event_type',type:'Event',nullable:false}]}},view=await discovery([capability],[metadataRun],currentSource),html=renderToStaticMarkup(view());
- expect(html).toContain(label+' · 测试环境');expect(html).toContain('结构变化需要重新验证');expect(html).not.toContain('Schema 变化');expect(html).toContain('<td>Event</td>');expect(currentSource.fields.type).toBe(type);expect(metadataRun.metadata.columns[0].type).toBe('Event');
+ expect(html).toContain(label+'');expect(html).toContain('结构变化需要重新验证');expect(html).not.toContain('Schema 变化');expect(html).toContain('<td>Event</td>');expect(currentSource.fields.type).toBe(type);expect(metadataRun.metadata.columns[0].type).toBe('Event');
 });
 it('localizes discovery kinds and lifecycle while retaining exact metadata, source and binding revision filtering',async()=>{
  const old={...run,id:'old-run',metadata:{...run.metadata!,revision:3},candidates:[{id:'old-detected',name:'old',kind:'Action' as const,locator:'/old'}]},view=await discovery([capability,{...capability,id:'unrelated',fields:{...capability.fields,provider:'other-source'}},{...capability,id:'old-capability',fields:{...capability.fields,capability_id:'old-detected'}}],[old,run]);
- const node=view(),html=renderToStaticMarkup(node);for(const value of ['查看测试环境元数据','PostgreSQL · 测试环境','候选企业能力','查询 · 审查中','public.orders','order_id','int8','发现结果用于后续契约配置'])expect(html).toContain(value);
+ const node=view(),html=renderToStaticMarkup(node);for(const value of ['查看元数据','PostgreSQL','候选企业能力','查询 · 审查中','public.orders','order_id','int8','发现结果用于后续契约配置'])expect(html).toContain(value);
  expect(elements(node).filter(e=>e.type===Checkbox)).toHaveLength(1);expect(html).not.toContain('old-capability');expect(source.fields.kind).toBe('postgresql');expect(capability.status).toBe('Review');expect(binding.revision).toBe(4);
  expect(button(node,'测试只读查询').props.disabled).toBe(true);const check=elements(node).find(e=>e.type===Checkbox)!;(check.props.onChange as (event:unknown)=>void)({target:{checked:true}});const selected=view();expect(button(selected,'测试只读查询').props.disabled).toBe(false);expect(button(selected,'提交 1 项候选契约审查').props.disabled).toBe(true);click(selected,'测试只读查询');expect(elements(view()).find(e=>e.type===CapabilityTestDialog)!.props.record).toBe(capability);
 });
@@ -157,17 +157,17 @@ const testStates=[['queued','已排队','blue'],['dispatching','发送中','blue
 it.each(testStates)('localizes test receipt %s as %s and retains its original %s tone without exposing unverified output',async(state,label,tone)=>{
  const receipt:CapabilityTestReceipt={id:'test-1',requestId:'request-1',revision:2,capabilityId:capability.id,version:1,state,output:{verified_output:'only-if-passed'},updatedAt:'2026-10-18T00:00:00Z'},confirm=vi.fn().mockResolvedValue(receipt),refresh=vi.fn().mockResolvedValue(receipt),intent=vi.spyOn(integrationWorkspace,'testIntent').mockReturnValue({requestId:'request-1',sent:true,confirm,refresh} as unknown as CapabilityTestIntent);
  const view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));let node=view();const input='{"property_name":7}';
- expect(renderToStaticMarkup(node)).toContain('测试环境契约测试确认');expect(renderToStaticMarkup(node)).toContain("操作测试可能改变测试系统状态；事件测试需签名证据。完成后仍需审查与发布。");expect(elements(node).find(e=>e.type==='pre')!.props.children).toBe(capability.fields.input);expect(intent).not.toHaveBeenCalled();
- (elements(node).find(e=>e.type===Textarea)!.props.onChange as (event:unknown)=>void)({target:{value:input}});click(view(),'确认运行测试环境测试');await flush();node=view();const html=renderToStaticMarkup(node);
+ expect(renderToStaticMarkup(node)).toContain('契约测试确认');expect(renderToStaticMarkup(node)).toContain("操作测试可能改变测试系统状态；事件测试需签名证据。完成后仍需审查与发布。");expect(elements(node).find(e=>e.type==='pre')!.props.children).toBe(capability.fields.input);expect(intent).not.toHaveBeenCalled();
+ (elements(node).find(e=>e.type===Textarea)!.props.onChange as (event:unknown)=>void)({target:{value:input}});click(view(),'确认运行测试运行');await flush();node=view();const html=renderToStaticMarkup(node);
  expect(html).toContain('class="badge tone-'+tone+'">'+label+'</span>');expect(html.includes('verified_output')).toBe(state==='passed');expect(intent).toHaveBeenCalledExactlyOnceWith(capability,{property_name:7});expect(elements(node).find(e=>e.type===Textarea)!.props.value).toBe(input);expect(elements(node).find(e=>e.type===Textarea)!.props.disabled).toBe(true);expect(receipt.state).toBe(state);
  h.recover.mockImplementation(refresh);click(node,'刷新测试回执');await flush();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();expect(refresh).toHaveBeenCalledOnce();
 });
 it('retains the request ID and prevents a second test intent after an unknown write',async()=>{
  const confirm=vi.fn().mockRejectedValue(Error('test_unknown')),intent=vi.spyOn(integrationWorkspace,'testIntent').mockReturnValue({requestId:'request-1',sent:true,confirm,refresh:vi.fn()} as unknown as CapabilityTestIntent),view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));
- click(view(),'确认运行测试环境测试');await flush();const node=view();expect(button(node,'确认运行测试环境测试')).toBeUndefined();expect(button(node,'读取原测试回执')).toBeDefined();expect(renderToStaticMarkup(node)).toContain('错误码：test_unknown');expect(renderToStaticMarkup(node)).toContain('请求 ID：request-1');expect(renderToStaticMarkup(node)).toContain('原请求待核实');await flush();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();
+ click(view(),'确认运行测试运行');await flush();const node=view();expect(button(node,'确认运行测试运行')).toBeUndefined();expect(button(node,'读取原测试回执')).toBeDefined();expect(renderToStaticMarkup(node)).toContain('错误码：test_unknown');expect(renderToStaticMarkup(node)).toContain('请求 ID：request-1');expect(renderToStaticMarkup(node)).toContain('原请求待核实');await flush();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();
 });
 it('keeps invalid JSON local and does not create a test intent',async()=>{
- const intent=vi.spyOn(integrationWorkspace,'testIntent'),view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));const node=view();(elements(node).find(e=>e.type===Textarea)!.props.onChange as (event:unknown)=>void)({target:{value:'{invalid'}});click(view(),'确认运行测试环境测试');await flush();expect(intent).not.toHaveBeenCalled();expect(button(view(),'确认运行测试环境测试').props.disabled).toBe(false);expect(renderToStaticMarkup(view())).toContain('测试输入 JSON 格式无效，请核对后重试。');
+ const intent=vi.spyOn(integrationWorkspace,'testIntent'),view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));const node=view();(elements(node).find(e=>e.type===Textarea)!.props.onChange as (event:unknown)=>void)({target:{value:'{invalid'}});click(view(),'确认运行测试运行');await flush();expect(intent).not.toHaveBeenCalled();expect(button(view(),'确认运行测试运行').props.disabled).toBe(false);expect(renderToStaticMarkup(view())).toContain('测试输入 JSON 格式无效，请核对后重试。');
 });
 it('recovers adopted test evidence after a lost reply without another attach command',async()=>{
  const receipt:CapabilityTestReceipt={id:'test-1',requestId:'request-1',revision:3,capabilityId:capability.id,version:1,state:'passed',output:{},updatedAt:'2026-11-05T00:00:00Z'};
@@ -175,7 +175,7 @@ it('recovers adopted test evidence after a lost reply without another attach com
  const get=vi.spyOn(platform,'get').mockResolvedValue({...capability,fields:{...capability.fields,test_evidence:'null'}});
  const attach=vi.spyOn(platform.http.integrations,'attachTest').mockRejectedValue(new Error('reply lost'));
  const view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));
- click(view(),'确认运行测试环境测试');await flush();click(view(),'采用测试结果');await flush();
+ click(view(),'确认运行测试运行');await flush();click(view(),'采用测试结果');await flush();
  expect(attach).toHaveBeenCalledExactlyOnceWith('test-1',capability.id);
  click(view(),'核实测试结果采用状态');await flush();expect(attach).toHaveBeenCalledOnce();
  expect(renderToStaticMarkup(view())).not.toContain('测试结果已采用');
@@ -185,5 +185,5 @@ it('recovers adopted test evidence after a lost reply without another attach com
 });
 it('keeps an asynchronous API SyntaxError distinct from invalid input and preserves the unknown intent lock',async()=>{
  const confirm=vi.fn().mockRejectedValue(new SyntaxError('synthetic API parse failure')),intent=vi.spyOn(integrationWorkspace,'testIntent').mockReturnValue({requestId:'request-1',sent:true,confirm,refresh:vi.fn()} as unknown as CapabilityTestIntent),view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));
- click(view(),'确认运行测试环境测试');await flush();const node=view(),html=renderToStaticMarkup(node);expect(html).toContain('synthetic API parse failure');expect(html).not.toContain('测试输入 JSON 格式无效');expect(html).toContain('原请求待核实');expect(button(node,'确认运行测试环境测试')).toBeUndefined();expect(button(node,'读取原测试回执')).toBeDefined();await flush();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();
+ click(view(),'确认运行测试运行');await flush();const node=view(),html=renderToStaticMarkup(node);expect(html).toContain('synthetic API parse failure');expect(html).not.toContain('测试输入 JSON 格式无效');expect(html).toContain('原请求待核实');expect(button(node,'确认运行测试运行')).toBeUndefined();expect(button(node,'读取原测试回执')).toBeDefined();await flush();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();
 });

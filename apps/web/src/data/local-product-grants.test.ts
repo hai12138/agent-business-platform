@@ -88,5 +88,5 @@ it('rollback refuses unrelated membership or edited policy instead of overwritin
 });
 
 it('localizes the finite diagnostic without changing its code or writing grants',async()=>{
-  const f=fixture();await expect(f.operation.inspect(tester)).rejects.toMatchObject({code:'permission',message:'本次测试环境授权条件不匹配；请保留现状并复核。'});expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
+  const f=fixture();await expect(f.operation.inspect(tester)).rejects.toMatchObject({code:'permission',message:'本次授权条件不匹配；请保留现状并复核。'});expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
 });

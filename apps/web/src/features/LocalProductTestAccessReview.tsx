@@ -26,12 +26,12 @@ export function LocalProductTestAccessReview({expectedActorId,operation,onClose}
     finally{if(current())setBusy(false);}
   }
   const rows=result?.policies??productTestPolicies();
-  return <Modal open title="本地测试环境产品权限提交" onClose={()=>{if(!busy)onClose();}}><div className="stack">
+  return <Modal open title="本地测试产品权限提交" onClose={()=>{if(!busy)onClose();}}><div className="stack">
     <p>批准目标：local-access-admin</p><p>稳定平台 ID：<strong>{expectedActorId}</strong></p>
-    <Alert>独立产品角色 · 平台权限允许 · 测试环境 · 共 25 项。业务已有资源操作仅限本人所有；明确拒绝仍优先。不修改原管理角色，不分配给测试员，不含发布、生产环境、API 密钥使用或模型调用。</Alert>
-    <Table rows={rows} rowKey={row=>row.resource_type+'/'+row.action} columns={[{key:'resource',title:'资源',render:row=>adminResource(row.resource_type)},{key:'action',title:'动作',render:row=>adminAction(row.action)},{key:'scope',title:'范围',render:row=>row.scope==='self_owned'?'本人所有':'测试环境内全部'}]}/>
+    <Alert>独立产品角色 · 平台权限允许 · 共 25 项。业务已有资源操作仅限本人所有；明确拒绝仍优先。不修改原管理角色，不分配给测试员，不含发布、API 密钥使用或模型调用。</Alert>
+    <Table rows={rows} rowKey={row=>row.resource_type+'/'+row.action} columns={[{key:'resource',title:'资源',render:row=>adminResource(row.resource_type)},{key:'action',title:'动作',render:row=>adminAction(row.action)},{key:'scope',title:'范围',render:row=>row.scope==='self_owned'?'本人所有':'全部'}]}/>
     {error&&<Alert tone="red">{error}</Alert>}
-    {result?<><Alert>已重读确认：独立角色 {result.roleId}；成员记录 {result.assignmentId}；策略版本 {result.policyVersion}；25 项策略与唯一目标成员一致。</Alert><Table rows={result.advisories} rowKey={row=>row.resource_type+'/'+row.action} columns={[{key:'resource',title:'查询目标',render:row=>adminResource(row.resource_type)},{key:'action',title:'动作',render:row=>adminAction(row.action)},{key:'decision',title:'当前服务端判定',render:row=>row.decision==='allow'?'允许':'拒绝'}]}/><small>以上为当前无具体资源的判定。本人所有范围及业务操作仍需真实目标、当前权限和业务条件；不是功能验收。</small><Button onClick={onClose}>完成</Button></>:<Button disabled={!ready||submitted.current} busy={busy} onClick={()=>void submit()}>提交已批准的 25 项测试环境权限</Button>}
+    {result?<><Alert>已重读确认：独立角色 {result.roleId}；成员记录 {result.assignmentId}；策略版本 {result.policyVersion}；25 项策略与唯一目标成员一致。</Alert><Table rows={result.advisories} rowKey={row=>row.resource_type+'/'+row.action} columns={[{key:'resource',title:'查询目标',render:row=>adminResource(row.resource_type)},{key:'action',title:'动作',render:row=>adminAction(row.action)},{key:'decision',title:'当前服务端判定',render:row=>row.decision==='allow'?'允许':'拒绝'}]}/><small>以上为当前无具体资源的判定。本人所有范围及业务操作仍需真实目标、当前权限和业务条件；不是功能验收。</small><Button onClick={onClose}>完成</Button></>:<Button disabled={!ready||submitted.current} busy={busy} onClick={()=>void submit()}>提交已批准的 25 项测试权限</Button>}
   </div></Modal>;
 }
 export function openProductTestAccessReview(expectedActorId:string){

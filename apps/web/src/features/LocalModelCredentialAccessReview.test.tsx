@@ -20,10 +20,10 @@ beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];accessToken.accept('synthetic
 afterEach(()=>{cleanups.forEach(f=>f());cleanups=[];vi.restoreAllMocks();accessToken.clear();});
 it('shows the verified target and all five exact policies before any write',async()=>{
   const f=fixture(),view=f.view();mount();expect(f.apply).not.toHaveBeenCalled();expect(elements(view).find(e=>e.type===Button)?.props.disabled).toBe(true);await flush();
-  const ready=f.view(),html=renderToStaticMarkup(ready);expect(html).toContain('local-access-admin');expect(html).toContain(target);expect(html).toContain('共 5 项平台允许策略，范围仅为测试环境中的指定资源');expect(html).toContain('不分配给 tester');expect((elements(ready).find(e=>e.type===Table)?.props.rows as unknown[])).toHaveLength(5);expect(f.apply).not.toHaveBeenCalled();
-  expect(elements(ready).find(e=>e.type===Modal)!.props.title).toBe('本模型的测试环境凭据权限');
+  const ready=f.view(),html=renderToStaticMarkup(ready);expect(html).toContain('local-access-admin');expect(html).toContain(target);expect(html).toContain('共 5 项平台允许策略，范围仅为指定资源');expect(html).toContain('不分配给 tester');expect((elements(ready).find(e=>e.type===Table)?.props.rows as unknown[])).toHaveLength(5);expect(f.apply).not.toHaveBeenCalled();
+  expect(elements(ready).find(e=>e.type===Modal)!.props.title).toBe('本模型的凭据权限');
   expect(elements(ready).find(e=>e.type===Table)!.props.rows).toEqual(modelCredentialPolicies(registry));
-  for(const label of ['模型凭据','模型注册表','读取','录入','使用','撤销','连接测试','仅上述模型 ID · 测试环境','授权不保存或读取 API 密钥'])expect(html).toContain(label);
+  for(const label of ['模型凭据','模型注册表','读取','录入','使用','撤销','连接测试','仅上述模型 ID','授权不保存或读取 API 密钥'])expect(html).toContain(label);
   expect(html).not.toContain('API Key');expect(html).not.toContain('explicit_resources');expect(html).not.toContain('model_credential');
 });
 it('requires successful identity inspection and contains its synchronous failure',async()=>{

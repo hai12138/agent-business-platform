@@ -3,7 +3,7 @@ import { decodeVersion, type FrozenAgentVersion } from './agent-assembly';
 import { decodeAgentEntryPolicy, type AgentEntryPolicy } from './agent-runtime-test';
 import { DataError, HttpResponseError, type ReleaseConflictCode } from './contracts';
 
-export type Environment = 'TEST' | 'PROD';
+export type Environment = 'TEST';
 export type Operation = 'capture' | 'preflight' | 'promote' | 'pause' | 'resume' | 'disable' | 'rollback' | 'channel_create' | 'channel_update' | 'channel_verify' | 'channel_bind';
 export type Kind = 'candidate' | 'deployment' | 'channel';
 export type ChannelKind = 'web' | 'h5' | 'wechat' | 'wecom' | 'feishu' | 'api';
@@ -28,7 +28,7 @@ const bool = (v: unknown): boolean => { if (typeof v !== 'boolean') throw invali
 const hash = (v: unknown): string => { if (typeof v !== 'string' || !/^[a-f0-9]{64}$/.test(v)) throw invalid(); return v; };
 const date = (v: unknown): string => { const s = str(v); if (!Number.isFinite(Date.parse(s))) throw invalid(); return s; };
 const choice = <T extends string>(v: unknown, values: readonly T[]): T => { if (typeof v !== 'string' || !values.includes(v as T)) throw invalid(); return v as T; };
-const env = (v: unknown) => choice(v, ['TEST', 'PROD'] as const);
+const env = (v: unknown) => choice(v, ['TEST'] as const);
 const array = <T>(v: unknown, decode: (v: unknown) => T, max = 100): T[] => { if (!Array.isArray(v) || v.length > max) throw invalid(); return v.map(decode); };
 const nullableId = (v: unknown) => v === null ? null : platformId(v);
 const operations: readonly Operation[] = ['capture', 'preflight', 'promote', 'pause', 'resume', 'disable', 'rollback', 'channel_create', 'channel_update', 'channel_verify', 'channel_bind'];

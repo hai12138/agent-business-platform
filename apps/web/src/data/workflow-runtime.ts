@@ -104,7 +104,7 @@ export class RuntimeService {
  deployments(businessId?:string){return this.collect(after=>this.repository.deployments(businessId,after));}
  startInteraction(deploymentId:string){return this.repository.startInteraction(deploymentId);}
  prepareStart(view:RuntimeStart,fields:Record<string,RuntimeValue>,confirmed:boolean,key:string=crypto.randomUUID()):RuntimeSubmission{
-  if(!confirmed||!view.deployment.ready||!view.sources.includes('admin_test'))throw new DataError('validation','请确认可执行的测试环境部署');
+  if(!confirmed||!view.deployment.ready||!view.sources.includes('admin_test'))throw new DataError('validation','请确认可执行的部署');
   for(const name of Object.keys(fields))if(!view.fields.some(f=>f.id===name&&!f.readonly))throw new DataError('validation','字段不属于可提交范围');
   const values={...fields},deploymentId=view.deployment.id,businessId=view.deployment.business_id,versionId=view.deployment.version_id;
   return new RuntimeSubmission(async()=>{const result=await this.repository.start(deploymentId,values,key);if(result.business_id!==businessId||result.version_id!==versionId)return invalid();return result;},id=>this.repository.receipt(id));

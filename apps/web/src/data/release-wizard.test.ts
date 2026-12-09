@@ -35,7 +35,7 @@ describe('release wizard steps from backend records', () => {
     expect(state.published).toBe(true);
     expect(state.next).toEqual({ kind: 'channel_create', channel: 'web', config: { name: channelName('测试业务', 'web'), settings: { kind: 'web' }, audience_user_ids: [], callback_url: null } });
     expect(channelName('测试业务', 'h5')).toBe('测试业务 移动网页端');
-    expect(states({ ...base, candidates: [candidate], deployments: [deployment()] })).toEqual(['done', 'done', 'done', 'next', 'next', 'waiting', 'unavailable']);
+    expect(states({ ...base, candidates: [candidate], deployments: [deployment()] })).toEqual(['done', 'done', 'done', 'next', 'next', 'waiting']);
   });
   it('verifies, binds and enables an existing channel, then resumes the other one', () => {
     const at = (web: Channel, h5?: Channel) => deriveWizard({ ...base, candidates: [candidate], deployments: [deployment()], channels: h5 ? [web, h5] : [web] }).next;
@@ -49,11 +49,11 @@ describe('release wizard steps from backend records', () => {
     const narrow = channel('web', { deployment_id: 'old-dep', configuration: { name: 'x', settings: { kind: 'web' }, audience_user_ids: [U1], callback_url: null } });
     expect(deriveWizard({ ...base, candidates: [candidate], deployments: [deployment()], channels: [narrow] }).next).toMatchObject({ kind: 'channel_verify', channelId: 'ch-web' });
   });
-  it('finishes with the address step and keeps the production step unavailable; reloading gives the same state', () => {
+  it('finishes with the address step and has no production step; reloading gives the same state', () => {
     const input = { ...base, candidates: [candidate], deployments: [deployment()], channels: [done('web'), done('h5')] };
     const state = deriveWizard(input);
     expect(state.next).toBeNull();
-    expect(state.steps.map(step => step.state)).toEqual(['done', 'done', 'done', 'done', 'done', 'done', 'unavailable']);
+    expect(state.steps.map(step => step.state)).toEqual(['done', 'done', 'done', 'done', 'done', 'done']);
     expect(deriveWizard(JSON.parse(JSON.stringify(input)))).toEqual(state);
   });
   it('treats a paused deployment as published and a disabled one as not', () => {

@@ -128,7 +128,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
   });
   return <div className="formal-workspace agent-assembly">
     <PageHeader title={draft.configuration.name} description="装配已发布业务与知识。"
-      actions={<><Button variant="secondary" disabled={busy} onClick={() => navigate('/agents/' + id + '/testing?revision=' + draft.revision)}>测试草稿</Button><Button variant="secondary" busy={busy} disabled={prerequisites.length > 0} onClick={() => void run(async () => { const version = await client.freeze(id, draft.revision); if (current()) navigate('/agents/' + id + '/testing?version=' + version.id); })}>冻结用于测试环境</Button><Button busy={busy} onClick={() => void save()}>保存草稿</Button></>} />
+      actions={<><Button variant="secondary" disabled={busy} onClick={() => navigate('/agents/' + id + '/testing?revision=' + draft.revision)}>测试草稿</Button><Button variant="secondary" busy={busy} disabled={prerequisites.length > 0} onClick={() => void run(async () => { const version = await client.freeze(id, draft.revision); if (current()) navigate('/agents/' + id + '/testing?version=' + version.id); })}>冻结用于测试</Button><Button busy={busy} onClick={() => void save()}>保存草稿</Button></>} />
     <AgentTabs id={id} view="builder" />
     {error && <Alert tone="red">{error}</Alert>}{notice && <Alert>{notice}</Alert>}
     <Alert title={draft.configuration.name + ' · 草稿修订 ' + draft.revision}>{selected.length} 个业务 / {owned.size} 个已发布业务能力</Alert>

@@ -43,7 +43,7 @@ afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();accessToken.clear();})
 
 it('renders translated assembly facts and capability kinds while preserving user instructions and exact source values',async()=>{
  const {draft,groups}=fixture(),original=structuredClone({draft,groups}),html=renderToStaticMarkup(await loaded(draft,groups));
- for(const expected of ['装配已发布业务与知识。','业务 / 能力选择','冻结用于测试环境','知识与模型','交互指令','选择知识库','选择模型','补充知识需通过版本与访问验证','装配检查','业务必需知识由源业务管理','草稿修订','个业务版本'])expect(html).toContain(expected);
+ for(const expected of ['装配已发布业务与知识。','业务 / 能力选择','冻结用于测试','知识与模型','交互指令','选择知识库','选择模型','补充知识需通过版本与访问验证','装配检查','业务必需知识由源业务管理','草稿修订','个业务版本'])expect(html).toContain(expected);
  for(const capability of groups[0].capabilities)expect(html).toContain(capability.name+' · '+(capability.kind==='Query'?'查询':'操作'));
  for(const raw of [draft.configuration.name,draft.configuration.instruction,groups[0].versionId,])expect(html).toContain(raw);
  for(const gone of ['模型策略 ID','知识资源 ID','交互与固定引用'])expect(html).not.toContain(gone);
@@ -78,23 +78,23 @@ it.each(['publications','model','channel'] as const)('retains the %s freeze prer
  if(missing==='model')draft.configuration.model_policy=null;
  if(missing==='channel')draft.configuration.channel_intent=[];
  const freeze=vi.spyOn(AgentAssemblyClient.prototype,'freeze');const tree=await loaded(draft,groups);
- expect(button(tree,'冻结用于测试环境').props.disabled).toBe(true);expect(freeze).not.toHaveBeenCalled();
+ expect(button(tree,'冻结用于测试').props.disabled).toBe(true);expect(freeze).not.toHaveBeenCalled();
  if(missing==='publications')expect(renderToStaticMarkup(tree)).toContain('选择已发布业务与明确版本');
 });
 
 it('keeps freeze single-flight and navigates only with the original saved version ID',async()=>{
  const {draft,groups}=fixture(),original=structuredClone(draft),pending=deferred<FrozenAgentVersion>();
  const freeze=vi.spyOn(AgentAssemblyClient.prototype,'freeze').mockReturnValue(pending.promise);await loaded(draft,groups);
- expect(button(view(),'冻结用于测试环境').props.disabled).toBe(false);click(view(),'测试草稿');expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/testing?revision=7');
- click(view(),'冻结用于测试环境');click(view(),'冻结用于测试环境');expect(freeze).toHaveBeenCalledExactlyOnceWith(id,7);
- expect(button(view(),'冻结用于测试环境').props.busy).toBe(true);expect(button(view(),'测试草稿').props.disabled).toBe(true);
+ expect(button(view(),'冻结用于测试').props.disabled).toBe(false);click(view(),'测试草稿');expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/testing?revision=7');
+ click(view(),'冻结用于测试');click(view(),'冻结用于测试');expect(freeze).toHaveBeenCalledExactlyOnceWith(id,7);
+ expect(button(view(),'冻结用于测试').props.busy).toBe(true);expect(button(view(),'测试草稿').props.disabled).toBe(true);
  pending.resolve({id:uuid(50),agent_id:id,revision:7,configuration:draft.configuration,capabilities:[],integrity_hash:digest,actor_id:actor,trace_id:uuid(51),frozen_at:'2026-10-17T02:00:00Z'});await flush();
  expect(navigate).toHaveBeenLastCalledWith('/agents/'+id+'/testing?version='+uuid(50));expect(draft).toEqual(original);
 });
 
 it('discards a completed freeze after the current identity changes',async()=>{
  const {draft,groups}=fixture(),pending=deferred<FrozenAgentVersion>();vi.spyOn(AgentAssemblyClient.prototype,'freeze').mockReturnValue(pending.promise);await loaded(draft,groups);
- click(view(),'冻结用于测试环境');accessToken.accept('synthetic-builder-replacement-only',600);
+ click(view(),'冻结用于测试');accessToken.accept('synthetic-builder-replacement-only',600);
  pending.resolve({id:uuid(50),agent_id:id,revision:7,configuration:draft.configuration,capabilities:[],integrity_hash:digest,actor_id:actor,trace_id:uuid(51),frozen_at:'2026-10-17T02:00:00Z'});await flush();expect(navigate).not.toHaveBeenCalled();
 });
 

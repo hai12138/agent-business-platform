@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ENVIRONMENT_TEXT, MyAgentsClient, agentPageHref, type MyAgent } from '../data/my-agents';
+import { MyAgentsClient, agentPageHref, type MyAgent } from '../data/my-agents';
 import { platform } from '../data/service';
 import { Dropdown } from '../ui/components';
 
@@ -8,7 +8,7 @@ export const MY_AGENTS_EMPTY = '暂无可访问的已发布智能体';
 /** Dropdown items for the top bar: each accessible published agent opens its page in a new tab. */
 export function myAgentItems(agents: readonly MyAgent[] | undefined, open: (url: string) => void) {
   if (!agents?.length) return [{ label: MY_AGENTS_EMPTY, action: () => undefined, disabled: true }];
-  return agents.map(agent => ({ label: agent.name + ' · ' + ENVIRONMENT_TEXT[agent.environment], action: () => open(agentPageHref(agent.agentId, 'web')) }));
+  return agents.map(agent => ({ label: agent.name, action: () => open(agentPageHref(agent.agentId, 'web')) }));
 }
 
 export function MyAgentsMenu() {

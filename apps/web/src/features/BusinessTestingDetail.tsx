@@ -81,7 +81,7 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
           { key: 'version', title: '最新版本', render: row => row.latestVersion ? '修订 ' + row.latestVersion.revision : '尚未冻结' },
           { key: 'entry', title: '测试入口', render: row => row.configured ? '已配置' : '未配置' },
           { key: 'result', title: '对话测试', render: row => AGENT_TEST_STATE_TEXT[row.state] },
-          { key: 'avail', title: '测试环境', render: row => row.availabilityEnabled ? '已启用' : '未启用' },
+          { key: 'avail', title: '测试入口', render: row => row.availabilityEnabled ? '已启用' : '未启用' },
           { key: 'action', title: '操作', render: row => <span className="actions"><Button variant="secondary" disabled={!row.latestVersion} onClick={() => setSelected(row.agentId)}>对话测试</Button><Link href={'/agents/' + row.agentId}>查看智能体</Link></span> },
         ]} /> : <Alert tone="blue">{state.dataQa ? '还没有装配这个问数模型的智能体。请在智能体装配页的“问数能力”里添加它。' : '还没有包含这个业务能力的智能体。'}</Alert>}
       </Card>

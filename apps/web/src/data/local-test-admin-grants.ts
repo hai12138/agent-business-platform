@@ -41,7 +41,7 @@ export class TestAdminGrantOperation {
     if(this.attempted)fail();this.reviewed=false;
     const {current,generation}=await this.actor();await this.catalog();current();
     const roles=await this.http.list('platform-roles');current();
-    if(roles.some(row=>row.fields.code===testAdminRoleCode))throw new DataError('conflict','已有同名测试环境管理员角色，请核对其策略与成员；本次不重复创建或覆盖。');
+    if(roles.some(row=>row.fields.code===testAdminRoleCode))throw new DataError('conflict','已有同名测试管理员角色，请核对其策略与成员；本次不重复创建或覆盖。');
     this.generation=generation;this.reviewed=true;
     return {subjectId:this.subjectId,policies:testAdminPolicies()};
   }

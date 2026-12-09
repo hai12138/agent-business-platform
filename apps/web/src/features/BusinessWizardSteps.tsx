@@ -83,7 +83,7 @@ export function completionFactLabel(key: string, definition: BusinessBlueprint, 
   }
   const known: Record<string, string> = {
     workflow: '流程完整性', 'workflow/executable': '流程可执行', data_schema: '数据字段',
-    status_model: '业务状态', production_evidence: '生产环境证据',
+    status_model: '业务状态', production_evidence: '运行证据',
   };
   return known[key] ?? key;
 }

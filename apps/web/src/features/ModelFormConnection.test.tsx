@@ -714,7 +714,7 @@ it.each(['403','revision','generation'] as const)('keeps %s read failures unavai
   expect((await readModelConnectionStatuses([primary],{request}))[primary.id+':10'].status).toBe('unavailable');expect(request).toHaveBeenCalledOnce();
 });
 it('does not read disabled, production or historical model targets',async()=>{
-  const rows=[{...primary,disabled:true},{...other,configuration:{...other.configuration,environment:'PROD' as const}},{...primary,revision:11}];
+  const rows=[{...primary,disabled:true},{...other,configuration:{...other.configuration,environment:'PROD' as never}},{...primary,revision:11}];
   const request=vi.fn(),states=await readModelConnectionStatuses(rows,{request});expect(request).not.toHaveBeenCalled();
   expect(states[primary.id+':10'].status).toBe('disabled');expect(states[other.id+':10'].status).toBe('unsupported');expect(states[primary.id+':11'].status).toBe('unsupported');
 });

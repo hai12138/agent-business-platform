@@ -103,7 +103,7 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
       {loading ? <Skeleton/> : review ? <>
         {!allowed && <Alert tone="amber">当前会话未取得此角色的权限策略更新许可。</Alert>}
         <fieldset disabled={!allowed || busy || blocked} className="form-layout">
-          <Checkbox label="模型菜单 · 当前及后续测试环境模型" checked={rows.some(row=>row.resource_type==='menu_models'&&row.action==='access'&&row.effect==='allow'&&row.environment==='TEST'&&row.scope==='all')} onChange={event=>{setRows(previous=>event.target.checked?[...previous,draft({resource_type:'menu_models',action:'access',effect:'allow',scope:'all',environment:'TEST',resource_ids:[],business_id:null,business_version_id:null},nextKey.current++)]:previous.filter(row=>!(row.resource_type==='menu_models'&&row.action==='access'&&row.effect==='allow'&&row.environment==='TEST'&&row.scope==='all')));setProposed(null);setConfirmed(false);}}/>
+          <Checkbox label="模型菜单 · 当前及后续模型" checked={rows.some(row=>row.resource_type==='menu_models'&&row.action==='access'&&row.effect==='allow'&&row.environment==='TEST'&&row.scope==='all')} onChange={event=>{setRows(previous=>event.target.checked?[...previous,draft({resource_type:'menu_models',action:'access',effect:'allow',scope:'all',environment:'TEST',resource_ids:[],business_id:null,business_version_id:null},nextKey.current++)]:previous.filter(row=>!(row.resource_type==='menu_models'&&row.action==='access'&&row.effect==='allow'&&row.environment==='TEST'&&row.scope==='all')));setProposed(null);setConfirmed(false);}}/>
           <p>菜单授权覆盖模型配置和本人凭据的日常操作。保留其他规则与明确拒绝；不会授予实际调用的费用或外发准入。此角色现有成员都会受影响，请先核对成员并预览完整策略。</p>
           {rows.length === 0 && <Empty title="尚无策略" description="空角色不获得任何默认权限。添加的草稿须逐条预览确认后保存。"/>}
           {rows.map((row, index) => <Card key={row.key} title={'策略 ' + (index + 1)} actions={<Button variant="secondary" aria-label={'移除策略 ' + (index + 1)} onClick={() => { setRows(rows.filter(item => item.key !== row.key)); setProposed(null); setConfirmed(false); }}>移除</Button>}>
@@ -117,7 +117,7 @@ export function GranularRolePolicyEditor({ role, onClose, onSaved }: { role: Rec
                 <Field label={'效果 ' + (index + 1)}><Select value={row.effect} onChange={event => change(row.key, { effect: event.target.value as PolicyInput['effect'] })}><option value="allow">允许</option><option value="deny">明确拒绝</option></Select></Field>
                 <Field label={'数据范围 ' + (index + 1)}><Select value={row.scope} onChange={event => change(row.key, { scope: event.target.value as DataScope })}>{scopes.map(scope => <option key={scope.value} value={scope.value}>{scope.label}</option>)}</Select></Field>
               </div>
-              <Field label={'环境 ' + (index + 1)} required hint="区分大小写：TEST 为测试环境，PROD 为生产环境，default 为默认环境。"><Input value={row.environment} maxLength={64} onChange={event => change(row.key, { environment: event.target.value })}/></Field>
+              <Field label={'环境 ' + (index + 1)} required hint="区分大小写：TEST 为平台唯一的运行环境，default 为默认范围。"><Input value={row.environment} maxLength={64} onChange={event => change(row.key, { environment: event.target.value })}/></Field>
               {(row.scope === 'explicit_resources' || row.resourceText) && <Field label={'精确资源 ID ' + (index + 1)} required={row.scope === 'explicit_resources'} hint="每行一个稳定平台 UUID；也可用逗号分隔。其他范围必须明确清空这些 ID。"><Textarea value={row.resourceText} onChange={event => change(row.key, { resourceText: event.target.value })}/></Field>}
             </div>
           </Card>)}

@@ -10,7 +10,7 @@ const observation = (change: Partial<ProductObservation> = {}): ProductObservati
 
 describe('frozen product observation contract', () => {
   it('keeps K03 actions in their approved contexts and unresolved deployments read-only', () => {
-    const deploy = { role: 'button', name: '部署到测试环境', disabled: false };
+    const deploy = { role: 'button', name: '部署', disabled: false };
     for (const path of ['/businesses/biz1/designer', '/businesses/biz1/versions']) {
       expect(auditProductObservation(observation({ path, text: 'Frozen 版本，可部署', controls: [deploy] }))).toEqual([]);
       expect(auditProductObservation(observation({ path, text: '部署结果待核对', controls: [deploy] })).map(item => item.rule)).toContain('K03-UNKNOWN');

@@ -6,9 +6,9 @@ export function bytesToBase64(data:Uint8Array){let binary='';for(let i=0;i<data.
 export interface ContentCapabilities {media_types:string[];attachment_media_types?:'any';file_max_bytes:number;request_max_bytes:number;stored_bytes_limit:number;max_sources:number;processing_available:false;retrieval_available:false;publication_available:false;blockers:string[]}
 export interface ContentSource {id:string;file_id:string;sha256:string;label:string;position:number}
 export interface KnowledgeModelPin {id:string;revision:number}
-export interface ContentAsset {id:string;owner_id:string;environment:'TEST'|'PROD';revision:number;selected_revision:number;name:string;description:string;sources:ContentSource[];disabled:boolean;created_at:string;actor_id:string;trace_id:string;reason:string;embedding_model?:KnowledgeModelPin|null;reranker_model?:KnowledgeModelPin|null;published:false;runtime_eligible:false}
+export interface ContentAsset {id:string;owner_id:string;environment:'TEST';revision:number;selected_revision:number;name:string;description:string;sources:ContentSource[];disabled:boolean;created_at:string;actor_id:string;trace_id:string;reason:string;embedding_model?:KnowledgeModelPin|null;reranker_model?:KnowledgeModelPin|null;published:false;runtime_eligible:false}
 export interface WebSourceOrigin {file_id:string;url:string;captured_at:string;response_status:200;media_type:'text/html';encoding:'utf-8'}
-export interface ContentFile {id:string;owner_id:string;environment:'TEST'|'PROD';name:string;media_type:string;byte_length:number;sha256:string;disabled:boolean;created_at:string;trace_id:string}
+export interface ContentFile {id:string;owner_id:string;environment:'TEST';name:string;media_type:string;byte_length:number;sha256:string;disabled:boolean;created_at:string;trace_id:string}
 export interface ContentIntent {id:string;state:'blocked';state_revision:1;attempt:0;blockers:string[];current:boolean;current_revision:number;created_at:string;published:false;runtime_eligible:false;generation:{id:string;asset_id:string;revision:number;sources:ContentSource[];input_digest:string;adapter_profile:'ragflow0272.pending_admission.v1';engine_source_commit:string;engine_image_digest:string;processing_configuration:'unconfigured';model_configuration:'unconfigured';created_at:string}}
 export type ContentOperation='file.create'|'file.disable'|'knowledge_asset.create'|'knowledge_asset.update'|'knowledge_asset.ingest'|'knowledge_asset.disable';
 export interface ContentReceipt {idempotency_key:string;operation:ContentOperation;resource_id:string;target_id:string;accepted_revision:number|null;event_id:string;created_at:string}
@@ -26,7 +26,7 @@ function positive(v:unknown):number{if(typeof v!=='number'||!Number.isSafeIntege
 function facts(v:unknown){const row=object(v);if(row.published!==false||row.runtime_eligible!==false)throw invalid();return row;}
 function sources(v:unknown):ContentSource[]{if(!Array.isArray(v)||v.length>20)throw invalid();const ids=new Set<string>();return v.map((item,index)=>{const s=object(item);platformId(s.id);platformId(s.file_id);if(ids.has(String(s.file_id))||s.position!==index||typeof s.label!=='string'||typeof s.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(s.sha256))throw invalid();ids.add(String(s.file_id));return s as unknown as ContentSource;});}
 function pin(v:unknown){if(v==null)return null;const row=object(v);platformId(row.id);if(!Number.isSafeInteger(row.revision)||Number(row.revision)<1||Object.keys(row).some(key=>key!=='id'&&key!=='revision'))throw invalid();return {id:String(row.id),revision:Number(row.revision)};}
-function asset(v:unknown):ContentAsset{const row=facts(v);for(const k of ['id','owner_id','actor_id','trace_id'])platformId(row[k]);if(positive(row.selected_revision)>positive(row.revision)||typeof row.disabled!=='boolean'||!['TEST','PROD'].includes(String(row.environment)))throw invalid();for(const k of ['name','description','created_at','reason'])if(typeof row[k]!=='string')throw invalid();sources(row.sources);if('embedding_model' in row)row.embedding_model=pin(row.embedding_model);if('reranker_model' in row)row.reranker_model=pin(row.reranker_model);return row as unknown as ContentAsset;}
+function asset(v:unknown):ContentAsset{const row=facts(v);for(const k of ['id','owner_id','actor_id','trace_id'])platformId(row[k]);if(positive(row.selected_revision)>positive(row.revision)||typeof row.disabled!=='boolean'||!['TEST'].includes(String(row.environment)))throw invalid();for(const k of ['name','description','created_at','reason'])if(typeof row[k]!=='string')throw invalid();sources(row.sources);if('embedding_model' in row)row.embedding_model=pin(row.embedding_model);if('reranker_model' in row)row.reranker_model=pin(row.reranker_model);return row as unknown as ContentAsset;}
 function receipt(v:unknown):ContentReceipt{const row=object(v);for(const k of ['idempotency_key','resource_id','target_id','event_id'])platformId(row[k]);if(!operations.includes(row.operation as ContentOperation)||typeof row.created_at!=='string')throw invalid();if(row.accepted_revision!==null)positive(row.accepted_revision);return row as unknown as ContentReceipt;}
 
 /** Platform-owned content commands; no parser, engine, provider or mock fallback. */
@@ -105,7 +105,7 @@ export class ContentClient {
     const target=new URL(url);if(!['http:','https:'].includes(target.protocol)||target.username||target.password||target.hash||url.length>2000)throw new DataError('validation','请输入完整的 HTTP 或 HTTPS 网页地址');
     return this.saveSource(assetId,environment=>this.write('file.create',null,{url,name,environment},crypto.randomUUID(),true));
   }
-  private async saveSource(assetId:string,save:(environment:'TEST'|'PROD')=>Promise<ContentReceipt>){
+  private async saveSource(assetId:string,save:(environment:'TEST')=>Promise<ContentReceipt>){
     if(this.pendingWrite||this.sourceUpload)throw new DataError('conflict','先核实已有上传或关联，不能重复上传');
     const generation=this.token.snapshot(),actor=await this.actor(),current=await this.asset(assetId);
     if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');
@@ -131,7 +131,7 @@ export class ContentClient {
     const key=crypto.randomUUID();this.rememberUpload({...saved,association_key:key});
     return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
-  async upload(file:File,caps:ContentCapabilities,environment:'TEST'|'PROD',key:string=crypto.randomUUID(),purpose:'knowledge'|'attachment'='knowledge'){
+  async upload(file:File,caps:ContentCapabilities,environment:'TEST',key:string=crypto.randomUUID(),purpose:'knowledge'|'attachment'='knowledge'){
     const extension=file.name.toLowerCase().split('.').pop()??'',known=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'} as Record<string,string>)[extension];
     const type=purpose==='attachment'?(known??(file.type||'application/octet-stream')):known;
     if(!type||purpose==='knowledge'&&!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation',purpose==='attachment'?'文件为空或超过单个文件大小上限':'请选择容量范围内的 TXT、Markdown、PDF 或 DOCX 文件');

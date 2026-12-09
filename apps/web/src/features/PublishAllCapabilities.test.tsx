@@ -94,8 +94,8 @@ it('shows the pre-check plan with test-data labels and the permanence warning', 
   expect(page).toContain('将自动创建此版本的测试部署');
   expect(page).toContain('主流程 1 条（通过路径）+ 独立实例 0 条');
   expect(page).toContain('以下均为测试数据');
-  expect(page).toContain('测试流程、待办和填写的数据会保留在测试环境，目前无法删除。');
-  expect(page).toContain('我确认按以上计划在测试环境执行测试并发布这些能力');
+  expect(page).toContain('测试流程、待办和填写的数据会保留在平台中，目前无法删除。');
+  expect(page).toContain('我确认按以上计划执行测试并发布这些能力');
 });
 
 it('needs no role assignment: the operator rule lets the run start', async () => {
@@ -193,7 +193,7 @@ function describe_file_fields() {
     const [file, caps, revision] = mocks.upload.mock.calls[0] as unknown as [File, { media_types: string[] }, number];
     expect(file.name).toBe('测试-简历附件.txt');
     expect(file.type).toBe('text/plain');
-    expect(await file.text()).toBe('Agent业务产出平台一键发布测试生成的示例文件，仅用于测试环境。');
+    expect(await file.text()).toBe('Agent业务产出平台一键发布测试生成的示例文件，仅用于测试。');
     expect(revision).toBe(5);
     expect(caps.media_types).toContain('text/plain');
     expect(mocks.attach).toHaveBeenCalledWith('测试-简历附件');

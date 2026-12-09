@@ -57,10 +57,10 @@ describe('real Agent detail identity and read boundary',()=>{
     const exact={...version,revision:2};expect(currentAgentSnapshot({draft,versions:[exact]})).toBe(exact);
   });
   it.each([
-    [new HttpResponseError(403,'permission','private error'),'无权读取此智能体（错误码：403）。需要该智能体的测试环境读取权限（权限标识：agent_definition/read）；不会自动授予。'],
+    [new HttpResponseError(403,'permission','private error'),'无权读取此智能体（错误码：403）。需要该智能体的读取权限（权限标识：agent_definition/read）；不会自动授予。'],
     [new HttpResponseError(401,'permission','private error'),'登录会话已过期，请重新登录后读取智能体。'],
     [new HttpResponseError(503,'unsupported','private error'),'智能体详情服务尚未启用或暂不可用，请稍后重新读取。'],
-    [new DataError('permission','private error'),'当前人员会话或智能体读取权限未通过校验；请确认登录及该智能体的测试环境读取权限（权限标识：agent_definition/read）。'],
+    [new DataError('permission','private error'),'当前人员会话或智能体读取权限未通过校验；请确认登录及该智能体的读取权限（权限标识：agent_definition/read）。'],
     [new DataError('not_found','private error'),'未找到此智能体，请返回智能体中心核对。'],
     [new DataError('conflict','private error'),'智能体草稿与版本读取期间已变化，请重新读取。'],
     [new DataError('network','private error'),'智能体详情读取失败；请检查连接后重试。'],

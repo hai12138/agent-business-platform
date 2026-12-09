@@ -104,10 +104,10 @@ afterEach(() => { vi.restoreAllMocks(); });
 it('localizes the test environment and production gate explanations without adding routes or actions', () => {
   h.read.data = [];
   const tree = capture(RealRuntimeTest), html = renderToStaticMarkup(tree);
-  for (const text of ['测试环境 · 工作流调试', '测试环境部署列表', '暂无可见测试环境部署', '调试区', '请选择部署', '将启动一张测试环境实例。', '生产就绪检查', '调试区']) expect(html).toContain(text);
+  for (const text of ['工作流调试', '部署列表', '暂无可见部署', '调试区', '请选择部署', '将启动一张测试实例。', '生产就绪检查', '调试区']) expect(html).toContain(text);
   expect(find<Parameters<typeof Link>[0]>(tree, Link).props.href).toBe('/runtime');
   expect(html).toContain('未评估');
-  expect(html).toContain("将启动一张测试环境实例。");
+  expect(html).toContain("将启动一张测试实例。");
   expect(elements(tree).filter(element => element.type === Button)).toHaveLength(1);
   find<Parameters<typeof Button>[0]>(tree, Button).props.onClick?.({} as never);
   expect(h.read.reload).toHaveBeenCalledOnce();
@@ -115,8 +115,8 @@ it('localizes the test environment and production gate explanations without addi
 
 it('localizes confirmation while retaining the exact deployment, version, and custom field text', () => {
   const before = structuredClone(view), render = form(), tree = render(), html = renderToStaticMarkup(tree);
-  expect(html).toContain('测试环境 · 真实平台与工作流');
-  expect(find<Parameters<typeof Checkbox>[0]>(tree, Checkbox).props.label).toBe('确认以当前身份在测试环境启动该固定版本');
+  expect(html).toContain('真实平台与工作流');
+  expect(find<Parameters<typeof Checkbox>[0]>(tree, Checkbox).props.label).toBe('确认以当前身份启动该固定版本');
   expect(html).toContain('Runtime TEST Business（虚构）');
   expect(html).toContain('Original TEST Field（虚构）');
   expect(html).toContain('固定版本 ' + versionId);

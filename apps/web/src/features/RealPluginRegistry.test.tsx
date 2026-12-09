@@ -47,7 +47,7 @@ it('localizes every mechanism while keeping custom names and configuration value
  for(const [mechanism,label] of [['sla','服务时限'],['calendar','日历'],['trigger','触发器'],['notification','通知']] as const){
   const row:PluginManifest={...record,configuration:{...record.configuration,name:'notification',mechanism,timer_semantics:mechanism==='notification'?'none':'elapsed'}},original=structuredClone(row);
   const markup=html({page:{state:'ready',value:{items:[row],next_offset:null}},detail:{state:'ready',value:row}});
-  expect(markup).toContain('>'+label+'<');expect(markup).toContain('>notification<');expect(markup).toContain('测试环境');expect(markup).not.toContain('>TEST<');expect(row).toEqual(original);
+  expect(markup).toContain('>'+label+'<');expect(markup).toContain('>notification<');expect(row).toEqual(original);
  }
 });
 it('localizes parameter and dependency kinds without rewriting identifiers, bounds or exact references',()=>{

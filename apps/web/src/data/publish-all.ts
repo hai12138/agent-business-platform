@@ -197,7 +197,7 @@ export interface PublishCandidate { id: string }
 export interface OpenTask { id: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; revision: number }
 export interface TaskOption { action: RuntimeActionName; enabled: boolean; eligibleTargetIds?: string[] }
 export interface TaskView { task: OpenTask; actions: TaskOption[]; editableFieldIds: string[]; instanceId?: string }
-export const TEST_FILE_CONTENT = 'Agent业务产出平台一键发布测试生成的示例文件，仅用于测试环境。';
+export const TEST_FILE_CONTENT = 'Agent业务产出平台一键发布测试生成的示例文件，仅用于测试。';
 export const testFileName = (fieldName: string) => '测试-' + fieldName + '.txt';
 export const testFilePurpose = (fieldName: string) => '测试-' + fieldName;
 

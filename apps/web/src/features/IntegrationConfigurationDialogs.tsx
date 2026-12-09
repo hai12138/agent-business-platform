@@ -47,12 +47,11 @@ export function RealConnectionDialog({type,onClose,onSaved,source,binding}:{type
   finally{setBusy(false);}
  }
  return <Modal open title={source?(api?'编辑 API 接口':'编辑数据库配置'):api?'导入 API 文档与能力发现':'添加数据库'} width={api?820:720} onClose={close} dismissible={!busy} scrollBody footer={<><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button busy={busy} onClick={()=>void save()} disabled={intent!==null||needsCredential&&!credentialAvailable||api&&!document&&(!source||fields.configure_binding!=='true')}>{source?'保存配置':api?'保存候选能力':'保存数据源'}</Button></>}>
-  <p className="muted">{source?'保存为新配置修订，已发布业务保持原绑定。':'仅限测试环境。'}</p>
+  <p className="muted">{source?'保存为新配置修订，已发布业务保持原绑定。':'。'}</p>
   <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
    <div className="resource-form">
     <ConfigurationField name="name" label="数据源名称" {...shared} locked={locked||!!source}/>
     <Field label={api?'连接类型':'数据库类型'}><Input readOnly value={api?'REST API':'PostgreSQL'}/></Field>
-    <Field label="运行环境"><Input aria-label="运行环境" readOnly value="测试环境"/></Field>
    </div>
    {api?<>
     <Field label="OpenAPI JSON / YAML 文档" required={!source} hint="本地解析，不访问远程引用；只上传脱敏测试文档。"><Input aria-label="OpenAPI JSON / YAML 文档" type="file" required={!source} disabled={locked} accept=".json,.yaml,.yml" onChange={async event=>{const file=event.target.files?.[0];setDocument('');setFilename('');setCandidates([]);if(!file)return;setBusy(true);setError('');try{const parsed=await readApiDocumentFile(file);setDocument(parsed.text);setFilename(file.name);setCandidates(parsed.candidates);}catch(reason){setError(message(reason));}finally{setBusy(false);}}}/></Field>

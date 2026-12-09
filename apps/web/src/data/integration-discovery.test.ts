@@ -13,7 +13,7 @@ it('localizes binding guards while refusing stale discovery without writes',asyn
   requests.push(init?.method??'GET');return Response.json([{...config,revision:3,enabled:false}]);
  }),'mock',{'data-sources':'api'});
  const service=new IntegrationDiscoveryService(platform),selected={id:binding,sourceId:source,revision:2,relation:'public.records',columns:['id'],enabled:true};
- expect(()=>service.intent(source,{...selected,enabled:false})).toThrow('请选择当前启用的精确测试环境绑定');
+ expect(()=>service.intent(source,{...selected,enabled:false})).toThrow('请选择当前启用的精确绑定');
  const intent=service.intent(source,selected);
  await expect(intent.confirm()).rejects.toMatchObject({code:'conflict',message:'绑定已更新或停用；不会重新启用旧配置'});
  await expect(intent.confirm()).rejects.toMatchObject({code:'conflict'});

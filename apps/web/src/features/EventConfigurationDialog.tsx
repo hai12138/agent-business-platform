@@ -34,7 +34,6 @@ export function EventConfigurationEditor({onClose,onSaved}:{onClose:()=>void;onS
     {source==='new'&&<Field label="来源名称" required><Input aria-label="来源名称" value={sourceName} maxLength={160} disabled={locked} onChange={e=>setSourceName(e.target.value)}/></Field>}
     <Field label="服务身份 ID" required hint="已登记的机器主体，不使用人员 ID。"><Input aria-label="服务身份 ID" value={service} disabled={locked} onChange={e=>setService(e.target.value)}/></Field>
     {source&&<IntegrationCredentialSelect kind="callback_secret" sourceId={source==='new'?undefined:source} value={credential} disabled={locked} onChange={setCredential} onAvailable={setAvailable}/>}
-    <Field label="运行环境"><Input readOnly value="测试环境"/></Field>
     <Field label="回调地址"><Input readOnly value="/v1/capability-invocations/{invocation_id}/callbacks"/></Field>
     <p className="muted">HMAC-SHA256 签名；按 event_id 去重，按 invocation_id 和固定版本关联。</p>
    </form>}

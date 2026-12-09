@@ -32,16 +32,16 @@ function deferred<T>(){let resolve!:(v:T)=>void;const promise=new Promise<T>(don
 beforeEach(()=>{h.capture=false;h.cursor=0;h.slots=[];h.effects=[];h.cleanups=[];accessToken.accept('synthetic-live-test',600);service=new ContentLiveClient({request:async()=>null});vi.spyOn(service,'capabilities').mockResolvedValue(caps);vi.spyOn(service,'pending').mockReturnValue(null);});
 afterEach(()=>{for(const cleanup of h.cleanups)cleanup?.();vi.restoreAllMocks();vi.useRealTimers();accessToken.clear();});
 it('only reads on mount and requires explicit confirmation for publication',async()=>{
- const publish=vi.spyOn(service,'submit').mockResolvedValue(receipt);await mount();expect(publish).not.toHaveBeenCalled();click(view(),'发布知识版本');expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(true);expect(publish).not.toHaveBeenCalled();click(view(),'确认发布到测试环境');await flush();expect(publish).toHaveBeenCalledExactlyOnceWith(asset,generation,{operation:'publish',expected_revision:2,confirmed:true});expect(text(view())).not.toContain('知识版本发布完成');
+ const publish=vi.spyOn(service,'submit').mockResolvedValue(receipt);await mount();expect(publish).not.toHaveBeenCalled();click(view(),'发布知识版本');expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(true);expect(publish).not.toHaveBeenCalled();click(view(),'确认发布');await flush();expect(publish).toHaveBeenCalledExactlyOnceWith(asset,generation,{operation:'publish',expected_revision:2,confirmed:true});expect(text(view())).not.toContain('知识版本发布完成');
 });
 it('keeps unadmitted retrieval and publication closed even on direct handler invocation',async()=>{
- vi.mocked(service.capabilities).mockResolvedValue({...caps,retrieve_allowed:false,publish_allowed:false,blockers:['live_qualification_unavailable']});const post=vi.spyOn(service,'submit');await mount();fill(view(),'报修单提交后由谁处理');expect(button(view(),'运行检索').props.disabled).toBe(true);submit(view());click(view(),'确认发布到测试环境');await flush();expect(post).not.toHaveBeenCalled();expect(text(view())).toContain('引擎或模型准入证据尚未齐备');
+ vi.mocked(service.capabilities).mockResolvedValue({...caps,retrieve_allowed:false,publish_allowed:false,blockers:['live_qualification_unavailable']});const post=vi.spyOn(service,'submit');await mount();fill(view(),'报修单提交后由谁处理');expect(button(view(),'运行检索').props.disabled).toBe(true);submit(view());click(view(),'确认发布');await flush();expect(post).not.toHaveBeenCalled();expect(text(view())).toContain('引擎或模型准入证据尚未齐备');
 });
 it.each([{disabled:true},{historical:true},{revision:3}])('keeps disabled, historical and stale source revisions read-only %#',async extra=>{
- const post=vi.spyOn(service,'submit');await mount(extra);fill(view(extra),'测试问题');submit(view(extra));click(view(extra),'确认发布到测试环境');expect(post).not.toHaveBeenCalled();expect(button(view(extra),'发布知识版本').props.disabled).toBe(true);
+ const post=vi.spyOn(service,'submit');await mount(extra);fill(view(extra),'测试问题');submit(view(extra));click(view(extra),'确认发布');expect(post).not.toHaveBeenCalled();expect(button(view(extra),'发布知识版本').props.disabled).toBe(true);
 });
 it('double confirmation dispatches once, and a lost response closes the dialog but retains recovery',async()=>{
- const late=deferred<LiveReceipt>(),post=vi.spyOn(service,'submit').mockReturnValue(late.promise);await mount();click(view(),'发布知识版本');const before=view();click(before,'确认发布到测试环境');click(before,'确认发布到测试环境');expect(post).toHaveBeenCalledOnce();vi.mocked(service.pending).mockReturnValue(pending);late.resolve(receipt);await flush();expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(false);expect(text(view())).toContain('命令待核实');expect(button(view(),'发布知识版本').props.disabled).toBe(true);
+ const late=deferred<LiveReceipt>(),post=vi.spyOn(service,'submit').mockReturnValue(late.promise);await mount();click(view(),'发布知识版本');const before=view();click(before,'确认发布');click(before,'确认发布');expect(post).toHaveBeenCalledOnce();vi.mocked(service.pending).mockReturnValue(pending);late.resolve(receipt);await flush();expect(elements(view()).find(e=>e.type===Modal)!.props.open).toBe(false);expect(text(view())).toContain('命令待核实');expect(button(view(),'发布知识版本').props.disabled).toBe(true);
 });
 it('404 recovery remains unknown and never becomes a replay',async()=>{
  vi.mocked(service.pending).mockReturnValue(pending);const post=vi.spyOn(service,'submit'),recover=vi.spyOn(service,'recover').mockRejectedValue(new HttpResponseError(404,'not_found','服务请求失败（404）'));
@@ -49,7 +49,7 @@ it('404 recovery remains unknown and never becomes a replay',async()=>{
 });
 it('accepted commands poll only their read-only receipt',async()=>{
  vi.useFakeTimers();vi.spyOn(service,'submit').mockResolvedValue(receipt);vi.spyOn(service,'recover').mockResolvedValue({...receipt,status:'pending_verification',diagnostic_code:'live_dispatch_unknown'});vi.mocked(service.pending).mockReturnValueOnce(null).mockReturnValue(pending);
- await mount();click(view(),'发布知识版本');click(view(),'确认发布到测试环境');await flush();view();effects();await vi.advanceTimersByTimeAsync(1500);await flush();expect(service.recover).toHaveBeenCalledOnce();expect(service.submit).toHaveBeenCalledOnce();
+ await mount();click(view(),'发布知识版本');click(view(),'确认发布');await flush();view();effects();await vi.advanceTimersByTimeAsync(1500);await flush();expect(service.recover).toHaveBeenCalledOnce();expect(service.submit).toHaveBeenCalledOnce();
 });
 it('hides the previous session question and result immediately, and discards a late response',async()=>{
  const late=deferred<LiveReceipt>();vi.spyOn(service,'submit').mockReturnValue(late.promise);await mount();fill(view(),'private prior Human question');submit(view());accessToken.accept('replacement-human',600);
@@ -74,5 +74,5 @@ it('preserves unsubmitted input across natural expiry and verified same-Human re
 it.each(['identity','asset'])('rejects a stale confirmation or submit handler after %s changes',async change=>{
  const post=vi.spyOn(service,'submit');await mount();fill(view(),'旧页面问题');click(view(),'发布知识版本');const old=view();
  if(change==='identity')accessToken.accept('new-human',600);else view({assetId:key});
- click(old,'确认发布到测试环境');submit(old);await flush();expect(post).not.toHaveBeenCalled();
+ click(old,'确认发布');submit(old);await flush();expect(post).not.toHaveBeenCalled();
 });

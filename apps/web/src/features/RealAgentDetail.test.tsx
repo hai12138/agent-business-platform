@@ -47,7 +47,7 @@ it.each(['revision','configuration'])('does not query a historical freezing acto
 
 it('renders overview from saved metadata in the formal three-region structure',()=>{
   const markup=renderToStaticMarkup(<AgentDetailContent detail={detail} view="overview"/>);
-  for(const text of ['formal-overview','API Agent name','API purpose','Saved instructions','policy-r3','智能体定义','知识与模型','发布与运行','已冻结智能体版本','查看知识引用','运行状态请进入测试环境查看'])expect(markup).toContain(text);
+  for(const text of ['formal-overview','API Agent name','API purpose','Saved instructions','policy-r3','智能体定义','知识与模型','发布与运行','已冻结智能体版本','查看知识引用','运行状态请进入测试查看'])expect(markup).toContain(text);
   expect(markup).toContain('href="/agents/'+id+'/builder"');expect(markup).toContain('href="/agents/'+id+'/testing?revision=2"');
   expect(markup).not.toContain('<input');expect(markup).not.toContain('<textarea');
 });
@@ -96,7 +96,7 @@ it('renders channel intent in Chinese without altering raw channel arrays or arb
   const configured={...detail,draft:{...detail.draft,configuration:{...configuration,channel_intent:['web','h5'] as ('web'|'h5')[],instruction:'Agent / Business / TEST 原始指令（虚构）'}}};
   const original=structuredClone(configured),markup=renderToStaticMarkup(<AgentDetailContent detail={configured} view="overview"/>);
   expect(markup).toContain('渠道意图：网页端 / 移动网页端');expect(markup).toContain('Agent / Business / TEST 原始指令（虚构）');
-  expect(markup).toContain('进入测试环境');expect(markup).not.toContain('不表示渠道已启用');expect(configured).toEqual(original);
+  expect(markup).toContain('进入测试');expect(markup).not.toContain('不表示渠道已启用');expect(configured).toEqual(original);
   expect(configured.draft.configuration.channel_intent).toEqual(['web','h5']);
 });
 it.each(['constructor','__proto__','toString','future-channel'])('preserves unknown channel display %s without inventing a supported channel',channel=>{

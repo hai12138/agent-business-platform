@@ -19,7 +19,7 @@ function validateModel(input:ModelDraft){
   if(!['Chat','Embedding','Vision','Reranker'].includes(String(input.fields.type)))throw new DataError('validation','请选择已支持的模型类型');
   let endpoint:URL;try{endpoint=new URL(String(input.fields.endpoint));}catch{throw new DataError('validation','模型地址无效');}
   if(endpoint.username||endpoint.password||endpoint.search||!['https:','http:'].includes(endpoint.protocol)||(endpoint.protocol==='http:'&&!['localhost','127.0.0.1'].includes(endpoint.hostname)))throw new DataError('validation','模型地址不能嵌入凭据，非本机地址需要 HTTPS');
-  if(!['local','cloud'].includes(String(input.fields.location))||!['TEST','PROD'].includes(String(input.fields.environment)))throw new DataError('validation','部署位置和环境需要独立指定');
+  if(!['local','cloud'].includes(String(input.fields.location))||String(input.fields.environment ?? 'TEST') !== 'TEST')throw new DataError('validation','部署位置和环境需要独立指定');
   if(!String(input.fields.credential_ref??'').startsWith('credential://'))throw new DataError('validation','只保存 credential:// 凭据引用');
   if(Object.keys(input.fields).some(key=>/secret|password|api_key|access_token/i.test(key)))throw new DataError('validation','不接收或存储真实密钥');
 }
@@ -83,7 +83,7 @@ export async function saveGovernanceDraft(policy:RecordModel,fields:Record<strin
   await service.create('audit',{name:'policy.revision.created',description:reason,status:'success',fields:{target:revision.id,previous:policy.id,effective_changed:false},links:[policy.id,revision.id]});return revision;
 }
 export async function createPreviewCredential(provider:string,environment:string,service:PlatformService=platform,actorId='u1'){
-  if(!provider||!['TEST','PROD'].includes(environment))throw new DataError('validation','请选择供应方和环境');
+  if(!provider||environment!=='TEST')throw new DataError('validation','请选择供应方和环境');
   if(service.modeFor('models')==='api')throw new DataError('unsupported','凭据创建 API 尚未提供');
   const actor=await service.get('users',actorId);if(actor.status!=='enabled'||actor.fields.principal_kind!=='human')throw new DataError('permission','需要启用的人员');
   const reference='credential://preview/'+crypto.randomUUID();

@@ -70,36 +70,36 @@ it.each(states)('renders state %s while retaining exact claim/result facts and e
  for(const raw of [evidence.claim.id,version.id])expect(html).toContain(raw);if(state==='passed'){expect(html).toContain(evidence.resultId!);expect(html).toContain(digest);}
  expect(find<Parameters<typeof Alert>[0]>(tree,Alert,props=>props.title===label).props.tone).toBe(state==='passed'?'green':'amber');
  const availabilityElement=find<Parameters<typeof AvailabilityPanel>[0]>(tree,AvailabilityPanel);expect(availabilityElement.props.result).toEqual(result);
- h.slots=[];expect(button(capture(()=>AvailabilityControls(availabilityElement.props)),'确认启用测试环境').props.disabled).toBe(state!=='passed');
+ h.slots=[];expect(button(capture(()=>AvailabilityControls(availabilityElement.props)),'确认启用测试入口').props.disabled).toBe(state!=='passed');
  expect(read).toHaveBeenCalledExactlyOnceWith(evidence.claim.id,configuration,id);expect(request).not.toHaveBeenCalled();expect(deploy).not.toHaveBeenCalled();expect(result).toEqual(before);
 });
-it.each([['real_provider','真实模型策略绑定（测试环境）；不证明本轮已调用模型，也不代表模型质量评估。知识原文答复不调用模型。'],['constructor','constructor']])('renders model evidence %s without changing the readback',async(raw,label)=>{
+it.each([['real_provider','真实模型策略绑定；不证明本轮已调用模型，也不代表模型质量评估。知识原文答复不调用模型。'],['constructor','constructor']])('renders model evidence %s without changing the readback',async(raw,label)=>{
  const result={...evidence,claim:{...evidence.claim,modelEvidence:raw}} as AgentTestReadback;const before=structuredClone(result);vi.spyOn(client,'read').mockResolvedValue(result);
  form(evidence.claim.id);startEffects();await flush();expect(renderToStaticMarkup(form(evidence.claim.id))).toContain('模型证据：'+label);expect(result).toEqual(before);
 });
 it('does not describe a knowledge reply under a real model binding as a provider call',async()=>{
  const result:AgentTestReadback={...evidence,state:'routing_completed',resultId:undefined,resultHash:undefined,coverage:undefined,claim:{...evidence.claim,modelEvidence:'real_provider'}};
  const before=structuredClone(result);vi.spyOn(client,'read').mockResolvedValue(result);form(evidence.claim.id);startEffects();await flush();
- const tree=form(evidence.claim.id),html=renderToStaticMarkup(tree);expect(html).toContain('真实模型策略绑定（测试环境）');expect(html).toContain('不证明本轮已调用模型');expect(html).toContain('知识原文答复不调用模型');expect(html).not.toContain('真实模型单次意图分类');
- h.slots=[];expect(button(panel(result),'确认启用测试环境').props.disabled).toBe(true);expect(result).toEqual(before);
+ const tree=form(evidence.claim.id),html=renderToStaticMarkup(tree);expect(html).toContain('真实模型策略绑定');expect(html).toContain('不证明本轮已调用模型');expect(html).toContain('知识原文答复不调用模型');expect(html).not.toContain('真实模型单次意图分类');
+ h.slots=[];expect(button(panel(result),'确认启用测试入口').props.disabled).toBe(true);expect(result).toEqual(before);
 });
 it('renders an unknown state safely and never enables it',async()=>{
  const result={...evidence,state:'constructor'} as unknown as AgentTestReadback;vi.spyOn(client,'read').mockResolvedValue(result);form(evidence.claim.id);startEffects();await flush();
- const tree=form(evidence.claim.id);expect(find<Parameters<typeof Alert>[0]>(tree,Alert,props=>props.title==='constructor').props.tone).toBe('amber');h.slots=[];expect(button(panel(result),'确认启用测试环境').props.disabled).toBe(true);
+ const tree=form(evidence.claim.id);expect(find<Parameters<typeof Alert>[0]>(tree,Alert,props=>props.title==='constructor').props.tone).toBe('amber');h.slots=[];expect(button(panel(result),'确认启用测试入口').props.disabled).toBe(true);
 });
 
 it('offers people and department access only (business roles are retired) and submits the closed entry policy with raw channels and IDs',async()=>{
  const before=structuredClone(configuration),configure=vi.spyOn(client,'configure').mockResolvedValue(configuration);let tree=entry();startEffects();
  const choices=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(choices.props.children).filter(Boolean).map(option=>[option.props.value,option.props.children])).toEqual([['users','指定人员'],['subjects','按人员 / 部门']]);
- choices.props.onChange?.({target:{value:'users'}} as ChangeEvent<HTMLSelectElement>);tree=entry();pick(tree,'访问人员',[uuid(8)]);tree=entry();pick(tree,'测试环境人员受众',[id]);
- const channels=elements(tree).filter(element=>element.type===Checkbox);expect(channels.map(element=>[element.props.label,element.props.checked])).toEqual([['测试环境渠道 网页端',true],['测试环境渠道 移动网页端',true]]);
- (channels[0].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:false}});click(entry(),'保存测试环境入口');await flush();
+ choices.props.onChange?.({target:{value:'users'}} as ChangeEvent<HTMLSelectElement>);tree=entry();pick(tree,'访问人员',[uuid(8)]);tree=entry();pick(tree,'测试人员',[id]);
+ const channels=elements(tree).filter(element=>element.type===Checkbox);expect(channels.map(element=>[element.props.label,element.props.checked])).toEqual([['测试渠道 网页端',true],['测试渠道 移动网页端',true]]);
+ (channels[0].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:false}});click(entry(),'保存测试入口');await flush();
  expect(configure).toHaveBeenCalledExactlyOnceWith(version,configuration,{access:{kind:'users',user_ids:[uuid(8)]},test_audience_user_ids:[id],channels:['h5']});expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);expect(configuration).toEqual(before);
 });
 it('keeps latest access JSON raw while mapping only displayed channel names',async()=>{
  const latest={...configuration,revision:2,policy:{...configuration.policy,access:{kind:'business_roles' as const,role_ids:[uuid(8)]}},channels:['h5' as const]},before=structuredClone(latest);vi.spyOn(client,'configuration').mockResolvedValue(latest);
  entry();startEffects();click(entry(),'读取最新配置并保留输入');await flush();const html=renderToStaticMarkup(entry());
- expect(html).toContain('最新测试环境受众：');expect(html).toContain(id);expect(html).toContain('渠道：移动网页端');expect(html).toContain('最新访问对象：角色 '+uuid(8).slice(0,8));expect(html).not.toContain('role_ids');expect(latest).toEqual(before);
+ expect(html).toContain('最新测试人员：');expect(html).toContain(id);expect(html).toContain('渠道：移动网页端');expect(html).toContain('最新访问对象：角色 '+uuid(8).slice(0,8));expect(html).not.toContain('role_ids');expect(latest).toEqual(before);
 });
 it('keeps actual test-channel options and sends the original closed request arguments',async()=>{
  const before=structuredClone(configuration),prepare=vi.spyOn(AgentTestPendingStore.prototype,'prepare').mockResolvedValue(pending),accepted=vi.spyOn(AgentTestPendingStore.prototype,'accepted').mockImplementation(()=>undefined),request=vi.spyOn(client,'request').mockResolvedValue(evidence.claim);
@@ -119,8 +119,8 @@ it('formats configuration read errors at the nested render boundary',()=>{
 });
 it('explains unknown entry writes and keeps edits locked until exact original readback',async()=>{
  const configure=vi.spyOn(client,'configure').mockRejectedValue(new DataError('network',code)),recover=vi.spyOn(client,'recoverConfiguration').mockResolvedValue(configuration);
- entry();startEffects();click(entry(),'保存测试环境入口');await flush();const tree=entry();expect(renderToStaticMarkup(tree)).toContain(explained(code)+'；输入已保留。');expect(button(tree,'保存测试环境入口').props.disabled).toBe(true);expect(picker(tree,'访问人员').ids).toEqual([id]);
- click(tree,'保存测试环境入口');await flush();expect(configure).toHaveBeenCalledOnce();click(entry(),'读取本次配置结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(version,configuration,configuration.policy);expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);
+ entry();startEffects();click(entry(),'保存测试入口');await flush();const tree=entry();expect(renderToStaticMarkup(tree)).toContain(explained(code)+'；输入已保留。');expect(button(tree,'保存测试入口').props.disabled).toBe(true);expect(picker(tree,'访问人员').ids).toEqual([id]);
+ click(tree,'保存测试入口');await flush();expect(configure).toHaveBeenCalledOnce();click(entry(),'读取本次配置结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(version,configuration,configuration.policy);expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);
 });
 it.each([0,1,2,3])('explains request error path %s while retaining its existing suffix and retry behavior',async scenario=>{
  const prepare=vi.spyOn(AgentTestPendingStore.prototype,'prepare').mockResolvedValue(pending),clear=vi.spyOn(AgentTestPendingStore.prototype,'clear');
@@ -139,12 +139,12 @@ it('formats initial and manual evidence read errors and retains the exact claim 
  expect(renderToStaticMarkup(form(evidence.claim.id))).toContain(explained(code));expect(read.mock.calls).toEqual([[evidence.claim.id,configuration,id],[evidence.claim.id,configuration,id]]);
 });
 it('formats availability read errors and keeps both writes disabled',()=>{
- h.error=code;const tree=panel();expect(renderToStaticMarkup(tree)).toContain(explained(code));expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);expect(button(tree,'确认停用测试环境').props.disabled).toBe(true);expect(h.error).toBe(code);
+ h.error=code;const tree=panel();expect(renderToStaticMarkup(tree)).toContain(explained(code));expect(button(tree,'确认启用测试入口').props.disabled).toBe(true);expect(button(tree,'确认停用测试入口').props.disabled).toBe(true);expect(h.error).toBe(code);
 });
 it('explains unknown availability writes, locks duplicate writes, and recovers using unchanged evidence',async()=>{
  const before=structuredClone(evidence),deploy=vi.spyOn(client,'deploy').mockRejectedValue(new DataError('network',code)),recover=vi.spyOn(client,'recoverDeployReference').mockResolvedValue(availability);
- panel();startEffects();click(panel(),'确认启用测试环境');await flush();const tree=panel();expect(renderToStaticMarkup(tree)).toContain(explained(code));expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);expect(button(tree,'确认停用测试环境').props.disabled).toBe(true);click(tree,'确认启用测试环境');await flush();expect(deploy).toHaveBeenCalledOnce();
- click(panel(),'读取本次可用性结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,0,agentDeploymentReference(configuration,evidence),id);expect(renderToStaticMarkup(panel())).toContain('已读到匹配的当前状态：测试环境启用 · 修订 1');expect(evidence).toEqual(before);
+ panel();startEffects();click(panel(),'确认启用测试入口');await flush();const tree=panel();expect(renderToStaticMarkup(tree)).toContain(explained(code));expect(button(tree,'确认启用测试入口').props.disabled).toBe(true);expect(button(tree,'确认停用测试入口').props.disabled).toBe(true);click(tree,'确认启用测试入口');await flush();expect(deploy).toHaveBeenCalledOnce();
+ click(panel(),'读取本次可用性结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,0,agentDeploymentReference(configuration,evidence),id);expect(renderToStaticMarkup(panel())).toContain('已读到匹配的当前状态：测试入口启用 · 修订 1');expect(evidence).toEqual(before);
 });
 
 function accountRows(): ReadonlyMap<string, AccountLabel> {
@@ -196,14 +196,14 @@ it.each(['users', 'business_roles'] as const)('describes saved latest %s without
  const before = structuredClone(latest);
  h.labels.mockReturnValue(accountRows());
  vi.spyOn(client, 'configuration').mockResolvedValue(latest);
- entry(); startEffects(); pick(entry(), '访问人员', [uuid(9)]); pick(entry(), '测试环境人员受众', [uuid(10)]);
+ entry(); startEffects(); pick(entry(), '访问人员', [uuid(9)]); pick(entry(), '测试人员', [uuid(10)]);
  click(entry(), '读取最新配置并保留输入'); await flush(); const tree = entry(), markup = renderToStaticMarkup(tree);
  expect(h.labels).toHaveBeenLastCalledWith(kind === 'users' ? [uuid(7), uuid(8)] : [uuid(8)], true);
  expect(markup).toContain(kind === 'users' ? uuid(7) : '最新访问对象：角色 ' + uuid(7).slice(0, 8));
- expect(markup).toContain('最新测试环境受众：'); expect(markup).toContain(uuid(8)); expect(markup).toContain('修订对比：原 1 / 最新 2');
+ expect(markup).toContain('最新测试人员：'); expect(markup).toContain(uuid(8)); expect(markup).toContain('修订对比：原 1 / 最新 2');
  expect(markup).toContain('合成受众账号'); expect(markup.includes('合成访问账号')).toBe(kind === 'users');
  expect(picker(tree, '访问人员').ids).toEqual([uuid(9)]);
- expect(picker(tree, '测试环境人员受众').ids).toEqual([uuid(10)]); expect(latest).toEqual(before);
+ expect(picker(tree, '测试人员').ids).toEqual([uuid(10)]); expect(latest).toEqual(before);
 });
 it.each([true, false])('labels the verified Human owner without changing its request identity (available=%s)', available => {
  if (available) h.labels.mockReturnValue(accountRows());
@@ -232,15 +232,15 @@ it('submits pinned knowledge for server admission and retains a definite source 
 it('still requires matching evidence for a knowledge Agent and preserves server deployment denial',async()=>{
  const pinned={...configuration,version:{...version,configuration:{...version.configuration,extra_knowledge:[{resource_id:uuid(80),version:'2'}]}}};
  const render=(result:AgentTestReadback|undefined)=>capture(()=>AvailabilityControls({configuration:pinned,result,client,ownerId:id}));
- expect(button(render(undefined),'确认启用测试环境').props.disabled).toBe(true);
- expect(button(render({...evidence,matches:false}),'确认启用测试环境').props.disabled).toBe(true);
+ expect(button(render(undefined),'确认启用测试入口').props.disabled).toBe(true);
+ expect(button(render({...evidence,matches:false}),'确认启用测试入口').props.disabled).toBe(true);
  const deploy=vi.spyOn(client,'deploy').mockRejectedValue(new HttpResponseError(409,'conflict','agent_knowledge_policy_unresolved'));
- startEffects();expect(button(render(evidence),'确认启用测试环境').props.disabled).toBe(false);
- click(render(evidence),'确认启用测试环境');await flush();
+ startEffects();expect(button(render(evidence),'确认启用测试入口').props.disabled).toBe(false);
+ click(render(evidence),'确认启用测试入口');await flush();
  expect(deploy).toHaveBeenCalledExactlyOnceWith(pinned,null,evidence);
  const html=renderToStaticMarkup(render(evidence));
  expect(html).toContain('agent_knowledge_policy_unresolved');
- expect(html).not.toContain('已保存：测试环境启用');
+ expect(html).not.toContain('已保存：测试入口启用');
 });
 
 const externalPanel = (ownerId=id, config=configuration) => capture(() => AvailabilityControls({ configuration:config, client, ownerId }));
@@ -250,35 +250,35 @@ function externalConfirm() {
 }
 it('requires an explicit external-result confirmation and submits no tester claim read',async()=>{
  const deploy=vi.spyOn(client,'deployReference').mockResolvedValue(availability),read=vi.spyOn(client,'read');
- externalPanel();startEffects();expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);
- change(externalPanel(),'已有通过结果 ID',evidence.resultId!);expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);
- externalConfirm();expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(false);
- click(externalPanel(),'确认启用测试环境');click(externalPanel(),'确认启用测试环境');await flush();
+ externalPanel();startEffects();expect(button(externalPanel(),'确认启用测试入口').props.disabled).toBe(true);
+ change(externalPanel(),'已有通过结果 ID',evidence.resultId!);expect(button(externalPanel(),'确认启用测试入口').props.disabled).toBe(true);
+ externalConfirm();expect(button(externalPanel(),'确认启用测试入口').props.disabled).toBe(false);
+ click(externalPanel(),'确认启用测试入口');click(externalPanel(),'确认启用测试入口');await flush();
  expect(deploy).toHaveBeenCalledExactlyOnceWith(configuration,0,{resultId:evidence.resultId,lineage:null},id);expect(read).not.toHaveBeenCalled();
- expect(renderToStaticMarkup(externalPanel())).toContain('已保存：测试环境启用');
+ expect(renderToStaticMarkup(externalPanel())).toContain('已保存：测试入口启用');
 });
 it.each([403,409])('external result HTTP %s preserves the ID but resets consent and never claims success',async status=>{
  const deploy=vi.spyOn(client,'deployReference').mockRejectedValue(new HttpResponseError(status,'conflict','explicit_rejection'));
- externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试入口');await flush();
  const tree=externalPanel();expect(field(tree,'已有通过结果 ID').props.value).toBe(evidence.resultId);
- expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(false);expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);
+ expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(false);expect(button(tree,'确认启用测试入口').props.disabled).toBe(true);
  expect(renderToStaticMarkup(tree)).not.toContain('已保存：');expect(deploy).toHaveBeenCalledOnce();
 });
 it('unknown external POST survives reopen and empty/denied readback, then only GET recovers the exact result',async()=>{
  const deploy=vi.spyOn(client,'deployReference').mockRejectedValue(new DataError('network','lost'));
  const recover=vi.spyOn(client,'recoverDeployReference').mockRejectedValueOnce(new HttpResponseError(404,'not_found','missing')).mockRejectedValueOnce(new HttpResponseError(403,'permission','revoked')).mockResolvedValue(availability);
- externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试入口');await flush();
  for(let i=0;i<3;i++) {
   h.slots=[];const tree=externalPanel();startEffects();expect(renderToStaticMarkup(tree)).toContain(evidence.resultId!);
-  expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);click(tree,'确认启用测试环境');click(tree,'读取本次可用性结果');await flush();
+  expect(button(tree,'确认启用测试入口').props.disabled).toBe(true);click(tree,'确认启用测试入口');click(tree,'读取本次可用性结果');await flush();
  }
  expect(deploy).toHaveBeenCalledOnce();expect(recover).toHaveBeenCalledTimes(3);
  for(const args of recover.mock.calls)expect(args).toEqual([configuration,0,{resultId:evidence.resultId,lineage:null},id]);
- expect(renderToStaticMarkup(externalPanel())).toContain('已读到匹配的当前状态：测试环境启用');
+ expect(renderToStaticMarkup(externalPanel())).toContain('已读到匹配的当前状态：测试入口启用');
 });
 it('switching actor cannot expose or recover the previous actor result lock',async()=>{
  vi.spyOn(client,'deployReference').mockRejectedValue(new DataError('network','lost'));const recover=vi.spyOn(client,'recoverDeployReference');
- externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();h.slots=[];
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试入口');await flush();h.slots=[];
  const tree=externalPanel(uuid(99));startEffects();expect(renderToStaticMarkup(tree)).not.toContain(evidence.resultId!);expect(field(tree,'已有通过结果 ID').props.value).toBe('');expect(recover).not.toHaveBeenCalled();
  h.slots=[];expect(renderToStaticMarkup(externalPanel())).toContain('操作结果待核实');
 });
@@ -291,24 +291,24 @@ it('version/configuration/actor changes remount the controls and discard unsubmi
 it('a local failed result cannot be replaced with an external result reference',()=>{
  const tree=panel({...evidence,state:'failed',resultId:undefined,resultHash:undefined});
  expect(elements(tree).some(element=>element.type===Field&&element.props.label==='已有通过结果 ID')).toBe(false);
- expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);
+ expect(button(tree,'确认启用测试入口').props.disabled).toBe(true);
 });
 it('corrupt recovery storage blocks all availability writes',()=>{
  vi.stubGlobal('localStorage',{getItem:()=>'{broken',setItem:vi.fn(),removeItem:vi.fn()});
- const deploy=vi.spyOn(client,'deployReference'),tree=externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');
- expect(renderToStaticMarkup(tree)).toContain('无法安全核对启停恢复记录');expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);expect(deploy).not.toHaveBeenCalled();
+ const deploy=vi.spyOn(client,'deployReference'),tree=externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试入口');
+ expect(renderToStaticMarkup(tree)).toContain('无法安全核对启停恢复记录');expect(button(externalPanel(),'确认启用测试入口').props.disabled).toBe(true);expect(deploy).not.toHaveBeenCalled();
 });
 it('late deploy settlement cannot erase another controller unknown disable lock',async()=>{
  let resolve!:(value:AgentTestAvailability)=>void;
  vi.spyOn(client,'deployReference').mockReturnValue(new Promise(done=>{resolve=done;}));
  vi.spyOn(client,'recoverDeployReference').mockResolvedValue(availability);
  vi.spyOn(client,'disable').mockRejectedValue(new DataError('network','disable_lost'));
- externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');const first=h.slots;
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试入口');const first=h.slots;
  h.slots=[];externalPanel();startEffects();click(externalPanel(),'读取本次可用性结果');await flush();
- click(externalPanel(),'确认停用测试环境');await flush();const second=h.slots;
+ click(externalPanel(),'确认停用测试入口');await flush();const second=h.slots;
  h.slots=first;resolve(availability);await flush();h.slots=second;
  expect(renderToStaticMarkup(externalPanel())).toContain('操作结果待核实');
- expect(button(externalPanel(),'确认启用测试环境').props.disabled).toBe(true);
+ expect(button(externalPanel(),'确认启用测试入口').props.disabled).toBe(true);
  const recover=vi.spyOn(client,'recoverDisable').mockResolvedValue({...availability,enabled:false,revision:2});
  click(externalPanel(),'读取本次可用性结果');await flush();expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,availability);
 });
@@ -323,21 +323,21 @@ it('a retained own failed claim cannot expose external-result entry while its re
  expect(props.result).toBeUndefined();expect(props.externalReferenceAllowed).toBe(false);
  h.slots=[];const tree=capture(()=>AvailabilityControls(props));
  expect(elements(tree).some(element=>element.type===Field&&element.props.label==='已有通过结果 ID')).toBe(false);
- expect(button(tree,'确认启用测试环境').props.disabled).toBe(true);
+ expect(button(tree,'确认启用测试入口').props.disabled).toBe(true);
 });
 
 it('successful unknown recovery replaces the old GET error, while a later explicit denied refresh closes controls again', async () => {
  vi.spyOn(client,'deployReference').mockRejectedValue(new DataError('network','lost'));
  const recover=vi.spyOn(client,'recoverDeployReference').mockResolvedValue(availability);
- externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试环境');await flush();
+ externalPanel();startEffects();externalConfirm();click(externalPanel(),'确认启用测试入口');await flush();
  h.slots=[];h.error='old_read_404';externalPanel();startEffects();
  expect(renderToStaticMarkup(externalPanel())).toContain(explained('old_read_404'));
  click(externalPanel(),'读取本次可用性结果');await flush();
  const tree=externalPanel(),html=renderToStaticMarkup(tree);
  expect(recover).toHaveBeenCalledExactlyOnceWith(configuration,0,{resultId:evidence.resultId,lineage:null},id);
- expect(html).toContain('保存的状态：已启用测试环境');expect(html).toContain('已读到匹配的当前状态：测试环境启用');
- expect(html).not.toContain('old_read_404');expect(button(tree,'确认停用测试环境').props.disabled).toBe(false);
+ expect(html).toContain('保存的状态：已启用测试入口');expect(html).toContain('已读到匹配的当前状态：测试入口启用');
+ expect(html).not.toContain('old_read_404');expect(button(tree,'确认停用测试入口').props.disabled).toBe(false);
  click(tree,'重新读取可用性');h.error='new_read_403';
  const denied=externalPanel();expect(renderToStaticMarkup(denied)).toContain(explained('new_read_403'));
- expect(renderToStaticMarkup(denied)).not.toContain('已读到匹配的当前状态：');expect(button(denied,'确认停用测试环境').props.disabled).toBe(true);
+ expect(renderToStaticMarkup(denied)).not.toContain('已读到匹配的当前状态：');expect(button(denied,'确认停用测试入口').props.disabled).toBe(true);
 });

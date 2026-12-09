@@ -77,7 +77,7 @@ describe('credential commands do not retry, cache or reflect secrets',()=>{
   it('rejects a secret copied into an audit reason before transport',async()=>{
     const request=vi.fn();await expect(new ModelCredentialsClient({request}).provision(target,secret,'reason: '+secret,key)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
   });
-  it.each([{disabled:true},{selected_revision:1},{revision:0},{configuration:{environment:'PROD' as const}},{id:'../../unexpected'}])('rejects disabled, historical, invalid and PROD targets before transport',async patch=>{
+  it.each([{disabled:true},{selected_revision:1},{revision:0},{configuration:{environment:'PROD' as never}},{id:'../../unexpected'}])('rejects disabled, historical, invalid and PROD targets before transport',async patch=>{
     const request=vi.fn();await expect(new ModelCredentialsClient({request}).provision({...target,...patch},secret,'entry',key)).rejects.toThrow();expect(request).not.toHaveBeenCalled();
   });
   it('allows current disabled TEST read and owner revoke while denying provision and test',async()=>{
@@ -93,7 +93,7 @@ describe('credential commands do not retry, cache or reflect secrets',()=>{
     await expect(client.startTest(disabled,state,key)).rejects.toThrow();
     expect(request.mock.calls).toEqual([['/model-registry/'+id+'/credential'],['/model-registry/'+id+'/credential/revoke','POST',{expected_revision:2,generation,reason:'revoke disabled credential',idempotency_key:key}]]);
   });
-  it.each([{selected_revision:1},{configuration:{environment:'PROD' as const}}])('keeps historical and PROD reads and revokes closed %o',async patch=>{
+  it.each([{selected_revision:1},{configuration:{environment:'PROD' as never}}])('keeps historical and PROD reads and revokes closed %o',async patch=>{
     const request=vi.fn();const client=new ModelCredentialsClient({request});const row={...target,disabled:true,...patch};
     for(const operation of ['read','revoke','provision','test'] as const)expect(credentialTargetAllows(row,operation)).toBe(false);
     await expect(client.state(row)).rejects.toThrow();await expect(client.revoke(row,state,'revocation',key)).rejects.toThrow();expect(request).not.toHaveBeenCalled();

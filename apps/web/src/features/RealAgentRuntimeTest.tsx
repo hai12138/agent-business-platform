@@ -75,17 +75,17 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedC
   const configuration = saved ?? config.data;
   const people = !config.loading && !config.error ? savedHumanIds(configuration) : [];
   const labels = useAccountLabels(people, people.length > 0);
-  if (config.loading) return <Card title="测试环境入口配置"><Skeleton /></Card>;
-  if (config.error) return <Card title="测试环境入口配置"><Alert tone="red">{displayAgentError(config.error)}</Alert><Button onClick={config.reload}>重新读取配置</Button></Card>;
-  const panel = <Card title="测试环境入口配置"><p>固定智能体版本 {version.id}</p>
+  if (config.loading) return <Card title="测试入口配置"><Skeleton /></Card>;
+  if (config.error) return <Card title="测试入口配置"><Alert tone="red">{displayAgentError(config.error)}</Alert><Button onClick={config.reload}>重新读取配置</Button></Card>;
+  const panel = <Card title="测试入口配置"><p>固定智能体版本 {version.id}</p>
     <p>{configuration ? '已保存配置 ' + configuration.id + ' · 修订 ' + configuration.revision : '尚未配置入口，不能申请测试'}</p>
     <p>测试人员须同时满足访问选择器、受众和渠道条件。保存后仍需启用。</p>
-    {configuration && <><p>访问对象：{configuration.policy.access.kind === 'users' ? <AccountPeople ids={configuration.policy.access.user_ids} labels={labels} /> : configuration.policy.access.kind === 'subjects' ? <>按人员 / 部门（{configuration.policy.access.subjects.length} 项）</> : <RoleNames ids={configuration.policy.access.role_ids} />}</p><p>测试环境受众：<AccountPeople ids={configuration.policy.test_audience_user_ids} labels={labels} /></p><p>渠道：{configuration.channels.map(displayAgentChannel).join(' / ')}</p></>}
-    <Button variant="secondary" onClick={() => setEditing(true)}>配置测试环境入口</Button>
+    {configuration && <><p>访问对象：{configuration.policy.access.kind === 'users' ? <AccountPeople ids={configuration.policy.access.user_ids} labels={labels} /> : configuration.policy.access.kind === 'subjects' ? <>按人员 / 部门（{configuration.policy.access.subjects.length} 项）</> : <RoleNames ids={configuration.policy.access.role_ids} />}</p><p>测试人员：<AccountPeople ids={configuration.policy.test_audience_user_ids} labels={labels} /></p><p>渠道：{configuration.channels.map(displayAgentChannel).join(' / ')}</p></>}
+    <Button variant="secondary" onClick={() => setEditing(true)}>配置测试入口</Button>
     {!!version.configuration.extra_knowledge.length && <Alert tone="amber">补充知识版本失效或无权访问时，无法继续测试或启用。</Alert>}
   </Card>;
   return <>{editing && <EntryEditor version={version} initial={configuration ?? null} ownerId={ownerId} client={client} onClose={() => setEditing(false)} onSaved={value => { setSaved(value); setEditing(false); }} />}
-  {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} advancedCollapsed={advancedCollapsed} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试环境入口配置"  /></Card></div><Card title="测试证据详情"><Empty title="等待测试申请"  /></Card></>}</>;
+  {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} advancedCollapsed={advancedCollapsed} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试入口配置"  /></Card></div><Card title="测试证据详情"><Empty title="等待测试申请"  /></Card></>}</>;
 }
 
 import { formOfSubjects, type SubjectModel } from '../data/subjects';
@@ -118,19 +118,19 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
     catch (reason) { if (!agentWriteUncertain(reason)) pending.current = undefined; throw reason; }
   }
   const locked = !!pending.current;
-  return <Modal open title="配置测试环境入口" dismissible={!busy} onClose={onClose} footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button><Button busy={busy} disabled={locked || !channels.length || (kind === 'subjects' ? !subjects.length : !selectors.length) || !audience.length} onClick={() => void run(save)}>保存测试环境入口</Button></>}>
+  return <Modal open title="配置测试入口" dismissible={!busy} onClose={onClose} footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>关闭</Button><Button busy={busy} disabled={locked || !channels.length || (kind === 'subjects' ? !subjects.length : !selectors.length) || !audience.length} onClick={() => void run(save)}>保存测试入口</Button></>}>
     <p>智能体冻结修订 {version.revision}；当前配置修订 {base?.revision ?? 0}。默认列出当前人员，只有明确保存才提交。</p>
     <Field label="访问选择方式"><Select disabled={busy || locked} value={kind} onChange={event => { setKind(event.target.value as typeof kind); setSelectors([]); }}><option value="users">指定人员</option><option value="subjects">按人员 / 部门</option>{kind === 'business_roles' && <option value="business_roles">旧版业务角色（已下线，仅保留现有配置）</option>}</Select></Field>
     <p className="muted">决定谁可以使用这个智能体：「指定人员」只允许列出的人员；「按人员 / 部门」还可以选择部门（可含下级），部门成员变动后自动生效。</p>
     <Field label={kind === 'users' ? '访问人员' : kind === 'subjects' ? '访问人员 / 部门' : '访问业务角色'}>{kind === 'subjects' ? <SubjectPicker form={formOfSubjects(subjects)} allowLeader={false} disabled={busy || locked} onChange={(_form, next) => setSubjects(next)} /> : kind === 'users' ? <PeoplePicker label="访问人员" ids={selectors} disabled={busy || locked} onChange={setSelectors} /> : <RolePicker label="访问业务角色" ids={selectors} disabled onChange={setSelectors} />}</Field>
-    <Field label="测试环境人员受众"><PeoplePicker label="测试环境人员受众" ids={audience} disabled={busy || locked} onChange={setAudience} /></Field>
+    <Field label="测试人员"><PeoplePicker label="测试人员" ids={audience} disabled={busy || locked} onChange={setAudience} /></Field>
     <p className="muted">测试阶段实际可以进入对话测试的人员，必须同时满足上面的访问条件。</p>
-    {version.configuration.channel_intent.map(channel => <Checkbox key={channel} label={'测试环境渠道 ' + displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || locked} onChange={event => setChannels(previous => event.target.checked ? [...previous, channel] : previous.filter(item => item !== channel))} />)}
+    {version.configuration.channel_intent.map(channel => <Checkbox key={channel} label={'测试渠道 ' + displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || locked} onChange={event => setChannels(previous => event.target.checked ? [...previous, channel] : previous.filter(item => item !== channel))} />)}
     <Alert tone="amber">配置变更后需重新测试；旧结果不能用于启用新配置。</Alert>
     {error && <Alert tone="red">{displayAgentError(error)}；输入已保留。</Alert>}
     {locked && <><Alert tone="amber">保存结果待核实，请读取原请求。</Alert><Button busy={busy} onClick={() => void run(async () => { const p = pending.current!; const value = await client.recoverConfiguration(version, p.base, p.policy); if (current()) onSaved(value); })}>读取本次配置结果</Button></>}
     <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { const value = await client.configuration(version); if (current()) setLatest(value); })}>读取最新配置并保留输入</Button>
-    {latest !== undefined && <Alert tone="amber" title={'修订对比：原 ' + (base?.revision ?? 0) + ' / 最新 ' + (latest?.revision ?? 0)}><p>本地输入仍保留。最新访问对象：{latest ? (latest.policy.access.kind === 'users' ? <HumanAccountPeople ids={latest.policy.access.user_ids} enabled={current()} /> : latest.policy.access.kind === 'subjects' ? <>按人员 / 部门（{latest.policy.access.subjects.length} 项）</> : <RoleNames ids={latest.policy.access.role_ids} />) : '未配置'}；最新测试环境受众：{latest ? <HumanAccountPeople ids={latest.policy.test_audience_user_ids} enabled={current()} /> : '无'}；渠道：{latest?.channels.map(displayAgentChannel).join(' / ') ?? '无'}</p><Button variant="secondary" disabled={busy} onClick={() => { setBase(latest); setLatest(undefined); pending.current = undefined; setError('已采用最新修订，请核对输入后保存。'); }}>以最新修订重新确认</Button></Alert>}
+    {latest !== undefined && <Alert tone="amber" title={'修订对比：原 ' + (base?.revision ?? 0) + ' / 最新 ' + (latest?.revision ?? 0)}><p>本地输入仍保留。最新访问对象：{latest ? (latest.policy.access.kind === 'users' ? <HumanAccountPeople ids={latest.policy.access.user_ids} enabled={current()} /> : latest.policy.access.kind === 'subjects' ? <>按人员 / 部门（{latest.policy.access.subjects.length} 项）</> : <RoleNames ids={latest.policy.access.role_ids} />) : '未配置'}；最新测试人员：{latest ? <HumanAccountPeople ids={latest.policy.test_audience_user_ids} enabled={current()} /> : '无'}；渠道：{latest?.channels.map(displayAgentChannel).join(' / ') ?? '无'}</p><Button variant="secondary" disabled={busy} onClick={() => { setBase(latest); setLatest(undefined); pending.current = undefined; setError('已采用最新修订，请核对输入后保存。'); }}>以最新修订重新确认</Button></Alert>}
     {latest && latestPeople.length > 0 && <p>已保存最新人员账号：<HumanAccountPeople ids={latestPeople} enabled={current()} /></p>}
   </Modal>;
 }
@@ -260,22 +260,22 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
         : await (recover ? client.recoverDisable(configuration, action.previous!) : client.disable(configuration, action.previous!));
       if (value.actorId !== ownerId) throw new Error('可用性回执的操作者不匹配；原请求继续待核实。');
       settle(action);
-      if (current()) { setSaved(value); setExternalId(''); setNotice((recover ? '已读到匹配的当前状态：' : '已保存：') + (value.enabled ? '测试环境启用' : '测试环境停用') + ' · 修订 ' + value.revision); }
+      if (current()) { setSaved(value); setExternalId(''); setNotice((recover ? '已读到匹配的当前状态：' : '已保存：') + (value.enabled ? '测试入口启用' : '测试入口停用') + ' · 修订 ' + value.revision); }
     } catch (reason) {
       if (action && !recover && !agentWriteUncertain(reason)) { try { settle(action); } catch { /* A different or unreadable journal remains locked. */ } }
       if (!action) { try { retain(journal.read(ownerId, configuration)); } catch (storage) { setStorageError(errorText(storage)); } }
       if (current()) { setConfirmed(false); setError(errorText(reason)); }
     } finally { inFlight.current = false; if (current()) setBusy(false); }
   }
-  return <Card title="测试环境可用性"><p>请提供当前配置的通过结果。</p>
-    {loading ? <Skeleton /> : readError ? <Alert tone="red">{displayAgentError(readError)}</Alert> : availability ? <><p>保存的状态：{availability.enabled ? '已启用测试环境' : '已停用测试环境'} · 可用性修订 {availability.revision}</p><p>配置修订 {availability.configurationRevision} · 结果 {availability.resultId}</p>{!availability.matches && <Alert tone="amber">启用记录对应旧配置，当前入口尚未确认可用。仍可停用。</Alert>}</> : <p>尚无测试环境启用记录</p>}
+  return <Card title="测试入口可用性"><p>请提供当前配置的通过结果。</p>
+    {loading ? <Skeleton /> : readError ? <Alert tone="red">{displayAgentError(readError)}</Alert> : availability ? <><p>保存的状态：{availability.enabled ? '已启用测试入口' : '已停用测试入口'} · 可用性修订 {availability.revision}</p><p>配置修订 {availability.configurationRevision} · 结果 {availability.resultId}</p>{!availability.matches && <Alert tone="amber">启用记录对应旧配置，当前入口尚未确认可用。仍可停用。</Alert>}</> : <p>尚无测试入口启用记录</p>}
 
     {!result && !retained && externalReferenceAllowed && <><Field label="已有通过结果 ID"><Input value={externalId} maxLength={36} disabled={busy || !!storageError} onChange={event => { setExternalId(event.target.value); setConfirmed(false); }} /></Field>
       <p>可填写测试者提供的结果 ID。</p>
-      <Checkbox checked={confirmed} disabled={!ready || busy || !validExternal} label="已核对版本、配置与测试结果，确认启用测试环境" onChange={event => setConfirmed(event.target.checked)} /></>}
+      <Checkbox checked={confirmed} disabled={!ready || busy || !validExternal} label="已核对版本、配置与测试结果，确认启用测试入口" onChange={event => setConfirmed(event.target.checked)} /></>}
     {!result && !externalReferenceAllowed && <Alert tone="amber">已有测试申请，请先读取原申请结果。</Alert>}
-    {result && !localPassed && <Alert tone="amber">尚无匹配的通过结果，不能启用测试环境。</Alert>}
-    <div className="actions spaced"><Button busy={busy} disabled={!canDeploy} onClick={() => void change('deploy')}>确认启用测试环境</Button><Button variant="danger" disabled={!ready || !availability?.enabled || !!retained || busy} onClick={() => void change('disable')}>确认停用测试环境</Button></div>
+    {result && !localPassed && <Alert tone="amber">尚无匹配的通过结果，不能启用测试入口。</Alert>}
+    <div className="actions spaced"><Button busy={busy} disabled={!canDeploy} onClick={() => void change('deploy')}>确认启用测试入口</Button><Button variant="danger" disabled={!ready || !availability?.enabled || !!retained || busy} onClick={() => void change('disable')}>确认停用测试入口</Button></div>
     {notice && !storageError && <Alert>{notice}</Alert>}{error && <Alert tone="red">{displayAgentError(error)}</Alert>}{storageError && <Alert tone="red">{storageError}</Alert>}
     {retained && <><Alert tone="amber">操作结果待核实；保留结果 ID {retained.reference.resultId}。只读取原请求对应状态，不重复发送启停。</Alert><Button busy={busy} disabled={!!storageError} onClick={() => void change(retained.operation, true)}>读取本次可用性结果</Button></>}
     <Button variant="secondary" disabled={busy} onClick={() => { setSaved(undefined); setNotice(''); state.reload(); }}>重新读取可用性</Button>

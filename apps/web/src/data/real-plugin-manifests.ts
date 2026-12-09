@@ -110,7 +110,7 @@ export class PluginManifestClient {
 }
 export function pluginReadMessage(error: unknown): string {
   if (error instanceof HttpResponseError) {
-    if (error.status === 403) return '读取被拒绝（403）：需要当前测试环境范围的 plugin_manifest/read 权限。目录与精确资源分别授权。';
+    if (error.status === 403) return '读取被拒绝（403）：需要当前范围的 plugin_manifest/read 权限。目录与精确资源分别授权。';
     if (error.status === 401) return '会话已失效，请重新登录后读取。';
     if (error.status === 404) return '所请求的插件、修订或发布版本不存在（404）；修订存在不代表已经发布。';
     if (error.status === 503) return '插件读取服务当前未配置或不可用（503），请联系管理员。';

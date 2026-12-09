@@ -222,7 +222,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   }, [generator]);
 
   if (configuration === undefined) return <Skeleton />;
-  if (!configuration) return <Alert tone="blue">这个智能体版本还没有配置测试环境入口。请先在本页上方「对话测试」中点击「配置测试环境入口」，保存后刷新本页即可运行自动测试。{error && ' ' + error}</Alert>;
+  if (!configuration) return <Alert tone="blue">这个智能体版本还没有配置测试入口。请先在本页上方「对话测试」中点击「配置测试入口」，保存后刷新本页即可运行自动测试。{error && ' ' + error}</Alert>;
 
   const trimmed = cases.map(item => item.utterance.trim());
   const valid = cases.length > 0 && cases.length <= MAX_EVALUATION_CASES && trimmed.every(text => text && text.length <= 2000) &&
@@ -413,7 +413,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     {needsPlan.needs.length > 0 && <div className="stack">
       <h4>办理类用例的待办准备</h4>
       {!preparationPlan ? <p className="muted">正在读取现有待办…</p> : <p>{planSummaryText(preparationPlan)}</p>}
-      {data.length > 0 && <><p className="muted">以下均为测试数据，将写入测试环境；可修改。</p>
+      {data.length > 0 && <><p className="muted">以下均为测试数据，将写入平台；可修改。</p>
         <Table caption="准备待办的测试数据" rows={data} rowKey={item => item.fieldId} columns={[
           { key: 'label', title: '字段', render: item => item.label },
           { key: 'value', title: '测试数据', render: item => item.skipped ? <span className="muted">{item.skipped}</span> : <Input aria-label={item.label + '测试数据'} value={String(item.value ?? '')} disabled={anyRunning} onChange={event => setValue(item, event.target.value)} /> },

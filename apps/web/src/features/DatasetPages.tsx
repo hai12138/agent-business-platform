@@ -95,7 +95,7 @@ export function DatasetCreate() {
       {error && <Alert tone="red">{error}</Alert>}
       <Field label="类型"><Select value={kind} onChange={event => { setKind(event.target.value as DatasetKind); setSourceId(''); setRelations([]); setRelation(''); }}><option value="postgresql_relation">数据库表 / 视图</option><option value="rest_endpoint">接口（JSON）</option></Select></Field>
       <Field label="数据源"><Select value={sourceId} onChange={event => setSourceId(event.target.value)}><option value="">请选择</option>{eligibleSources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</Select></Field>
-      <Field label="连接（测试环境）"><Select value={bindingKey} onChange={event => { setBindingKey(event.target.value); setRelations([]); }}><option value="">请选择</option>{choices.map(item => <option key={item.id + item.revision} value={item.id + '@' + item.revision}>{item.id.slice(0, 8)} · 修订 {item.revision}</option>)}</Select></Field>
+      <Field label="连接"><Select value={bindingKey} onChange={event => { setBindingKey(event.target.value); setRelations([]); }}><option value="">请选择</option>{choices.map(item => <option key={item.id + item.revision} value={item.id + '@' + item.revision}>{item.id.slice(0, 8)} · 修订 {item.revision}</option>)}</Select></Field>
       {kind === 'postgresql_relation' ? <>
         <div><Button variant="secondary" disabled={!chosen || busy || job?.state === 'queued' || job?.state === 'running'} onClick={() => void run(async () => setJob(await listRelations(sourceId, chosen!.id, chosen!.revision)))}>读取表清单</Button>
           {job && (job.state === 'queued' || job.state === 'running') && <span className="muted"> 正在读取…</span>}

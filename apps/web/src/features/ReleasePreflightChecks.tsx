@@ -6,7 +6,7 @@ export function ReleasePreflightChecks({checks,confirmed=false,canPublish=false}
   const groups=[
     {label:'业务 / 能力版本',ids:['immutable','business-capability']},
     {label:'角色与权限引用',ids:['roles']},
-    {label:'依赖快照 / 生产环境绑定',ids:['snapshot','knowledge','providers','binding','health']},
+    {label:'依赖快照 / 运行绑定',ids:['snapshot','knowledge','providers','binding','health']},
     {label:'模型能力与健康',ids:['model']},
     {label:'同版本回归验证',ids:['regression']},
     {label:'发布审批',ids:['approval']},

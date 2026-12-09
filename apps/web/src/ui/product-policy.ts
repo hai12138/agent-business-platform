@@ -40,7 +40,7 @@ export function auditProductObservation(view: ProductObservation): ProductViolat
   const add = (rule: string, detail: string) => violations.push({ rule, detail });
   if (!view.heading.trim() || !view.text.trim()) add('RENDER', 'A loaded product page must have visible content and a heading.');
   for (const control of view.controls) {
-    if (control.name === '部署到测试环境') {
+    if (control.name === '部署') {
       if (!/^\/businesses\/[^/]+\/(?:designer|versions)$/.test(view.path)) add('K03-CONTEXT', 'Workflow TEST deployment belongs beside a Frozen Business result.');
       if (/部署结果待核对|部署结果未知|部署状态：(?:待处理|处理中|待核对)/.test(view.text) && !control.disabled) add('K03-UNKNOWN', 'An unresolved deployment must offer read-only recovery, not another deployment write.');
     }

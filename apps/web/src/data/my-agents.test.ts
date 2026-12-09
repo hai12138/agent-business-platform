@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentPageHref, conversationsOfAgent, decodeMyAgents, entryDestination, groupByEnvironment, taskHandlingMessage, type MyAgent } from './my-agents';
+import { agentPageHref, conversationsOfAgent, decodeMyAgents, entryDestination, taskHandlingMessage, type MyAgent } from './my-agents';
 
 const u = (n: number) => 'a7700000-0000-4000-8000-' + String(n).padStart(12, '0');
 const row = (n: number, environment: 'TEST' | 'PROD' = 'TEST') => ({ agent_id: u(n), name: '智能体' + n, description: 'd', environment, channel_id: u(100 + n), deployment_id: u(200 + n), configuration_id: u(300 + n), configuration_revision: 2, agent_version_id: u(400 + n), agent_hash: 'ab'.repeat(32) });
@@ -11,10 +11,8 @@ describe('accessible published agents', () => {
     expect(() => decodeMyAgents([{ ...row(1), environment: 'DEV' }])).toThrow();
     expect(() => decodeMyAgents('x')).toThrow();
   });
-  it('groups by environment with empty groups hidden, production first', () => {
-    expect(groupByEnvironment(agents(row(1), row(2, 'PROD'))).map(group => group.environment)).toEqual(['PROD', 'TEST']);
-    expect(groupByEnvironment(agents(row(1))).map(group => group.environment)).toEqual(['TEST']);
-    expect(groupByEnvironment([])).toEqual([]);
+  it('refuses a PROD environment', () => {
+    expect(() => decodeMyAgents([{ ...row(1), environment: 'PROD' }])).toThrow();
   });
   it('enters directly for exactly one agent, selects for several and explains for none', () => {
     expect(entryDestination(agents(row(1))).kind).toBe('agent');

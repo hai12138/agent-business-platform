@@ -2,7 +2,7 @@ import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {DataError,HttpResponseError} from './contracts';
 
 export interface ConfigurationReference {id:string;revision:number;sha256:string}
-export interface ProcessingConfiguration {reference:ConfigurationReference;configuration:{id:string;revision:number;environment:'TEST'|'PROD';engine:ConfigurationReference;processing:ConfigurationReference;embedding:ConfigurationReference;egress:ConfigurationReference}}
+export interface ProcessingConfiguration {reference:ConfigurationReference;configuration:{id:string;revision:number;environment:'TEST';engine:ConfigurationReference;processing:ConfigurationReference;embedding:ConfigurationReference;egress:ConfigurationReference}}
 export interface SourceGeneration {id:string;asset_id:string;source_revision:number;configuration:ProcessingConfiguration['configuration'];configuration_digest:string;actor_id:string;idempotency_key:string;created_at:string}
 interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
 interface Storage {getItem(key:string):string|null;setItem(key:string,value:string):void}
@@ -13,7 +13,7 @@ function object(value:unknown):Record<string,unknown>{if(!value||typeof value!==
 function positive(value:unknown):number{if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1)throw invalid();return value;}
 function hash(value:unknown):string{if(typeof value!=='string'||!(/^[a-f0-9]{64}$/).test(value))throw invalid();return value;}
 function reference(value:unknown):ConfigurationReference{const r=object(value);if(Object.keys(r).sort().join(',')!=='id,revision,sha256')throw invalid();return {id:platformId(r.id),revision:positive(r.revision),sha256:hash(r.sha256)};}
-function configuration(value:unknown):ProcessingConfiguration['configuration']{const r=object(value);platformId(r.id);positive(r.revision);if(!['TEST','PROD'].includes(String(r.environment)))throw invalid();for(const k of ['engine','processing','embedding','egress'])reference(r[k]);return r as unknown as ProcessingConfiguration['configuration'];}
+function configuration(value:unknown):ProcessingConfiguration['configuration']{const r=object(value);platformId(r.id);positive(r.revision);if(!['TEST'].includes(String(r.environment)))throw invalid();for(const k of ['engine','processing','embedding','egress'])reference(r[k]);return r as unknown as ProcessingConfiguration['configuration'];}
 function generation(value:unknown,asset:string,revision?:number):SourceGeneration{
  const r=object(value);platformId(r.id);platformId(r.actor_id);platformId(r.idempotency_key);positive(r.source_revision);hash(r.configuration_digest);configuration(r.configuration);
  if(r.asset_id!==asset||revision!==undefined&&r.source_revision!==revision||typeof r.created_at!=='string'||!Number.isFinite(Date.parse(String(r.created_at)))||r.published!==false||r.runtime_eligible!==false)throw invalid();return r as unknown as SourceGeneration;

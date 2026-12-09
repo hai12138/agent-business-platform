@@ -9,7 +9,7 @@ import { ConversationOpeningJournal, type PendingOpening } from '../data/convers
 import type { RetainedMessage } from '../data/conversation-recovery';
 import { ConversationRuntimeClient, type RuntimeConversation, type SessionTurnView } from '../data/conversation-runtime';
 import {
-  ENVIRONMENT_GROUP_TEXT, ENVIRONMENT_TEXT, MyAgentsClient, agentPageHref, entryDestination, groupByEnvironment, taskHandlingMessage, toRuntimeEntry, type MyAgent,
+  MyAgentsClient, agentPageHref, entryDestination, taskHandlingMessage, toRuntimeEntry, type MyAgent,
 } from '../data/my-agents';
 import { runtimeClient } from '../data/runtime-client';
 import { platform } from '../data/service';
@@ -101,11 +101,10 @@ function Frame({ mobile, title, children, side }: { mobile: boolean; title: stri
 
 /** Same frame for the agent list, grouped 生产/测试; used by the page and its render tests. */
 export function SelectionView({ agents, channel, mobile, userName }: { agents: MyAgent[]; channel: 'web' | 'h5'; mobile: boolean; userName: string }) {
-  const groups = groupByEnvironment(agents);
   return <Frame mobile={mobile} title="选择智能体" side={<SideFoot userName={userName} />}>
     <div className="published-column"><h1>选择智能体</h1>
-      {!groups.length ? <Empty title="暂无可访问的已发布智能体" description="请联系管理员发布智能体，或把你加入渠道的可访问人员。" /> : groups.map(group => <section key={group.environment}><h2>{ENVIRONMENT_GROUP_TEXT[group.environment]}</h2>
-        <ul className="published-agent-list">{group.agents.map(item => <li key={item.agentId}><Link className="published-agent-item" href={agentPageHref(item.agentId, channel)}><strong>{item.name}</strong><Badge tone={item.environment === 'PROD' ? 'green' : 'amber'}>{ENVIRONMENT_TEXT[item.environment]}</Badge><small>{item.description}</small></Link></li>)}</ul></section>)}
+      {!agents.length ? <Empty title="暂无可访问的已发布智能体" description="请联系管理员发布智能体，或把你加入渠道的可访问人员。" /> 
+        : <ul className="published-agent-list">{agents.map(item => <li key={item.agentId}><Link className="published-agent-item" href={agentPageHref(item.agentId, channel)}><strong>{item.name}</strong><small>{item.description}</small></Link></li>)}</ul>}
     </div></Frame>;
 }
 const Selection = SelectionView;
@@ -398,7 +397,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
       <span>{view?.node_name ?? '待办'}</span><small>{(view?.summary.business_name ?? '') + ' ' + shortTime(item.updated_at)}</small></Link>;
   };
   const side = <>
-    <div className="published-side-head"><strong>{agent.name}</strong><Badge tone={agent.environment === 'PROD' ? 'green' : 'amber'}>{ENVIRONMENT_TEXT[agent.environment]}</Badge></div>
+    <div className="published-side-head"><strong>{agent.name}</strong></div>
     <Button className="published-new" onClick={() => navigate(agentPageHref(agent.agentId, channel))}>＋ 新对话</Button>
     <nav className="published-section published-section-conversations" aria-label="对话">
       <SectionHeader id="published-conversations" label="对话" count={conversations === undefined ? undefined : conversations.length + (more ? '+' : '')} open={sidebar.conversations} onToggle={() => toggleSection('conversations')} />

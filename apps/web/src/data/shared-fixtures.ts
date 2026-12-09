@@ -5,8 +5,8 @@ export function enrichSharedFixtures(records:RecordModel[]):RecordModel[]{
   const agent:RecordModel={...structuredClone(source),id:'agent-queued',name:'企业服务智能体 · 排队超时示例',description:'独立合成运行状态，用于验证模型未执行时不会产生业务动作',fields:{...source.fields,synthetic:true,preview_example:'G03'}};
   const trace:RecordModel={module:'traces',id:'model-admission-queued',name:'合成运行资源池回执',description:'合成示例：并非真实资源池测量',status:'queue_timeout',revision:1,updatedAt:'2026-09-22T00:00:00Z',source:'mock',links:[agent.id],fields:{kind:'model-admission',agent:agent.id,execution:'not_started',capacity:8,active:8,queue_seconds:31,queue_timeout:30,synthetic:true,policy_source:agent.id+'@'+String(agent.fields.version)}};
   const credentials:RecordModel[]=[
-    ['credential-chat','企业对话模型凭据','credential://demo/chat','PROD','available'],
-    ['credential-embedding','企业向量模型凭据','credential://demo/embedding','PROD','available'],
+    ['credential-chat','企业对话模型凭据','credential://demo/chat','TEST','available'],
+    ['credential-embedding','企业向量模型凭据','credential://demo/embedding','TEST','available'],
     ['credential-local-test','本地测试模型凭据','credential://demo/model-local-test-key','TEST','available'],
     ['credential-local-prod','本地生产模型凭据','credential://demo/model-local-prod-key','PROD','available'],
     ['credential-retired','已撤销模型凭据','credential://demo/model-retired-key','TEST','revoked'],

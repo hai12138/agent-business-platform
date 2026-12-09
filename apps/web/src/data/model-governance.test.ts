@@ -81,7 +81,7 @@ describe('explicit TEST re-enable boundary',()=>{
     expect(request).toHaveBeenCalledExactlyOnceWith('/model-registry/'+id+'/enable','POST',{expected_revision:1,reason:'Human confirmation',confirmed:true});
   });
   it.each(['confirmation','reason','active','prod'])('rejects missing precondition %s before transport',async failure=>{
-    const row=disabled(),request=vi.fn();if(failure==='active')row.disabled=false;if(failure==='prod')row.configuration={...row.configuration,environment:'PROD'};
+    const row=disabled(),request=vi.fn();if(failure==='active')row.disabled=false;if(failure==='prod')row.configuration={...row.configuration,environment:'PROD' as never};
     await expect(new ModelGovernanceClient({request}).enable(row,failure==='reason'?' ':'reason',failure!=='confirmation')).rejects.toThrow();expect(request).not.toHaveBeenCalled();
   });
   it.each([{id:'a6600000-0000-4000-8000-000000000002'},{revision:3},{disabled:true},{configuration:{...config,name:'changed'}}])('rejects mismatched response %o',async change=>{

@@ -7,7 +7,7 @@ import {useAccessGrant} from '../ui/access';
 import {Alert,Button} from '../ui/components';
 
 const runtime=new RuntimeRepository(platform.http);
-const labels:Record<WorkflowDeploymentState['phase'],string>={idle:'尚未部署',submitting:'正在提交',pending:'等待执行',dispatching:'执行中，待核对',unknown:'待核对',succeeded:'测试环境已就绪',failed:'部署失败',blocked:'暂不可部署'};
+const labels:Record<WorkflowDeploymentState['phase'],string>={idle:'尚未部署',submitting:'正在提交',pending:'等待执行',dispatching:'执行中，待核对',unknown:'待核对',succeeded:'已就绪',failed:'部署失败',blocked:'暂不可部署'};
 
 /** Isolate standalone renders as well as the owning Business page's identity key. */
 export function TestWorkflowDeploy(target:WorkflowDeploymentTarget){
@@ -28,8 +28,8 @@ export function WorkflowDeploySession(target:WorkflowDeploymentTarget){
  const blocked=state.busy||!state.loaded||state.phase!=='idle'||!!state.intent;
  return <section className="stack spaced" aria-label="冻结版本测试部署">
   {check?<Alert tone={matching&&!check.executable?'amber':'blue'}>{matching?(check.executable?'当前修订可部署。':'当前修订不可部署：'+(check.problem??'可执行性未通过。')):'当前草稿与该冻结版本修订不同；以冻结版本部署时编译结果为准。'}</Alert>:state.checkError?<Alert tone="amber">{state.checkError}</Alert>:<p role="status">正在读取当前修订可执行性…</p>}
-  <p>固定版本：<span className="formal-code">{target.versionId}</span> · 修订 {target.revision} · 测试环境</p>
-  <div className="actions"><Button variant="secondary" busy={state.busy&&state.phase==='submitting'} disabled={blocked} onClick={()=>void controller.submit()}>部署到测试环境</Button>
+  <p>固定版本：<span className="formal-code">{target.versionId}</span> · 修订 {target.revision}</p>
+  <div className="actions"><Button variant="secondary" busy={state.busy&&state.phase==='submitting'} disabled={blocked} onClick={()=>void controller.submit()}>部署</Button>
    {state.intent&&<Button variant="secondary" busy={state.busy&&state.phase!=='submitting'} disabled={state.busy} onClick={()=>void controller.refresh()}>读取部署结果</Button>}
    {state.phase==='blocked'&&!state.intent&&<Button variant="secondary" disabled={state.busy} onClick={()=>void controller.open()}>重新核验部署条件</Button>}
   </div>

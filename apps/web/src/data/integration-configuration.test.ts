@@ -51,7 +51,7 @@ it('reports Chinese configuration diagnostics without admitting production or un
  const platform=new PlatformService(new MockRepository(),new HttpRepository('/api',async()=>{throw new Error('No request allowed');}),'mock',{'data-sources':'api',capabilities:'api'});
  const service=new IntegrationConfigurationService(platform),fields={name:'Untranslated source',kind:'rest',environment:'TEST',configure_binding:'true',origin:'not-a-url',path:'/lookup'};
  const document='{"openapi":"3.0.3","paths":{"/lookup":{"get":{}}}}';
- expect(()=>service.sourceIntent({...database,environment:'PROD'})).toThrow('当前配置只接受明确测试环境数据库');
+ expect(()=>service.sourceIntent({...database,environment:'PROD'})).toThrow('当前配置只接受明确的数据库');
  expect(()=>service.sourceIntent({...fields,configure_binding:'false'},document)).toThrow('仅导入文档时不得携带未使用的绑定配置');
  expect(()=>service.sourceIntent(fields,document)).toThrow('基础地址格式无效');
  expect(fields).toMatchObject({name:'Untranslated source',environment:'TEST',origin:'not-a-url',path:'/lookup'});

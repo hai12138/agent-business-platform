@@ -18,7 +18,7 @@ export function productTestPolicies():PolicyInput[]{
   ];
   return groups.flatMap(([resource_type,actions,scope])=>actions.map(action=>({resource_type,action,scope,effect:'allow',environment:'TEST',resource_ids:[],business_id:null,business_version_id:null})));
 }
-function fail():never{throw new DataError('permission','本次测试环境授权条件不匹配；请保留现状并复核。');}
+function fail():never{throw new DataError('permission','本次授权条件不匹配；请保留现状并复核。');}
 function exact(policies:PolicyInput[]){
   const fields=(row:PolicyInput)=>JSON.stringify([row.resource_type,row.action,row.scope,row.effect,row.environment,row.resource_ids,row.business_id,row.business_version_id]);
   return JSON.stringify(policies.map(fields).sort())===JSON.stringify(productTestPolicies().map(fields).sort());

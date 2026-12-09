@@ -19,7 +19,7 @@ export class IntegrationConfigurationService {
  constructor(private readonly data:PlatformService){}
  eventIntent(fields:Record<string,string>):ConfigurationIntent{
   closed(fields,['name','source','service_identity_id','signing_credential_ref','environment']);
-  if(this.data.modeFor('data-sources')!=='api'||this.data.modeFor('capabilities')!=='api'||fields.environment!=='TEST')throw new DataError('validation','真实事件配置需要测试环境和两个 API 目录');
+  if(this.data.modeFor('data-sources')!=='api'||this.data.modeFor('capabilities')!=='api'||fields.environment!=='TEST')throw new DataError('validation','真实事件配置需要两个 API 目录');
   const sourceId=platformId(fields.source),name=required(fields.name,'事件名称',160);
   const binding={id:crypto.randomUUID(),revision:1,kind:'event',source_id:sourceId,environment:'TEST',service_identity_id:platformId(fields.service_identity_id),signing_credential_ref:platformId(fields.signing_credential_ref),enabled:true};
   return new ConfigurationIntent(async receipts=>{
@@ -66,7 +66,7 @@ export class IntegrationConfigurationService {
     if(document)receipts.discovery=await this.data.http.integrations.discoverOpenApi(receipts.source.id,document);
    });
   }
-  if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确测试环境数据库');
+  if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确的数据库');
   const port=Number(fields.port);if(!Number.isInteger(port)||port<1||port>65535)throw new DataError('validation','端口必须为 1–65535');
   const configuration={id:crypto.randomUUID(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),...postgresOperation(fields,binding),enabled:true};
   return new ConfigurationIntent(async receipts=>{

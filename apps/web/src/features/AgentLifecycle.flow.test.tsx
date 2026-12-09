@@ -47,48 +47,48 @@ beforeEach(() => { const rows = new Map<string,string>(); vi.stubGlobal('localSt
 
 it('configuration save remains active after StrictMode cleanup/replay and single-flights writes', async () => {
   const late = deferred<AgentTestConfiguration>(), configure = vi.spyOn(client, 'configure').mockReturnValue(late.promise);
-  const node = entry(); strictEffects(); click(node, '保存测试环境入口'); click(node, '保存测试环境入口');
+  const node = entry(); strictEffects(); click(node, '保存测试入口'); click(node, '保存测试入口');
   expect(configure).toHaveBeenCalledExactlyOnceWith(version, configuration, configuration.policy);
   late.resolve({ ...configuration, revision: 2 }); await flush(); expect(saved).toHaveBeenCalledOnce();
 });
 
 it('a denied configuration preserves input and never reports saved success', async () => {
   vi.spyOn(client, 'configure').mockRejectedValue(new HttpResponseError(403, 'permission', 'denied'));
-  const node = entry(); strictEffects(); picked(node, '测试环境人员受众').onChange([id]); click(entry(), '保存测试环境入口'); await flush();
-  expect(saved).not.toHaveBeenCalled(); expect(picked(entry(), '测试环境人员受众').ids).toEqual([id]); expect(button(entry(), '保存测试环境入口').props.disabled).toBe(false);
+  const node = entry(); strictEffects(); picked(node, '测试人员').onChange([id]); click(entry(), '保存测试入口'); await flush();
+  expect(saved).not.toHaveBeenCalled(); expect(picked(entry(), '测试人员').ids).toEqual([id]); expect(button(entry(), '保存测试入口').props.disabled).toBe(false);
 });
 
 it('uncertain configuration response locks writes and only readback can report matching success', async () => {
   const configure = vi.spyOn(client, 'configure').mockRejectedValue(new DataError('network', 'lost'));
   const recover = vi.spyOn(client, 'recoverConfiguration').mockResolvedValue({ ...configuration, revision: 2 });
-  const node = entry(); strictEffects(); click(node, '保存测试环境入口'); await flush();
-  expect(button(entry(), '保存测试环境入口').props.disabled).toBe(true); click(entry(), '读取本次配置结果'); await flush();
+  const node = entry(); strictEffects(); click(node, '保存测试入口'); await flush();
+  expect(button(entry(), '保存测试入口').props.disabled).toBe(true); click(entry(), '读取本次配置结果'); await flush();
   expect(configure).toHaveBeenCalledOnce(); expect(recover).toHaveBeenCalledExactlyOnceWith(version, configuration, configuration.policy); expect(saved).toHaveBeenCalledOnce();
 });
 
 it('drops a configuration write result after identity replacement', async () => {
   const late = deferred<AgentTestConfiguration>(); vi.spyOn(client, 'configure').mockReturnValue(late.promise);
-  const node = entry(); strictEffects(); click(node, '保存测试环境入口'); accessToken.accept('different-synthetic-human', 600); late.resolve({ ...configuration, revision: 2 }); await flush();
+  const node = entry(); strictEffects(); click(node, '保存测试入口'); accessToken.accept('different-synthetic-human', 600); late.resolve({ ...configuration, revision: 2 }); await flush();
   expect(saved).not.toHaveBeenCalled();
 });
 
 it('availability deploy survives StrictMode replay and does not enable on acceptance or stale pass', async () => {
   const deploy = vi.spyOn(client, 'deploy').mockResolvedValue(availability);
-  let node = panel(); strictEffects(); click(node, '确认启用测试环境'); await flush(); expect(deploy).toHaveBeenCalledOnce();
-  node = panel({ ...evidence, state: 'requested' }); expect(button(node, '确认启用测试环境').props.disabled).toBe(true);
-  node = panel({ ...evidence, matches: false }); expect(button(node, '确认启用测试环境').props.disabled).toBe(true);
+  let node = panel(); strictEffects(); click(node, '确认启用测试入口'); await flush(); expect(deploy).toHaveBeenCalledOnce();
+  node = panel({ ...evidence, state: 'requested' }); expect(button(node, '确认启用测试入口').props.disabled).toBe(true);
+  node = panel({ ...evidence, matches: false }); expect(button(node, '确认启用测试入口').props.disabled).toBe(true);
 });
 
 it('drifted historical availability still permits independently authorized disable without a passing result', async () => {
   h.availability = { ...availability, matches: false, configurationRevision: 2 };
   const disable = vi.spyOn(client, 'disable').mockResolvedValue({ ...availability, enabled: false, revision: 2 });
-  const node = render(AvailabilityControls, { configuration, result: undefined, client, ownerId: id }); strictEffects(); expect(button(node, '确认停用测试环境').props.disabled).toBe(false); click(node, '确认停用测试环境'); await flush(); expect(disable).toHaveBeenCalledOnce();
+  const node = render(AvailabilityControls, { configuration, result: undefined, client, ownerId: id }); strictEffects(); expect(button(node, '确认停用测试入口').props.disabled).toBe(false); click(node, '确认停用测试入口'); await flush(); expect(disable).toHaveBeenCalledOnce();
 });
 
 it('unknown deploy is never re-posted and recovery uses the original result and base revision', async () => {
   const deploy = vi.spyOn(client, 'deploy').mockRejectedValue(new DataError('network', 'lost'));
   const recover = vi.spyOn(client, 'recoverDeployReference').mockResolvedValue(availability);
-  const node = panel(); strictEffects(); click(node, '确认启用测试环境'); await flush(); expect(button(panel(), '确认启用测试环境').props.disabled).toBe(true);
+  const node = panel(); strictEffects(); click(node, '确认启用测试入口'); await flush(); expect(button(panel(), '确认启用测试入口').props.disabled).toBe(true);
   click(panel(), '读取本次可用性结果'); await flush(); expect(deploy).toHaveBeenCalledOnce(); expect(recover).toHaveBeenCalledExactlyOnceWith(configuration, 0, agentDeploymentReference(configuration, evidence), id);
 });
 

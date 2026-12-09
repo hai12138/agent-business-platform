@@ -13,7 +13,7 @@ describe('release wizard and overview wiring', () => {
   });
   it('runs every step through the existing release-center commands and keeps production unavailable', () => {
     for (const op of ["'capture'", "'preflight'", "'promote'", "'channel_create'", "'channel_update'", "'channel_verify'", "'channel_bind'"]) expect(wizardSource).toContain(op);
-    expect(wizardSource).toContain('晋升到正式环境将在后续步骤开放');
+    expect(wizardSource).not.toContain('晋升到正式环境');
     expect(wizardSource).toContain('runReleaseCommand');
     expect(wizardSource).not.toMatch(/fetch\(/);
   });

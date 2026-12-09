@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {releaseEnvironment,releaseChannel,releaseCategory,releaseResult,releaseStep,releasePool,releaseLocation,releaseStatus,releaseError,releaseTone} from './release-display';
 it('labels closed release and testing dimensions without changing their values',()=>{
- expect(['TEST','PROD'].map(releaseEnvironment)).toEqual(['测试环境','生产环境']);expect(['Web','WeCom','Feishu','API'].map(releaseChannel)).toEqual(['网页 / 移动端','企业微信','飞书','API']);
+ expect(['TEST'].map(releaseEnvironment)).toEqual(['全平台']);expect(['Web','WeCom','Feishu','API'].map(releaseChannel)).toEqual(['网页 / 移动端','企业微信','飞书','API']);
  expect(['Business','Business Capability','Enterprise Capability','Knowledge','Business Role','Provider','Model','Model Policy','Dependency Snapshot'].map(releaseCategory)).toEqual(['业务','业务能力','企业能力','知识','业务角色','提供方','模型','模型策略','依赖快照']);
  expect(['PASS','FAIL','BLOCKED','ALLOW','DENY'].map(releaseResult)).toEqual(['通过','失败','阻断','允许','拒绝']);expect(['Identity','Permission','Capability','Side Effect','Deterministic Assertion'].map(releaseStep)).toEqual(['身份','权限','能力','业务副作用','确定性断言']);
  expect(['fast','reasoning','vision','reranker','fallback'].map(releasePool)).toEqual(['快速模型','推理模型','视觉模型','重排模型','回退模型']);expect(['local','cloud'].map(releaseLocation)).toEqual(['本地','云端']);

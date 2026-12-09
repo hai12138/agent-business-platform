@@ -124,10 +124,10 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}
         {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} saving={busy} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
         {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">保存后将展示测试目标与费用，确认后发送一次测试。</p></>}
-        <div className="model-config-summary"><span>{modelDisplay(form.environment)} · {form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>配置草稿 · 连接结果见测试状态</span></div>
-        <Disclosure title="高级设置（环境、模型类型）">
+        <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>配置草稿 · 连接结果见测试状态</span></div>
+        <Disclosure title="高级设置（模型类型）">
           <div className="grid-2">
-            <Field label="运行环境" hint="创建后不可更改。临时密钥仅支持测试环境。"><Select disabled={!!editing} value={form.environment} onChange={e=>setForm({...form,environment:e.target.value as ModelConfiguration['environment']})}><option value="TEST">测试环境</option><option value="PROD">生产环境</option></Select></Field>
+            
             <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
             <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next={...form,type:e.target.value as ModelConfiguration['type']};if(next.type!=='Embedding')delete next.embedding_dimensions;setForm(next);}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
             {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="可留空；以供应商文档为准。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
@@ -140,7 +140,6 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
           <Field label="最大输出词元数"><Input type="number" min={1} max={393216} value={(form.call_settings??defaultModelCallSettings).max_output_tokens} onChange={e=>setForm({...form,call_settings:{...(form.call_settings??defaultModelCallSettings),max_output_tokens:Number(e.target.value)}})}/></Field>
           <p>非流式输出，不自动重试；修改后需重新测试。</p>
         </Disclosure>
-        {form.environment==='PROD'&&<Alert tone="amber">生产环境仅支持配置草稿，不支持临时密钥测试。</Alert>}
         {submitted&&advancedIssues.length>0&&<Alert tone="red">{advancedIssues.join('；')}</Alert>}
       </>}
       {modal==='disable'&&<Field label="变更说明" required error={(submitted||touched.reason)&&!reason.trim()?'请填写本次修改的原因':undefined}><Textarea maxLength={500} value={reason} onBlur={()=>touch('reason')} onChange={e=>setReason(e.target.value)}/></Field>}

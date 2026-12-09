@@ -177,7 +177,7 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
     <p>{deployed ? '已有此版本的测试部署。' : '将自动创建此版本的测试部署。'}</p>
     <p className="muted">测试流程由你（管理员或业务所有者）直接办理各步骤，无需分配业务角色；每次办理都会记入审计。</p>
 
-    {data.length > 0 && <><h4>测试数据</h4><p className="muted">以下均为测试数据，将写入测试环境；可修改。</p>
+    {data.length > 0 && <><h4>测试数据</h4><p className="muted">以下均为测试数据，将写入平台；可修改。</p>
       <Table caption="测试数据" rows={data} rowKey={item => item.fieldId} columns={[
         { key: 'label', title: '字段', render: item => item.label },
         { key: 'value', title: '测试数据', render: item => item.skipped ? <span className="muted">{item.skipped}</span> : <Input aria-label={item.label + '测试数据'} value={String(item.value ?? '')} disabled={running} onChange={event => setValue(item, event.target.value)} /> },
@@ -185,8 +185,8 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
 
     <h4>执行计划</h4>
     <p>主流程 {summary.main} 条（通过路径）+ 独立实例 {summary.rejectInstances} 条（驳回、退回、撤回、取消、转交、委派、加签各用一条测试实例），共 {summary.runnable} 项能力待发布{summary.skipped ? '，另有 ' + summary.skipped + ' 项已发布或无法自动发布' : ''}。</p>
-    <Alert tone="amber">测试流程、待办和填写的数据会保留在测试环境，目前无法删除。</Alert>
-    <Checkbox label="我确认按以上计划在测试环境执行测试并发布这些能力" checked={confirmed} disabled={running} onChange={event => setConfirmed(event.target.checked)} />
+    <Alert tone="amber">测试流程、待办和填写的数据会保留在平台中，目前无法删除。</Alert>
+    <Checkbox label="我确认按以上计划执行测试并发布这些能力" checked={confirmed} disabled={running} onChange={event => setConfirmed(event.target.checked)} />
     <div className="actions spaced">
       <Button busy={running} disabled={!canRun} onClick={() => void run()}>开始一键发布</Button>
       {failedIds.length > 0 && <Button variant="secondary" disabled={running || !confirmed} onClick={() => void run(new Set(failedIds))}>重试失败项</Button>}

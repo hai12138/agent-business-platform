@@ -34,13 +34,13 @@ it('selects existing requirements explicitly before generating a report',async()
 });
 it('never confirms coverage automatically and publishes exact report and quote references after a separate click',async()=>{
  vi.mocked(service.restoreReport).mockResolvedValue(report);const post=vi.spyOn(service,'submit').mockResolvedValue(receipt({...pending,operation:'publish'}));await mount();expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);
- change(view(),Select,1,report.quotes[0].id);expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);change(view(),Checkbox,0,true);click(view(),'发布已确认的知识版本');expect(post).not.toHaveBeenCalled();click(view(),'确认发布到测试环境');await flush();expect(post).toHaveBeenCalledExactlyOnceWith(asset,generation,{operation:'publish',expected_revision:3,report_id:report.id,report_digest:report.digest,confirmations:[{requirement_id:report.requirements[0].id,quote_ids:[report.quotes[0].id],confirmed:true}]});
+ change(view(),Select,1,report.quotes[0].id);expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);change(view(),Checkbox,0,true);click(view(),'发布已确认的知识版本');expect(post).not.toHaveBeenCalled();click(view(),'确认发布');await flush();expect(post).toHaveBeenCalledExactlyOnceWith(asset,generation,{operation:'publish',expected_revision:3,report_id:report.id,report_digest:report.digest,confirmations:[{requirement_id:report.requirements[0].id,quote_ids:[report.quotes[0].id],confirmed:true}]});
 });
 it('removing source support clears coverage confirmation and disables publication',async()=>{
  vi.mocked(service.restoreReport).mockResolvedValue(report);await mount();confirmCoverage();expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(false);click(view(),'移除此片段');expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);expect(elements(view()).filter(e=>e.type===Checkbox)[0].props.checked).toBe(false);
 });
 it.each([{disabled:true},{historical:true},{revision:4}])('keeps disabled, historical and different-revision reports read-only %#',async extra=>{
- vi.mocked(service.restoreReport).mockResolvedValue(report);const post=vi.spyOn(service,'submit');await mount(extra);expect(button(view(extra),'验证原文并生成报告').props.disabled).toBe(true);click(view(extra),'确认发布到测试环境');expect(post).not.toHaveBeenCalled();
+ vi.mocked(service.restoreReport).mockResolvedValue(report);const post=vi.spyOn(service,'submit');await mount(extra);expect(button(view(extra),'验证原文并生成报告').props.disabled).toBe(true);click(view(extra),'确认发布');expect(post).not.toHaveBeenCalled();
 });
 it('budget read does not retrieve; only explicit valid consent dispatches once',async()=>{
  const offered=budgetOffer();vi.spyOn(service,'budgetOffer').mockResolvedValue(offered);const call=vi.spyOn(service,'retrieve').mockResolvedValue(receipt({...pending,operation:'retrieve'}));await mount();change(view(),Input,0,offered.offer.query);formSubmit(view());await flush();expect(call).not.toHaveBeenCalled();expect(text(view())).toContain('合成向量模型');expect(text(view())).toContain('最高费用');const before=view();click(before,'确认预算并运行检索');click(before,'确认预算并运行检索');await flush();expect(call).toHaveBeenCalledExactlyOnceWith(offered.offer_digest,offered.offer.bounds);
@@ -49,13 +49,13 @@ it('rejects a budget increase even if a disabled confirmation handler is invoked
  const offered=budgetOffer();vi.spyOn(service,'budgetOffer').mockResolvedValue(offered);const call=vi.spyOn(service,'retrieve');await mount();change(view(),Input,0,offered.offer.query);formSubmit(view());await flush();change(view(),Input,1,'2');expect(button(view(),'确认预算并运行检索').props.disabled).toBe(true);click(view(),'确认预算并运行检索');expect(call).not.toHaveBeenCalled();
 });
 it('a lost publish response keeps its lock and read-only recovery without new POST',async()=>{
- vi.mocked(service.restoreReport).mockResolvedValue(report);const late=deferred<ReceiptV2>(),post=vi.spyOn(service,'submit').mockReturnValue(late.promise);await mount();confirmCoverage();click(view(),'发布已确认的知识版本');const before=view();click(before,'确认发布到测试环境');click(before,'确认发布到测试环境');expect(post).toHaveBeenCalledOnce();vi.mocked(service.pending).mockReturnValue({...pending,operation:'publish'});late.resolve(receipt({...pending,operation:'publish'}));await flush();expect(text(view())).toContain('命令待核实');const recover=vi.spyOn(service,'recover').mockRejectedValue(new Error('404'));click(view(),'核实原命令');await flush();expect(recover).toHaveBeenCalledOnce();expect(post).toHaveBeenCalledOnce();expect(text(view())).toContain('命令待核实');
+ vi.mocked(service.restoreReport).mockResolvedValue(report);const late=deferred<ReceiptV2>(),post=vi.spyOn(service,'submit').mockReturnValue(late.promise);await mount();confirmCoverage();click(view(),'发布已确认的知识版本');const before=view();click(before,'确认发布');click(before,'确认发布');expect(post).toHaveBeenCalledOnce();vi.mocked(service.pending).mockReturnValue({...pending,operation:'publish'});late.resolve(receipt({...pending,operation:'publish'}));await flush();expect(text(view())).toContain('命令待核实');const recover=vi.spyOn(service,'recover').mockRejectedValue(new Error('404'));click(view(),'核实原命令');await flush();expect(recover).toHaveBeenCalledOnce();expect(post).toHaveBeenCalledOnce();expect(text(view())).toContain('命令待核实');
 });
 it('legacy unknown commands block v2 operations and expose only old receipt recovery',async()=>{
  vi.mocked(service.legacyPending).mockReturnValue(true);const post=vi.spyOn(service,'submit'),recover=vi.spyOn(service.legacy,'recover').mockResolvedValue(null);await mount();expect(button(view(),'查看检索调用条件').props.disabled).toBe(true);expect(button(view(),'验证原文并生成报告').props.disabled).toBe(true);click(view(),'核实原版命令');await flush();expect(recover).toHaveBeenCalledOnce();expect(post).not.toHaveBeenCalled();
 });
 it.each(['identity','asset'])('ignores stale publish handlers after %s switches',async changeTo=>{
- vi.mocked(service.restoreReport).mockResolvedValue(report);const post=vi.spyOn(service,'submit');await mount();confirmCoverage();const old=view();if(changeTo==='identity')accessToken.accept('other-human',600);else view({assetId:id(80)});click(old,'确认发布到测试环境');await flush();expect(post).not.toHaveBeenCalled();
+ vi.mocked(service.restoreReport).mockResolvedValue(report);const post=vi.spyOn(service,'submit');await mount();confirmCoverage();const old=view();if(changeTo==='identity')accessToken.accept('other-human',600);else view({assetId:id(80)});click(old,'确认发布');await flush();expect(post).not.toHaveBeenCalled();
 });
 it('hides revoked report source and clears old report data on a replacement identity',async()=>{
  vi.mocked(service.restoreReport).mockResolvedValue(report);await mount();confirmCoverage();expect(text(view())).toContain(report.quotes[0].text);vi.mocked(service.capabilities).mockRejectedValue(new Error('403'));click(view(),'刷新检索与发布条件');await flush();expect(text(view())).not.toContain(report.quotes[0].text);accessToken.accept('other-human',600);expect(text(view())).not.toContain(report.business_name);
@@ -85,8 +85,8 @@ it('an unknown processing command locks both processing and verification',async(
 it.each([{disabled:true},{historical:true}])('invalidates captured write and budget handlers when eligibility changes %#',async extra=>{
  vi.mocked(service.capabilities).mockResolvedValue({...caps,process_allowed:true,verify_process_allowed:true});vi.mocked(service.restoreReport).mockResolvedValue(report);const submit=vi.spyOn(service,'submit'),offer=vi.spyOn(service,'processBudgetOffer'),query=vi.spyOn(service,'budgetOffer');await mount();
  change(view(),Input,0,'尚未提交的问题');change(view(),Select,0,report.business_id);change(view(),Checkbox,0,true);change(view(),Select,1,report.quotes[0].id);change(view(),Checkbox,1,true);const old=view();
- expect(button(old,'验证原文并生成报告').props.disabled).toBe(false);expect(button(old,'确认发布到测试环境').props.disabled).toBe(false);view(extra);
- click(old,'验证原文并生成报告');click(old,'确认发布到测试环境');click(old,'验证来源处理结果');click(old,'查看来源处理条件');formSubmit(old);await flush();expect(submit).not.toHaveBeenCalled();expect(offer).not.toHaveBeenCalled();expect(query).not.toHaveBeenCalled();
+ expect(button(old,'验证原文并生成报告').props.disabled).toBe(false);expect(button(old,'确认发布').props.disabled).toBe(false);view(extra);
+ click(old,'验证原文并生成报告');click(old,'确认发布');click(old,'验证来源处理结果');click(old,'查看来源处理条件');formSubmit(old);await flush();expect(submit).not.toHaveBeenCalled();expect(offer).not.toHaveBeenCalled();expect(query).not.toHaveBeenCalled();
 });
 
 
@@ -126,18 +126,18 @@ it('connects mixed-source fidelity labels to each option and selected original q
 const securityAcceptance={environment:'TEST' as const,disposition:'accepted_test_only' as const,finding_status:'OPEN' as const,open_findings:68,decision_digest:'a'.repeat(64),scan_digest:'b'.repeat(64),waived_checks:['no_unresolved_security_gate' as const]};
 it('shows TEST acceptance with OPEN findings beside the report and in the existing publish dialog without auto-confirming',async()=>{
  vi.mocked(service.capabilities).mockResolvedValue({...caps,security_acceptance:securityAcceptance});vi.mocked(service.restoreReport).mockResolvedValue(report);const post=vi.spyOn(service,'submit');await mount();
- expect(text(view())).toContain('测试环境安全豁免');expect(text(view())).toContain('68 项安全发现未关闭');expect(text(view())).toContain('OPEN');
+ expect(text(view())).toContain('安全豁免');expect(text(view())).toContain('68 项安全发现未关闭');expect(text(view())).toContain('OPEN');
  expect(button(view(),'发布已确认的知识版本').props.disabled).toBe(true);confirmCoverage();click(view(),'发布已确认的知识版本');
- const modal=elements(view()).find(e=>e.props.title==='确认知识版本发布');expect(modal?.props.open).toBe(true);expect(text(modal)).toContain('测试环境安全豁免');expect(post).not.toHaveBeenCalled();
+ const modal=elements(view()).find(e=>e.props.title==='确认知识版本发布');expect(modal?.props.open).toBe(true);expect(text(modal)).toContain('安全豁免');expect(post).not.toHaveBeenCalled();
 });
 it('retains the recorded acceptance on an already published revision without claiming current qualification',async()=>{
  vi.mocked(service.capabilities).mockResolvedValue({...caps,publish_allowed:false,prepare_publication_allowed:false,current_publication:{id:key,asset_id:asset,source_revision:3,generation_id:generation,source_digest:report.source_digest,report_id:report.id,report_digest:report.digest},security_acceptance:securityAcceptance});await mount();
  expect(text(view())).toContain('已有正式发布记录');expect(text(view())).toContain('68 项安全发现未关闭');expect(text(view())).toContain("发布时的风险接受记录；安全问题仍未修复，当前运行资格另行核验。");
 });
 it('does not invent acceptance for legacy capabilities or retain it after authority changes',async()=>{
- await mount();expect(text(view())).not.toContain('测试环境安全豁免');
- vi.mocked(service.capabilities).mockResolvedValue({...caps,security_acceptance:securityAcceptance});click(view(),'刷新检索与发布条件');await flush();expect(text(view())).toContain('测试环境安全豁免');
- vi.mocked(service.capabilities).mockRejectedValue(new Error('403'));click(view(),'刷新检索与发布条件');await flush();expect(text(view())).not.toContain('测试环境安全豁免');
+ await mount();expect(text(view())).not.toContain('安全豁免');
+ vi.mocked(service.capabilities).mockResolvedValue({...caps,security_acceptance:securityAcceptance});click(view(),'刷新检索与发布条件');await flush();expect(text(view())).toContain('安全豁免');
+ vi.mocked(service.capabilities).mockRejectedValue(new Error('403'));click(view(),'刷新检索与发布条件');await flush();expect(text(view())).not.toContain('安全豁免');
 });
 
 it('offers explicit same-request continuation only for complete original verification metadata',async()=>{

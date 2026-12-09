@@ -10,7 +10,7 @@ it('localizes model labels while keeping the existing capability search words an
   ['business_modeling','Reasoning'],['structured_extraction','StructuredOutput'],['workflow_analysis','Reasoning'],
   ['document_vision','Vision'],['test_generation','Reasoning'],['background_evaluation','Reasoning'],
  ]);
- expect(['Reranker','TEST','PROD','local','cloud','passed','failed','Draft','Previewed'].map(modelDisplay)).toEqual(['检索重排','测试环境','生产环境','本地','云端','通过','失败','草稿','已预览']);
+ expect(['Reranker','local','cloud','passed','failed','Draft','Previewed'].map(modelDisplay)).toEqual(['检索重排','本地','云端','通过','失败','草稿','已预览']);
  expect(['agents','knowledge','policies','platform_ai','agent_runtime'].map(modelDisplay)).toEqual(['智能体','知识','策略','平台人工智能资源池','智能体运行资源池']);
 });
 

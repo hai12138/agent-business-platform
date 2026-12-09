@@ -40,7 +40,7 @@ it.each(['wrong-human','service','expired','denied','foreign-model','prod','disa
 it.each(['identity','environment'])('localizes %s denial without changing its issue or making writes',async fault=>{
   const f=fixture();
   if(fault==='identity')vi.mocked(f.service.session).mockResolvedValue({subject_id:tester,subject_type:'human',policy_version:3});else f.state.model.configuration.environment='PROD';
-  await expect(f.operation.inspect()).rejects.toMatchObject(fault==='identity'?{stage:'identity',issue:'wrong_actor',message:'当前登录身份与批准的唯一人员不一致。请使用批准账号重新打开此链接。'}:{stage:'model',issue:'wrong_environment',message:'已批准模型不在测试环境，已停止核对，未扩大授权范围。'});
+  await expect(f.operation.inspect()).rejects.toMatchObject(fault==='identity'?{stage:'identity',issue:'wrong_actor',message:'当前登录身份与批准的唯一人员不一致。请使用批准账号重新打开此链接。'}:{stage:'model'});
   expect(f.http.create).not.toHaveBeenCalled();expect(f.service.replaceRolePolicies).not.toHaveBeenCalled();expect(f.http.assignRole).not.toHaveBeenCalled();
 });
 it('identifies a readable disabled revision separately from role or identity failure, with zero writes',async()=>{

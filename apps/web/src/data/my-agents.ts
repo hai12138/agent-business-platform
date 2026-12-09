@@ -2,7 +2,7 @@ import { platformId } from './access';
 import { DataError } from './contracts';
 
 export type MyAgentChannel = 'web' | 'h5';
-export type MyAgentEnvironment = 'TEST' | 'PROD';
+export type MyAgentEnvironment = 'TEST';
 export interface MyAgent {
   agentId: string; name: string; description: string; environment: MyAgentEnvironment; channelId: string; deploymentId: string;
   configurationId: string; configurationRevision: number; agentVersionId: string; agentHash: string;
@@ -17,7 +17,7 @@ export function decodeMyAgents(value: unknown): MyAgent[] {
   return value.map(item => {
     if (!item || typeof item !== 'object') throw invalid();
     const row = item as Record<string, unknown>;
-    if ((row.environment !== 'TEST' && row.environment !== 'PROD') || !Number.isSafeInteger(row.configuration_revision)) throw invalid();
+    if (row.environment !== 'TEST' || !Number.isSafeInteger(row.configuration_revision)) throw invalid();
     return {
       agentId: platformId(row.agent_id), name: text(row.name, 160), description: text(row.description ?? '', 4000), environment: row.environment,
       channelId: platformId(row.channel_id), deploymentId: platformId(row.deployment_id), configurationId: platformId(row.configuration_id),
@@ -32,14 +32,6 @@ export class MyAgentsClient {
     if (channel !== 'web' && channel !== 'h5') throw invalid();
     return decodeMyAgents(await this.transport.request('/release-center/my-agents?channel=' + channel));
   }
-}
-
-export const ENVIRONMENT_TEXT: Record<MyAgentEnvironment, string> = { PROD: '生产', TEST: '测试' };
-export const ENVIRONMENT_GROUP_TEXT: Record<MyAgentEnvironment, string> = { PROD: '生产环境', TEST: '测试环境' };
-
-/** Production first, then test; empty groups are omitted. */
-export function groupByEnvironment(agents: readonly MyAgent[]): { environment: MyAgentEnvironment; agents: MyAgent[] }[] {
-  return (['PROD', 'TEST'] as const).map(environment => ({ environment, agents: agents.filter(item => item.environment === environment) })).filter(group => group.agents.length > 0);
 }
 
 /** The agent page URL; the same form serves the web and H5 compositions. */

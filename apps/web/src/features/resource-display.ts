@@ -1,6 +1,6 @@
 /** Display only: never use these labels in commands, contracts, filtering or stored facts. */
 const labels:Readonly<Record<string,string>>={
- Query:'查询',Action:'操作',Event:'事件',enterprise:'企业',business:'业务',TEST:'测试环境',PROD:'生产环境',
+ Query:'查询',Action:'操作',Event:'事件',enterprise:'企业',business:'业务',
  Detected:'已发现',Candidate:'候选',Review:'审查中',Test:'测试中',Published:'已发布',Disabled:'已停用',Deprecated:'已弃用',Draft:'草稿',Frozen:'已冻结',Archived:'已归档',Enabled:'已启用',Installed:'已安装','Security Review':'安全审查',
  enabled:'启用',disabled:'停用',archived:'已归档',active:'有效',inactive:'无效',success:'成功',failed:'失败',queued:'已排队',running:'运行中',completed:'已完成',rejected:'已拒绝',dispatching:'发送中',passed:'通过',result_unknown:'结果未知',unknown:'未知',
  Ready:'就绪',Confirmed:'已确认',Conflict:'冲突','Needs Confirmation':'待确认',NeedsConfirmation:'待确认','Missing Dependency':'缺少依赖',MissingDependency:'缺少依赖','Not Applicable':'不适用',NotApplicable:'不适用','Design Ready':'设计就绪','Test Ready':'测试就绪','Production Ready':'生产就绪',Pending:'待处理',Error:'错误',unbound:'已解绑',

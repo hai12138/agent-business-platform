@@ -50,13 +50,13 @@ export function deriveWizard(input: WizardInput): WizardState {
   const offer = (action: WizardAction) => { if (!next) next = action; };
 
   const captured = !!candidate;
-  steps.push({ id: 'candidate', label: '① 准备候选', state: captured ? 'done' : test?.state === 'enabled' ? 'next' : 'unavailable', detail: captured ? '已为当前测试配置准备候选' : test?.state === 'enabled' ? '用当前已启用的测试环境准备发布候选' : '测试环境尚未启用，请先完成发布前检查' });
+  steps.push({ id: 'candidate', label: '① 准备候选', state: captured ? 'done' : test?.state === 'enabled' ? 'next' : 'unavailable', detail: captured ? '已为当前测试配置准备候选' : test?.state === 'enabled' ? '用当前已启用的测试入口准备发布候选' : '测试入口尚未启用，请先完成发布前检查' });
   if (!captured && test?.state === 'enabled' && test.availability) offer({ kind: 'capture', fields: { configuration_id: test.configuration.id, expected_configuration_revision: test.configuration.revision, expected_availability_revision: test.availability.revision, environment: 'TEST' } });
 
   const published = !!deployment;
   steps.push({ id: 'preflight', label: '② 发布预检', state: published ? 'done' : input.preflightId ? 'done' : candidate ? 'next' : 'waiting', detail: published ? '预检已通过并已发布' : input.preflightId ? '预检已完成，可以发布' : '逐项检查版本内容、测试启用、能力执行证据与自动测试通过率' });
   if (!published && candidate && !input.preflightId) offer({ kind: 'preflight', candidateId: candidate.id });
-  steps.push({ id: 'promote', label: '③ 发布', state: published ? 'done' : candidate && input.preflightId ? 'next' : 'waiting', detail: published ? '已发布到测试环境（' + (deployment.state === 'active' ? '运行中' : '已暂停') + '）' : '发布后得到测试环境部署' });
+  steps.push({ id: 'promote', label: '③ 发布', state: published ? 'done' : candidate && input.preflightId ? 'next' : 'waiting', detail: published ? '已发布（' + (deployment.state === 'active' ? '运行中' : '已暂停') + '）' : '发布后得到部署' });
   if (!published && candidate && input.preflightId) offer({ kind: 'promote', candidateId: candidate.id });
 
   for (const kind of kinds) {
@@ -74,9 +74,8 @@ export function deriveWizard(input: WizardInput): WizardState {
   }
   const complete = published && kinds.every(kind => channels[kind]?.enabled && channels[kind]?.deployment_id === deployment?.id && !!channels[kind] && channelVerified(channels[kind]!));
   steps.push({ id: 'address', label: '⑤ 访问地址', state: complete ? 'done' : 'waiting', detail: complete ? '可以使用下面的专属地址访问' : '完成渠道后生成' });
-  steps.push({ id: 'prod', label: '⑥ 晋升到正式环境', state: 'unavailable', detail: '暂不可用，后续步骤开放' });
   return { candidate, deployment, channels, audience, steps, next, published, kinds };
 }
 
 export const actionOperation = (action: WizardAction) => action.kind;
-export const actionLabel = (action: WizardAction) => ({ capture: '准备发布候选', preflight: '运行发布预检', promote: '发布到测试环境', channel_create: '创建渠道', channel_update: '更新渠道', channel_verify: '校验渠道', channel_bind: '绑定渠道' })[action.kind];
+export const actionLabel = (action: WizardAction) => ({ capture: '准备发布候选', preflight: '运行发布预检', promote: '发布', channel_create: '创建渠道', channel_update: '更新渠道', channel_verify: '校验渠道', channel_bind: '绑定渠道' })[action.kind];

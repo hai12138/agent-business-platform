@@ -80,8 +80,8 @@ it('starts only a confirmed ready exact deployment without external actor fields
   return Response.json(String(input).endsWith('/start-interaction')?start:{items:[deployment],next_cursor:null});
  })));
  expect(await service.deployments()).toEqual([deployment]);const view=await service.startInteraction(cursor);
- expect(()=>service.prepareStart(view,{},false)).toThrow('请确认可执行的测试环境部署');
- expect(()=>service.prepareStart({...view,deployment:{...view.deployment,ready:false}},{},true)).toThrow('请确认可执行的测试环境部署');
+ expect(()=>service.prepareStart(view,{},false)).toThrow('请确认可执行的部署');
+ expect(()=>service.prepareStart({...view,deployment:{...view.deployment,ready:false}},{},true)).toThrow('请确认可执行的部署');
  expect(writes).toHaveLength(0);
  expect((await service.prepareStart(view,{},true,'start-intent').submit()).target_id).toBe(instance);
  expect(writes).toEqual([{deployment_id:cursor,source:'admin_test',idempotency_key:'start-intent',fields:{}}]);

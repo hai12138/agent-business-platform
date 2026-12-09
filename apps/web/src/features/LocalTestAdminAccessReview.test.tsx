@@ -21,9 +21,9 @@ beforeEach(()=>{h.slots=[];h.cursor=0;h.effects=[];accessToken.accept('synthetic
 afterEach(()=>{cleanups.forEach(f=>f());cleanups=[];vi.restoreAllMocks();accessToken.clear();});
 it('shows the verified target and all 111 actions before any write',async()=>{
   const f=fixture(),view=f.view();mount();expect(f.apply).not.toHaveBeenCalled();expect(elements(view).find(e=>e.type===Button)?.props.disabled).toBe(true);await flush();
-  const ready=f.view(),html=renderToStaticMarkup(ready);expect(html).toContain('local-access-admin');expect(html).toContain(target);expect(html).toContain('111');expect(html).toContain('测试员保持不变');expect(html).toContain('测试环境测试、发布和部署');expect(html).toContain('本次不批准实际费用');expect((elements(ready).find(e=>e.type===Table)?.props.rows as unknown[])).toHaveLength(30);expect(f.apply).not.toHaveBeenCalled();
-  expect(elements(ready).find(e=>e.type===Modal)?.props.title).toBe('本地测试环境管理员权限');
-  for(const text of ['平台权限 / 允许 / 全部 / 测试环境','业务权限和生产环境不会自动获得授权','智能体测试与部署','当前人员所有者','不读取或保存 API 密钥','渠道/清单发布只保存测试环境元数据','全部 · 测试环境 · 允许','提交已批准的 111 项测试环境权限','模型凭据','测试连接'])expect(html).toContain(text);
+  const ready=f.view(),html=renderToStaticMarkup(ready);expect(html).toContain('local-access-admin');expect(html).toContain(target);expect(html).toContain('111');expect(html).toContain('测试员保持不变');expect(html).toContain('测试运行、发布和部署');expect(html).toContain('本次不批准实际费用');expect((elements(ready).find(e=>e.type===Table)?.props.rows as unknown[])).toHaveLength(30);expect(f.apply).not.toHaveBeenCalled();
+  expect(elements(ready).find(e=>e.type===Modal)?.props.title).toBe('本地测试管理员权限');
+  for(const text of ['平台权限 / 允许 / 全部','业务权限不会自动获得授权','智能体测试与部署','当前人员所有者','不读取或保存 API 密钥','渠道/清单发布只保存元数据','全部 · 允许','提交已批准的 111 项测试权限','模型凭据','测试连接'])expect(html).toContain(text);
   const table=elements(ready).find(e=>e.type===Table)!,groups=table.props.rows as ReturnType<typeof testAdminGroups>,before=structuredClone(groups);
   const columns=table.props.columns as {key:string;render:(row:typeof groups[number])=>ReactNode}[];
   for(const row of groups){expect(columns.find(column=>column.key==='resource')!.render(row)).toMatch(/[\u3400-\u9fff]/);const actions=String(columns.find(column=>column.key==='actions')!.render(row)).split(' · ');expect(actions).toHaveLength(row.actions.length);for(const action of actions)expect(action).toMatch(/[\u3400-\u9fff]/);expect((table.props.rowKey as (item:typeof row)=>string)(row)).toBe(row.resource_type);}
@@ -53,5 +53,5 @@ it('blocks immediate close while submitting and cancels continuation on unmount'
 
 it('keeps same-code conflict diagnostics bounded and prevents writes',async()=>{
   const f=fixture();f.inspect.mockRejectedValue(new DataError('conflict','private conflicting role'));f.view();mount();await flush();submit(f.view());
-  const html=renderToStaticMarkup(f.view());expect(html).toContain('已有同名测试环境管理员角色，请核对其策略与成员；本次不覆盖。');expect(html).not.toContain('private conflicting role');expect(f.apply).not.toHaveBeenCalled();expect(elements(f.view()).find(e=>e.type===Button)?.props.disabled).toBe(true);
+  const html=renderToStaticMarkup(f.view());expect(html).toContain('已有同名测试管理员角色，请核对其策略与成员；本次不覆盖。');expect(html).not.toContain('private conflicting role');expect(f.apply).not.toHaveBeenCalled();expect(elements(f.view()).find(e=>e.type===Button)?.props.disabled).toBe(true);
 });

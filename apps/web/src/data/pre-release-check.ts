@@ -42,8 +42,8 @@ export interface Checklist { rows: [CheckRow, CheckRow, CheckRow, CheckRow]; can
 export function checklist(input: ChecklistInput): Checklist {
   const first = automaticTestRow(input.run, input.capabilityName);
   const second = evidenceRow(input.test, !!input.queryName);
-  const third: CheckRow = input.availabilityEnabled && input.availabilityMatches ? { state: 'ok', text: '测试环境已启用' } : { state: 'none', text: input.availabilityEnabled ? '已启用但与当前配置不一致' : '测试环境未启用' };
-  const missing = [first.state === 'ok' ? '' : '自动测试通过', second.state === 'ok' ? '' : '发布测试证据', third.state === 'ok' ? '' : '启用测试环境'].filter(Boolean);
+  const third: CheckRow = input.availabilityEnabled && input.availabilityMatches ? { state: 'ok', text: '测试入口已启用' } : { state: 'none', text: input.availabilityEnabled ? '已启用但与当前配置不一致' : '测试入口未启用' };
+  const missing = [first.state === 'ok' ? '' : '自动测试通过', second.state === 'ok' ? '' : '发布测试证据', third.state === 'ok' ? '' : '启用测试入口'].filter(Boolean);
   const fourth: CheckRow = missing.length ? { state: 'none', text: '还需完成：' + missing.join('、') } : { state: 'ok', text: '可以发布' };
   return {
     rows: [first, second, third, fourth], missing,

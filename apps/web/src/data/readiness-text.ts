@@ -2,7 +2,7 @@
 
 const FIXED: Record<string, string> = {
   'Connected, typed BPMN definition': '流程图完整连通，各步骤类型明确',
-  'TEST execution rules satisfied': '满足测试环境的执行规则',
+  'TEST execution rules satisfied': '满足执行规则',
   'Stable dynamic fields': '已定义稳定的业务字段',
   'Independent Business Status': '已定义独立的业务状态',
   'Human task needs an existing global Business Role requirement': '人工步骤需要指定一个已有的业务角色',
@@ -16,7 +16,7 @@ const FIXED: Record<string, string> = {
   'Exact tested published contract and current real Service Identity': '能力契约已发布并通过测试，且服务身份有效',
   'Installed exact plugin profile qualified': '已安装的插件配置通过资格检查',
   'Required plugin mechanism or exact dependencies remain unqualified': '所需插件机制或依赖版本尚未通过资格检查',
-  'Testing and production approval are outside S2': '测试与生产环境审批不在本阶段范围内',
+  'Testing and production approval are outside S2': '审批不在本阶段范围内',
 
   'explicit runtime graph required': '需要明确的流程执行图',
   'exactly one workflow process required': '流程图中必须有且仅有一个流程',
@@ -46,7 +46,7 @@ const FIXED: Record<string, string> = {
   'capability node requires its exact confirmed binding': '能力步骤需要已确认的企业能力绑定',
   'external query requires its exact confirmed binding': '外部查询需要已确认的企业能力绑定',
   'external action requires its exact confirmed binding': '外部写入需要已确认的企业能力绑定',
-  'capability execution is TEST only': '能力执行目前仅限测试环境',
+  'capability execution is TEST only': '能力执行目前',
   'explicit handling completion required': '人工步骤需要明确的办理完成方式',
   'pool requires explicit claim': '候选池办理需要明确的认领动作',
   'participant positive aggregation must be unambiguous': '多人办理的通过规则必须明确',

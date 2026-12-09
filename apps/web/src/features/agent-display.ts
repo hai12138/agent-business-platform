@@ -1,11 +1,9 @@
 /** Display labels only; protocol values remain unchanged and unknown values stay visible. */
-const environments:Readonly<Record<string,string>>={TEST:'测试环境',PROD:'生产环境'};
 const modelLocations:Readonly<Record<string,string>>={local:'本地',cloud:'云端'};
 const channels:Readonly<Record<string,string>>={web:'网页端',h5:'移动网页端',wechat:'微信'};
 function label(value:string,labels:Readonly<Record<string,string>>):string {
  return Object.prototype.hasOwnProperty.call(labels,value)?labels[value]:value;
 }
-export const displayAgentEnvironment=(value:string)=>label(value,environments);
 export const displayAgentModelLocation=(value:string)=>label(value,modelLocations);
 export const displayAgentChannel=(value:string)=>label(value,channels);
 
@@ -16,7 +14,7 @@ const testStates: Readonly<Record<string, string>> = {
 };
 const modelEvidence: Readonly<Record<string, string>> = {
   test_adapter: '测试适配器；不代表真实模型质量。',
-  real_provider: '真实模型策略绑定（测试环境）；不证明本轮已调用模型，也不代表模型质量评估。知识原文答复不调用模型。',
+  real_provider: '真实模型策略绑定；不证明本轮已调用模型，也不代表模型质量评估。知识原文答复不调用模型。',
 };
 export const displayAgentTestState = (value: string) => label(value, testStates);
 export const displayAgentModelEvidence = (value: string) => label(value, modelEvidence);
