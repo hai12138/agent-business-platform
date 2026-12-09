@@ -580,7 +580,7 @@
     },
     {
       "path": "migrations/platform/0152_knowledge_only_availability.up.sql",
-      "sha256": "bda20b69e5e999414511cbc374b609705a071161c2716d516cd0613caa5c3a6d"
+      "sha256": "4d7122570d25d584ae60ed22717f8d4033899d354021ee3a4ac1dbd84d0d051e"
     }
   ],
   "chain": [
@@ -1249,7 +1249,7 @@
     },
     {
       "path": "migrations/platform/0152_knowledge_only_availability.up.sql",
-      "sha256": "bda20b69e5e999414511cbc374b609705a071161c2716d516cd0613caa5c3a6d"
+      "sha256": "4d7122570d25d584ae60ed22717f8d4033899d354021ee3a4ac1dbd84d0d051e"
     }
   ],
   "excluded": [
