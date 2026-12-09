@@ -34,7 +34,8 @@
 
 - `Literal["TEST","PROD"]` 全部收紧为 `Literal["TEST"]`（集中为一个共享类型 `Environment = Literal["TEST"]`），
   请求中的 `environment` 改为可省略、默认 `TEST`；传 `PROD` 返回 422。响应字段保留（值恒为 `TEST`），前端不再显示。
-- 删除只为 `PROD` 存在的分支：开发模式拒绝 `PROD` 的判断（取值已不可能为 `PROD`）、内容服务遍历两种环境改为一种；
+- 删除只为 `PROD` 存在的分支：开发模式按**资源环境**拒绝 `PROD` 的判断（`authorization/development.py`，取值已不可能为 `PROD`）、
+  内容服务遍历两种环境改为一种；按**授权范围字符串**拒绝 `PROD` 的开发模式检查（`main.py`、`authorization/configuration.py`）属于另一概念，保留；
   运行部署环境一致性检查保留（值恒相等，作为完整性检查）。
 - 授权里的 `PLATFORM_AUTHORIZATION_ENVIRONMENT`（授权范围字符串）是另一概念，不改。
 - 模型登记列表的 `environment` 查询参数保留为可选（只接受 `TEST`）。
@@ -78,6 +79,6 @@ S1 → S2 → S3 → S4，每步单独提交并部署到本地运行环境。每
 
 不改记录与校验值；不改授权范围字符串；不删除测试运行；不改冻结的 Flowable / Keycloak 等依赖。
 
-## 6. 待批准
+## 6. 用户决定（2026-12-09）
 
-批准本变更请求（含迁移 0149 与四份基线的修改）后开始 S1。
+批准本变更请求（含迁移 0149 与四份基线的修改），开始 S1。
