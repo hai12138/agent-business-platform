@@ -416,7 +416,10 @@ class ReleaseService:
             if (
                 not channel.enabled
                 or channel.deployment_id is None
-                or subject.id not in channel.configuration.audience_user_ids
+                or (
+                    channel.configuration.audience_user_ids
+                    and subject.id not in channel.configuration.audience_user_ids
+                )
             ):
                 raise AccessDeniedError()
             deployment = self.repository.deployment(channel.deployment_id)

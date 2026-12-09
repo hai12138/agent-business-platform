@@ -176,8 +176,9 @@ Settings = Annotated[
 class ChannelConfiguration(Definition):
     name: str = Field(min_length=1, max_length=160)
     settings: Settings
-    # These are an additional intersection, never a replacement for pinned entry policy.
-    audience_user_ids: tuple[UUID, ...] = Field(min_length=1, max_length=200)
+    # An additional intersection, never a replacement for pinned entry policy; empty means the
+    # channel adds no audience of its own and follows the entry's.
+    audience_user_ids: tuple[UUID, ...] = Field(default=(), max_length=200)
     callback_url: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")

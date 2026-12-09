@@ -47,7 +47,7 @@ export function decodeChannelConfig(value: unknown): ChannelConfig {
   if (kind === 'wecom' || kind === 'feishu') { settings.application_id = str(s.application_id); settings.verification_reference = platformId(s.verification_reference); settings.encryption_reference = platformId(s.encryption_reference); }
   if (kind !== 'web' && kind !== 'h5' && kind !== 'wechat') settings.credential_reference = platformId(s.credential_reference);
   if (kind === 'api') { settings.service_identity_id = platformId(s.service_identity_id); settings.requests_per_minute = num(s.requests_per_minute); if (settings.requests_per_minute > 10000) throw invalid(); }
-  const audience = array(r.audience_user_ids, platformId, 200); if (!audience.length || new Set(audience).size !== audience.length) throw invalid();
+  const audience = array(r.audience_user_ids, platformId, 200); if (new Set(audience).size !== audience.length) throw invalid();
   return { name: str(r.name), settings, audience_user_ids: audience, callback_url: r.callback_url === null ? null : str(r.callback_url) };
 }
 export function decodeChannel(value: unknown): Channel { const r = obj(value); return { id: platformId(r.id), agent_id: platformId(r.agent_id), environment: env(r.environment), revision: num(r.revision), configuration: decodeChannelConfig(r.configuration), enabled: bool(r.enabled), deployment_id: nullableId(r.deployment_id), verification_checks: array(r.verification_checks, check), verified_configuration_hash: r.verified_configuration_hash === null ? null : hash(r.verified_configuration_hash), created_at: date(r.created_at), changed_at: date(r.changed_at) }; }
@@ -82,7 +82,7 @@ export const ROUTING_GATE_PERCENT = 90;
 const conflictMessages: Record<ReleaseConflictCode, string> = {
   release_channel_not_declared: '该版本未声明此渠道。请在智能体版本及测试入口配置中声明后重新发布。',
   release_channel_unverified: '渠道配置尚未验证，请先验证当前配置。',
-  release_audience_widening: '渠道受众超出该版本的测试受众，请调整渠道受众。',
+  release_audience_widening: '所选人员超出智能体入口的使用人员范围',
   release_preflight_blocked: '版本依赖或验证记录已变化，请重新预检并处理未通过项。',
   release_revision_conflict: '记录已变化或已停用，请刷新后查看当前状态。',
   release_source_revision_conflict: '来源配置已变化，请刷新后重新准备候选。',

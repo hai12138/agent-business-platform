@@ -265,7 +265,11 @@ class Scenario:
             "promote", Promote(**base(), preflight_id=preflight.result_id), candidate.result_id
         )
 
-    def channel(self, kind: Literal["web", "h5", "wechat"] = "web") -> Channel:
+    def channel(
+        self,
+        kind: Literal["web", "h5", "wechat"] = "web",
+        audience: tuple[UUID, ...] | None = None,
+    ) -> Channel:
         receipt = self.run(
             "channel_create",
             CreateChannel(
@@ -277,7 +281,7 @@ class Scenario:
                     settings=WechatSettings(kind="wechat")
                     if kind == "wechat"
                     else BrowserSettings(kind=kind),
-                    audience_user_ids=(self.actor.id,),
+                    audience_user_ids=(self.actor.id,) if audience is None else audience,
                 ),
             ),
         )

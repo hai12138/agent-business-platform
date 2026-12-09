@@ -18,7 +18,12 @@ from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
-from agent_platform_api.release_governance.domain import BindChannel, Lifecycle, Source
+from agent_platform_api.release_governance.domain import (
+    BindChannel,
+    Lifecycle,
+    ReleaseError,
+    Source,
+)
 from agent_platform_api.release_governance.routing import (
     ReleasedConversationService,
     RoutedConversationRequest,
@@ -352,3 +357,44 @@ def test_a_disabled_or_unbound_wechat_channel_is_not_selectable_or_openable() ->
     assert s.routing.my_agents("wechat", s.actor, uuid4()) == ()
     with pytest.raises(AccessDeniedError):
         s.open(request.model_copy(update={"idempotency_key": "after-pause"}))
+
+
+def test_an_empty_channel_audience_follows_the_entry_audience() -> None:
+    s = RouteScenario()
+    channel = s.channel("wechat", audience=())
+    assert channel.configuration.audience_user_ids == ()
+    s.bind(channel.id, 2)
+    request = s.request().model_copy(
+        update={"channel": "wechat", "fallback_configuration_id": None}
+    )
+    assert [m.agent_id for m in s.routing.my_agents("wechat", s.actor, uuid4())] == [
+        s.source.version.agent_id
+    ]
+    assert s.open(request).channel == "wechat"  # an entry-audience member needs no channel audience
+    stranger = Subject(
+        uuid4(), SubjectKind.HUMAN
+    )  # outside the entry audience: the entry checks still run
+    assert s.routing.my_agents("wechat", stranger, uuid4()) == ()
+    with pytest.raises(AccessDeniedError):
+        s.routing.open(
+            request.model_copy(update={"idempotency_key": "stranger"}), stranger, uuid4()
+        )
+    s.entry.revoked = True  # an entry that no longer admits the person refuses on every path
+    assert s.routing.my_agents("wechat", s.actor, uuid4()) == ()
+    with pytest.raises(AccessDeniedError):
+        s.open(request.model_copy(update={"idempotency_key": "revoked"}))
+
+
+def test_a_non_empty_channel_audience_behaves_as_before_and_never_widens() -> None:
+    s = RouteScenario()
+    channel = s.channel("web", audience=(s.actor.id,))
+    s.bind(channel.id, 2)
+    assert s.open(s.request()).channel == "web"
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    assert s.routing.my_agents("web", stranger, uuid4()) == ()
+    wide = RouteScenario()
+    widened = wide.channel(
+        "web", audience=(wide.actor.id, uuid4())
+    )  # the extra person is not in the entry audience
+    with pytest.raises(ReleaseError, match="release_audience_widening"):
+        wide.bind(widened.id, 2)

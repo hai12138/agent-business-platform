@@ -62,7 +62,10 @@ class ReleasedConversationService:
         if (
             not channel.enabled
             or channel.deployment_id is None
-            or subject.id not in channel.configuration.audience_user_ids
+            or (
+                channel.configuration.audience_user_ids
+                and subject.id not in channel.configuration.audience_user_ids
+            )
         ):
             raise AccessDeniedError()
         deployment = self.releases.repository.deployment(channel.deployment_id)
@@ -98,6 +101,12 @@ class ReleasedConversationService:
                         candidate.source.version,
                         candidate.source.configuration,
                     )
+                    try:  # the entry's people / role / audience checks apply on every channel
+                        self.conversations.entry.require_entry(
+                            configuration.id, channel_kind, subject=subject, trace_id=trace
+                        )
+                    except (AccessDeniedError, AgentError):
+                        continue
                     found[channel.agent_id] = MyAgent(
                         agent_id=channel.agent_id,
                         name=version.configuration.name,
