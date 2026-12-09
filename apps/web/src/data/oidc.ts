@@ -206,8 +206,12 @@ export class OidcLogin {
     }
   }
 }
-export const realAccessEnabled=import.meta.env.VITE_DATA_MODE==='api'||Object.entries(import.meta.env).some(([key,value])=>key.startsWith('VITE_MODE_')&&value==='api');
-const issuer=import.meta.env.VITE_OIDC_ISSUER;const clientId=import.meta.env.VITE_OIDC_CLIENT_ID;
+export const realAccessEnabled=(typeof window!=='undefined'&&window.__ABP_CONFIG__?.dataMode==='api')||import.meta.env.VITE_DATA_MODE==='api'||Object.entries(import.meta.env).some(([key,value])=>key.startsWith('VITE_MODE_')&&value==='api');
+export interface AbpConfig{issuer?:string;clientId?:string;dataMode?:string}
+declare global{interface Window{__ABP_CONFIG__?:AbpConfig}}
+/** Deployment config written by the edge at start (window.__ABP_CONFIG__) wins; the build-time values remain the fallback. */
+export const runtimeConfig=(config:AbpConfig|undefined,env:Record<string,string|undefined>)=>({issuer:config?.issuer||env.VITE_OIDC_ISSUER,clientId:config?.clientId||env.VITE_OIDC_CLIENT_ID});
+const {issuer,clientId}=runtimeConfig(typeof window!=='undefined'?window.__ABP_CONFIG__:undefined,import.meta.env as Record<string,string|undefined>);
 export const oidcLogin=typeof window!=='undefined'&&issuer&&clientId?new OidcLogin({issuer,clientId,redirectUri:window.location.origin+'/login',allowInsecureLoopback:import.meta.env.VITE_OIDC_ALLOW_LOOPBACK==='true'},window.sessionStorage,access,undefined,undefined,window.localStorage):undefined;
 let completion:Promise<{session:Awaited<ReturnType<AccessService['session']>>;returnTo:string}>|undefined;
 let completionUrl:string|undefined;
