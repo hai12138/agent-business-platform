@@ -258,6 +258,12 @@ def run(env: dict[str, str]) -> None:
     )
     if not admin.exists(f"/admin/realms/{quote(realm, safe='')}"):
         admin._call("POST", "/admin/realms", realm_representation(realm), expected=201)
+    profile_path = f"/admin/realms/{quote(realm, safe='')}/users/profile"
+    user_profile = admin._call("GET", profile_path, None)
+    if user_profile.get("unmanagedAttributePolicy") != "ADMIN_EDIT":
+        # platform_setup_id / platform_managed are unmanaged user attributes written through the Admin API.
+        user_profile["unmanagedAttributePolicy"] = "ADMIN_EDIT"
+        admin._call("PUT", profile_path, user_profile)
     ids: dict[str, str] = {}
     for representation in client_representations(public, web_id, api_id):
         ids[representation["clientId"]] = ensure_client(admin, realm, representation)
