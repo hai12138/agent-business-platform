@@ -117,6 +117,10 @@ class AgentRuntimeAvailability:
                 dataqa_evidence_id=evidence["id"] if evidence else None,
                 dataqa_evidence_hash=evidence["integrity_hash"] if evidence else None,
                 capabilities=claim.capabilities if claim else (),
+                knowledge_only=claim is None
+                and evidence is None
+                and not version.configuration.data_qa_models
+                and bool(version.configuration.extra_knowledge),
                 revision=request.expected_availability_revision + 1,
                 actor_id=subject.id,
                 trace_id=trace_id,

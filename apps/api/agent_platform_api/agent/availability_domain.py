@@ -46,6 +46,8 @@ class AgentRuntimeAvailabilityState(Definition):
         default=None, pattern="^[a-f0-9]{64}$", exclude_if=lambda value: value is None
     )
     capabilities: tuple[AssembledCapability, ...] = Field(max_length=100)
+    # A version that assembles only knowledge has no test evidence to cite; omitted while false.
+    knowledge_only: bool = Field(default=False, exclude_if=lambda value: not value)
     environment: Literal["TEST"] = "TEST"
     enabled: bool = True
     revision: int = Field(ge=1)
@@ -63,7 +65,9 @@ class AgentRuntimeAvailabilityState(Definition):
         dataqa = (self.dataqa_evidence_id, self.dataqa_evidence_hash)
         if (dataqa[0] is None) != (dataqa[1] is None):
             raise ValueError("agent_availability_evidence_incomplete")
-        if not complete and dataqa[0] is None:
+        if self.knowledge_only and (complete or dataqa[0] is not None or self.capabilities):
+            raise ValueError("agent_availability_evidence_incomplete")
+        if not complete and dataqa[0] is None and not self.knowledge_only:
             raise ValueError("agent_availability_evidence_required")
         if complete and not self.capabilities:
             raise ValueError("agent_availability_evidence_incomplete")
