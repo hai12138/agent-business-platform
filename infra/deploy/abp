@@ -1,0 +1,450 @@
+#!/bin/sh
+# abp - install, upgrade, roll back and operate the Agent business platform containers.
+# Needs only docker, the docker compose plugin and coreutils (no python on the host).
+#
+#   abp install <bundle.tar> [--domain D] [--tls file|acme|internal] [--cert F --key F] [--email E]
+#                            [--port-https N --port-http N] [--bind ADDR]
+#   abp upgrade <bundle.tar> [--force]
+#   abp rollback [--yes]
+#   abp status | logs <service> [--tail N] | backup | restore <backup dir> [--yes]
+#   abp cert <cert.pem> <key.pem> | prune [--yes]
+#
+# ABP_HOME (default /opt/abp): releases/<version>/ current config/{abp.env,secrets,tls} backups/<stamp>/
+set -eu
+
+ABP_HOME="${ABP_HOME:-/opt/abp}"
+HEALTH_WAIT="${ABP_HEALTH_WAIT:-300}"
+
+die() { echo "abp: $*" >&2; exit 1; }
+say() { echo "abp: $*"; }
+
+home_abs() {
+  mkdir -p "$ABP_HOME"
+  ABP_HOME=$(cd "$ABP_HOME" && pwd)
+}
+
+host_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo amd64 ;;
+    aarch64|arm64) echo arm64 ;;
+    *) die "unsupported architecture $(uname -m)" ;;
+  esac
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+random_secret() { head -c 48 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-40; }
+
+# value of KEY in an env file
+env_get() { sed -n "s/^$2=//p" "$1" | head -n 1; }
+
+confirm_word() {  # confirm_word WORD yes_flag
+  if [ "$2" = yes ]; then return 0; fi
+  [ -t 0 ] || die "confirmation needed: rerun with --yes"
+  printf "输入 %s 确认: " "$1"
+  read -r answer
+  [ "$answer" = "$1" ] || die "未确认，已取消"
+}
+
+# ---- compose / config helpers ---------------------------------------------------------------------
+cfg() { echo "$ABP_HOME/config"; }
+
+project() { env_get "$(cfg)/abp.env" ABP_PROJECT; }
+
+compose() {
+  docker compose --project-name "$(project)" \
+    --env-file "$(cfg)/abp.env" --env-file "$(cfg)/secrets/secrets.env" \
+    --env-file "$ABP_HOME/current/images.env" -f "$ABP_HOME/current/compose.yaml" "$@"
+}
+
+current_release() {
+  [ -L "$ABP_HOME/current" ] || { echo ""; return; }
+  basename "$(readlink "$ABP_HOME/current")"
+}
+
+health() {  # health SECONDS
+  waited=0
+  site=$(env_get "$(cfg)/abp.env" ABP_SITE_ADDRESS)
+  while [ "$waited" -lt "$1" ]; do
+    if compose exec -T edge wget -q -O- --no-check-certificate --header "Host: $site" \
+        https://127.0.0.1/api/health 2>/dev/null | grep -q '"status":"ok"'; then
+      return 0
+    fi
+    waited=$((waited + 3))
+    sleep 3
+  done
+  return 1
+}
+
+# ---- bundle handling ------------------------------------------------------------------------------
+STAGE=""
+cleanup_stage() { [ -n "$STAGE" ] && rm -rf "$STAGE"; STAGE=""; }
+
+verify_bundle() {  # verify_bundle <tar>  -> extracts to $STAGE
+  [ -f "$1" ] || die "bundle not found: $1"
+  mkdir -p "$ABP_HOME/tmp"
+  STAGE=$(mktemp -d "$ABP_HOME/tmp/bundle.XXXXXX")
+  trap cleanup_stage EXIT
+  tar -xf "$1" -C "$STAGE"
+  [ -f "$STAGE/SHA256SUMS" ] && [ -f "$STAGE/images.env" ] || die "not an abp bundle (SHA256SUMS or images.env missing)"
+  (
+    cd "$STAGE"
+    while read -r sum file; do
+      [ "$(sha256_of "$file")" = "$sum" ] || { echo "abp: checksum mismatch: $file" >&2; exit 1; }
+    done < SHA256SUMS
+  ) || die "bundle verification failed"
+  bundle_arch=$(env_get "$STAGE/images.env" ABP_ARCH)
+  [ "$bundle_arch" = "$(host_arch)" ] || die "bundle is for $bundle_arch, this host is $(host_arch)"
+  BUNDLE_VERSION=$(env_get "$STAGE/images.env" ABP_VERSION)
+  BUNDLE_KIND=$(env_get "$STAGE/images.env" ABP_KIND)
+  [ -n "$BUNDLE_VERSION" ] || die "bundle has no version"
+}
+
+load_images() {
+  for archive in "$STAGE"/images/*.tar; do
+    [ -f "$archive" ] || continue
+    docker load -i "$archive" >/dev/null || die "docker load failed: $archive"
+  done
+}
+
+third_party_images_present() {  # every ABP_*_IMAGE except platform/edge must already be loaded
+  for key in ABP_POSTGRES_IMAGE ABP_KEYCLOAK_IMAGE ABP_FLOWABLE_IMAGE; do
+    ref=$(env_get "$STAGE/images.env" "$key")
+    want=$(env_get "$STAGE/images.env" "${key%_IMAGE}_ID")
+    have=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)
+    [ -n "$have" ] && [ "$have" = "$want" ] || return 1
+  done
+}
+
+install_release() {  # copy the staged release into releases/<version>
+  dest="$ABP_HOME/releases/$BUNDLE_VERSION"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  for f in compose.yaml abp images.env manifest.json SHA256SUMS abp.env.example; do
+    [ -f "$STAGE/$f" ] && cp "$STAGE/$f" "$dest/$f"
+  done
+  [ -d "$STAGE/keycloak-theme" ] && cp -R "$STAGE/keycloak-theme" "$dest/keycloak-theme"
+  chmod +x "$dest/abp"
+}
+
+point_current() {  # point_current <version>
+  ln -sfn "releases/$1" "$ABP_HOME/current.new"
+  rm -f "$ABP_HOME/current"
+  mv "$ABP_HOME/current.new" "$ABP_HOME/current"
+}
+
+# ---- database backup / restore --------------------------------------------------------------------
+DATABASES="platform:platform-db:platform:ABP_PLATFORM_DB_PASSWORD
+keycloak:keycloak-db:keycloak:ABP_KEYCLOAK_DB_PASSWORD
+flowable:flowable-db:workflow:ABP_FLOWABLE_DB_PASSWORD"
+
+pg_run() {  # pg_run <env password> <command...>   (one-shot on the internal network)
+  password="$1"; shift
+  docker run --rm -i --network "$(project)_internal" -e PGPASSWORD="$password" \
+    "$(env_get "$ABP_HOME/current/images.env" ABP_POSTGRES_IMAGE)" "$@"
+}
+
+secret() { env_get "$(cfg)/secrets/secrets.env" "$1"; }
+
+start_databases() { compose up -d --no-deps platform-db keycloak-db flowable-db >/dev/null; sleep 5; }
+
+backup_to() {  # backup_to <dir>
+  dir="$1"
+  mkdir -p "$dir"
+  start_databases
+  for entry in $DATABASES; do
+    IFS=: read -r name host user pwkey <<ENTRY
+$entry
+ENTRY
+    pg_run "$(secret "$pwkey")" pg_dump -Fc -h "$host" -U "$user" "$name" > "$dir/$name.dump" \
+      || { echo "abp: backup of $name failed" >&2; return 1; }
+    [ -s "$dir/$name.dump" ] || { echo "abp: backup of $name is empty" >&2; return 1; }
+  done
+  tar -C "$ABP_HOME" -cf "$dir/config.tar" config
+  chmod 600 "$dir/config.tar"
+  current_release > "$dir/RELEASE"
+}
+
+stop_apps() { compose stop edge platform dsh-sandbox >/dev/null 2>&1 || true; }
+
+restore_from() {  # restore_from <dir>   (apps stopped by the caller; keycloak/flowable stopped here)
+  dir="$1"
+  compose stop keycloak flowable >/dev/null 2>&1 || true
+  start_databases
+  for entry in $DATABASES; do
+    IFS=: read -r name host user pwkey <<ENTRY
+$entry
+ENTRY
+    [ -s "$dir/$name.dump" ] || { echo "abp: missing dump $dir/$name.dump" >&2; return 1; }
+    pw=$(secret "$pwkey")
+    pg_run "$pw" psql -h "$host" -U "$user" -d postgres -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS \"$name\" WITH (FORCE)" -c "CREATE DATABASE \"$name\" OWNER \"$user\"" >/dev/null \
+      || { echo "abp: could not recreate $name" >&2; return 1; }
+    pg_run "$pw" pg_restore -h "$host" -U "$user" -d "$name" --no-owner < "$dir/$name.dump" \
+      || { echo "abp: restore of $name failed" >&2; return 1; }
+  done
+}
+
+# ---- commands -------------------------------------------------------------------------------------
+cmd_install() {
+  [ $# -ge 1 ] || die "usage: abp install <bundle.tar> [options]"
+  bundle="$1"; shift
+  domain=""; tls=""; cert=""; key=""; email=""; https_port=""; http_port=""; bind=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --domain) domain="$2"; shift 2 ;;
+      --tls) tls="$2"; shift 2 ;;
+      --cert) cert="$2"; shift 2 ;;
+      --key) key="$2"; shift 2 ;;
+      --email) email="$2"; shift 2 ;;
+      --port-https) https_port="$2"; shift 2 ;;
+      --port-http) http_port="$2"; shift 2 ;;
+      --bind) bind="$2"; shift 2 ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
+  home_abs
+  [ ! -e "$(cfg)/abp.env" ] || die "$ABP_HOME is already installed (use abp upgrade)"
+  command -v docker >/dev/null 2>&1 || die "docker is required"
+  docker compose version >/dev/null 2>&1 || die "the docker compose plugin is required"
+
+  ask() {  # ask VAR "prompt" default
+    eval "current=\${$1}"
+    if [ -n "$current" ]; then return; fi
+    if [ -t 0 ]; then
+      printf "%s [%s]: " "$2" "$3"
+      read -r reply
+      eval "$1=\${reply:-$3}"
+    else
+      [ -n "$3" ] || die "missing option for: $2"
+      eval "$1=\$3"
+    fi
+  }
+  ask domain "域名（或 localhost）" localhost
+  ask tls "证书方式 file/acme/internal" file
+  case "$tls" in
+    file) ask cert "证书文件 cert.pem" ""; ask key "私钥文件 key.pem" "" ;;
+    acme) ask email "申请证书用的邮箱" "" ;;
+    internal) ;;
+    *) die "--tls must be file, acme or internal" ;;
+  esac
+  ask https_port "HTTPS 端口" 443
+  ask http_port "HTTP 端口" 80
+  ask bind "监听地址" 0.0.0.0
+  if [ "$tls" = file ]; then
+    [ -r "$cert" ] && [ -r "$key" ] || die "certificate or key file not readable"
+  fi
+
+  verify_bundle "$bundle"
+  [ "$BUNDLE_KIND" = full ] || die "install needs a full bundle (this is: $BUNDLE_KIND)"
+  say "loading images"
+  load_images
+  mkdir -p "$ABP_HOME/releases" "$ABP_HOME/backups" "$(cfg)/secrets" "$(cfg)/tls"
+  chmod 700 "$(cfg)/secrets"
+  install_release
+  point_current "$BUNDLE_VERSION"
+  ln -sfn current/abp "$ABP_HOME/abp"
+
+  if [ "$tls" = file ]; then
+    cp "$cert" "$(cfg)/tls/cert.pem"; cp "$key" "$(cfg)/tls/key.pem"
+    chmod 644 "$(cfg)/tls/cert.pem"; chmod 600 "$(cfg)/tls/key.pem"
+  fi
+  public="https://$domain"
+  [ "$https_port" = 443 ] || public="https://$domain:$https_port"
+  (
+    umask 077
+    {
+      echo "ABP_PLATFORM_DB_PASSWORD=$(random_secret)"
+      echo "ABP_KEYCLOAK_DB_PASSWORD=$(random_secret)"
+      echo "ABP_FLOWABLE_DB_PASSWORD=$(random_secret)"
+      echo "ABP_KEYCLOAK_BOOTSTRAP_PASSWORD=$(random_secret)"
+      echo "ABP_FLOWABLE_ADMIN_PASSWORD=$(random_secret)"
+    } > "$(cfg)/secrets/secrets.env"
+    {
+      echo "ABP_PROJECT=${ABP_PROJECT:-abp}"
+      echo "ABP_PUBLIC_BASE_URL=$public"
+      echo "ABP_REALM=abp"
+      echo "ABP_SITE_ADDRESS=$domain"
+      echo "ABP_TLS_MODE=$tls"
+      echo "ABP_TLS_DIR=$(cfg)/tls"
+      echo "ABP_ACME_EMAIL=$email"
+      echo "ABP_EDGE_BIND=$bind"
+      echo "ABP_EDGE_PORT=$https_port"
+      echo "ABP_EDGE_HTTP_PORT=$http_port"
+      echo "ABP_WORKERS=true"
+    } > "$(cfg)/abp.env"
+  )
+  say "starting (migration and identity initialisation run first)"
+  compose up -d --remove-orphans || die "start failed; see: abp logs init / abp logs migrate"
+  if health "$HEALTH_WAIT"; then
+    say "完成：$public"
+    say "首次登录使用内置管理员 admin（初始密码见部署说明），登录后请修改密码"
+  else
+    die "the platform did not become healthy within ${HEALTH_WAIT}s (abp status / abp logs platform)"
+  fi
+}
+
+record_failure_rollback() {  # restore backup $1 and previous release $2 after a failed upgrade
+  say "升级失败，自动回滚到 $2"
+  stop_apps
+  restore_from "$1" || say "WARNING: database restore failed, restore manually from $1"
+  point_current "$2"
+  compose up -d --remove-orphans >/dev/null 2>&1 || true
+  if health "$HEALTH_WAIT"; then say "已自动回滚到 $2，数据库已从备份恢复"
+  else say "回滚后健康检查未通过，请检查 abp status / abp logs"; fi
+}
+
+cmd_upgrade() {
+  [ $# -ge 1 ] || die "usage: abp upgrade <bundle.tar> [--force]"
+  bundle="$1"; shift
+  force=no
+  [ "${1:-}" = "--force" ] && force=yes
+  home_abs
+  [ -e "$(cfg)/abp.env" ] || die "not installed"
+  previous=$(current_release)
+  [ -n "$previous" ] || die "no current release"
+  verify_bundle "$bundle"
+  if [ "$force" != yes ]; then
+    [ "$BUNDLE_VERSION" != "$previous" ] || die "version $BUNDLE_VERSION is already installed (--force to reinstall)"
+    lowest=$(printf '%s\n%s\n' "$previous" "$BUNDLE_VERSION" | sort -V | head -n 1)
+    [ "$lowest" = "$previous" ] || die "downgrade from $previous to $BUNDLE_VERSION refused (use abp rollback, or --force)"
+  fi
+  if [ "$BUNDLE_KIND" = app ] && ! third_party_images_present; then
+    die "需要完整安装包：更新包所需的第三方镜像没有全部加载"
+  fi
+  say "loading images"
+  load_images
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  backup="$ABP_HOME/backups/$stamp"
+  say "backup -> $backup"
+  backup_to "$backup" || die "backup failed; nothing changed"
+  stop_apps
+  install_release
+  point_current "$BUNDLE_VERSION"
+  {
+    echo "STAMP=$stamp"
+    echo "PREVIOUS=$previous"
+    echo "NEW=$BUNDLE_VERSION"
+  } > "$ABP_HOME/backups/LAST_UPGRADE"
+  say "starting $BUNDLE_VERSION (pending migrations run first)"
+  if compose up -d --remove-orphans && health "$HEALTH_WAIT"; then
+    say "升级完成：$previous -> $BUNDLE_VERSION"
+    return 0
+  fi
+  record_failure_rollback "$backup" "$previous"
+  rm -f "$ABP_HOME/backups/LAST_UPGRADE"
+  exit 1
+}
+
+cmd_rollback() {
+  yes=no; [ "${1:-}" = "--yes" ] && yes=yes
+  home_abs
+  [ -f "$ABP_HOME/backups/LAST_UPGRADE" ] || die "no recorded upgrade to roll back"
+  stamp=$(env_get "$ABP_HOME/backups/LAST_UPGRADE" STAMP)
+  previous=$(env_get "$ABP_HOME/backups/LAST_UPGRADE" PREVIOUS)
+  say "回滚到 $previous，并恢复升级前的备份（$stamp）。升级之后写入的数据将丢失。"
+  confirm_word ROLLBACK "$yes"
+  stop_apps
+  restore_from "$ABP_HOME/backups/$stamp" || die "restore failed"
+  point_current "$previous"
+  compose up -d --remove-orphans || die "start failed"
+  health "$HEALTH_WAIT" || die "unhealthy after rollback"
+  rm -f "$ABP_HOME/backups/LAST_UPGRADE"
+  say "已回滚到 $previous"
+}
+
+cmd_status() {
+  home_abs
+  [ -e "$(cfg)/abp.env" ] || die "not installed"
+  say "release: $(current_release) ($(env_get "$ABP_HOME/current/images.env" ABP_KIND) bundle, commit $(env_get "$ABP_HOME/current/images.env" ABP_COMMIT))"
+  say "url: $(env_get "$(cfg)/abp.env" ABP_PUBLIC_BASE_URL)"
+  compose ps -a --format 'table {{.Service}}\t{{.Status}}'
+  if health 6; then say "health: ok"; else say "health: NOT ok"; exit 1; fi
+}
+
+cmd_logs() {
+  [ $# -ge 1 ] || die "usage: abp logs <service> [--tail N]"
+  service="$1"; shift
+  tail=200
+  [ "${1:-}" = "--tail" ] && tail="$2"
+  home_abs
+  compose logs --tail "$tail" "$service"
+}
+
+cmd_backup() {
+  home_abs
+  dir="$ABP_HOME/backups/$(date -u +%Y%m%dT%H%M%SZ)"
+  backup_to "$dir" || die "backup failed"
+  say "backup: $dir"
+}
+
+cmd_restore() {
+  [ $# -ge 1 ] || die "usage: abp restore <backup dir> [--yes]"
+  dir="$1"; yes=no; [ "${2:-}" = "--yes" ] && yes=yes
+  home_abs
+  [ -s "$dir/platform.dump" ] || die "not a backup directory: $dir"
+  say "恢复 $dir：当前数据库内容将被替换，备份之后写入的数据将丢失。"
+  confirm_word RESTORE "$yes"
+  stop_apps
+  restore_from "$dir" || die "restore failed"
+  rel=$(cat "$dir/RELEASE" 2>/dev/null || true)
+  if [ -n "$rel" ] && [ -d "$ABP_HOME/releases/$rel" ]; then point_current "$rel"; fi
+  compose up -d --remove-orphans || die "start failed"
+  health "$HEALTH_WAIT" || die "unhealthy after restore"
+  say "已恢复"
+}
+
+cmd_cert() {
+  [ $# -eq 2 ] || die "usage: abp cert <cert.pem> <key.pem>"
+  home_abs
+  [ "$(env_get "$(cfg)/abp.env" ABP_TLS_MODE)" = file ] || die "abp cert applies to TLS mode file"
+  image=$(env_get "$ABP_HOME/current/images.env" ABP_PLATFORM_IMAGE)
+  docker run --rm --network none -v "$1:/c.pem:ro" -v "$2:/k.pem:ro" "$image" python -I -c \
+    "import ssl; ssl.create_default_context(ssl.Purpose.CLIENT_AUTH).load_cert_chain('/c.pem','/k.pem')" \
+    || die "certificate and key do not match or are not valid PEM"
+  cp "$1" "$(cfg)/tls/cert.pem"; cp "$2" "$(cfg)/tls/key.pem"
+  chmod 644 "$(cfg)/tls/cert.pem"; chmod 600 "$(cfg)/tls/key.pem"
+  compose restart edge >/dev/null
+  health 60 || die "edge unhealthy after the certificate change"
+  say "证书已更换"
+}
+
+cmd_prune() {
+  yes=no; [ "${1:-}" = "--yes" ] && yes=yes
+  home_abs
+  keep_current=$(current_release)
+  previous=""
+  [ -f "$ABP_HOME/backups/LAST_UPGRADE" ] && previous=$(env_get "$ABP_HOME/backups/LAST_UPGRADE" PREVIOUS)
+  old_releases=$(ls -1 "$ABP_HOME/releases" | sort -V | awk '{a[NR]=$0} END {for (i=1;i<=NR-3;i++) print a[i]}')
+  old_backups=$(ls -1d "$ABP_HOME"/backups/2* 2>/dev/null | sort | awk '{a[NR]=$0} END {for (i=1;i<=NR-3;i++) print a[i]}' || true)
+  say "将删除的发布：$(echo "$old_releases" | tr '\n' ' ')"
+  say "将删除的备份：$(echo "$old_backups" | tr '\n' ' ')"
+  confirm_word PRUNE "$yes"
+  for rel in $old_releases; do
+    [ "$rel" = "$keep_current" ] || [ "$rel" = "$previous" ] && continue
+    rm -rf "$ABP_HOME/releases/$rel"
+    docker image rm "abp-platform:$rel" "abp-edge:$rel" >/dev/null 2>&1 || true
+  done
+  for backup in $old_backups; do rm -rf "$backup"; done
+  say "完成"
+}
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+[ $# -ge 1 ] || usage
+command="$1"; shift
+case "$command" in
+  install) cmd_install "$@" ;;
+  upgrade) cmd_upgrade "$@" ;;
+  rollback) cmd_rollback "$@" ;;
+  status) cmd_status "$@" ;;
+  logs) cmd_logs "$@" ;;
+  backup) cmd_backup "$@" ;;
+  restore) cmd_restore "$@" ;;
+  cert) cmd_cert "$@" ;;
+  prune) cmd_prune "$@" ;;
+  *) usage ;;
+esac

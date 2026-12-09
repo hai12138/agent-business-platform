@@ -1,4 +1,4 @@
-# Template: infra/deploy/edge-entrypoint.sh fills @@GLOBAL@@, @@SITE@@ and @@TLS@@ from ABP_TLS_MODE.
+# Template: edge-entrypoint.sh fills the three placeholder tokens below from ABP_TLS_MODE.
 # The web expects `/api/*` to reach the API with the `/api` prefix removed (the Vite dev proxy rewrites
 # it the same way).
 {
