@@ -30,7 +30,7 @@ UP_0147_RUNTIME = UP_0147[: UP_0147.index("-- ## wechat")]
 STUBS = """
 CREATE SCHEMA platform_runtime; CREATE SCHEMA platform_business;
 CREATE TABLE platform_business.versions (id uuid PRIMARY KEY, snapshot jsonb NOT NULL);
-CREATE TABLE platform_runtime.instances (id uuid PRIMARY KEY, applicant_id uuid, version_id uuid NOT NULL);
+CREATE TABLE platform_runtime.instances (id uuid PRIMARY KEY, applicant_id uuid, version_id uuid NOT NULL, source text NOT NULL DEFAULT 'api');
 CREATE TABLE platform_runtime.human_tasks (id uuid PRIMARY KEY, instance_id uuid NOT NULL REFERENCES platform_runtime.instances(id),
   node_id text NOT NULL, state text NOT NULL, candidate_ids uuid[] NOT NULL DEFAULT '{}', revision int NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
@@ -89,6 +89,13 @@ class World:
                     (uuid4(), task, user, status, delegate),
                 )
         return task
+
+    def test_source(self, task: UUID) -> None:
+        with psycopg.connect(self.dsn, autocommit=True) as c:
+            c.execute(
+                "UPDATE platform_runtime.instances SET source = 'admin_test' WHERE id = (SELECT instance_id FROM platform_runtime.human_tasks WHERE id = %s)",
+                (task,),
+            )
 
     def close(self, task: UUID) -> None:
         with psycopg.connect(self.dsn, autocommit=True) as c:
@@ -262,3 +269,14 @@ def test_every_open_task_is_visited_even_with_more_tasks_than_the_page(world: Wo
     assert {t for t, k in seen if k == "task_assigned"} == set(tasks)
     assert world.worker.run_once(limit=2) == []  # the 4th cycle wraps around and writes nothing new
     assert sorted(kinds(world.inbox())) == sorted(["task_assigned", "task_due_soon"] * 5)
+
+
+def test_tasks_of_admin_test_instances_get_no_reminder(world: World) -> None:
+    person = world.person()
+    test_task = world.task(participants=[(person, "active", None)])
+    normal = world.task(participants=[(person, "active", None)])
+    world.test_source(test_task)
+    world.clock = T0 + timedelta(hours=10, minutes=1)  # past the due time: every kind would fire
+    written = world.worker.run_once()
+    assert {task for task, _ in written} == {normal}
+    assert world.inbox(test_task) == [] and world.inbox(normal)

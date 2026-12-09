@@ -32,7 +32,7 @@ SELECT task.id, task.instance_id, task.node_id, task.state, task.candidate_ids, 
        task.updated_at, instance.version_id
 FROM platform_runtime.human_tasks task
 JOIN platform_runtime.instances instance ON instance.id = task.instance_id
-WHERE task.state = ANY(%s) AND (%s::uuid IS NULL OR task.id > %s::uuid)
+WHERE task.state = ANY(%s) AND instance.source <> 'admin_test' AND (%s::uuid IS NULL OR task.id > %s::uuid)
 ORDER BY task.id LIMIT %s
 """
 HANDLERS_SQL = """

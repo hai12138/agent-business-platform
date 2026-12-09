@@ -280,3 +280,20 @@ def test_the_inbox_shows_the_kind_and_the_wechat_state_of_the_viewers_own_rows(
         (str(other), "task_assigned", None)
     ] and sent != other
     assert len(fake.sends) == 1
+
+
+def test_inbox_rows_of_admin_test_instances_are_never_pushed(rworld: dict[str, Any]) -> None:
+    fake: FakeILink = rworld["fake"]
+    bind(rworld)
+    test_row, normal = (
+        notify(rworld, rworld["users"][0], "测试数据"),
+        notify(rworld, rworld["users"][0], "真实提醒"),
+    )
+    with psycopg.connect(rworld["dsn"], autocommit=True) as c:
+        c.execute(
+            "UPDATE platform_runtime.instances SET source = 'admin_test' WHERE id = (SELECT instance_id FROM platform_runtime.node_notifications WHERE id = %s)",
+            (test_row,),
+        )
+    rworld["delivery"].deliver_cycle()
+    assert [t.split("\n")[0] for t in texts(fake)] == ["真实提醒"]
+    assert delivery_row(rworld, test_row) is None and delivery_row(rworld, normal) is not None

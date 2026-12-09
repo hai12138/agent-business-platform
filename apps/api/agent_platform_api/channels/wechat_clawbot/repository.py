@@ -443,6 +443,7 @@ class ClawbotStore:
                 "SELECT n.id AS notification_id, b.id AS binding_id, n.message, coalesce(d.attempts, 0) AS attempts "
                 "FROM platform_runtime.node_notifications n "
                 "JOIN platform_channel_wechat.bindings b ON b.platform_user_id = n.recipient_id AND b.state = 'active' "
+                "JOIN platform_runtime.instances i ON i.id = n.instance_id AND i.source <> 'admin_test' "
                 "LEFT JOIN platform_channel_wechat.reminder_deliveries d ON d.notification_id = n.id AND d.binding_id = b.id "
                 "WHERE ((d.notification_id IS NULL AND n.created_at >= b.created_at AND n.created_at > %s - interval '2 days') "
                 "OR (d.status = 'retry' AND d.next_attempt_at <= %s)) "
