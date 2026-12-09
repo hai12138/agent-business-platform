@@ -14,5 +14,5 @@ RUN pnpm --dir apps/web exec vite build
 FROM docker.io/library/caddy:2.11.8@sha256:4fcafa98afd1c2e642e353e3c5cf9ddbe892fcee14bc990e7ba2c5b78e51f9cf
 COPY --from=web /w/apps/web/dist /srv
 COPY Caddyfile /etc/caddy/Caddyfile.tmpl
-COPY edge-entrypoint.sh /usr/local/bin/edge-entrypoint.sh
+COPY --chmod=0755 edge-entrypoint.sh /usr/local/bin/edge-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/edge-entrypoint.sh"]
