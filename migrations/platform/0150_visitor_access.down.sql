@@ -6,7 +6,7 @@ BEGIN
         RAISE EXCEPTION 'visitor records exist';
     END IF;
 END $$;
-ALTER TABLE platform_content.asset DROP COLUMN public;
+ALTER TABLE platform_content.asset DROP COLUMN IF EXISTS public;
 CREATE TEMP TABLE visitor_system_users ON COMMIT DROP AS
     SELECT platform_user_id FROM platform_visitor.system_users;
 DROP TABLE platform_visitor.conversations;

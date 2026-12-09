@@ -231,31 +231,32 @@ class PostgresContentRepository:
 
     def public_available(self) -> bool:
         with platform_connection(self.dsn) as connection:
-            return (
-                connection.execute(
-                    "SELECT 1 FROM information_schema.columns "
-                    "WHERE table_schema='platform_content' AND table_name='asset' "
-                    "AND column_name='public'"
-                ).fetchone()
-                is not None
-            )
+            row = connection.execute(
+                "SELECT to_regclass('platform_content.asset_public')"
+            ).fetchone()
+        return row is not None and row[0] is not None
 
     def public_assets(self, identities: tuple[UUID, ...]) -> frozenset[UUID]:
-        """The given knowledge bases that are marked public (none when the column is absent)."""
+        """The given knowledge bases that are marked public (none before migration 0151)."""
         if not identities or not self.public_available():
             return frozenset()
         with platform_connection(self.dsn) as connection:
             rows = connection.execute(
-                "SELECT id FROM platform_content.asset "
-                "WHERE id = ANY(%s) AND public AND NOT disabled",
+                "SELECT a.id FROM platform_content.asset a "
+                "JOIN platform_content.asset_public p ON p.asset_id = a.id "
+                "WHERE a.id = ANY(%s) AND p.public AND NOT a.disabled",
                 (list(identities),),
             ).fetchall()
         return frozenset(row[0] for row in rows)
 
-    def set_public(self, identity: UUID, public: bool) -> None:
+    def set_public(self, identity: UUID, public: bool, actor: UUID | None = None) -> None:
         with platform_connection(self.dsn) as connection:
             connection.execute(
-                "UPDATE platform_content.asset SET public = %s WHERE id = %s", (public, identity)
+                "INSERT INTO platform_content.asset_public (asset_id, public, changed_by) "
+                "VALUES (%s, %s, %s) ON CONFLICT (asset_id) DO UPDATE "
+                "SET public = EXCLUDED.public, changed_by = EXCLUDED.changed_by, "
+                "changed_at = now()",
+                (identity, public, actor),
             )
 
     def model_pins_available(self) -> bool:

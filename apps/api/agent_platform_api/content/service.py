@@ -390,7 +390,7 @@ class ContentService:
             self.require(actor, "knowledge_asset", "update", identity, record.environment, trace)
             if record.disabled:
                 raise ContentError("content_revision_conflict")
-            self.repository.set_public(identity, public)
+            self.repository.set_public(identity, public, actor.id)
             return self.asset(identity, actor, trace)
 
     def disable(

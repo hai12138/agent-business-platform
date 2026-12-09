@@ -23,6 +23,8 @@ pytestmark = [
 
 UP = (MIGRATION_ROOT / "0150_visitor_access.up.sql").read_text(encoding="utf-8")
 DOWN = (MIGRATION_ROOT / "0150_visitor_access.down.sql").read_text(encoding="utf-8")
+UP_0151 = (MIGRATION_ROOT / "0151_knowledge_public.up.sql").read_text(encoding="utf-8")
+DOWN_0151 = (MIGRATION_ROOT / "0151_knowledge_public.down.sql").read_text(encoding="utf-8")
 STUB = (
     "CREATE SCHEMA IF NOT EXISTS platform_content;"
     " CREATE TABLE IF NOT EXISTS platform_content.asset ("
@@ -112,7 +114,9 @@ def test_public_flag_is_per_knowledge_base_and_cleared_or_disabled_bases_are_not
 
     repository = PostgresContentRepository(visitor_database)
     first, second = uuid4(), uuid4()
+    assert repository.public_assets((first,)) == frozenset()  # before 0151
     with psycopg.connect(visitor_database, autocommit=True) as connection:
+        connection.execute(UP_0151)
         connection.execute(
             "INSERT INTO platform_content.asset (id) VALUES (%s), (%s)", (first, second)
         )
@@ -127,3 +131,23 @@ def test_public_flag_is_per_knowledge_base_and_cleared_or_disabled_bases_are_not
             "UPDATE platform_content.asset SET disabled = true WHERE id = %s", (second,)
         )
     assert repository.public_assets((second,)) == frozenset()
+
+
+def test_knowledge_public_migration_down_refuses_while_a_base_is_public(
+    visitor_database: str,
+) -> None:
+    from agent_platform_api.persistence.content_repository import PostgresContentRepository
+
+    repository = PostgresContentRepository(visitor_database)
+    asset = uuid4()
+    with psycopg.connect(visitor_database, autocommit=True) as connection:
+        connection.execute(UP_0151)
+        connection.execute("INSERT INTO platform_content.asset (id) VALUES (%s)", (asset,))
+        repository.set_public(asset, True)
+        with pytest.raises(psycopg.errors.RaiseException, match="public knowledge bases exist"):
+            connection.execute(DOWN_0151)
+        repository.set_public(asset, False)
+        connection.execute(DOWN_0151)
+        assert connection.execute(
+            "SELECT to_regclass('platform_content.asset_public')"
+        ).fetchone() == (None,)
