@@ -137,9 +137,10 @@ point_current() {  # point_current <version>
 }
 
 # ---- database backup / restore --------------------------------------------------------------------
-DATABASES="platform:platform-db:platform:ABP_PLATFORM_DB_PASSWORD
-keycloak:keycloak-db:keycloak:ABP_KEYCLOAK_DB_PASSWORD
-flowable:flowable-db:workflow:ABP_FLOWABLE_DB_PASSWORD"
+# label:host:database:user:password key
+DATABASES="platform:platform-db:platform:platform:ABP_PLATFORM_DB_PASSWORD
+keycloak:keycloak-db:keycloak:keycloak:ABP_KEYCLOAK_DB_PASSWORD
+flowable:flowable-db:workflow:workflow:ABP_FLOWABLE_DB_PASSWORD"
 
 pg_run() {  # pg_run <env password> <command...>   (one-shot on the internal network)
   password="$1"; shift
@@ -156,12 +157,12 @@ backup_to() {  # backup_to <dir>
   mkdir -p "$dir"
   start_databases
   for entry in $DATABASES; do
-    IFS=: read -r name host user pwkey <<ENTRY
+    IFS=: read -r label host name user pwkey <<ENTRY
 $entry
 ENTRY
-    pg_run "$(secret "$pwkey")" pg_dump -Fc -h "$host" -U "$user" "$name" > "$dir/$name.dump" \
-      || { echo "abp: backup of $name failed" >&2; return 1; }
-    [ -s "$dir/$name.dump" ] || { echo "abp: backup of $name is empty" >&2; return 1; }
+    pg_run "$(secret "$pwkey")" pg_dump -Fc -h "$host" -U "$user" "$name" > "$dir/$label.dump" \
+      || { echo "abp: backup of $label failed" >&2; return 1; }
+    [ -s "$dir/$label.dump" ] || { echo "abp: backup of $label is empty" >&2; return 1; }
   done
   tar -C "$ABP_HOME" -cf "$dir/config.tar" config
   chmod 600 "$dir/config.tar"
@@ -175,16 +176,16 @@ restore_from() {  # restore_from <dir>   (apps stopped by the caller; keycloak/f
   compose stop keycloak flowable >/dev/null 2>&1 || true
   start_databases
   for entry in $DATABASES; do
-    IFS=: read -r name host user pwkey <<ENTRY
+    IFS=: read -r label host name user pwkey <<ENTRY
 $entry
 ENTRY
-    [ -s "$dir/$name.dump" ] || { echo "abp: missing dump $dir/$name.dump" >&2; return 1; }
+    [ -s "$dir/$label.dump" ] || { echo "abp: missing dump $dir/$label.dump" >&2; return 1; }
     pw=$(secret "$pwkey")
     pg_run "$pw" psql -h "$host" -U "$user" -d postgres -v ON_ERROR_STOP=1 \
       -c "DROP DATABASE IF EXISTS \"$name\" WITH (FORCE)" -c "CREATE DATABASE \"$name\" OWNER \"$user\"" >/dev/null \
       || { echo "abp: could not recreate $name" >&2; return 1; }
-    pg_run "$pw" pg_restore -h "$host" -U "$user" -d "$name" --no-owner < "$dir/$name.dump" \
-      || { echo "abp: restore of $name failed" >&2; return 1; }
+    pg_run "$pw" pg_restore -h "$host" -U "$user" -d "$name" --no-owner < "$dir/$label.dump" \
+      || { echo "abp: restore of $label failed" >&2; return 1; }
   done
 }
 
