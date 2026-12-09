@@ -941,6 +941,9 @@ def install_composition(mode: str, build_info: dict) -> dict:
 
             install_triggers(app)
         platform_main.install_release_center(app, os.environ["PLATFORM_DATABASE_URL"])
+        from agent_platform_api.visitor.api import install_visitor_access
+
+        install_visitor_access(app, os.environ["PLATFORM_DATABASE_URL"])
         if content_catalog is not None:
             app.state.configured_generation_service.catalog = content_catalog
         probe = app.state.manual_connection_probe
