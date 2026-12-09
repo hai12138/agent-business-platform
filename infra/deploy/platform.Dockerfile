@@ -11,14 +11,31 @@ RUN groupadd --gid 10001 abp && useradd --uid 10001 --gid abp --home-dir /opt/ab
 WORKDIR /opt/abp
 COPY src/apps/api/agent_platform_api /opt/abp/app/agent_platform_api
 COPY src/services/workflow-adapter /opt/abp/app/services/workflow-adapter
+COPY src/services/dsh-gateway/model-validation /opt/abp/app/services/dsh-gateway/model-validation
 COPY src/tools /opt/abp/app/tools
 COPY src/migrations /opt/abp/app/migrations
 COPY src/infra /opt/abp/app/infra
 COPY src/contracts /opt/abp/app/contracts
-# D0 only: verified artifacts copied from the local installation (D1 gap: reproducible builds, sha256 in artifacts.sha256)
-COPY artifacts /opt/abp/artifacts
-COPY artifacts.sha256 /opt/abp/artifacts.sha256
-RUN mkdir -p /var/lib/abp/state /var/lib/abp/install /run/abp/secrets /run/abp/tls \
+# DSH / gateway / calendar artifacts: verified against artifacts.lock.json by tools/release/build_context.sh
+COPY artifacts/gateway /opt/abp/artifacts/gateway
+COPY artifacts/agent-session /opt/abp/artifacts/agent-session
+COPY artifacts/model-host /opt/abp/artifacts/model-host
+COPY artifacts/calendar /opt/abp/calendar
+COPY artifacts.lock.json /opt/abp/artifacts.lock.json
+ARG TARGETARCH
+RUN python - <<'PY'
+import os, zipfile, pathlib
+arch = "aarch64.manylinux2014_aarch64" if os.environ["TARGETARCH"] == "arm64" else "x86_64.manylinux2014_x86_64"
+wheel = next(pathlib.Path("/opt/abp/calendar").glob("opening_hours_py-*manylinux_2_17_" + arch + ".whl"))
+with zipfile.ZipFile(wheel) as archive:
+    for name in archive.namelist():
+        if name.startswith("opening_hours/") and not name.endswith("/"):
+            target = pathlib.Path("/opt/abp/calendar/site") / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(archive.read(name))
+PY
+RUN install -m 0755 /opt/abp/app/tools/deploy/sandbox_exec.py /usr/local/bin/abp-sandbox-exec
+RUN mkdir -p /var/lib/abp/state /var/lib/abp/install /var/lib/abp/work /run/abp/secrets /run/abp/tls /run/abp-sandbox \
  && chmod 700 /run/abp/secrets && chown -R abp:abp /var/lib/abp /run/abp /opt/abp
 ENV PYTHONPATH=/opt/abp/app:/opt/abp/app/services/workflow-adapter
 USER abp

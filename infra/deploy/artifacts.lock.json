@@ -1,0 +1,78 @@
+{
+  "schema": "artifacts-lock/1",
+  "dsh_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+  "artifacts": [
+    {
+      "name": "node",
+      "path": "/usr/local/bin/node",
+      "sha256": null,
+      "source": "official node image (pinned by digest in release-images.lock.json)"
+    },
+    {
+      "name": "python",
+      "path": "/usr/local/bin/python3",
+      "sha256": null,
+      "source": "official python image"
+    },
+    {
+      "name": "agent-host",
+      "path": "/opt/abp/artifacts/agent-session/agent-host.mjs",
+      "sha256": "e98cae4b20eb4f21bf07dabc08d5f4651c2d366440ed6bb1d820f51f5cd1cfa6",
+      "source": "DSH ddefc45f"
+    },
+    {
+      "name": "agent-session-profile",
+      "path": "/opt/abp/artifacts/agent-session/deny-network.sb",
+      "sha256": "5c358b8d847211333e7ba22df82d84f796b5f30a41a2682209a949d783adbd08",
+      "source": "DSH ddefc45f"
+    },
+    {
+      "name": "model-host",
+      "path": "/opt/abp/artifacts/model-host/model-host.mjs",
+      "sha256": "ca168984dc2d5ab76aa08c3c2a38f2f3bc0bee3ae4ced326c0d56b37b1c6b7d1",
+      "source": "DSH ddefc45f"
+    },
+    {
+      "name": "host-runner",
+      "path": "/opt/abp/app/services/dsh-gateway/model-validation/host-runner.mjs",
+      "sha256": "007bd46f4972a70071148001a33c4ce47bb6b91171f4e01cc232cff39679527d",
+      "source": "this repository"
+    },
+    {
+      "name": "model-validation-profile",
+      "path": "/opt/abp/app/services/dsh-gateway/model-validation/deny-network.sb",
+      "sha256": "5c358b8d847211333e7ba22df82d84f796b5f30a41a2682209a949d783adbd08",
+      "source": "this repository"
+    },
+    {
+      "name": "canonical-hash",
+      "path": "/opt/abp/app/services/dsh-gateway/model-validation/canonical_hash.py",
+      "sha256": "bc07e4dfc79bc50dd778d9a4bab89459ecfdfab9d7efa41e43e64f126d846954",
+      "source": "this repository"
+    },
+    {
+      "name": "gateway",
+      "path": "/opt/abp/artifacts/gateway/gateway.mjs",
+      "sha256": "5e0a593cadd4e4efcf3b488c6bc20864fc9690540cb10a960d3356f946491023",
+      "source": "DSH ddefc45f (forwarding build)"
+    },
+    {
+      "name": "opening-hours-aarch64",
+      "path": "/opt/abp/calendar/opening_hours_py-2.1.4-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+      "sha256": "59dcc24d58d4e22557a10ae3318f313ab9d9f8b5b0cff51dfe7cd4f09b386924",
+      "source": "PyPI opening_hours_py 2.1.4"
+    },
+    {
+      "name": "opening-hours-x86_64",
+      "path": "/opt/abp/calendar/opening_hours_py-2.1.4-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "sha256": "8a2d3463cae34b6b2384192b81394b14dc979f9be0a6fac5f8b9cc9ec4e1720c",
+      "source": "PyPI opening_hours_py 2.1.4"
+    },
+    {
+      "name": "pytz",
+      "path": "/opt/abp/calendar/pytz-2026.5-py2.py3-none-any.whl",
+      "sha256": "e658af3757f9e26a9d25dd2aff38335acd92bc9104f890a894b2c1ba28311b03",
+      "source": "PyPI pytz 2026.5"
+    }
+  ]
+}

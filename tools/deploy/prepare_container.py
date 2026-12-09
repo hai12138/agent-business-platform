@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import platform
 import secrets
 import sys
 from pathlib import Path
@@ -19,6 +20,13 @@ from tools.deploy import internal_ca
 
 APP = Path("/opt/abp/app")
 ARTIFACTS = Path("/opt/abp/artifacts")
+CALENDAR = Path("/opt/abp/calendar")
+LOCK = Path("/opt/abp/artifacts.lock.json")
+WORK = Path("/var/lib/abp/work")
+
+
+def artifact_lock() -> dict[str, dict[str, str]]:
+    return {entry["name"]: entry for entry in json.loads(LOCK.read_text())["artifacts"]}
 
 
 def _private_json(path: Path, value: dict[str, object]) -> None:
@@ -32,6 +40,8 @@ def _private_json(path: Path, value: dict[str, object]) -> None:
 def profile(
     secrets_dir: Path, tls_dir: Path, state_dir: Path, workers: bool
 ) -> dict[str, object]:
+    lock = artifact_lock()
+    arch = "aarch64" if platform.machine() in ("aarch64", "arm64") else "x86_64"
     return {
         "schema": "runtime-profile/1",
         "installation_root": "/var/lib/abp/install",
@@ -43,19 +53,52 @@ def profile(
             "credential_master_key_file": str(
                 secrets_dir / "model-credentials.key.json"
             ),
-            "dsh_artifact_manifest": str(ARTIFACTS / "dsh-artifact-manifest.json"),
+            "dsh_artifact_manifest": str(secrets_dir / "dsh-artifact-manifest.json"),
         },
-        "node": "/usr/local/bin/node",
-        "gateway_dir": str(ARTIFACTS / "gateway"),
-        "agent_session_manifest": str(ARTIFACTS / "agent-session" / "manifest.json"),
+        "node": lock["node"]["path"],
+        "gateway_dir": str(Path(lock["gateway"]["path"]).parent),
+        "agent_session_manifest": str(secrets_dir / "agent-session-manifest.json"),
         "provider_stages_file": str(state_dir / "provider-stages.jsonl"),
         "workflow_engine_file": str(secrets_dir / "workflow-engine.json"),
         "account_label_reader_file": str(secrets_dir / "account-label-reader.json"),
         "identity_admin_file": str(secrets_dir / "identity-admin.json"),
+        "calendar": {
+            "opening_hours_wheel": lock["opening-hours-" + arch]["path"],
+            "candidate_site": str(CALENDAR / "site"),
+            "pytz_wheel": lock["pytz"]["path"],
+        },
         "agent": {},
         "pins": {},
         "workers": workers,
     }
+
+
+def dsh_manifests(secrets_dir: Path) -> None:
+    """The two DSH manifests, derived from the committed artifacts lock (paths in the image + sha256)."""
+    lock = artifact_lock()
+    _private_json(
+        secrets_dir / "agent-session-manifest.json",
+        {
+            "format": "platform-dsh-agent-session-artifact/1",
+            "dsh_commit": json.loads(LOCK.read_text())["dsh_commit"],
+            "node": lock["node"]["path"],
+            "bundle": lock["agent-host"]["path"],
+            "bundle_sha256": lock["agent-host"]["sha256"],
+            "profile": lock["agent-session-profile"]["path"],
+            "profile_sha256": lock["agent-session-profile"]["sha256"],
+        },
+    )
+    _private_json(
+        secrets_dir / "dsh-artifact-manifest.json",
+        {
+            "node": lock["node"]["path"],
+            "runner": lock["host-runner"]["path"],
+            "bundle": lock["model-host"]["path"],
+            "bundle_sha256": lock["model-host"]["sha256"],
+            "python": lock["python"]["path"],
+            "index_root": str(WORK / "index"),
+        },
+    )
 
 
 def prepare(env: dict[str, str]) -> None:
@@ -91,6 +134,7 @@ def prepare(env: dict[str, str]) -> None:
             "password": env["FLOWABLE_PASSWORD"],
         },
     )
+    dsh_manifests(secrets_dir)
     workers = env.get("ABP_WORKERS", "false").lower() == "true"
     _private_json(
         secrets_dir / "runtime-profile.json",

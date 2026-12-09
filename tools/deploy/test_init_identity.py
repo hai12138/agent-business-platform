@@ -62,6 +62,11 @@ def test_prepare_writes_private_files_once(tmp_path: Path, monkeypatch) -> None:
             str(value).replace("/var/lib/abp", str(tmp_path / "var"))
         ),
     )
+    monkeypatch.setattr(
+        prepare_container,
+        "LOCK",
+        Path(__file__).resolve().parents[2] / "infra/deploy/artifacts.lock.json",
+    )
     prepare_container.prepare(env)
     first = {p.name: p.read_bytes() for p in (tmp_path / "secrets").iterdir()}
     prepare_container.prepare(env)
@@ -79,3 +84,22 @@ def test_prepare_writes_private_files_once(tmp_path: Path, monkeypatch) -> None:
         )
         == 0o600
     )
+
+
+def test_prepare_derives_the_dsh_manifests_and_the_calendar_section_from_the_lock(
+    tmp_path: Path, monkeypatch
+) -> None:
+    lock = Path(__file__).resolve().parents[2] / "infra/deploy/artifacts.lock.json"
+    monkeypatch.setattr(prepare_container, "LOCK", lock)
+    prepare_container.dsh_manifests(tmp_path)
+    agent = json.loads((tmp_path / "agent-session-manifest.json").read_text())
+    model = json.loads((tmp_path / "dsh-artifact-manifest.json").read_text())
+    entries = {e["name"]: e for e in json.loads(lock.read_text())["artifacts"]}
+    assert agent["bundle_sha256"] == entries["agent-host"]["sha256"] and agent[
+        "dsh_commit"
+    ].startswith("ddefc45f")
+    assert model["bundle_sha256"] == entries["model-host"]["sha256"] and model[
+        "runner"
+    ].endswith("host-runner.mjs")
+    section = prepare_container.profile(tmp_path, tmp_path, tmp_path, True)["calendar"]
+    assert section["pytz_wheel"].endswith("pytz-2026.5-py2.py3-none-any.whl")

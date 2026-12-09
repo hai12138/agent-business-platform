@@ -41,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
             api_secret.read_text().strip()
         )
     serve.configure(runtime_profile.load(arguments.profile))
+    serve.WORKER_ENTRY = Path(__file__).resolve()
     profile = serve.PROFILE
     build_info = {"commit": os.environ.get("ABP_IMPLEMENTATION_COMMIT", "container")}
     state = serve.install_composition(arguments.mode, build_info)

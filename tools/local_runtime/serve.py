@@ -42,6 +42,7 @@ from tools.local_runtime.profile import load as load_profile
 MODES = ("candidate", "preflight", "worker")
 RUNTIME_HOLDER: dict = {}
 START_ENVIRONMENT = dict(os.environ)
+WORKER_ENTRY: Path | None = None  # the container entry points the supervisor at itself
 PROFILE: RuntimeProfile
 HERE: Path
 EVENTS: Path
@@ -265,7 +266,7 @@ class WorkerSupervisor:
                     sys.executable,
                     "-I",
                     "-B",
-                    str(Path(__file__).resolve()),
+                    str(WORKER_ENTRY or Path(__file__).resolve()),
                     "worker",
                     "--profile",
                     str(PROFILE.path),

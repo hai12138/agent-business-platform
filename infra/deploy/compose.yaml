@@ -100,7 +100,7 @@ services:
       FLOWABLE_BASE_URL: http://flowable:8080/flowable-rest/service
       FLOWABLE_USER: workflow-admin
       FLOWABLE_PASSWORD: ${ABP_FLOWABLE_ADMIN_PASSWORD:?}
-      ABP_WORKERS: ${ABP_WORKERS:-false}
+      ABP_WORKERS: ${ABP_WORKERS:-true}
     volumes:
       - run-secrets:/run/abp/secrets
       - run-tls:/run/abp/tls
@@ -111,6 +111,7 @@ services:
     image: ${ABP_PLATFORM_IMAGE:?}
     depends_on:
       init: {condition: service_completed_successfully}
+      dsh-sandbox: {condition: service_started}
     environment:
       PLATFORM_DATABASE_URL: postgresql://platform:${ABP_PLATFORM_DB_PASSWORD}@platform-db:5432/platform
       PLATFORM_AUTHORIZATION_ENVIRONMENT: TEST
@@ -123,13 +124,29 @@ services:
       PLATFORM_IDENTITY_ADMIN_FILE: /run/abp/secrets/identity-admin.json
       SSL_CERT_FILE: /run/abp/tls/ca-bundle.pem
       PLATFORM_BIND_HOST: 0.0.0.0
+      PLATFORM_SANDBOX_EXEC: /usr/local/bin/abp-sandbox-exec
+      TMPDIR: /var/lib/abp/work
     volumes:
       - run-secrets:/run/abp/secrets
       - run-tls:/run/abp/tls:ro
       - state:/var/lib/abp
+      - work:/var/lib/abp/work
+      - sandbox-socket:/run/abp-sandbox
     read_only: true
     tmpfs: [/tmp]
     networks: [internal]
+  dsh-sandbox:
+    image: ${ABP_PLATFORM_IMAGE:?}
+    command: ["python", "-I", "-B", "/opt/abp/app/tools/deploy/sandbox_server.py"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    volumes:
+      - work:/var/lib/abp/work
+      - sandbox-socket:/run/abp-sandbox
+    restart: unless-stopped
   edge:
     image: ${ABP_EDGE_IMAGE:?}
     depends_on: [platform, keycloak]
@@ -155,5 +172,7 @@ volumes:
   flowable-data:
   caddy-data:
   run-secrets:
+  work:
+  sandbox-socket:
   run-tls:
   state:
