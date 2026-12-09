@@ -14,14 +14,20 @@
    - 第 6 步：图片、语音、文件收发（包括把整理好的内容以 Word 等文件发回微信）。
    - 开通码与“微信内直接打开绑定码”待公网部署后实测。
    - 本地站内的测试实例通知（约 344 条“新待办”与 admin_test 的“节点完成”）：用户决定本地环境不处理。
-2. **容器化一键部署到服务器（x86_64 与 arm64）**（[CR-DEPLOY-CONTAINER](tasks/CR-DEPLOY-CONTAINER-20261209.md)，待批准）：
+2. **容器化一键部署到服务器（x86_64 与 arm64）**（[CR-DEPLOY-CONTAINER](tasks/CR-DEPLOY-CONTAINER-20261209.md)，2026-12-09 批准，进行中）：
+   - 已完成（本机独立项目演练）：D0 演练；D1 平台 / 网页镜像与镜像锁；D2a–D2d 容器启动入口、内部 TLS、Keycloak 内部地址与初始化（领域 `abp`、内置管理员、登录主题）、
+     运行时网页配置、可重复执行的迁移、断网 DSH 沙箱、后台任务与网关；D3 `abp` 命令（安装 / 更新 / 失败自动回滚 / 手动回滚 / 备份 / 恢复 / 换证书 / 清理）；
+     D4 离线完整包（约 790 MB）与更新包（约 240 MB），x86_64 与 arm64；部署说明 [docs/deploy/README.md](deploy/README.md)。
+   - 待做：D2e 知识引擎（RAGFlow 等）与浏览器沙箱进安装包（需把本机 Docker 内存调到 16 GB）；自动申请证书与 x86 镜像需在真实服务器验证；
+     用新标签方式重跑一次全新安装。
+   - 原计划说明：
    - 现状：PostgreSQL、Keycloak、Flowable 等依赖已有 compose（`infra/compose*.yaml`，另有 arm64 开发用镜像锁）；平台 API、Worker、Web 仍由本机启动器
      （`start-platform.sh`、`tools/local_runtime`）在宿主机运行，部署靠本机构建模式 `apply`。
    - 目标：API / Worker / Web 构建为多架构镜像（x86_64 与 arm64），一份 compose 起全部服务；首次安装、迁移、升级与回滚一条命令完成；
      镜像按架构锁定摘要；密钥与配置在部署时注入、不进镜像；对外地址（含 `PLATFORM_PUBLIC_BASE_URL`）、证书与统一登录可配置。
    - 需确认：知识引擎、浏览器沙箱、模型网关等组件的 arm64 可用性；冻结依赖（Flowable、Keycloak 等）的多架构镜像摘要需按
      `docs/baseline/DEPENDENCY_BASELINE.md` 记录；属于正式环境部署（6B）的一部分。
-3. **取消测试环境与生产环境的区分**（[CR-SINGLE-ENVIRONMENT](tasks/CR-SINGLE-ENVIRONMENT-20261209.md)，待批准）：
+3. **取消测试环境与生产环境的区分**（[CR-SINGLE-ENVIRONMENT](tasks/CR-SINGLE-ENVIRONMENT-20261209.md)）：**已完成**（S1–S4，`b8833920`、`ecf65734`、`23520da6`、`c1c77256`，已部署）。旧的演示发布页（`ReleaseWorkspace`，仅演示模式可达）留到清理项。原计划说明：
    - 现状：环境值 `TEST` / `PROD` 贯穿发布中心（候选、预检、提升、按环境的渠道绑定）、智能体测试入口与可用性、出域与能力调用、
      多张表的约束（约 35 个迁移含 `TEST` 约束，后端约 130 个模块、前端约 80 个文件涉及）。
    - 目标：平台只有一种运行环境；去掉“测试 / 生产”的选择、提升与重复配置；页面不再区分测试入口与正式入口。
