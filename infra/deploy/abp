@@ -479,9 +479,9 @@ cmd_knowledge() {
   home_abs
   [ -e "$(cfg)/abp.env" ] || die "not installed"
   init_log knowledge-enable
-  say "启用知识库：批准人（平台管理员）$admin，嵌入模型 $model"
+  say "启用知识库：批准人（平台管理员）${admin}，嵌入模型 $model"
   if ! compose run --rm --no-deps init-content --admin "$admin" --embedding-model "$model" $rebuild >>"$LOG" 2>&1; then
-    echo "abp: 启用失败（完整日志 $LOG）；最后 30 行：" >&2
+    echo "abp: 启用失败（完整日志 ${LOG}）；最后 30 行：" >&2
     tail -n 30 "$LOG" >&2
     exit 1
   fi
