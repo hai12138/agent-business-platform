@@ -9,6 +9,7 @@
 #   abp status | logs <service> [--tail N] | backup [--offline] | restore <backup dir> [--yes]
 #   abp cert <cert.pem> <key.pem> | prune [--yes]
 #   abp knowledge enable --admin <login> --embedding-model <name> [--rebuild]
+#   abp admin-password [--stdin]
 #
 # ABP_HOME (default /opt/abp): releases/<version>/ current config/{abp.env,secrets,tls} backups/<stamp>/
 set -eu
@@ -453,6 +454,36 @@ cmd_status() {
   if health 6; then say "health: ok"; else say "health: NOT ok"; exit 1; fi
 }
 
+# abp admin-password [--stdin]: set the built-in admin's password (Keycloak is not exposed by the edge).
+cmd_admin_password() {
+  from_stdin=no; [ "${1:-}" = "--stdin" ] && from_stdin=yes
+  home_abs
+  [ -e "$(cfg)/abp.env" ] || die "not installed"
+  if [ "$from_stdin" = yes ]; then
+    IFS= read -r new_password || die "no password on stdin"
+  else
+    [ -t 0 ] || die "no terminal: use --stdin"
+    stty -echo
+    printf "新密码（8–128 个字符）: "; IFS= read -r new_password; printf "\n"
+    printf "再输入一次: "; IFS= read -r again; printf "\n"
+    stty echo
+    [ "$new_password" = "$again" ] || die "两次输入不一致"
+  fi
+  mkdir -p "$ABP_HOME/tmp"
+  ap_envfile=$(umask 077; mktemp "$ABP_HOME/tmp/pgenv.XXXXXX")
+  {
+    echo "ABP_KEYCLOAK_BOOTSTRAP_PASSWORD=$(secret ABP_KEYCLOAK_BOOTSTRAP_PASSWORD)"
+    echo "KEYCLOAK_INTERNAL_BASE_URL=http://keycloak:8080/auth"
+    echo "ABP_REALM=$(env_get "$(cfg)/abp.env" ABP_REALM)"
+  } > "$ap_envfile"
+  status=0
+  printf '%s\n' "$new_password" | docker run --rm -i --network "$(project)_internal" --env-file "$ap_envfile" \
+    "$(env_get "$ABP_HOME/current/images.env" ABP_PLATFORM_IMAGE)" python -m tools.deploy.admin_password || status=$?
+  rm -f "$ap_envfile"
+  new_password=""; again=""
+  [ "$status" -eq 0 ] || die "密码未更改"
+}
+
 knowledge_state() {
   if volume_run "$(project)_run-secrets" test -f /v/content/enabled.json >/dev/null 2>&1; then
     echo enabled
@@ -576,7 +607,7 @@ cmd_prune() {
   say "完成"
 }
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [ $# -ge 1 ] || usage
 command="$1"; shift
@@ -587,6 +618,7 @@ case "$command" in
   status) cmd_status "$@" ;;
   logs) cmd_logs "$@" ;;
   knowledge) cmd_knowledge "$@" ;;
+  admin-password) cmd_admin_password "$@" ;;
   backup) cmd_backup "$@" ;;
   restore) cmd_restore "$@" ;;
   cert) cmd_cert "$@" ;;
