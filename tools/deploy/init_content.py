@@ -424,10 +424,15 @@ def provision(
 def resolve_admin(connection: Any, login: str) -> tuple[UUID, UUID]:
     """(platform user id, tenant id) of an enabled Human installation administrator."""
     row = connection.execute(
-        """SELECT p.platform_user_id FROM platform_identity.human_profiles p
-           JOIN platform_identity.platform_users u ON u.id = p.platform_user_id
-           WHERE p.username = %s AND u.status = 'enabled'""",
-        (login,),
+        """SELECT x.user_id FROM (
+               SELECT platform_user_id AS user_id FROM platform_identity.human_profiles
+               WHERE username = %(l)s
+               UNION
+               SELECT platform_user_id FROM platform_access.default_admin_setup
+               WHERE username = %(l)s AND stage = 'complete') x
+           JOIN platform_identity.platform_users u ON u.id = x.user_id
+           WHERE u.status = 'enabled'""",
+        {"l": login},
     ).fetchone()
     if row is None:
         raise InitError(f"找不到已启用的平台账号“{login}”，请核对登录名。")
