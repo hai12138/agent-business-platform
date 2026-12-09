@@ -490,6 +490,7 @@ cmd_knowledge() {
     && mv "$(cfg)/abp.env.new" "$(cfg)/abp.env"
   say "重启知识引擎（关闭公开注册）和平台"
   compose_up || die "restart failed"
+  compose restart platform >>"$LOG" 2>&1 || die "platform restart failed"
   health "$HEALTH_WAIT" || die "the platform did not become healthy (abp logs platform)"
   say "知识库已启用。请新建一个知识库、上传一个小文档并做一次检索测试来确认。"
 }
