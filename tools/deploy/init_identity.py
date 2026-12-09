@@ -260,9 +260,18 @@ def run(env: dict[str, str]) -> None:
         admin._call("POST", "/admin/realms", realm_representation(realm), expected=201)
     profile_path = f"/admin/realms/{quote(realm, safe='')}/users/profile"
     user_profile = admin._call("GET", profile_path, None)
-    if user_profile.get("unmanagedAttributePolicy") != "ADMIN_EDIT":
-        # platform_setup_id / platform_managed are unmanaged user attributes written through the Admin API.
-        user_profile["unmanagedAttributePolicy"] = "ADMIN_EDIT"
+    changed = user_profile.get("unmanagedAttributePolicy") != "ADMIN_EDIT"
+    # platform_setup_id / platform_managed are unmanaged user attributes written through the Admin API.
+    user_profile["unmanagedAttributePolicy"] = "ADMIN_EDIT"
+    for attribute in user_profile.get("attributes", []):
+        # The built-in admin has no email or name: Keycloak must not demand them at first login.
+        if (
+            attribute.get("name") in ("email", "firstName", "lastName")
+            and "required" in attribute
+        ):
+            del attribute["required"]
+            changed = True
+    if changed:
         admin._call("PUT", profile_path, user_profile)
     ids: dict[str, str] = {}
     for representation in client_representations(public, web_id, api_id):
