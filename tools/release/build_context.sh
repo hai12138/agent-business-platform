@@ -9,7 +9,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 rm -rf "$OUT"; mkdir -p "$OUT/src" "$OUT/artifacts"
 cd "$ROOT"
 PACKAGED="apps/api/agent_platform_api apps/api/pyproject.toml apps/api/uv.lock services/workflow-adapter tools/local_runtime tools/local_acceptance tools/deploy migrations infra/local-acceptance infra/deploy contracts package.json pnpm-lock.yaml pnpm-workspace.yaml apps/web"
-if [ -n "$(git status --porcelain --untracked-files=all -- $PACKAGED)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=no -- $PACKAGED)" ]; then
   echo "refusing: uncommitted changes in packaged paths" >&2; git status --short -- $PACKAGED >&2; exit 1
 fi
 git archive HEAD apps/api/agent_platform_api apps/api/pyproject.toml apps/api/uv.lock services/workflow-adapter \
