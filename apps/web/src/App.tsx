@@ -45,9 +45,12 @@ import {IntegrationIdentities} from './features/IntegrationIdentities';
 import {SiteAccountsPage} from './features/SiteAccountsPage';
 import {WechatBindingPage} from './features/WechatBindingPage';
 import {WechatBindPage} from './features/WechatBindPage';
+import {VisitorPage} from './features/VisitorPage';
 
 export function App() {
   const path=useLocation().split('?')[0];
+  const visit=matchRoute('/visit/:link',path);
+  if(visit) return <VisitorPage link={visit.link}/>;
   const verify=realAccessEnabled&&path!=='/login'&&!(import.meta.env.DEV&&path==='/design-system');
   return verify?<VerifiedIdentityGate><ProductRoutes/></VerifiedIdentityGate>:<ProductRoutes/>;
 }

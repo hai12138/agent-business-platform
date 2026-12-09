@@ -98,6 +98,7 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
   const [selectors, setSelectors] = useState<string[]>(initial ? [...(initial.policy.access.kind === 'users' ? initial.policy.access.user_ids : initial.policy.access.kind === 'business_roles' ? initial.policy.access.role_ids : [])] : [ownerId]);
   const [audience, setAudience] = useState<string[]>(initial?.policy.test_audience_user_ids ? [...initial.policy.test_audience_user_ids] : [ownerId]);
   const [channels, setChannels] = useState<('web' | 'h5' | 'wechat')[]>(initial?.channels ?? [...version.configuration.channel_intent]);
+  const [publicVisitor, setPublicVisitor] = useState(initial?.policy.public_visitor === true);
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const pending = useRef<{ base: AgentTestConfiguration | null; policy: AgentEntryPolicy } | undefined>(undefined);
   const active = useRef(true), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
@@ -112,7 +113,7 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
   }
   async function save() {
     if (pending.current) return;
-    const policy = decodeAgentEntryPolicy({ access: kind === 'users' ? { kind, user_ids: selectors } : kind === 'subjects' ? { kind, subjects } : { kind, role_ids: selectors }, test_audience_user_ids: audience, channels }, version);
+    const policy = decodeAgentEntryPolicy({ access: kind === 'users' ? { kind, user_ids: selectors } : kind === 'subjects' ? { kind, subjects } : { kind, role_ids: selectors }, test_audience_user_ids: audience, channels, ...(publicVisitor ? { public_visitor: true } : {}) }, version);
     pending.current = { base, policy };
     try { const value = await client.configure(version, base, policy); if (current()) onSaved(value); }
     catch (reason) { if (!agentWriteUncertain(reason)) pending.current = undefined; throw reason; }
@@ -126,6 +127,8 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
     <Field label="测试人员"><PeoplePicker label="测试人员" ids={audience} disabled={busy || locked} onChange={setAudience} /></Field>
     <p className="muted">测试阶段实际可以进入对话测试的人员，必须同时满足上面的访问条件。</p>
     {version.configuration.channel_intent.map(channel => <Checkbox key={channel} label={'测试渠道 ' + displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || locked} onChange={event => setChannels(previous => event.target.checked ? [...previous, channel] : previous.filter(item => item !== channel))} />)}
+    <Checkbox label="对外开放（访客可用）" checked={publicVisitor} disabled={busy || locked} onChange={event => setPublicVisitor(event.target.checked)} />
+    <p className="muted">开启后，发布中心可以为这个智能体生成公开链接，任何人无需登录即可咨询。开启要求这个版本只装配“公开”的知识库、交互说明和常见问题，不能装配业务能力、问数模型、附件、流程分析或浏览器；不满足时保存会被拒绝。</p>
     <Alert tone="amber">配置变更后需重新测试；旧结果不能用于启用新配置。</Alert>
     {error && <Alert tone="red">{displayAgentError(error)}；输入已保留。</Alert>}
     {locked && <><Alert tone="amber">保存结果待核实，请读取原请求。</Alert><Button busy={busy} onClick={() => void run(async () => { const p = pending.current!; const value = await client.recoverConfiguration(version, p.base, p.policy); if (current()) onSaved(value); })}>读取本次配置结果</Button></>}

@@ -92,7 +92,7 @@ it('offers people and department access only (business roles are retired) and su
  const before=structuredClone(configuration),configure=vi.spyOn(client,'configure').mockResolvedValue(configuration);let tree=entry();startEffects();
  const choices=find<Parameters<typeof Select>[0]>(tree,Select);expect(elements(choices.props.children).filter(Boolean).map(option=>[option.props.value,option.props.children])).toEqual([['users','指定人员'],['subjects','按人员 / 部门']]);
  choices.props.onChange?.({target:{value:'users'}} as ChangeEvent<HTMLSelectElement>);tree=entry();pick(tree,'访问人员',[uuid(8)]);tree=entry();pick(tree,'测试人员',[id]);
- const channels=elements(tree).filter(element=>element.type===Checkbox);expect(channels.map(element=>[element.props.label,element.props.checked])).toEqual([['测试渠道 网页端',true],['测试渠道 移动网页端',true]]);
+ const channels=elements(tree).filter(element=>element.type===Checkbox);expect(channels.map(element=>[element.props.label,element.props.checked])).toEqual([['测试渠道 网页端',true],['测试渠道 移动网页端',true],['对外开放（访客可用）',false]]);
  (channels[0].props.onChange as (event:{target:{checked:boolean}})=>void)({target:{checked:false}});click(entry(),'保存测试入口');await flush();
  expect(configure).toHaveBeenCalledExactlyOnceWith(version,configuration,{access:{kind:'users',user_ids:[uuid(8)]},test_audience_user_ids:[id],channels:['h5']});expect(saved).toHaveBeenCalledExactlyOnceWith(configuration);expect(configuration).toEqual(before);
 });

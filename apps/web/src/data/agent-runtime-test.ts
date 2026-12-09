@@ -14,6 +14,8 @@ import type { SubjectModel } from './subjects';
 export interface AgentEntryPolicy {
   access: { kind: 'users'; user_ids: string[] } | { kind: 'business_roles'; role_ids: string[] } | { kind: 'subjects'; subjects: SubjectModel[] };
   test_audience_user_ids: string[]; channels: ('web' | 'h5' | 'wechat')[];
+  /** Visitors (no login) may open this agent through a public link; omitted while false. */
+  public_visitor?: boolean;
 }
 export interface AgentTestAvailability {
   revision: number; enabled: boolean; matches: boolean; configurationId: string; actorId: string;
@@ -63,6 +65,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const canonicalPolicy = (policy: AgentEntryPolicy) => ({
   access: policy.access.kind === 'users' ? { ...policy.access, user_ids: [...policy.access.user_ids].sort() } : policy.access.kind === 'business_roles' ? { ...policy.access, role_ids: [...policy.access.role_ids].sort() } : policy.access,
   test_audience_user_ids: [...policy.test_audience_user_ids].sort(), channels: [...policy.channels].sort(),
+  public_visitor: policy.public_visitor === true,
 });
 const samePolicy = (a: AgentEntryPolicy, b: AgentEntryPolicy) => same(canonicalPolicy(a), canonicalPolicy(b));
 export const agentWriteUncertain = (reason: unknown) => !(reason instanceof HttpResponseError && [400, 401, 403, 404, 409, 422].includes(reason.status));
@@ -81,7 +84,8 @@ export function decodeAgentEntryPolicy(value: unknown, version: FrozenAgentVersi
     selector.kind === 'business_roles' ? { kind: 'business_roles' as const, role_ids: ids(selector.role_ids) } :
     selector.kind === 'subjects' && Array.isArray(selector.subjects) && selector.subjects.length && selector.subjects.length <= 50 ? { kind: 'subjects' as const, subjects: selector.subjects as SubjectModel[] } : undefined;
   if (!access) throw invalid();
-  return { access, test_audience_user_ids: ids(row.test_audience_user_ids), channels: row.channels as ('web' | 'h5' | 'wechat')[] };
+  if (row.public_visitor !== undefined && typeof row.public_visitor !== 'boolean') throw invalid();
+  return { access, test_audience_user_ids: ids(row.test_audience_user_ids), channels: row.channels as ('web' | 'h5' | 'wechat')[], ...(row.public_visitor === true ? { public_visitor: true } : {}) };
 }
 
 function decodeConfiguration(value: unknown, version: FrozenAgentVersion): AgentTestConfiguration {

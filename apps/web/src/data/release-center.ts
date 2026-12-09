@@ -12,7 +12,7 @@ export interface Source { version: FrozenAgentVersion; configuration: { id: stri
 export interface TestVersion extends Source { state: 'enabled' | 'disabled' | 'stale' | 'unavailable' }
 export interface Candidate { id: string; owner_id: string; environment: Environment; source: Source; content_hash: string; captured_at: string }
 export interface Deployment { id: string; candidate_id: string; agent_id: string; agent_version_id: string; content_hash: string; environment: Environment; revision: number; state: 'active' | 'paused' | 'disabled'; created_at: string; changed_at: string }
-export interface ChannelConfig { name: string; settings: { kind: ChannelKind; corporation_id?: string; application_id?: string; credential_reference?: string; verification_reference?: string; encryption_reference?: string; service_identity_id?: string; requests_per_minute?: number }; audience_user_ids: string[]; callback_url: string | null }
+export interface ChannelConfig { name: string; settings: { kind: ChannelKind; corporation_id?: string; application_id?: string; credential_reference?: string; verification_reference?: string; encryption_reference?: string; service_identity_id?: string; requests_per_minute?: number; audience?: 'visitor' }; audience_user_ids: string[]; callback_url: string | null }
 export interface Channel { id: string; agent_id: string; environment: Environment; revision: number; configuration: ChannelConfig; enabled: boolean; deployment_id: string | null; verification_checks: Check[]; verified_configuration_hash: string | null; created_at: string; changed_at: string }
 export interface Preflight { id: string; candidate_id: string; content_hash: string; checks: Check[]; checked_at: string }
 export interface Receipt { id: string; actor_id: string; operation: Operation; key: string; request_hash: string; resource_id: string; revision: number; result_id: string; recorded_at: string }
@@ -46,6 +46,7 @@ export function decodeChannelConfig(value: unknown): ChannelConfig {
   if (kind === 'wecom') settings.corporation_id = str(s.corporation_id);
   if (kind === 'wecom' || kind === 'feishu') { settings.application_id = str(s.application_id); settings.verification_reference = platformId(s.verification_reference); settings.encryption_reference = platformId(s.encryption_reference); }
   if (kind !== 'web' && kind !== 'h5' && kind !== 'wechat') settings.credential_reference = platformId(s.credential_reference);
+  if ((kind === 'web' || kind === 'h5') && s.audience === 'visitor') settings.audience = 'visitor';
   if (kind === 'api') { settings.service_identity_id = platformId(s.service_identity_id); settings.requests_per_minute = num(s.requests_per_minute); if (settings.requests_per_minute > 10000) throw invalid(); }
   const audience = array(r.audience_user_ids, platformId, 200); if (new Set(audience).size !== audience.length) throw invalid();
   return { name: str(r.name), settings, audience_user_ids: audience, callback_url: r.callback_url === null ? null : str(r.callback_url) };

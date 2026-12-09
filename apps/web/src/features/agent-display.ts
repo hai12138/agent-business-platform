@@ -25,10 +25,19 @@ const testErrorSuffixes = [
   '；请求标识已保留，重试必须使用同一输入与标识。',
   '；未发送测试申请，输入已保留。',
 ];
+const publicEligibility: Record<string, string> = {
+  agent_public_business: '对外开放的智能体不能装配业务能力（发起、办理、查询进度）。',
+  agent_public_data_qa: '对外开放的智能体不能装配问数模型。',
+  agent_public_capability: '对外开放的智能体的基础能力只能是“当前时间”和“知识检索”，不能含附件、流程分析、浏览器。',
+  agent_public_knowledge: '对外开放的智能体只能装配标记为“公开”的知识库。',
+  agent_public_unavailable: '当前无法开启对外开放（访客功能未配置）。',
+  release_visitor_ineligible: '这个智能体当前不满足对外开放条件（需开启对外开放，且只装配公开知识库等），不能启用公开链接。',
+};
 /** Format only an opaque code (optionally followed by an existing TEST recovery message). */
 export function displayAgentError(value: string): string {
   const suffix = testErrorSuffixes.find(item => value.endsWith(item)) ?? '';
   const code = suffix ? value.slice(0, -suffix.length) : value;
+  if (Object.hasOwn(publicEligibility, code)) return publicEligibility[code] + suffix;
   return /^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(code)
     ? '请求结果待核查，请核对后重新读取（错误码：' + code + '）' + suffix
     : value;

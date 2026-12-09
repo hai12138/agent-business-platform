@@ -6,7 +6,7 @@ export function bytesToBase64(data:Uint8Array){let binary='';for(let i=0;i<data.
 export interface ContentCapabilities {media_types:string[];attachment_media_types?:'any';file_max_bytes:number;request_max_bytes:number;stored_bytes_limit:number;max_sources:number;processing_available:false;retrieval_available:false;publication_available:false;blockers:string[]}
 export interface ContentSource {id:string;file_id:string;sha256:string;label:string;position:number}
 export interface KnowledgeModelPin {id:string;revision:number}
-export interface ContentAsset {id:string;owner_id:string;environment:'TEST';revision:number;selected_revision:number;name:string;description:string;sources:ContentSource[];disabled:boolean;created_at:string;actor_id:string;trace_id:string;reason:string;embedding_model?:KnowledgeModelPin|null;reranker_model?:KnowledgeModelPin|null;published:false;runtime_eligible:false}
+export interface ContentAsset {id:string;owner_id:string;environment:'TEST';revision:number;selected_revision:number;name:string;description:string;sources:ContentSource[];disabled:boolean;created_at:string;actor_id:string;trace_id:string;reason:string;embedding_model?:KnowledgeModelPin|null;reranker_model?:KnowledgeModelPin|null;published:false;runtime_eligible:false;public?:boolean}
 export interface WebSourceOrigin {file_id:string;url:string;captured_at:string;response_status:200;media_type:'text/html';encoding:'utf-8'}
 export interface ContentFile {id:string;owner_id:string;environment:'TEST';name:string;media_type:string;byte_length:number;sha256:string;disabled:boolean;created_at:string;trace_id:string}
 export interface ContentIntent {id:string;state:'blocked';state_revision:1;attempt:0;blockers:string[];current:boolean;current_revision:number;created_at:string;published:false;runtime_eligible:false;generation:{id:string;asset_id:string;revision:number;sources:ContentSource[];input_digest:string;adapter_profile:'ragflow0272.pending_admission.v1';engine_source_commit:string;engine_image_digest:string;processing_configuration:'unconfigured';model_configuration:'unconfigured';created_at:string}}
@@ -79,6 +79,8 @@ export class ContentClient {
   }
   private clear(){this.pendingWrite=null;if(this.storage?.removeItem)this.storage.removeItem(KEY);else this.storage?.setItem(KEY,'');}
   private async actor(){const session=object(await this.read('/access/session'));if(session.subject_type!=='human')throw new DataError('permission','内容操作需要当前人员');return platformId(session.subject_id);}
+  /** Marks the knowledge base usable by public (visitor) agents; needs update permission. */
+  async setPublic(id:string,value:boolean):Promise<ContentAsset>{return asset(await this.read('/knowledge-assets/'+platformId(id)+'/public','PUT',{public:value}));}
   async command(operation:ContentOperation,id:string|null,body:object,key:string=crypto.randomUUID()):Promise<ContentReceipt>{return this.write(operation,id,body,key);}
   private async write(operation:ContentOperation,id:string|null,body:object,key:string,web=false):Promise<ContentReceipt>{
     if(this.pendingWrite)throw new DataError('conflict','先核实上一条未知写入，不能直接重试');
