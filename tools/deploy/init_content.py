@@ -634,7 +634,7 @@ def create_destinations_and_policy(
             current = policies.save(
                 EgressPolicy(
                     id=policy_id, revision=1, scope="platform", environment="TEST",
-                    destinations=(engine_id, provider_id), classifications=("Internal",),
+                    destinations=(engine_id, provider_id), classifications=("Public", "Internal"),
                 ),
                 expected=None, actor_id=admin, trace_id=trace,
             )  # fmt: skip
