@@ -365,3 +365,10 @@ Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute 
 This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation
 and actual grants require their concrete review; actual PROD, external delivery and paid calls
 remain excluded. Approval is not implementation, dependency admission or real integration evidence.
+
+CR-OFFLINE-DEPLOY-20261210: `GET/POST /v1/knowledge-setup` are admin-only and reuse the model-registry
+authorization (`model_registry` create to read, update to enable); enabling is recorded against the
+clicking administrator. In an `--http` installation the visitor cookie is not `Secure` and model
+secret entry is allowed in the page with a cleartext warning; HTTPS installations keep HTTPS-only
+secret entry. The system visitor user's knowledge read rule is unchanged.
+

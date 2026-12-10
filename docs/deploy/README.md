@@ -10,18 +10,18 @@
 - **证书**，二选一：
   - 有证书文件：准备好 `cert.pem`、`key.pem`；
   - 没有证书文件：服务器能访问公网，并同时开放 80 端口，安装时自动申请。
-- **安装包**：把 `abp-full-1.0.3-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
+- **安装包**：把 `abp-full-1.0.4-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
 
 ## 1. 安装
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing        # 应显示 OK
-tar -xf abp-full-1.0.3-amd64.tar abp
+tar -xf abp-full-1.0.4-amd64.tar abp
 
 # 有证书文件
-sudo sh ./abp install abp-full-1.0.3-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
+sudo sh ./abp install abp-full-1.0.4-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
 # 或：自动申请证书
-sudo sh ./abp install abp-full-1.0.3-amd64.tar --domain ai.example.com --tls acme --email you@example.com
+sudo sh ./abp install abp-full-1.0.4-amd64.tar --domain ai.example.com --tls acme --email you@example.com
 ```
 
 几分钟后屏幕会打印访问地址。安装目录默认是 `/opt/abp`；要装到别的目录，在命令前加目录，例如 `sudo ABP_HOME=/data/abp sh ./abp install …`。安装会记住这个目录并创建 `abp` 命令，之后所有命令都是 `sudo abp …`，不用再写目录。如果提示 `sudo: abp: command not found`（部分 CentOS / RHEL 系统），改用 `sudo /usr/local/bin/abp …`。
@@ -44,18 +44,20 @@ sudo abp admin-password      # 输入两次新密码
 
 ## 4. 启用知识库
 
-```sh
-sudo abp knowledge enable --admin admin --embedding-model "<第 3 步的文本向量模型名称>"
-```
+知识引擎随平台自动准备好。在 **系统设置 → 模型配置** 里选中第 3 步添加的文本向量模型，点 **设为知识库向量模型**，确认后平台会重启约 1 分钟，页面恢复后显示“知识库向量模型：<名称>（已启用）”。启用后不能在页面上更换。
 
 启用后验证一次：新建知识库 → 上传一个小文档 → 等它处理完成 → 用检索测试搜一句文档里的话。
+
+## 内网里的模型
+
+模型在内网（私有化部署）时，在模型配置里把位置选 **本地**，地址填模型服务器的内网地址（如 `http://192.168.1.20:8000/v1`，OpenAI 兼容模型填到 `/v1` 为止）。不要填 `127.0.0.1`，也不要填 Docker 内部地址（172.x），这类地址会被拒绝。内网用 HTTPS 时，模型服务的证书必须是受信任的。
 
 ## 服务器已有 Nginx 时
 
 如果服务器上的 Nginx 已经占用 443 并管理多个域名，让平台只在本机监听，由 Nginx 转发：
 
 ```sh
-sudo sh ./abp install abp-full-1.0.3-amd64.tar --domain ai.example.com --behind-proxy
+sudo sh ./abp install abp-full-1.0.4-amd64.tar --domain ai.example.com --behind-proxy
 ```
 
 平台只监听 `127.0.0.1:8443`，访问地址是 `https://ai.example.com`（不带端口）。这个域名的证书在 Nginx 里配置，不用交给 abp。在 Nginx 里新增（域名、证书路径换成自己的）：
@@ -86,6 +88,17 @@ server {
 ```
 
 然后 `sudo nginx -t && sudo nginx -s reload`，再用浏览器打开 `https://ai.example.com`。
+
+## 没有域名 / 离线内网：HTTP 方式
+
+没有域名和证书、只在可信内网里用时，可以用 HTTP 方式安装：
+
+```sh
+sudo sh ./abp install abp-full-1.0.4-amd64.tar --http --domain 192.168.1.10
+# 可选：--port-http 8080 指定端口（默认 80）
+```
+
+`--domain` 填服务器的 IP 或内网名，用 `http://<地址>` 访问。**登录密码、令牌和模型密钥都会以明文在网络中传输**，只用于可信内网；`--http` 不能和 `--tls`、`--cert`、`--key`、`--email`、`--behind-proxy` 一起用。
 
 ## 日常维护
 

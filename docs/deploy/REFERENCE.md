@@ -85,6 +85,13 @@ sudo abp knowledge enable --admin admin --embedding-model "<模型名称>"
 - `abp status` 显示 `behind proxy: yes, local https://127.0.0.1:8443`。
 - 演练用环境变量 `ABP_PUBLIC_URL_OVERRIDE` 可在安装时覆盖公开地址（仅供演练，不用于正式部署）。
 
+## 4.2 HTTP 方式、知识库启用和模型地址
+
+- `abp install --http`：写入 `ABP_TLS_MODE=none`、`ABP_INSECURE_HTTP=1`，入口只监听 HTTP 端口，公开地址 `http://<地址>[:端口]`；Keycloak 领域 `sslRequired=none`，访客 Cookie 不带 `Secure`，`config.js` 带 `transport: "http"`（前端据此接受同源 http 登录、在 HTTP 页面提交模型密钥并显示明文警告）。与 `--tls/--cert/--key/--email/--port-https/--behind-proxy` 互斥。
+- 知识库：`abp install/upgrade` 自动完成与模型无关的部分（知识引擎服务账号与令牌，并关闭 RAGFlow 公开注册）；管理员在 模型配置 点 “设为知识库向量模型”（`POST /v1/knowledge-setup`）完成其余部分，平台随后自行重启。`abp knowledge enable --admin <登录名> --embedding-model <名称>`（`--rebuild`）保留为服务器上的备用方式。`abp status` 的知识库一行：`enabled` / `等待在模型配置中设置向量模型` / `not ready`。
+- 模型地址策略（所有模型与向量调用共用）：云端模型 = https + 公网地址；本地模型 = http 或 https + 回环或内网地址（10/8、172.16/12、192.168/16、100.64/10、fc00::/7）。两类都拒绝链路本地（含 169.254.169.254）、组播、未指定、保留地址、公网与内网混合的解析结果，以及平台容器自身直连的 Docker 网络（防止访问数据库、Keycloak、RAGFlow 等内部服务）。向量模型保存为根地址（`…/v1`）时，调用 `…/v1/embeddings`。内网 HTTPS 只接受受信任证书。
+- 重启策略：platform-db、keycloak-db、keycloak、flowable-db、flowable、platform、edge 均为 `restart: unless-stopped`，服务器重启后自动恢复。
+
 ## 5. 目录和文件
 
 **安装目录的确定与命令链接。** 每条命令按顺序确定安装目录：环境变量 `ABP_HOME`（显式指定）> 安装记录 `/etc/abp/home` > 默认 `/opt/abp`。`abp install` 把安装目录的绝对路径写入 `/etc/abp/home`（目录 0755、文件 0644、一行），并创建链接 `/usr/local/bin/abp` → `<安装目录>/current/abp`；链接经过 `current`，所以升级和回滚会自动切换命令版本。一台服务器只装一套：记录指向的目录已有安装时，在另一个目录再装会被拒绝（“这台服务器已经安装在 <目录>”）。`abp status` 会打印使用的安装目录。演练或测试可用环境变量 `ABP_HOME_RECORD`、`ABP_BIN_LINK` 改记录和链接的位置（无权限写入时只警告，之后用 `ABP_HOME=<目录>` 或 `<安装目录>/current/abp` 运行）。

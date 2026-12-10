@@ -409,3 +409,17 @@ Reuse formal P01–P17 and existing top tabs; do not change Figma or substitute 
 This supersedes the prior S7 reference-only implementation hold. Current-database SQL installation
 and actual grants require their concrete review; actual PROD, external delivery and paid calls
 remain excluded. Approval is not implementation, dependency admission or real integration evidence.
+
+CR-OFFLINE-DEPLOY-20261210 (Human-approved 2026-12-10) amends transport and model-egress clauses
+for container installations: (1) browser access is HTTPS by default; `abp install --http` is an
+opt-in plain-HTTP mode for trusted private networks (Keycloak `sslRequired=none`, visitor cookie
+without `Secure`, `config.js` `transport: "http"`, same-origin http login only); HTTPS-mode checks
+are unchanged. (2) One model address policy (`provider_boundary.model_address_allowed`) serves every
+model and embedding check: `cloud` = https to public addresses; `local` = http or https to loopback
+or private ranges (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7); both refuse link-local,
+multicast, unspecified, reserved, mixed public/private resolutions and the platform container's own
+Docker networks; connections stay pinned to the approved resolved addresses. (3) The knowledge
+engine is prepared at install/upgrade; the model-dependent half is enabled by a platform
+administrator in 模型配置 (`/v1/knowledge-setup`), attributed to that administrator, once; the
+platform then restarts itself under the restart policy. Contract text: `docs/tasks/CR-OFFLINE-DEPLOY-20261210.md`.
+
