@@ -3,7 +3,7 @@
 # Needs only docker, the docker compose plugin and coreutils (no python on the host).
 #
 #   abp install <bundle.tar> [--domain D] [--tls file|acme|internal] [--cert F --key F] [--email E]
-#                            [--port-https N --port-http N] [--bind ADDR]
+#                            [--port-https N --port-http N] [--bind ADDR] [--behind-proxy]
 #   abp upgrade <bundle.tar> [--force]
 #   abp rollback [--yes]
 #   abp status | logs <service> [--tail N] | backup [--offline] | restore <backup dir> [--yes]
@@ -285,7 +285,7 @@ ENTRY
 cmd_install() {
   [ $# -ge 1 ] || die "usage: abp install <bundle.tar> [options]"
   bundle="$1"; shift
-  domain=""; tls=""; cert=""; key=""; email=""; https_port=""; http_port=""; bind=""
+  domain=""; tls=""; cert=""; key=""; email=""; https_port=""; http_port=""; bind=""; behind=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --domain) domain="$2"; shift 2 ;;
@@ -296,6 +296,7 @@ cmd_install() {
       --port-https) https_port="$2"; shift 2 ;;
       --port-http) http_port="$2"; shift 2 ;;
       --bind) bind="$2"; shift 2 ;;
+      --behind-proxy) behind=1; shift ;;
       *) die "unknown option $1" ;;
     esac
   done
@@ -323,6 +324,14 @@ cmd_install() {
       eval "$1=\$3"
     fi
   }
+  if [ -n "$behind" ]; then
+    # An existing reverse proxy (e.g. Nginx) owns the public name and certificate: listen locally only.
+    [ "$tls" != acme ] || die "--behind-proxy 不能使用 --tls acme（域名证书由前面的代理管理）"
+    [ -n "$tls" ] || tls=internal
+    [ -n "$https_port" ] || https_port=8443
+    [ -n "$http_port" ] || http_port=8080
+    [ -n "$bind" ] || bind=127.0.0.1
+  fi
   ask domain "域名（或 localhost）" localhost
   ask tls "证书方式 file/acme/internal" file
   case "$tls" in
@@ -353,7 +362,9 @@ cmd_install() {
     chmod 644 "$(cfg)/tls/cert.pem"; chmod 600 "$(cfg)/tls/key.pem"
   fi
   public="https://$domain"
-  [ "$https_port" = 443 ] || public="https://$domain:$https_port"
+  if [ -z "$behind" ] && [ "$https_port" != 443 ]; then public="https://$domain:$https_port"; fi
+  # Rehearsal only (not in the user guide): a public URL that differs from the derived one.
+  public="${ABP_PUBLIC_URL_OVERRIDE:-$public}"
   (
     umask 077
     {
@@ -381,6 +392,7 @@ cmd_install() {
       echo "ABP_EDGE_HTTP_PORT=$http_port"
       echo "ABP_WORKERS=true"
       echo "ABP_RAGFLOW_REGISTER=1"
+      [ -z "$behind" ] || echo "ABP_BEHIND_PROXY=1"
     } > "$(cfg)/abp.env"
   )
   register_install
@@ -482,6 +494,10 @@ cmd_status() {
   say "install dir: $ABP_HOME"
   say "release: $(current_release) ($(env_get "$ABP_HOME/current/images.env" ABP_KIND) bundle, commit $(env_get "$ABP_HOME/current/images.env" ABP_COMMIT))"
   say "url: $(env_get "$(cfg)/abp.env" ABP_PUBLIC_BASE_URL)"
+  if [ "$(env_get "$(cfg)/abp.env" ABP_BEHIND_PROXY)" = 1 ]; then
+    edge_bind=$(env_get "$(cfg)/abp.env" ABP_EDGE_BIND)
+    say "behind proxy: yes, local https://${edge_bind:-127.0.0.1}:$(env_get "$(cfg)/abp.env" ABP_EDGE_PORT)"
+  fi
   say "knowledge: $(knowledge_state)"
   compose ps -a --format 'table {{.Service}}\t{{.Status}}'
   if health 6; then say "health: ok"; else say "health: NOT ok"; exit 1; fi

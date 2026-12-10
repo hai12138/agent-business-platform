@@ -337,6 +337,7 @@ services:
       ABP_TLS_MODE: ${ABP_TLS_MODE:-file}
       ABP_SITE_ADDRESS: ${ABP_SITE_ADDRESS:-localhost}
       ABP_ACME_EMAIL: ${ABP_ACME_EMAIL:-}
+      ABP_BEHIND_PROXY: ${ABP_BEHIND_PROXY:-}
     ports:
       - "${ABP_EDGE_BIND:-127.0.0.1}:${ABP_EDGE_PORT:-29443}:443"
       - "${ABP_EDGE_BIND:-127.0.0.1}:${ABP_EDGE_HTTP_PORT:-29080}:80"

@@ -31,6 +31,13 @@ case "$MODE" in
     TLS="tls internal" ;;
   *) echo "ABP_TLS_MODE must be file, acme or internal" >&2; exit 1 ;;
 esac
+# Behind a reverse proxy (Nginx...) on this host or LAN: honour its X-Forwarded-* headers.
+if [ "${ABP_BEHIND_PROXY:-}" = 1 ]; then
+  GLOBAL="$GLOBAL
+	servers {
+		trusted_proxies static private_ranges
+	}"
+fi
 export GLOBAL SITE TLS
 awk '{ if ($0 == "@@GLOBAL@@") print ENVIRON["GLOBAL"]; else { gsub(/@@SITE@@/, ENVIRON["SITE"]); gsub(/@@TLS@@/, ENVIRON["TLS"]); print } }' /etc/caddy/Caddyfile.tmpl > /tmp/Caddyfile
 exec caddy run --config /tmp/Caddyfile --adapter caddyfile
