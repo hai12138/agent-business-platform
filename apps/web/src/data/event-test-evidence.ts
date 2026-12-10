@@ -2,6 +2,7 @@ import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {canonicalCapabilityValue} from './business-capability-authoring';
 import {DataError,HttpResponseError,type RecordModel} from './contracts';
 import type {CapabilityTestReceipt} from './integration-api';
+import { subtleDigest } from './webcrypto';
 
 interface Store{getItem(key:string):string|null;setItem(key:string,value:string):void}
 interface Transport{sendEventSpecimen(run:string,body:string,timestamp:string,signature:string):Promise<unknown>}
@@ -23,7 +24,7 @@ export class EventEvidenceClient{
  async submit(record:RecordModel,run:CapabilityTestReceipt,text:string){
   if(this.flight||this.pending(run.id)||run.state!=='queued')throw Error('请读取原测试回执');const sample=eventSpecimen(text,record,run);this.flight=true;let pending:Pending|undefined;
   try{if(!this.token.checkAvailability())throw Error('请重新登录');const stamp=this.token.sessionSnapshot()+':'+this.token.availabilitySnapshot(),actor=await this.session();
-   if(actor.subject_type!=='human')throw Error('需要原测试人员');const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sample.body));
+   if(actor.subject_type!=='human')throw Error('需要原测试人员');const bytes=await subtleDigest('SHA-256',new TextEncoder().encode(sample.body));
    pending={actor:platformId(actor.subject_id),run:run.id,capability:record.id,bodyHash:Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')};
    if(stamp!==this.token.sessionSnapshot()+':'+this.token.availabilitySnapshot()||!this.token.checkAvailability())throw Error('会话已变化');this.save(run.id,pending);
    await this.http.sendEventSpecimen(run.id,sample.body,sample.timestamp,sample.signature);

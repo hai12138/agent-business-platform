@@ -9,6 +9,7 @@ import { navigate, useLocation } from '../ui/router';
 import { ConfiguredAnalystClient, modelExecutionMessage, type ModelQualification } from '../data/model-execution';
 import { ModelDefaultsClient, preferredModelDefault } from '../data/model-defaults';
 import type { MetadataRecord, ModelConfiguration } from '../data/model-governance';
+import { randomId } from '../data/webcrypto';
 
 const analyst = createAnalystWorkspace(platform);
 const configured = new ConfiguredAnalystClient(platform.http);
@@ -147,7 +148,7 @@ export function useAnalystInterview() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!!identifier);
-  const startKey = useRef(crypto.randomUUID());
+  const startKey = useRef(randomId());
   const pendingInput = useRef<{ intent: string; key: string } | undefined>(undefined);
   const confirmation = useRef<{ intent: string; key: string } | undefined>(undefined);
   const [acceptedInput,setAcceptedInput]=useState<{text:string;sequence:number}>();
@@ -182,7 +183,7 @@ export function useAnalystInterview() {
     setConversation(undefined);setDraft(undefined);setMessages([]);setTurn(undefined);setProposal(undefined);
     setRoles([]);setRolesError('');setRolesLoading(false);setReadiness(undefined);setError('');setDispatchIssue(false);setReadIssue(false);setInvocationSent(false);setNotDispatched(false);setExecutionStatus(undefined);setPollingPaused(false);observation.current=undefined;setBusy(false);
     setLoading(!!identifier);setEndRequested(false);setReleasedHistoricalTurn(undefined);setReading(false);setReadFeedback(undefined);readSequence.current=0;pendingInput.current=undefined;confirmation.current=undefined;
-    sendLock.current=false;sendOperation.current=undefined;pendingWrite.current=undefined;startKey.current=crypto.randomUUID();
+    sendLock.current=false;sendOperation.current=undefined;pendingWrite.current=undefined;startKey.current=randomId();
   }, [identifier, conversation?.id,generation,scopeGeneration,routeEpoch]);
 
   const restoreAvailability=useRef(availability);
@@ -342,7 +343,7 @@ export function useAnalystInterview() {
       }
       const business=draft??await platform.get('businesses',retained.business_id);if(!current())return false;setDraft(business);
       const intent=JSON.stringify([retained.id,retained.revision,business.revision,text]);
-      if(pendingInput.current?.intent!==intent)pendingInput.current={intent,key:crypto.randomUUID()};
+      if(pendingInput.current?.intent!==intent)pendingInput.current={intent,key:randomId()};
       pendingWrite.current={kind:'send',conversation:retained.id,business:business.id,key:pendingInput.current.key};
       let accepted:AnalystTurn;const credential=accessToken.credentialSnapshot();
       try{accepted=await analyst.send(retained,business.revision,text,pendingInput.current.key);}
@@ -458,7 +459,7 @@ export function useAnalystInterview() {
     try {
       if (accept) {
         const intent = JSON.stringify([conversation.id, turn.id, proposal.id, draft.revision]);
-        if (confirmation.current?.intent !== intent) confirmation.current = { intent, key: crypto.randomUUID() };
+        if (confirmation.current?.intent !== intent) confirmation.current = { intent, key: randomId() };
         pendingWrite.current={kind:'confirm',conversation:conversation.id,business:draft.id,turn:turn.id,proposal:proposal.id,base:proposal.base_revision,revision:draft.revision,key:confirmation.current.key};const credential=accessToken.credentialSnapshot();
         try{await analyst.confirm(conversation,turn,proposal,draft.revision,confirmation.current.key);}
         catch(reason){if(currentOperation(operation)&&explicitWriteRefusal(reason,credential)){pendingWrite.current=undefined;confirmation.current=undefined;}throw reason;}

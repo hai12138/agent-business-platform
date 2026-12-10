@@ -2,6 +2,7 @@ import { decodeBlueprint, proposalDefinition, realBlueprint } from './business-a
 import { canonicalCapabilityValue } from './business-capability-authoring';
 import type { BusinessBlueprint, Interview } from './business-modeling-contract';
 import { DataError, type RecordModel } from './contracts';
+import { randomId } from './webcrypto';
 
 export type NotificationRecipient =
   | { kind: 'applicant' } | { kind: 'applicant_unit_leader' } | { kind: 'participants' }
@@ -58,7 +59,7 @@ export function nodeNotificationInterview(record: RecordModel, nodeId: string, c
   if (equal(value, before.runtime_definition)) throw fail('节点通知未变化');
   decodeBlueprint({ ...before, runtime_definition: value });
   const revision = nextWorkflowRevision(record, history);
-  return { statement: '配置节点 ' + nodeId + ' 的完成后通知（不含业务字段值）；流程工件修订 ' + before.workflow!.revision + ' → ' + revision + '。\n请求标识：' + crypto.randomUUID(), operations: [{ kind: 'set_runtime_definition', value }, { kind: 'set_workflow', value: { ...before.workflow!, revision } }] };
+  return { statement: '配置节点 ' + nodeId + ' 的完成后通知（不含业务字段值）；流程工件修订 ' + before.workflow!.revision + ' → ' + revision + '。\n请求标识：' + randomId(), operations: [{ kind: 'set_runtime_definition', value }, { kind: 'set_workflow', value: { ...before.workflow!, revision } }] };
 }
 
 export function nodeNotificationProposal(base: RecordModel, interview: Interview, proposal: RecordModel, actor: string): BusinessBlueprint {

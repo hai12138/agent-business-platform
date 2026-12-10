@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {accessToken} from '../data/access';
 import {modelDisplay,modelError} from '../data/model-display';
 import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
-import {ModelGovernanceClient,modelConfigurationIssues,defaultModelCallSettings,type MetadataRecord,type ModelConfiguration} from '../data/model-governance';
+import {PLAIN_HTTP_KEY_WARNING,plainHttpInstallation,secretEntryAllowed,ModelGovernanceClient,modelConfigurationIssues,defaultModelCallSettings,type MetadataRecord,type ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {credentialTargetAllows} from '../data/model-credentials';
 import {readModelConnectionStatuses,type ModelConnectionStatus} from '../data/model-connection-status';
@@ -60,7 +60,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
     };
     const unsubscribe=accessToken.subscribe(clear);clear();return unsubscribe;
   },[]);
-  const secureKey=typeof window!=='undefined'&&window.isSecureContext&&window.location.protocol==='https:';
+  const secureKey=secretEntryAllowed();
   const touch=(field:keyof ModelConfiguration|'reason')=>setTouched(previous=>({...previous,[field]:true}));
   const fieldErrors=modelConnectionFieldErrors(form);
   const visibleErrors=Object.fromEntries(Object.entries(fieldErrors).filter(([key])=>submitted||touched[key as keyof ModelConfiguration]));
@@ -123,7 +123,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         <Field label="协议" hint="型号须与已配置的适配器匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':bailianConfigured(form)?'dashscope-compatible/1':openaiCompatibleConfigured(form)?'openai-compatible/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="dashscope-compatible/1">阿里百炼兼容模式 · dashscope-compatible/1</option><option value="openai-compatible/1">OpenAI 兼容 · openai-compatible/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
-        {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}
+        {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
         {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} saving={busy} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
         {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">保存后将展示测试目标与费用，确认后发送一次测试。</p></>}
         <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>配置草稿 · 连接结果见测试状态</span></div>

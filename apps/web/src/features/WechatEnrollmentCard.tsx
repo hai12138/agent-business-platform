@@ -1,3 +1,4 @@
+import { copyText } from '../data/clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import { HttpResponseError } from '../data/contracts';
 import { formatDateTime } from '../ui/datetime';
@@ -38,7 +39,7 @@ export function WechatEnrollmentCard({ agentId, client = wechatClient, origin = 
       <div className="actions"><Button busy={busy} disabled={busy || needChannel} onClick={() => void create()}>生成开通码</Button></div>
       {created && <div className="stack"><WechatQr content={url} label="微信开通码二维码" />
         <p><code className="release-address">{url}</code></p>
-        <div className="actions"><Button variant="secondary" onClick={() => { void navigator.clipboard?.writeText(url).then(() => setCopied(true)).catch(() => setCopied(false)); }}>{copied ? '已复制' : '复制链接'}</Button><Button variant="secondary" onClick={() => void download()}>下载二维码</Button></div>
+        <div className="actions"><Button variant="secondary" onClick={() => { void copyText(url).then(setCopied); }}>{copied ? '已复制' : '复制链接'}</Button><Button variant="secondary" onClick={() => void download()}>下载二维码</Button></div>
         <p className="muted">这个开通码只显示一次，有效期至 {formatDateTime(created.expiresAt)}。</p></div>}
       <Table caption="已生成的开通码" rows={links} rowKey={row => row.id} columns={[
         { key: 'created', title: '创建时间', render: row => formatDateTime(row.createdAt) },

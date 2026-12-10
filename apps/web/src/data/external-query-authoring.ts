@@ -3,6 +3,7 @@ import {decodeBlueprint,proposalDefinition,realBlueprint} from './business-api';
 import {canonicalCapabilityValue} from './business-capability-authoring';
 import type {BusinessBlueprint,CapabilityContract,CapabilityDeclaration,CapabilityDeclarationV4,CapabilityActionBinding,CapabilityQueryBinding,Interview,MappingDefinition} from './business-modeling-contract';
 import {DataError,type RecordModel} from './contracts';
+import { randomId, subtleDigest } from './webcrypto';
 
 export const CALLER_USER='caller:user_id',CALLER_UNITS='caller:organization_unit_ids',FIELD_PREFIX='field:';
 export interface ExternalQueryInput {declarationId:string;serviceId:string;inputs:Record<string,string>;mode:'record'|'rows';rowsPath:string;outputs:Record<string,string>;maxRows:number}
@@ -13,7 +14,7 @@ const NAMESPACE='6ba7b8119dad11d180b400c04fd430c8';
 export async function interviewRequirementId(description:string):Promise<string>{
  const ns=Uint8Array.from(NAMESPACE.match(/../g)!.map(v=>parseInt(v,16))),name=new TextEncoder().encode('interview:enterprise_capability:'+description),data=new Uint8Array(ns.length+name.length);
  data.set(ns);data.set(name,ns.length);
- const bytes=new Uint8Array(await crypto.subtle.digest('SHA-1',data)).slice(0,16);bytes[6]=(bytes[6]&15)|80;bytes[8]=(bytes[8]&63)|128;
+ const bytes=new Uint8Array(await subtleDigest('SHA-1',data)).slice(0,16);bytes[6]=(bytes[6]&15)|80;bytes[8]=(bytes[8]&63)|128;
  const hex=Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('');return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
 export function contractOf(capability:RecordModel):CapabilityContract{return JSON.parse(String(capability.fields.contract)) as CapabilityContract;}
@@ -86,7 +87,7 @@ async function bindingInterview(record:RecordModel,key:BindingKey,build:(b:Busin
  const workflow=b.workflow!,binding=build(b),description=label+'：'+capability.name+' v'+String(capability.fields.version)+'（'+binding.declaration_id+'）';
  const need=await interviewRequirementId(description);
  const capabilities=b.capabilities.map(c=>c.id===binding.declaration_id?{...c,capability_requirement_ids:[...c.capability_requirement_ids,need]}:c);
- return {statement:statement+capability.name+' v'+String(capability.fields.version)+'，固定精确版本与服务身份。确认后需绑定该能力需求。\n请求标识：'+crypto.randomUUID(),operations:[{kind:'set_workflow',value:{...workflow,revision:workflow.revision+1}},{kind:'detect_need',value:{kind:'enterprise_capability',description,mandatory:true}},{kind:'set_capabilities',value:capabilities as never},{kind:'set_runtime_definition',value:{...b.runtime_definition!,[key]:[...(b.runtime_definition![key]??[]),binding]}}]} as Interview;
+ return {statement:statement+capability.name+' v'+String(capability.fields.version)+'，固定精确版本与服务身份。确认后需绑定该能力需求。\n请求标识：'+randomId(),operations:[{kind:'set_workflow',value:{...workflow,revision:workflow.revision+1}},{kind:'detect_need',value:{kind:'enterprise_capability',description,mandatory:true}},{kind:'set_capabilities',value:capabilities as never},{kind:'set_runtime_definition',value:{...b.runtime_definition!,[key]:[...(b.runtime_definition![key]??[]),binding]}}]} as Interview;
 }
 export function externalQueryInterview(record:RecordModel,input:ExternalQueryInput,capability:RecordModel):Promise<Interview>{
  return bindingInterview(record,'capability_queries',b=>externalQueryBinding(b,input,capability),capability,'外部查询','为查询能力绑定外部数据来源：');

@@ -6,6 +6,7 @@ import type {ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {Alert,Button,Card,ErrorState,Field,Input,Select,Skeleton} from '../ui/components';
 import {useRuntimeRead} from './RuntimeInteraction';
+import { randomId } from '../data/webcrypto';
 
 const client=new ModelApprovalsClient(platform.http);
 const purposes:ApprovalPurpose[]=['business_analysis','agent'];
@@ -69,7 +70,7 @@ export function ModelApprovalCard({registryId,config}:{registryId:string;config:
       currency,
       input_minor_units_per_million:Number(inputPrice),
       output_minor_units_per_million:isChat?Number(outputPrice||'0'):null,
-      price_reference:{resource_id:approval.price_reference?.resource_id??crypto.randomUUID(),version:priceRef.trim()},
+      price_reference:{resource_id:approval.price_reference?.resource_id??randomId(),version:priceRef.trim()},
       valid_until:new Date(validUntil+'T23:59:59Z').toISOString(),
       purposes:['connection_test',...selected],
       reason:reason.trim(),

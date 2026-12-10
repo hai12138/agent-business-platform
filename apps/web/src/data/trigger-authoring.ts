@@ -3,6 +3,7 @@ import {canonicalCapabilityValue} from './business-capability-authoring';
 import type {BusinessBlueprint,Configuration,Interview} from './business-modeling-contract';
 import {DataError,type RecordModel} from './contracts';
 import {decodePluginRuntime,type PluginRuntimeBinding} from './plugin-runtime-contract';
+import { randomId } from './webcrypto';
 const equal=(a:unknown,b:unknown)=>canonicalCapabilityValue(a)===canonicalCapabilityValue(b);
 const fail=(message='触发器提案无法核实')=>new DataError('validation',message);
 export function triggerInterview(record:RecordModel,definition:Configuration['triggers'][number],binding:PluginRuntimeBinding):Interview {
@@ -12,7 +13,7 @@ export function triggerInterview(record:RecordModel,definition:Configuration['tr
  if(matches.length>1||before.configuration.triggers.some(t=>t.name===definition.name&&t.kind==='manual'))throw fail('触发器名称冲突');
  const value=decodePluginRuntime({bindings:[...previous.filter(b=>b.id!==matches[0]?.id),{...binding,id:matches[0]?.id??binding.id}]}),configuration={...before.configuration,triggers:[...before.configuration.triggers.filter(t=>t.name!==definition.name),definition]};
  if(before.schema_version==='5'&&equal(value,before.plugin_runtime)&&equal(configuration,before.configuration))throw fail('触发器配置未变化');
- return {statement:'配置触发器 '+definition.name+'。\n请求标识：'+crypto.randomUUID(),operations:[{kind:'set_configuration',value:configuration},{kind:'set_plugin_runtime',value}]};
+ return {statement:'配置触发器 '+definition.name+'。\n请求标识：'+randomId(),operations:[{kind:'set_configuration',value:configuration},{kind:'set_plugin_runtime',value}]};
 }
 export function triggerProposal(base:RecordModel,interview:Interview,proposal:RecordModel,actor:string):BusinessBlueprint {
  const d=proposalDefinition(proposal),before=realBlueprint(base),[c,p]=interview.operations;

@@ -1,6 +1,7 @@
 import { platformId } from './access';
 import { DataError } from './contracts';
 import type { BusinessTestCandidate, BusinessTestPublication } from './business-test-publication';
+import { randomId } from './webcrypto';
 
 export type PublicationHandle = Pick<BusinessTestPublication, 'id' | 'test_id' | 'revision'>;
 /** Recovery metadata only. Neither evidence, business input nor credentials are persisted. */
@@ -52,7 +53,7 @@ export class PublicationPendingJournal {
       if (this.read(actor, candidate)) throw failure();
       return this.save({ schema_version: 'business-publication-pending/1', actor_id: platformId(actor), candidate_id: platformId(candidate.id),
         business_id: platformId(candidate.mapping.business_id), version_id: platformId(candidate.mapping.business_version_id), digest: candidate.digest,
-        request_id: crypto.randomUUID(), operation, publication: publication ? { id: publication.id, test_id: publication.test_id, revision: publication.revision } : null }, candidate);
+        request_id: randomId(), operation, publication: publication ? { id: publication.id, test_id: publication.test_id, revision: publication.revision } : null }, candidate);
     } catch { throw failure(); }
   }
   accepted(expected: PublicationPending, candidate: BusinessTestCandidate, publication: BusinessTestPublication): PublicationPending {

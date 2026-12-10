@@ -1,5 +1,6 @@
 import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {DataError,HttpResponseError} from './contracts';
+import { randomId, subtleDigest } from './webcrypto';
 export interface NodeKnowledgeConfiguration {task_id:string;task_revision:number;instance_id:string;business_id:string;business_version_id:string;node_id:string;bindings:{requirement_id:string;description:string;reference:{resource_id:string;version:string}}[]}
 export interface NodeKnowledgeOffer {configuration:NodeKnowledgeConfiguration;digest:string}
 export interface NodeKnowledgeEvidence {id:string;actor_id:string;trace_id:string;idempotency_key:string;configuration:NodeKnowledgeConfiguration;configuration_digest:string;source_digest:string;created_at:string;sources:{reference:{resource_id:string;version:string};knowledge_name:string;label:string;file_name:string;document:{file_id:string;source_sha256:string;text_sha256:string;profile:string;text:string;byte_length:number;original_bytes:boolean;locations:{kind:'page'|'paragraph'|'original';number:number;start:number;end:number}[]}}[]}
@@ -13,7 +14,7 @@ const positive=(value:unknown,min=1)=>{if(typeof value!=='number'||!Number.isSaf
 const hash=(value:unknown)=>{if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))throw invalid();return value;};
 const text=(value:unknown,max=4000)=>{if(typeof value!=='string'||value.length>max)throw invalid();return value;};
 const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,v])=>[key,canonical(v)])):value;
-async function sha(value:Uint8Array<ArrayBuffer>){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',value)),b=>b.toString(16).padStart(2,'0')).join('');}
+async function sha(value:Uint8Array<ArrayBuffer>){return Array.from(new Uint8Array(await subtleDigest('SHA-256',value)),b=>b.toString(16).padStart(2,'0')).join('');}
 export async function nodeKnowledgeHash(value:unknown){return sha(new TextEncoder().encode(JSON.stringify(canonical(value)).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))));}
 function configuration(value:unknown,task:string):NodeKnowledgeConfiguration{
  const c=obj(value);for(const key of ['task_id','instance_id','business_id','business_version_id'])platformId(c[key]);positive(c.task_revision);text(c.node_id,160);
@@ -46,7 +47,7 @@ export class TaskKnowledgeClient {
  private async accepted(value:unknown,p:Pending,stamp:string){const r=await evidence(value,p);if(this.stamp()!==stamp)throw new DataError('permission','会话已变化');this.storage?.setItem(LAST+p.actor+':'+p.task,JSON.stringify(p));return r;}
  async read(offer:NodeKnowledgeOffer):Promise<NodeKnowledgeEvidence>{
   if(this.flight||this.pending())throw new DataError('conflict','请先核实原节点知识请求');const stamp=this.stamp();this.flight=true;
-  try{if(await nodeKnowledgeHash(offer.configuration)!==offer.digest)throw invalid();const p:Pending={task:offer.configuration.task_id,revision:offer.configuration.task_revision,digest:offer.digest,actor:await this.actor(),key:crypto.randomUUID()};this.save(p);
+  try{if(await nodeKnowledgeHash(offer.configuration)!==offer.digest)throw invalid();const p:Pending={task:offer.configuration.task_id,revision:offer.configuration.task_revision,digest:offer.digest,actor:await this.actor(),key:randomId()};this.save(p);
    try{const r=await this.accepted(await this.request(this.base(p.task)+'/reads','POST',{expected_task_revision:p.revision,configuration_digest:p.digest,idempotency_key:p.key}),p,stamp);this.save(null);return r;}catch(error){if(this.stamp()===stamp&&error instanceof HttpResponseError&&[400,401,403,409,422].includes(error.status))this.save(null);throw error;}
   }finally{this.flight=false;}
  }

@@ -6,6 +6,7 @@ import { interventionReason, TEST_FILE_CONTENT, testFileName, testFilePurpose, t
 import { platform } from './service';
 import { runtimeClient } from './runtime-client';
 import type { RuntimeActionName, RuntimeValue } from './workflow-runtime-contract';
+import { randomId } from './webcrypto';
 
 export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const OPEN = new Set(['unclaimed', 'assigned', 'in_progress']);
@@ -82,7 +83,7 @@ export function buildTestRuntimeDriver(context: TestRuntimeDriverContext) {
       const existing = await find();
       if (existing?.ready) return existing.id;
       if (!existing) {
-        const command = await repository.deploy(version.business_id, version.id, (context.keyPrefix ?? 'publish-all') + '-deploy-' + crypto.randomUUID());
+        const command = await repository.deploy(version.business_id, version.id, (context.keyPrefix ?? 'publish-all') + '-deploy-' + randomId());
         await pollCommand(() => repository.receipt(command.id), 90, wait);
       }
       for (let i = 0; i < 60; i++) {

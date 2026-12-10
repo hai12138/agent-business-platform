@@ -15,6 +15,7 @@ import { PublishAllCapabilities } from './PublishAllCapabilities';
 import { GenerateAgentFromBusiness } from './GenerateAgentFromBusiness';
 import { actionLabels, RuntimeFields, useRuntimeRead } from './RuntimeInteraction';
 import { displayBusinessCapabilityKind, displayBusinessCommandState, displayBusinessState, displayBusinessTestState } from './business-display';
+import { randomId } from '../data/webcrypto';
 
 const operationLabels: Record<PublicationOperation, string> = { instances: '查询本版本实例集合', instance: '查询一个业务实例', task: '查询一个人员任务', start: '发起业务实例', task_action: '执行声明的任务动作', enterprise_query: '读取外部数据来源（查询）', enterprise_action: '写入外部系统（外部写入）' };
 /** Business-owned TEST lifecycle within the existing capability/version context. */
@@ -241,7 +242,7 @@ export function BusinessActionTest({ candidate, ownerId, client, onEvidence, ver
     if (!formReady || !confirmed || !allowed && !restoring || missing || rejected || initialRecovery.error) return;
     await command.run(async () => {
       if (!submission.current) {
-        const key = recovery?.key ?? 'business-action-' + crypto.randomUUID();
+        const key = recovery?.key ?? 'business-action-' + randomId();
         if (!recovery && task && action?.requires_reason && !comment.trim()) throw new DataError('validation', '请填写当前动作要求的处理原因。');
         const input: BusinessActionInput = recovery ? { ...recovery.request, fields: values, ...(recovery.request.kind === 'task_action' ? { comment } : {}) } as BusinessActionInput : start ? { kind: 'start', deployment_id: targetId, idempotency_key: key, confirmed: true, fields: values } : { kind: 'task_action', task_id: targetId, action: candidate.mapping.task_action!, expected_revision: task!.task.revision, idempotency_key: key, confirmed: true, fields: values, comment, target_user_id: targetUser || null };
         if (!recoveryStore) throw new DataError('conflict', '无法保存操作恢复标识；请求未发出。');

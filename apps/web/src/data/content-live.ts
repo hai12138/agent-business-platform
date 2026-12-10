@@ -1,5 +1,6 @@
 import {accessToken, platformId, type MemoryAccessToken} from './access';
 import {DataError} from './contracts';
+import { randomId } from './webcrypto';
 
 export type LiveOperation = 'retrieve' | 'publish';
 export interface LivePending {actor:string;key:string;asset:string;generation:string;operation:LiveOperation}
@@ -120,7 +121,7 @@ export class ContentLiveClient {
     const actor=await this.identify(),pending=this.entries().find(row=>row.actor===actor);if(!pending)return null;
     return this.settle(await this.read('/knowledge-assets/'+pending.asset+'/live-command-receipts/'+pending.key),pending);
   }
-  async submit(asset:string,generation:string,input:{operation:'retrieve';query:string;limit:number}|{operation:'publish';expected_revision:number;confirmed:true},key:string=crypto.randomUUID()):Promise<LiveReceipt>{
+  async submit(asset:string,generation:string,input:{operation:'retrieve';query:string;limit:number}|{operation:'publish';expected_revision:number;confirmed:true},key:string=randomId()):Promise<LiveReceipt>{
     platformId(asset);platformId(generation);platformId(key);
     if(input.operation==='retrieve'){
       closed(input,['operation','query','limit']);if(typeof input.query!=='string'||!input.query.trim()||Array.from(input.query).length>500||positive(input.limit)>20)throw invalid();

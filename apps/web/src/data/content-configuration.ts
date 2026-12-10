@@ -1,5 +1,6 @@
 import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {DataError,HttpResponseError} from './contracts';
+import { randomId } from './webcrypto';
 
 export interface ConfigurationReference {id:string;revision:number;sha256:string}
 export interface ProcessingConfiguration {reference:ConfigurationReference;configuration:{id:string;revision:number;environment:'TEST';engine:ConfigurationReference;processing:ConfigurationReference;embedding:ConfigurationReference;egress:ConfigurationReference}}
@@ -45,7 +46,7 @@ export class ContentConfigurationClient {
  private accepted(value:unknown,pending:Pending){const r=generation(value,pending.asset,pending.revision);if(r.actor_id!==pending.actor||r.idempotency_key!==pending.key||r.configuration.id!==pending.configuration.id||r.configuration.revision!==pending.configuration.revision||r.configuration_digest!==pending.configuration.sha256)throw invalid();return r;}
  async capture(asset:string,revision:number,choice:ConfigurationReference):Promise<SourceGeneration>{
   if(this.flight||this.pending())throw new DataError('conflict','请先核实原处理版本');const session=this.stamp();this.flight=true;
-  try{const pending:Pending={actor:await this.actor(),asset:platformId(asset),key:crypto.randomUUID(),revision:positive(revision),configuration:reference(choice)};this.save(pending);
+  try{const pending:Pending={actor:await this.actor(),asset:platformId(asset),key:randomId(),revision:positive(revision),configuration:reference(choice)};this.save(pending);
    try{const result=this.accepted(await this.read(this.base(asset)+'/generations','POST',{expected_revision:revision,configuration:pending.configuration,idempotency_key:pending.key}),pending);this.save(null);return result;}
    catch(error){if(session===this.token.snapshot()+':'+this.token.availabilitySnapshot()&&error instanceof HttpResponseError&&error.status<500)this.save(null);throw error;}
   }finally{this.flight=false;}

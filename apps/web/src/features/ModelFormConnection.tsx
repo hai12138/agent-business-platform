@@ -9,6 +9,7 @@ import {platform} from '../data/service';
 import {modelExecutionMessage,readModelQualification,type ModelQualification} from '../data/model-execution';
 import {Alert,Button} from '../ui/components';
 import {readProbeQuote,type ProbeQuote} from './ManualModelProbe';
+import { randomId } from '../data/webcrypto';
 
 const credentials=new ModelCredentialsClient(platform.http);
 const maxResultReads=25;
@@ -172,7 +173,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     const existing=attemptFor(row.id,row.revision,generationId);
     if(!generationId||existing?.phase==='inflight'||existing?.phase==='unverified'||currentState?.status!=='available'||!quote||Date.parse(quote.offer.expires_at)<=Date.now())return;
     lock.current=true;setBusy(true);setError('');
-    const idempotencyKey=crypto.randomUUID();
+    const idempotencyKey=randomId();
     const record:AttemptRecord={scope:scopeOf(row.id,row.revision,generationId),registryId:row.id,revision:row.revision,generation:generationId,modelId:row.configuration.model_id,offerHash:quote.offer_hash,idempotencyKey,phase:'inflight'};
     const identity=accessToken.sessionSnapshot(),epoch=accessToken.availabilitySnapshot(),stamp='pending:'+idempotencyKey;
     const sameAuth=()=>{const owned=()=>accessToken.sessionSnapshot()===identity&&accessToken.availabilitySnapshot()===epoch;return owned()&&accessToken.checkAvailability()&&!!accessToken.read()&&owned();};
@@ -204,7 +205,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     let run=runRef.current;
     if(lock.current||!current(run)||!currentState?.generation||!revokeConfirm||saving)return;
     lock.current=true;setBusy(true);setError('');
-    try{await credentials.revoke(row,currentState,'Explicit credential removal',crypto.randomUUID());if(current(run)){run=++runRef.current;follow.current=undefined;stopPolling();setPolling(false);setEligible(false);setRuntimeMessage('');setResult(undefined);setQuote(undefined);setState({...currentState,status:'revoked'});onCredentialState?.(false);if(!current(run))return;setRevokeConfirm(false);setError('API 密钥已撤销并删除存储材料。');await onRevoked?.();}}
+    try{await credentials.revoke(row,currentState,'Explicit credential removal',randomId());if(current(run)){run=++runRef.current;follow.current=undefined;stopPolling();setPolling(false);setEligible(false);setRuntimeMessage('');setResult(undefined);setQuote(undefined);setState({...currentState,status:'revoked'});onCredentialState?.(false);if(!current(run))return;setRevokeConfirm(false);setError('API 密钥已撤销并删除存储材料。');await onRevoked?.();}}
     catch(failure){if(current(run))setError(credentialError(failure).message);}
     finally{lock.current=false;if(current(run))setBusy(false);}
   }

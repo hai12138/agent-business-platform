@@ -1,6 +1,7 @@
 import {accessToken, platformId, type MemoryAccessToken} from './access';
 import {DataError,HttpResponseError} from './contracts';
 import {ContentLiveClient, readLiveCapabilities, readLiveReceipt, type LiveCapabilities, type LivePublication, type LiveRetrieval} from './content-live';
+import { randomId } from './webcrypto';
 
 export interface CoverageRequirement {id:string;description:string}
 export interface CoverageBusiness {business_id:string;business_name:string;business_revision:number;requirements:CoverageRequirement[]}
@@ -249,13 +250,13 @@ export class ContentLiveV2Client {
     const receipt=readReceiptV2(await this.read(this.base(asset)+'/command-receipts/'+remembered.key),remembered);
     return receipt.status==='completed'&&receipt.result&&'report' in receipt.result?receipt.result.report:null;
   }
-  async budgetOffer(asset:string,generation:string,query:string,limit=5,key:string=crypto.randomUUID()):Promise<BudgetOfferResult>{
+  async budgetOffer(asset:string,generation:string,query:string,limit=5,key:string=randomId()):Promise<BudgetOfferResult>{
     platformId(generation);platformId(key);text(query,500);if(integer(limit)>20)throw invalid();
     const stamp=this.stamp(),actor=await this.identify();
     const value=readBudgetOffer(await this.read(this.base(asset)+'/budget-offer','POST',{generation_id:generation,query,limit,idempotency_key:key}),{actor,asset,generation,key,query});
     this.check(stamp);this.offer={stamp,asset,generation,key,query,limit,revision:null,value};return value;
   }
-  async processBudgetOffer(asset:string,generation:string,revision:number,key:string=crypto.randomUUID()):Promise<BudgetOfferResult>{
+  async processBudgetOffer(asset:string,generation:string,revision:number,key:string=randomId()):Promise<BudgetOfferResult>{
     platformId(generation);platformId(key);integer(revision);const stamp=this.stamp(),actor=await this.identify();
     const value=readBudgetOffer(await this.read(this.base(asset)+'/process-budget-offer','POST',{generation_id:generation,expected_revision:revision,idempotency_key:key}),{actor,asset,generation,key,query:null});
     this.check(stamp);this.offer={stamp,asset,generation,key,query:null,limit:0,revision,value};return value;
@@ -269,7 +270,7 @@ export class ContentLiveV2Client {
     const {asset,generation,key,query,limit}=offered;
     return this.dispatch(asset,generation,{operation:'retrieve',query,limit,budget:{...confirmed,offer_digest:offerDigest}},key);
   }
-  async submit(asset:string,generation:string,input:PublicationCommand,key:string=crypto.randomUUID()):Promise<ReceiptV2>{
+  async submit(asset:string,generation:string,input:PublicationCommand,key:string=randomId()):Promise<ReceiptV2>{
     platformId(asset);platformId(generation);platformId(key);validatePublicationCommand(input);
     return this.dispatch(asset,generation,input,key);
   }

@@ -1,5 +1,6 @@
 import {accessToken, platformId, type MemoryAccessToken} from './access';
 import {DataError, HttpResponseError} from './contracts';
+import { randomId } from './webcrypto';
 
 export type KnowledgeKind='process'|'retrieve';
 export interface KnowledgeLimits {max_requests:number;max_input_bytes:number;max_tokens:number;max_cost_minor:number;request_max_tokens:number}
@@ -87,7 +88,7 @@ export class KnowledgeExecutionClient {
  }
  private async post(operation:Operation,asset:string,generation:string,body:Record<string,unknown>):Promise<KnowledgeRecovered> {
   if(this.flight||this.pending())throw new DataError('conflict','请先核实原知识请求');const stamp=this.stamp();this.flight=true;
-  try{const p:Pending={operation,actor:await this.actor(),asset:platformId(asset),generation:platformId(generation),key:crypto.randomUUID(),body:{}};if(this.stamp()!==stamp)throw new DataError('permission','会话已变化，请重新读取');p.body={...body,idempotency_key:p.key};this.save(p);
+  try{const p:Pending={operation,actor:await this.actor(),asset:platformId(asset),generation:platformId(generation),key:randomId(),body:{}};if(this.stamp()!==stamp)throw new DataError('permission','会话已变化，请重新读取');p.body={...body,idempotency_key:p.key};this.save(p);
    try{const endpoint={budget:'budgets',command:'commands',publication:'publications'}[operation],result=this.accept(await this.read(this.base(asset)+'/'+endpoint,'POST',p.body),p);this.save(null);return result;}
    catch(error){if(error instanceof HttpResponseError&&error.status<500&&stamp===this.token.snapshot()+':'+this.token.availabilitySnapshot())this.save(null);throw error;}
   }finally{this.flight=false;}

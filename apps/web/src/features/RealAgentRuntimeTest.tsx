@@ -15,6 +15,7 @@ import { useAccountLabels } from '../ui/use-account-labels';
 import { PeoplePicker, RolePicker, RoleNames } from './EntryPickers';
 import { useRuntimeRead } from './RuntimeInteraction';
 import { displayAgentChannel, displayAgentError, displayAgentModelEvidence, displayAgentTestState } from './agent-display';
+import { randomId } from '../data/webcrypto';
 import './resources.css';
 import './agent-test-lifecycle.css';
 
@@ -185,7 +186,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     finally { inFlight.current = false; if (current()) setBusy(false); }
   }
   const oldPending = request.current && !request.current.claimId && (request.current.revision !== configuration.revision || request.current.digest !== configuration.digest);
-  const newTest = () => navigate(testingHref(configuration.version.agent_id, 'version=' + configuration.version.id + '&new_test=' + crypto.randomUUID()));
+  const newTest = () => navigate(testingHref(configuration.version.agent_id, 'version=' + configuration.version.id + '&new_test=' + randomId()));
   const beginNewTest = () => {
     if (!store) { setError(persistence.error); return; }
     try { const pending = store.load(ownerId, configuration.version.id); if (!pending || pending.key === result?.claim.key && (!pending.claimId || pending.claimId === result.claim.id)) store.clear(ownerId, configuration.version.id); newTest(); }

@@ -5,6 +5,7 @@ import { requireReleasePublication } from './release-authorization';
 
 import { stringList } from './runtime';
 import { captureReleaseSnapshot,readReleaseSnapshot,type ReleaseDependency } from './release-snapshot';
+import { randomId } from './webcrypto';
 export interface ReleaseCheck { id:string;label:string;passed:boolean;detail:string;evidence?:string[] }
 export interface ReleaseConfirmation { actorId:string;reason:string;confirmed:boolean }
 /** Preview orchestration; stable routing changes only after every existing guard succeeds. */
@@ -24,7 +25,7 @@ async function recordConfirmedPublication(candidate:RecordModel,channel:RecordMo
   const deploymentId=existing?.id??'promoted-'+candidate.id+'-r'+candidate.revision;
   const creates:Array<RepositoryMutation['creates'][number]>=[];
   if(!existing)creates.push({module:'deployments',id:deploymentId,input:{name:candidate.name.replace('TEST','PROD'),description:'从测试环境晋级的同一不可变版本',status:'运行中',fields:{...candidate.fields,environment:'PROD',promoted_from:candidate.id},links:[candidate.id]}});
-  creates.push({module:'audit',id:crypto.randomUUID(),input:{name:'release.confirmed',description:input.reason.trim(),status:'success',fields:{actor:input.actorId,candidate:candidate.id,candidate_revision:candidate.revision,channel:channel?.id??'',channel_revision:channel?.revision??0,previous_deployment:String(channel?.fields.deployment??''),target:deploymentId,version:candidate.fields.version,snapshot:candidate.fields.snapshot,explicit_confirmation:true,confirmed_at:new Date().toISOString(),evidence_kind:'synthetic-preview'},links:[candidate.id,deploymentId,...(channel?[channel.id]:[])]}});
+  creates.push({module:'audit',id:randomId(),input:{name:'release.confirmed',description:input.reason.trim(),status:'success',fields:{actor:input.actorId,candidate:candidate.id,candidate_revision:candidate.revision,channel:channel?.id??'',channel_revision:channel?.revision??0,previous_deployment:String(channel?.fields.deployment??''),target:deploymentId,version:candidate.fields.version,snapshot:candidate.fields.snapshot,explicit_confirmation:true,confirmed_at:new Date().toISOString(),evidence_kind:'synthetic-preview'},links:[candidate.id,deploymentId,...(channel?[channel.id]:[])]}});
   const updates=channel&&channel.fields.deployment!==deploymentId?[{...channel,fields:{...channel.fields,deployment:deploymentId}}]:[];
   const checks=[...reads,...(existing?[existing]:[])].map(row=>({module:row.module,id:row.id,revision:row.revision}));
   const result=await service.mock.commit({updates,creates,checks});

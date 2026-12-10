@@ -5,6 +5,7 @@ import {appendConnectionPolicy,classifications,connectionPolicy,policyInBoundary
 import {platform} from '../data/service';
 import {Alert,Button,Checkbox,Field,Modal,Select} from '../ui/components';
 import {resourceError} from './resource-display';
+import { randomId } from '../data/webcrypto';
 type Intent={actor:string;business:string;deployment:string;before:ConnectionPolicy|null;after:ConnectionPolicy};
 const key=(id:string)=>'abp.runtime-connection.v1:'+id;
 function restore(business:string,deployment:string):Intent|null{
@@ -47,6 +48,6 @@ function Editor({business,deployment}:{business:string;deployment:string}){
  <Field label="连接策略"><Select aria-label="连接策略" value={selected} onChange={e=>edit(()=>setSelected(e.target.value))}><option value="">选择策略</option>{scope!=='platform'&&!matching.some(p=>p.effect==='allow')&&<option value="new">新建此范围策略</option>}{matching.map(p=><option disabled={!p.enabled||p.effect!=='allow'} key={p.id} value={p.id}>{p.id} · r{p.revision} · {p.effect==='deny'?'拒绝':p.enabled?'启用':'停用'}</option>)}</Select></Field>
  <Field label="数据来源"><Select aria-label="数据来源" value={source} onChange={e=>edit(()=>setSource(e.target.value))}><option value="">选择来源</option>{sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
  <div>允许的数据分类{classifications.map(c=><Checkbox key={c} label={c} checked={classes.includes(c)} onChange={e=>edit(()=>setClasses(e.target.checked?[...classes,c]:classes.filter(v=>v!==c)))}/>)}</div>
- <Button variant="secondary" disabled={!source||!selected||!classes.length} onClick={()=>{try{setPreview(appendConnectionPolicy(before,boundary,source,classes,before?.id??crypto.randomUUID()));}catch(e){setError(e instanceof Error?e.message:'配置无效');}}}>预览连接范围</Button></fieldset>
+ <Button variant="secondary" disabled={!source||!selected||!classes.length} onClick={()=>{try{setPreview(appendConnectionPolicy(before,boundary,source,classes,before?.id??randomId()));}catch(e){setError(e instanceof Error?e.message:'配置无效');}}}>预览连接范围</Button></fieldset>
  {preview&&<section><h3>保存预览 · 修订 {preview.revision}</h3><p>保留原有目标与分类，追加本次选择。</p><p>来源：{preview.destinations.map(id=>sources.find(s=>s.id===id)?.name??id).join('、')}</p><p>数据分类：{preview.classifications.join('、')}</p><code>{preview.id}</code></section>}</div></Modal></>;
 }

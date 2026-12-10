@@ -2,6 +2,7 @@ import { platformId } from './access';
 import { decodeVersion, type FrozenAgentVersion } from './agent-assembly';
 import { decodeAgentEntryPolicy, type AgentEntryPolicy } from './agent-runtime-test';
 import { DataError, HttpResponseError, type ReleaseConflictCode } from './contracts';
+import { subtleDigest } from './webcrypto';
 
 export type Environment = 'TEST';
 export type Operation = 'capture' | 'preflight' | 'promote' | 'pause' | 'resume' | 'disable' | 'rollback' | 'channel_create' | 'channel_update' | 'channel_verify' | 'channel_bind';
@@ -68,7 +69,7 @@ export class ReleaseCenterClient {
 }
 function commandPath(p: Pending): string { const prefix = '/release-center/'; if (p.operation === 'capture') return prefix + 'candidates'; if (p.operation === 'channel_create') return prefix + 'channels'; const id = platformId(p.target); if (p.operation === 'preflight' || p.operation === 'promote') return prefix + `candidates/${id}/${p.operation}`; if (p.operation === 'pause' || p.operation === 'resume' || p.operation === 'disable') return prefix + `deployments/${id}/${p.operation}`; return prefix + `channels/${id}/${({ channel_update: 'configuration', channel_verify: 'verify', channel_bind: 'bind', rollback: 'rollback' })[p.operation]}`; }
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, canonical(v)])) : value;
-export async function requestHash(operation: Operation, target: string | null, body: Record<string, unknown>): Promise<string> { const bytes = new TextEncoder().encode(JSON.stringify(canonical({ operation, id: target, body }))); return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), x => x.toString(16).padStart(2, '0')).join(''); }
+export async function requestHash(operation: Operation, target: string | null, body: Record<string, unknown>): Promise<string> { const bytes = new TextEncoder().encode(JSON.stringify(canonical({ operation, id: target, body }))); return Array.from(new Uint8Array(await subtleDigest('SHA-256', bytes)), x => x.toString(16).padStart(2, '0')).join(''); }
 /** Identity and request digest only. Unknown outcomes remain locked across reloads. */
 export class ReleaseJournal {
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {}

@@ -1,6 +1,7 @@
 import { DataError, type Module, type RecordInput, type RecordModel, type Repository, type RepositoryMutation } from './contracts';
 import { initialRecords } from './fixtures';
 import { previewFeedback } from './feedback';
+import { randomId } from './webcrypto';
 export interface StoragePort { getItem(key: string): string | null; setItem(key: string, value: string): void }
 // Keep v1 intact: its generic statuses lack the F9 version/provenance fields.
 const KEY = 'abp.preview.f9.v2';
@@ -15,7 +16,7 @@ export class MockRepository implements Repository {
   async list(module: Module) { this.refresh();return structuredClone(this.rows.filter(row => row.module === module)); }
   async get(module: Module, id: string) { this.refresh();const row = this.rows.find(item => item.id === id && item.module === module); if (!row) throw new DataError('not_found', '记录不存在或已被删除'); return structuredClone(row); }
   async create(module: Module, input: RecordInput) {
-    return (await this.commit({updates:[],creates:[{module,id:crypto.randomUUID(),input}]})).created[0];
+    return (await this.commit({updates:[],creates:[{module,id:randomId(),input}]})).created[0];
   }
   async update(record: RecordModel) {
     return (await this.updateMany([record]))[0];

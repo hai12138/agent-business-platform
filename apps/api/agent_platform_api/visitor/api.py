@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -39,8 +40,10 @@ class OpenConversation(BaseModel):
 
 
 class VisitorRuntime:
-    def __init__(self, service: VisitorService, cookies: VisitorCookies) -> None:
-        self.service, self.cookies = service, cookies
+    def __init__(
+        self, service: VisitorService, cookies: VisitorCookies, secure: bool = True
+    ) -> None:
+        self.service, self.cookies, self.secure = service, cookies, secure
 
 
 def _runtime(request: Request) -> VisitorRuntime:
@@ -82,7 +85,7 @@ def _set_cookie(response: Response, runtime: VisitorRuntime, visitor: UUID) -> N
         max_age=MAX_AGE_SECONDS,
         path="/",
         httponly=True,
-        secure=True,
+        secure=runtime.secure,
         samesite="lax",
     )
 
@@ -242,5 +245,7 @@ def install_visitor_access(application: FastAPI, dsn: str) -> None:
     conversations.entry.visitor_policy = service.policy
     conversations.entry.administration.visitor_policy = service.policy
     releases.visitor_policy = service.policy
-    application.state.visitor_runtime = VisitorRuntime(service, VisitorCookies(key))
+    # Plain-HTTP installations (--http) cannot send a Secure cookie back.
+    secure = not os.environ.get("PLATFORM_PUBLIC_BASE_URL", "https://").startswith("http://")
+    application.state.visitor_runtime = VisitorRuntime(service, VisitorCookies(key), secure)
     application.include_router(router)

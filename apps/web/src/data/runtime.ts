@@ -1,5 +1,6 @@
 import { DataError, type RecordModel } from './contracts';
 import { platform, type PlatformService } from './service';
+import { randomId } from './webcrypto';
 
 export function stringList(value: unknown): string[] {
   try { const parsed:unknown=JSON.parse(String(value??'[]')); return Array.isArray(parsed)?parsed.filter((item):item is string=>typeof item==='string'):[]; } catch { return []; }
@@ -49,10 +50,10 @@ export async function replayStoredCallback(evidenceId:string,service:PlatformSer
   return applyVerifiedCallback(event as unknown as PreviewCallback,service);
 }
 async function callbackReceipt(input:PreviewCallback,instance:RecordModel,reasons:{code:string;detail:string}[],duplicate:boolean,service:PlatformService){
-  const id=crypto.randomUUID(),status=duplicate?'ignored':'isolated',description=reasons.map(row=>row.detail).join('；');
+  const id=randomId(),status=duplicate?'ignored':'isolated',description=reasons.map(row=>row.detail).join('；');
   const result=await service.mock.commit({updates:[],creates:[
     {module:'traces',id,input:{name:duplicate?'重复回调已忽略':'外部回调已隔离',description,status,fields:{instance:instance.id,event_id:input.eventId,source:input.source,request_id:input.requestId,version:input.version,sequence:input.sequence,received_at:input.receivedAt,verification:duplicate?'duplicate':'rejected',reason_codes:JSON.stringify(reasons.map(row=>row.code)),business_state_unchanged:true,business_status:instance.status,workflow_state:instance.fields.workflow_state,integration_status:instance.fields.integration_status,evidence_kind:'synthetic-preview'},links:[instance.id]}},
-    {module:'audit',id:crypto.randomUUID(),input:{name:duplicate?'callback.ignored':'callback.isolated',description,status,fields:{target:instance.id,evidence:id,event_id:input.eventId,actor:'synthetic-callback-adapter',evidence_kind:'synthetic-preview'},links:[instance.id,id]}}
+    {module:'audit',id:randomId(),input:{name:duplicate?'callback.ignored':'callback.isolated',description,status,fields:{target:instance.id,evidence:id,event_id:input.eventId,actor:'synthetic-callback-adapter',evidence_kind:'synthetic-preview'},links:[instance.id,id]}}
   ]});return result.created[0];
 }
 /** Verification inputs are synthetic adapter evidence, not caller proof for a real API. */
@@ -74,8 +75,8 @@ export async function applyVerifiedCallback(input:PreviewCallback,service:Platfo
   ].filter(row=>row.failed);
   if(reasons.length)throw new CallbackIsolationError(await callbackReceipt(input,instance,reasons,false,service));
   const updated:RecordModel={...instance,status:input.result==='succeeded'?'已完成':'外部执行失败',fields:{...instance.fields,workflow_state:input.result==='succeeded'?'COMPLETED':'WAITING_RECONCILIATION',integration_status:input.result==='succeeded'?'SUCCEEDED':'FAILED',external_sequence:input.sequence}};
-  const evidenceId=crypto.randomUUID();
-  const committed=await service.mock.commit({updates:[updated],creates:[{module:'traces',id:evidenceId,input:{name:'外部回调校验完成',description:'来源 → 签名 → 时效 → 业务关联 → 固定版本 → 顺序 → 状态 → 恢复',status:'success',fields:{instance:instance.id,callback_event_id:input.eventId,callback_digest:JSON.stringify(input),source:input.source,verification:'verified',evidence_kind:'synthetic-preview',stage_evidence:JSON.stringify(['来源','签名','时效','业务关联','固定版本','顺序','状态'].map((label,index)=>({id:'callback-check-'+index,label,detail:'本次合成适配器证据校验已记录',outcome:'passed'}))),recovery_evidence:JSON.stringify({eventId:input.eventId,requestId:input.requestId,result:input.result})},links:[instance.id]}},{module:'audit',id:crypto.randomUUID(),input:{name:'callback.applied',description:'合成回调验证与同实例恢复原子保存',status:'success',fields:{target:instance.id,evidence:evidenceId,actor:'synthetic-callback-adapter',event_id:input.eventId},links:[instance.id,evidenceId]}}]});
+  const evidenceId=randomId();
+  const committed=await service.mock.commit({updates:[updated],creates:[{module:'traces',id:evidenceId,input:{name:'外部回调校验完成',description:'来源 → 签名 → 时效 → 业务关联 → 固定版本 → 顺序 → 状态 → 恢复',status:'success',fields:{instance:instance.id,callback_event_id:input.eventId,callback_digest:JSON.stringify(input),source:input.source,verification:'verified',evidence_kind:'synthetic-preview',stage_evidence:JSON.stringify(['来源','签名','时效','业务关联','固定版本','顺序','状态'].map((label,index)=>({id:'callback-check-'+index,label,detail:'本次合成适配器证据校验已记录',outcome:'passed'}))),recovery_evidence:JSON.stringify({eventId:input.eventId,requestId:input.requestId,result:input.result})},links:[instance.id]}},{module:'audit',id:randomId(),input:{name:'callback.applied',description:'合成回调验证与同实例恢复原子保存',status:'success',fields:{target:instance.id,evidence:evidenceId,actor:'synthetic-callback-adapter',event_id:input.eventId},links:[instance.id,evidenceId]}}]});
   return {duplicate:false,instance:committed.updated[0],evidence:committed.created[0]};
 }
 export async function remindTask(instance:RecordModel,actorId='u1',service:PlatformService=platform){

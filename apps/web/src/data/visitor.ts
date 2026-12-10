@@ -1,3 +1,4 @@
+import { randomId } from './webcrypto';
 /** Anonymous visitor client: a signed cookie set by the server, a CSRF header on every write. */
 export interface VisitorAgent { name: string; description: string }
 export interface VisitorConversation { id: string; revision: number }
@@ -42,7 +43,7 @@ export class VisitorClient {
 
   async send(conversation: VisitorConversation, message: string): Promise<VisitorTurn> {
     const row = await this.call(`/conversations/${conversation.id}/turns`, 'POST', {
-      expected_conversation_revision: conversation.revision, idempotency_key: 'visitor-' + crypto.randomUUID(), text: message,
+      expected_conversation_revision: conversation.revision, idempotency_key: 'visitor-' + randomId(), text: message,
     }) as Record<string, unknown>;
     return { id: text(row.id), revision: Number(row.revision), status: row.status as VisitorTurn['status'] };
   }

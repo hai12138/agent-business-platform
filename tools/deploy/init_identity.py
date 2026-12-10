@@ -114,7 +114,7 @@ def wait_ready(base: str, seconds: int = 180) -> None:
             time.sleep(3)
 
 
-def realm_representation(realm: str) -> dict[str, Any]:
+def realm_representation(realm: str, insecure_http: bool = False) -> dict[str, Any]:
     return {
         "realm": realm,
         "displayName": "Agent业务产出平台",
@@ -122,7 +122,7 @@ def realm_representation(realm: str) -> dict[str, Any]:
         "internationalizationEnabled": True,
         "supportedLocales": ["zh-CN", "en"],
         "defaultLocale": "zh-CN",
-        "sslRequired": "external",
+        "sslRequired": "none" if insecure_http else "external",
         "registrationAllowed": False,
         "resetPasswordAllowed": False,
         "rememberMe": False,
@@ -253,6 +253,7 @@ def run(env: dict[str, str]) -> None:
     web_id = env.get("ABP_WEB_CLIENT_ID", "abp-web")
     api_id = env.get("ABP_API_CLIENT_ID", "abp-api")
     secrets_dir = Path(env.get("ABP_SECRETS_DIR", "/run/abp/secrets"))
+    insecure_http = env.get("ABP_INSECURE_HTTP") == "1"
     wait_ready(base)
     admin = KeycloakHttp(
         base,
@@ -260,7 +261,15 @@ def run(env: dict[str, str]) -> None:
         env["ABP_KEYCLOAK_BOOTSTRAP_PASSWORD"],
     )
     if not admin.exists(f"/admin/realms/{quote(realm, safe='')}"):
-        admin._call("POST", "/admin/realms", realm_representation(realm), expected=201)
+        admin._call(
+            "POST", "/admin/realms", realm_representation(realm, insecure_http), expected=201
+        )
+    # applied on every run, so an upgrade between HTTP and HTTPS installs switches the realm too
+    realm_path = f"/admin/realms/{quote(realm, safe='')}"
+    current = admin._call("GET", realm_path, None)
+    wanted_ssl = "none" if insecure_http else "external"
+    if current.get("sslRequired") != wanted_ssl:
+        admin._call("PUT", realm_path, {**current, "sslRequired": wanted_ssl})
     profile_path = f"/admin/realms/{quote(realm, safe='')}/users/profile"
     user_profile = admin._call("GET", profile_path, None)
     changed = user_profile.get("unmanagedAttributePolicy") != "ADMIN_EDIT"

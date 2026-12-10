@@ -214,3 +214,13 @@ def test_other_visitors_conversations_and_disabled_links_are_refused(client: Any
     service.available = False
     assert http.get(f"/v1/visit/{link}").json() == {"detail": "当前不可用"}
     assert http.get(f"/v1/visit/{link}/conversations/{mine}").status_code == 403
+
+
+def test_the_cookie_is_secure_unless_the_installation_is_plain_http(client: Any) -> None:
+    http, _, cookies = client
+    runtime = http.app.state.visitor_runtime
+    assert runtime.secure is True
+    runtime.secure = False
+    reply = http.get(f"/v1/visit/{uuid4()}")
+    header = reply.headers["set-cookie"].lower()
+    assert "httponly" in header and "secure" not in header.replace("samesite", "")

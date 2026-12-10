@@ -11,10 +11,11 @@ import {CapabilityAuthoringController} from './business-capability-authoring-con
 import {describeSubjects,formOfSubjects} from '../data/subjects';
 import {SubjectPicker} from './SubjectPicker';
 import {actionLabels} from './RuntimeInteraction';
+import { randomId } from '../data/webcrypto';
 
 function fresh(capability?:CapabilityDeclaration|CapabilityDeclarationV4):CapabilityDraftInput {
  const requirement=capability?.authorization_requirement;
- return {id:capability?.id??crypto.randomUUID(),name:capability?.name??'',version:'',semantics:capability?.semantics??'',sideEffects:capability?.side_effects??'',operation:'',nodeId:'',taskAction:requirement?.workflow_operation&&requirement.workflow_operation!=='start'?requirement.workflow_operation:'',inputFields:capability?.input_fields??[],outputFields:capability?.output_fields??[],roles:requirement?.any_of_roles??[],subjects:requirement?.any_of_subjects??[],scope:requirement?.scope??''};
+ return {id:capability?.id??randomId(),name:capability?.name??'',version:'',semantics:capability?.semantics??'',sideEffects:capability?.side_effects??'',operation:'',nodeId:'',taskAction:requirement?.workflow_operation&&requirement.workflow_operation!=='start'?requirement.workflow_operation:'',inputFields:capability?.input_fields??[],outputFields:capability?.output_fields??[],roles:requirement?.any_of_roles??[],subjects:requirement?.any_of_subjects??[],scope:requirement?.scope??''};
 }
 export function CapabilityDeclarationReview({capability,record}:{capability:CapabilityDeclaration|CapabilityDeclarationV4;record:RecordModel}){
  const blueprint=realBlueprint(record),requirement=capability.authorization_requirement;

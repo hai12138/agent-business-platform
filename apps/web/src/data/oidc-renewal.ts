@@ -1,7 +1,7 @@
 import { AccessHttpError,platformId,type AccessService,type AccessSession } from './access';
 import { DataError } from './contracts';
 
-export interface RenewalBinding {issuer:string;clientId:string;allowInsecureLoopback?:boolean;current:()=>boolean}
+export interface RenewalBinding {issuer:string;clientId:string;allowInsecureLoopback?:boolean;allowSameOriginHttp?:boolean;current:()=>boolean}
 export type RenewalResult={kind:'renewed';expiresAt:number;renewable:boolean}|{kind:'ended';expiresAt:number}|{kind:'cancelled'};
 interface Chain {human:string;generation:number;credential:number;expiresAt:number;renewAt:number;refresh:string}
 const invalid=()=>new DataError('permission','认证续期失败，请重新登录');
@@ -33,7 +33,7 @@ export class OidcRenewal {
   constructor(binding:RenewalBinding,access:AccessService,transport:typeof fetch=(input,init)=>fetch(input,init),now:()=>number=Date.now){
     const issuer=new URL(binding.issuer);
     if(issuer.username||issuer.password||issuer.hash||issuer.search||binding.issuer.endsWith('/')||!binding.clientId||
-      issuer.protocol!=='https:'&&!(binding.allowInsecureLoopback&&issuer.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(issuer.hostname)))throw invalid();
+      issuer.protocol!=='https:'&&!(binding.allowInsecureLoopback&&issuer.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(issuer.hostname))&&!(binding.allowSameOriginHttp&&issuer.protocol==='http:'&&typeof window!=='undefined'&&issuer.origin===window.location.origin))throw invalid();
     this.#endpoint=binding.issuer+'/protocol/openid-connect/token';this.#clientId=binding.clientId;
     this.#access=access;this.#transport=transport;this.#now=now;this.#current=binding.current;
   }

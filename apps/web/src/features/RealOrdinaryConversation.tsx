@@ -24,9 +24,10 @@ import { ConversationAttachments } from './ConversationAttachments';
 import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
 import { missingEntryText, openDenialText, reusableConversation } from '../data/agent-deep-link';
+import { randomId } from '../data/webcrypto';
 
 const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
-const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
+const keyFor = (prefix: string) => prefix + '-' + randomId();
 const clientFor = (client?: ConversationRuntimeClient) => client ?? new ConversationRuntimeClient(platform.http);
 
 export function receiptLabel(receipt: RuntimeActionReceipt) {

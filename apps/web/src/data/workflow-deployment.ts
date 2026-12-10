@@ -2,6 +2,7 @@ import {accessToken,platformId,type AccessService,type MemoryAccessToken} from '
 import {DataError,HttpResponseError} from './contracts';
 import type {RuntimeCommand} from './workflow-runtime-contract';
 import type {RuntimeRepository,WorkflowDeploymentRead,WorkflowExecutableCheck} from './workflow-runtime';
+import { randomId } from './webcrypto';
 
 export interface WorkflowDeploymentTarget {businessId:string;versionId:string;revision:number;integrityHash:string}
 export interface WorkflowDeploymentIntent {actorId:string;businessId:string;versionId:string;key:string;commandId?:string;deploymentId?:string;legacy?:true}
@@ -53,7 +54,7 @@ const missingReceipt='原请求未取得可验证的命令 ID；现有接口不�
 export class WorkflowDeploymentController {
  private value:WorkflowDeploymentState={busy:false,loaded:false,phase:'idle',checkError:'',message:''};
  private listeners=new Set<()=>void>();private active=false;private run=0;private session:number;
- constructor(readonly target:WorkflowDeploymentTarget,private runtime:RuntimePort,private access:AccessPort,private store:WorkflowDeploymentStore|undefined,private token:MemoryAccessToken=accessToken,private key:()=>string=()=>crypto.randomUUID()) {this.session=token.sessionSnapshot();}
+ constructor(readonly target:WorkflowDeploymentTarget,private runtime:RuntimePort,private access:AccessPort,private store:WorkflowDeploymentStore|undefined,private token:MemoryAccessToken=accessToken,private key:()=>string=()=>randomId()) {this.session=token.sessionSnapshot();}
  snapshot=()=>this.value;
  subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
  private update(patch:Partial<WorkflowDeploymentState>){this.value={...this.value,...patch};this.listeners.forEach(listener=>listener());}

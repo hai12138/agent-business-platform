@@ -1,6 +1,7 @@
 import { platformId } from './access';
 import { DataError } from './contracts';
 import type { AgentDeploymentReference, AgentTestAvailability, AgentTestConfiguration } from './agent-runtime-test';
+import { randomId } from './webcrypto';
 
 /** Submitted operation metadata only: no test input, claim body, credential or authority. */
 export interface AgentAvailabilityPending {
@@ -46,7 +47,7 @@ export class AgentAvailabilityJournal {
   begin(actor: string, configuration: AgentTestConfiguration, operation: AgentAvailabilityPending['operation'], previous: AgentTestAvailability | null, reference: AgentDeploymentReference): AgentAvailabilityPending {
     try {
       if (this.read(actor, configuration)) throw fail();
-      const record: AgentAvailabilityPending = { schema: 'agent-availability-pending/1', requestId: crypto.randomUUID(), actorId: platformId(actor), versionId: configuration.version.id, agentHash: configuration.version.integrity_hash, configurationId: configuration.id, revision: configuration.revision, digest: configuration.digest, operation, previous, reference };
+      const record: AgentAvailabilityPending = { schema: 'agent-availability-pending/1', requestId: randomId(), actorId: platformId(actor), versionId: configuration.version.id, agentHash: configuration.version.integrity_hash, configurationId: configuration.id, revision: configuration.revision, digest: configuration.digest, operation, previous, reference };
       const encoded = JSON.stringify(record); decode(encoded, actor, configuration);
       this.storage().setItem(key(actor, configuration.version.id), encoded);
       if (this.storage().getItem(key(actor, configuration.version.id)) !== encoded) throw fail();

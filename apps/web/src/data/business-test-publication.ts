@@ -3,6 +3,7 @@ import { DataError, HttpResponseError } from './contracts';
 import type { BusinessVersion } from './business-modeling-contract';
 import type { RuntimeActionName, RuntimeField, RuntimeValue, TaskCommandInput } from './workflow-runtime-contract';
 import { decodeRuntimeField } from './workflow-runtime';
+import { randomId, subtleDigest } from './webcrypto';
 
 export interface PublicationTransport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
 export type PublicationOperation = 'instances' | 'instance' | 'task' | 'start' | 'task_action' | 'enterprise_query' | 'enterprise_action';
@@ -176,7 +177,7 @@ export class BusinessTestPublicationClient {
   private async queuedTest(operation: 'enterprise_query' | 'enterprise_action', candidate: BusinessTestCandidate, ownerId: string, fields: Record<string, string | number | boolean | null>, wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<{ state: 'passed'; test_id: string }> {
     if (candidate.mapping.operation !== operation || Object.keys(fields).some(id => !candidate.declaration.input_fields.includes(id))) throw invalid();
     platformId(ownerId);
-    const requestId = crypto.randomUUID(), path = base + '/candidates/' + candidate.id;
+    const requestId = randomId(), path = base + '/candidates/' + candidate.id;
     const receipt = (value: unknown) => {
       const row = object(value);
       if (row.request_id !== requestId || row.candidate_id !== candidate.id) throw invalid();
@@ -305,7 +306,7 @@ export class BusinessActionRecoveryStore {
   }
   async retain(candidateId: string, ownerId: string, input: BusinessActionInput): Promise<BusinessActionRecovery> {
     const bytes = new TextEncoder().encode(canonical(normalizeInput(input)));
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const digest = await subtleDigest('SHA-256', bytes);
     const fingerprint = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('');
     const key = normalizeInput(input).idempotency_key;
     const previous = this.read(candidateId, ownerId);

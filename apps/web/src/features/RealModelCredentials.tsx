@@ -4,10 +4,12 @@ import {accessToken} from '../data/access';
 import {HttpResponseError} from '../data/contracts';
 import {credentialError,credentialTargetAllows,ModelCredentialsClient,type ConnectionTest,type CredentialState,type CredentialTarget} from '../data/model-credentials';
 import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
+import {PLAIN_HTTP_KEY_WARNING,plainHttpInstallation,secretEntryAllowed} from '../data/model-governance';
 import {platform} from '../data/service';
 import {useAccessGrant} from '../ui/access';
 import {Alert,Button,Field,Skeleton,Textarea} from '../ui/components';
 import {ManualModelProbe} from './ManualModelProbe';
+import { randomId } from '../data/webcrypto';
 
 function credentialRequest(){
   const credential=accessToken.credentialSnapshot();let unauthorized=false;
@@ -40,7 +42,7 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
   if(readable)noteVisible.current=true;
   const writable=credentialTargetAllows(row,'provision')&&readable&&registryUpdate&&provision&&(state?.status==='missing'||use)&&!denied;
   const testable=credentialTargetAllows(row,'test')&&readable&&use&&testConnection;
-  const secureEntry=typeof window!=='undefined'&&window.location.protocol==='https:'&&window.isSecureContext;
+  const secureEntry=secretEntryAllowed();
   const clearSecret=useCallback(()=>{if(secretInput.current)secretInput.current.value='';setHasSecret(false);},[]);
   const current=useCallback(()=>{
     const same=()=>active.current&&generation===accessToken.snapshot()&&availability===accessToken.availabilitySnapshot();
@@ -82,14 +84,14 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
     locked.current=operation;writing.current=kind!=='refresh';readSequence.current++;setBusy(true);setError('');
     try{
       if(kind==='provision'){
-        const pending=request.client.provision(row,secretInput.current?.value??'',reason,crypto.randomUUID());
+        const pending=request.client.provision(row,secretInput.current?.value??'',reason,randomId());
         if(owns())clearSecret();
         const result=await pending;if(owns())onChanged(result);
       }else if(kind==='revoke'&&state){
-        clearSecret();const result=await request.client.revoke(row,state,reason,crypto.randomUUID());if(owns())onChanged(result);
+        clearSecret();const result=await request.client.revoke(row,state,reason,randomId());if(owns())onChanged(result);
       }else if(kind==='test'&&state){
         clearSecret();setTestRequested(true);
-        const result=await request.client.startTest(row,state,crypto.randomUUID());if(owns())setTest(result);
+        const result=await request.client.startTest(row,state,randomId());if(owns())setTest(result);
       }else if(kind==='refresh'&&state&&test){
         const result=await request.client.test(row,state,test.id);if(owns())setTest(result);
       }
@@ -102,6 +104,7 @@ export function RealModelCredentials({row,generation,onChanged,onReload,onClose}
     <Alert>临时凭据有效期 30 分钟，服务重启后需重新填写。</Alert>
     <p>模型：{row.configuration.name} · 已保存修订 {row.revision}</p><p className="muted">供应商：{row.configuration.provider} · 模型 ID：{row.configuration.model_id}。请使用该模型供应商签发的 API 密钥；平台登录密码不是 API 密钥。</p>
     {!secureEntry&&readable&&<Alert tone="amber">请在可信 HTTPS 页面录入 API 密钥。</Alert>}
+    {secureEntry&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
     {!readable?<Alert tone="amber">配置已保存，密钥读取权限未就绪。请联系访问管理员。</Alert>:loading?<Skeleton rows={1}/>:state&&<p role="status">凭据状态：{stateLabels[state.status]}{state.expires_at&&<> · 到期 {formatDateTime(state.expires_at)}</>}</p>}
     {row.disabled&&<Alert tone="amber">模型已停用，仅可读取或撤销凭据。</Alert>}
     {readable&&!writable&&!row.disabled&&<Alert tone="amber">密钥录入权限未就绪，请联系访问管理员。</Alert>}

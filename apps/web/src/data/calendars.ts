@@ -2,6 +2,7 @@ import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {DataError,HttpResponseError} from './contracts';
 import {calendarInvalid,calendarObject,decodeCalendar,decodeCalendarResult,type CalendarDefinition} from './calendar-domain';
 import type {PluginManifest} from './real-plugin-manifests';
+import { randomId } from './webcrypto';
 
 interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
 type Operation='create'|'update'|'publish'|'disable';
@@ -40,7 +41,7 @@ export class CalendarClient {
   if(operation==='disable')body.disabled=true;
   const stamp=this.stamp();this.flight=true;let p:CalendarPending|undefined,sent=false;
   try{
-   p={actor:await this.actor(),key:crypto.randomUUID(),operation,id:current?.id??null,revision:current?.revision??0};this.store(p);sent=true;
+   p={actor:await this.actor(),key:randomId(),operation,id:current?.id??null,revision:current?.revision??0};this.store(p);sent=true;
    const path=operation==='create'?'/plugin-manifests':'/plugin-manifests/'+platformId(p.id)+(operation==='update'?'/revisions':operation==='publish'?'/versions':'/availability');
    const result=this.accept(await this.request(path,'POST',{...body,idempotency_key:p.key}),p);if(this.stamp()!==stamp)throw calendarInvalid();this.settle(p);return result;
   }catch(error){if(p&&sent&&this.stamp()===stamp&&error instanceof HttpResponseError&&[400,401,403,409,422].includes(error.status))this.settle(p);throw error;}finally{this.flight=false;}

@@ -1,5 +1,6 @@
 import { DataError, type RecordModel } from './contracts';
 import { platform, type PlatformService } from './service';
+import { randomId } from './webcrypto';
 export async function createKnowledgeSource(library:RecordModel,type:'web'|'faq',name:string,content:string,url:string,service:PlatformService=platform){
   if(library.status==='Published')throw new DataError('conflict','已发布知识版本不可修改');
   if(!name.trim()||!content.trim())throw new DataError('validation','请填写来源标题和预览内容');
@@ -27,14 +28,14 @@ export async function addDocument(library:RecordModel,file:File) {
 export async function processDocument(document:RecordModel,fail=false,service:PlatformService=platform) {
   const library=await service.get('knowledge',String(document.fields.knowledge));
   if(library.status==='Published')throw new DataError('conflict','已发布知识版本不可修改');
-  let active=await service.save({...document,status:'解析中',fields:{...document.fields,parser:'mock',index_state:'Pending',task_id:document.fields.task_id||crypto.randomUUID(),failure_reason:''}});
+  let active=await service.save({...document,status:'解析中',fields:{...document.fields,parser:'mock',index_state:'Pending',task_id:document.fields.task_id||randomId(),failure_reason:''}});
   try {
     await service.save({...library,fields:{...library.fields,verification_confirmed:false,verification_index:''}});
     await new Promise(resolve=>setTimeout(resolve,450));
     if(fail)return service.save({...active,status:'解析失败',fields:{...active.fields,index_state:'Error',failure_reason:'解析失败，请检查源文件后重试'}});
     active=await service.save({...active,status:'索引中',fields:{...active.fields,index_state:'Building'}});
     await new Promise(resolve=>setTimeout(resolve,450));
-    const latest=await service.get('knowledge',library.id);const index='index_'+crypto.randomUUID();
+    const latest=await service.get('knowledge',library.id);const index='index_'+randomId();
     if(latest.status==='Published')throw new DataError('conflict','处理期间版本已发布，请重新建立草稿');
     await service.save({...latest,fields:{...latest.fields,index_id:index,verification_confirmed:false,verification_index:''}});
     return service.save({...active,status:'待检索验证',fields:{...active.fields,index_id:index,index_state:'Ready'}});
@@ -46,7 +47,7 @@ export async function processDocument(document:RecordModel,fail=false,service:Pl
 }
 export async function reviseKnowledge(library:RecordModel){
   const draft=await platform.revise(library);
-  const changed=await platform.save({...draft,fields:{...draft.fields,index_id:'index_'+crypto.randomUUID(),verification_confirmed:false,verification_index:'',previous_version:library.id}});
+  const changed=await platform.save({...draft,fields:{...draft.fields,index_id:'index_'+randomId(),verification_confirmed:false,verification_index:'',previous_version:library.id}});
   for(const doc of (await platform.list('documents')).filter(item=>item.fields.knowledge===library.id))await platform.create('documents',{name:doc.name,description:doc.description,status:'待检索验证',fields:{...doc.fields,knowledge:draft.id},links:[draft.id]});
   return changed;
 }
@@ -116,5 +117,5 @@ export async function rebuildKnowledgeIndex(library:RecordModel,modelId:string,s
   if(model.status!=='enabled'||model.fields.type!=='Embedding')throw new DataError('validation','请选择已启用的向量模型');
   const docs=(await service.list('documents')).filter(doc=>doc.fields.knowledge===latest.id);
   for(const doc of docs)if(['待检索验证','已验证'].includes(doc.status))await service.save({...doc,status:'待检索验证'});
-  return service.save({...latest,fields:{...latest.fields,model:modelId,index_id:'index_'+crypto.randomUUID(),verification_confirmed:false,verification_index:''}});
+  return service.save({...latest,fields:{...latest.fields,model:modelId,index_id:'index_'+randomId(),verification_confirmed:false,verification_index:''}});
 }

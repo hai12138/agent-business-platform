@@ -2,6 +2,7 @@ import { adminImportField } from './admin-display';
 import { DataError, type RecordModel, type RepositoryMutation } from './contracts';
 import { platform, type PlatformService } from './service';
 import { requireRoleManagement } from './control-plane';
+import { randomId } from './webcrypto';
 export interface UserFieldDifference {field:'name'|'phone'|'department';before:string;after:string;authority:string}
 export interface UserImportRow { line:number;name:string;phone:string;department:string;unitId:string;source?:string;externalId?:string;existingId?:string;expectedRevision?:number;operation?:string;differences?:UserFieldDifference[];error:string }
 function userDifferences(user:RecordModel,row:Pick<UserImportRow,'name'|'phone'|'department'>):UserFieldDifference[]{
@@ -52,9 +53,9 @@ export async function commitUserImport(plan:UserImportRow[],service:PlatformServ
       if(previous&&userDifferences(previous,row).some(item=>item.authority!==row.source))throw new DataError('conflict','字段权威不属于当前来源，禁止覆盖');
       const users=await service.list('users');if(users.some(user=>user.id!==previous?.id&&(user.fields.phone===row.phone||row.source&&row.externalId&&user.fields.source_system===row.source&&user.fields.external_id===row.externalId)))throw new DataError('conflict','联系方式或外部标识已被使用，请重新预览');
       const memberships=await service.list('memberships');
-      const userId=previous?.id??crypto.randomUUID();const changed=previous&&userDifferences(previous,row).length>0;
+      const userId=previous?.id??randomId();const changed=previous&&userDifferences(previous,row).length>0;
       const creates:Array<RepositoryMutation['creates'][number]>=previous?[]:[{module:'users',id:userId,input:{...input,fields:{...input.fields,authority_name:row.source||'platform',authority_phone:row.source||'platform',authority_department:row.source||'platform',authority_status:row.source||'platform'}}}];
-      if(!memberships.some(item=>item.fields.platform_user_id===userId&&item.fields.organization_unit_id===row.unitId))creates.push({module:'memberships',id:crypto.randomUUID(),input:{name:row.name,description:'CSV 导入成员关系',status:'active',fields:{platform_user_id:userId,organization_unit_id:row.unitId,membership_type:'employee',is_primary:false}}});
+      if(!memberships.some(item=>item.fields.platform_user_id===userId&&item.fields.organization_unit_id===row.unitId))creates.push({module:'memberships',id:randomId(),input:{name:row.name,description:'CSV 导入成员关系',status:'active',fields:{platform_user_id:userId,organization_unit_id:row.unitId,membership_type:'employee',is_primary:false}}});
       const mutation:RepositoryMutation={
         updates:changed?[{...previous,name:row.name,fields:{...previous.fields,...input.fields}}]:[],
         creates,

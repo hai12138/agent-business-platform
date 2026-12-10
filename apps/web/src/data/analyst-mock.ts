@@ -5,6 +5,7 @@ import { adaptBusiness,decodeBlueprint } from './business-api';
 import type { BusinessBlueprint,BusinessDto,BusinessVersion,Dependency,Readiness,ResourceKind,ResourceReference,Workflow } from './business-modeling-contract';
 import { DataError,type Module,type RecordInput,type RecordModel,type Repository } from './contracts';
 import { analystPreviewGenerator } from './analyst-preview';
+import { randomId, subtleDigest } from './webcrypto';
 
 function previewTurn(value:unknown,owner:AnalystConversation):LegacyAnalystTurn {
  const result=decodeAnalystTurn(value,owner);
@@ -17,7 +18,7 @@ type PreviewReply={kind:'questions';questions:string[]}|{kind:'proposal';intervi
 export interface AnalystPreviewGenerator {generate(job:AnalystGenerationJob):Promise<PreviewReply>}
 function input(kind:Kind,value:AnalystConversation|AnalystTurn|AnalystMessage|AnalystProposal|AnalystConfirmation|BusinessVersion):RecordInput{return {name:'Analyst '+kind,description:'Synthetic Analyst preview fact',status:'Draft',fields:{analyst_kind:kind,analyst_payload:JSON.stringify(value),synthetic:true},links:[]};}
 function payload(record:RecordModel,kind:Kind):unknown{if(record.fields.analyst_kind!==kind)throw new DataError('not_found','分析记录不存在');try{return JSON.parse(String(record.fields.analyst_payload));}catch{throw new DataError('validation','分析预览记录无效，请保留输入并重新读取');}}
-async function digest(value:unknown):Promise<string>{const bytes=new TextEncoder().encode(JSON.stringify(value));return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');}
+async function digest(value:unknown):Promise<string>{const bytes=new TextEncoder().encode(JSON.stringify(value));return [...new Uint8Array(await subtleDigest('SHA-256',bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');}
 /** UUIDv8 request identity; the full request hash remains the independent replay check. */
 async function requestId(kind:'conversation'|'turn',...scope:string[]):Promise<string>{
  const hash=await digest(['abp.preview.analyst.request.v1',kind,...scope]),variant=((parseInt(hash[16],16)&3)|8).toString(16);
@@ -72,11 +73,11 @@ export class AnalystMockRepository implements AnalystRepository {
   if(!['web','h5'].includes(normalized.channel))throw new DataError('validation','分析渠道无效');
   const hash=await digest(normalized),existing=(await this.records.list('messages')).filter(row=>row.fields.analyst_kind==='conversation').map(row=>decodeAnalystConversation(payload(row,'conversation'))).find(row=>row.owner_id===this.owner&&row.request.idempotency_key===normalized.idempotency_key);
   if(existing){if(existing.request_hash!==hash)conflict();return existing;}
-  const now=new Date().toISOString(),businessId=crypto.randomUUID();
+  const now=new Date().toISOString(),businessId=randomId();
   const blueprint:BusinessBlueprint={schema_version:'4',metadata:{name:normalized.name,purpose:normalized.goal},workflow:null,fields:[],ui_fields:[],rules:[],statuses:[],transitions:[],requirements:[],bindings:[],configuration:{plugins:[],triggers:[],sla:[],notifications:[],metrics:[],views:[]},permission_policies:[],capabilities:[],runtime_definition:{human_tasks:[],status_mappings:[]}};
-  const business:BusinessDto={id:businessId,draft_id:crypto.randomUUID(),owner_id:this.owner,revision:1,blueprint,created_at:now,updated_at:now};
+  const business:BusinessDto={id:businessId,draft_id:randomId(),owner_id:this.owner,revision:1,blueprint,created_at:now,updated_at:now};
   const draft=adaptBusiness(business);
-  const conversation:AnalystConversation={id:await requestId('conversation',this.owner,normalized.idempotency_key),owner_id:this.owner,business_id:businessId,request:normalized,request_hash:hash,revision:1,status:'active',trace_id:crypto.randomUUID(),created_at:now,updated_at:now};
+  const conversation:AnalystConversation={id:await requestId('conversation',this.owner,normalized.idempotency_key),owner_id:this.owner,business_id:businessId,request:normalized,request_hash:hash,revision:1,status:'active',trace_id:randomId(),created_at:now,updated_at:now};
   try{await this.records.commit({updates:[],creates:[{module:'businesses',id:businessId,input:{name:draft.name,description:draft.description,status:'Draft',fields:{...draft.fields,synthetic:true,analyst_created_at:now},links:draft.links}},{module:'messages',id:conversation.id,input:input('conversation',conversation)}]});}
   catch(error){
    if(!(error instanceof DataError)||error.code!=='conflict')throw error;
@@ -99,7 +100,7 @@ export class AnalystMockRepository implements AnalystRepository {
   if(existing){if(existing.input_hash!==hash)conflict();return existing;}
   const business=await this.records.get('businesses',conversation.business_id);if(business.revision!==normalized.expected_business_revision)conflict();checkedDraft(business,this.owner);
   const now=new Date().toISOString();
-  const turn:AnalystTurn={id:await requestId('turn',this.owner,conversation.id,normalized.idempotency_key),conversation_id:conversation.id,owner_id:this.owner,business_id:business.id,request:normalized,input_hash:hash,message_id:crypto.randomUUID(),revision:1,status:'accepted',evidence_kind:'test_adapter',job:null,questions:[],proposal_id:null,result_hash:null,trace_id:crypto.randomUUID(),created_at:now,updated_at:now};
+  const turn:AnalystTurn={id:await requestId('turn',this.owner,conversation.id,normalized.idempotency_key),conversation_id:conversation.id,owner_id:this.owner,business_id:business.id,request:normalized,input_hash:hash,message_id:randomId(),revision:1,status:'accepted',evidence_kind:'test_adapter',job:null,questions:[],proposal_id:null,result_hash:null,trace_id:randomId(),created_at:now,updated_at:now};
   const message:AnalystMessage={id:turn.message_id,conversation_id:conversation.id,turn_id:turn.id,owner_id:this.owner,role:'user',text:normalized.text,created_at:now};
   try{await this.records.commit({updates:[],checks:[row,business],creates:[{module:'messages',id:turn.id,input:input('turn',turn)},{module:'messages',id:message.id,input:input('message',message)}]});}
   catch(error){
@@ -124,7 +125,7 @@ export class AnalystMockRepository implements AnalystRepository {
   if(turn.status!=='accepted'||business.revision!==turn.request.expected_business_revision)conflict();
   const history=await this.messages(conversation),index=history.findIndex(message=>message.id===turn.message_id);if(index<0)conflict();
   const context:AnalystGenerationContext={pool_kind:'platform_ai',task:'business_modeling',model_policy_ref:'s5-platform-modeling-test@1',evidence_kind:'test_adapter',business_id:business.id,business_revision:business.revision,authoritative_draft:checkedDraft(business,this.owner),message:history[index],conversation_history:history.slice(Math.max(0,index-99),index+1)};
-  const job:AnalystGenerationJob={id:crypto.randomUUID(),turn_id:turn.id,context,context_hash:await digest(context)};
+  const job:AnalystGenerationJob={id:randomId(),turn_id:turn.id,context,context_hash:await digest(context)};
   const claimed:AnalystTurn={...turn,status:'generating',job,revision:turn.revision+1,updated_at:new Date().toISOString()};
   await this.records.commit({updates:[{...turnRow,...input('turn',claimed)}],creates:[],checks:[row,business]});
   let reply:PreviewReply;
@@ -132,7 +133,7 @@ export class AnalystMockRepository implements AnalystRepository {
   catch{
    try{
     const failureRow=await this.records.get('messages',turnId),retained=previewTurn(payload(failureRow,'turn'),conversation);
-    if(retained.status==='generating'&&retained.job?.id===job.id){const failed:AnalystTurn={...retained,status:'failed',revision:retained.revision+1,trace_id:crypto.randomUUID(),updated_at:new Date().toISOString()};await this.records.update({...failureRow,...input('turn',failed)});}
+    if(retained.status==='generating'&&retained.job?.id===job.id){const failed:AnalystTurn={...retained,status:'failed',revision:retained.revision+1,trace_id:randomId(),updated_at:new Date().toISOString()};await this.records.update({...failureRow,...input('turn',failed)});}
    }catch{/* A failed failure-write retains the original claim; neither diagnostic is public. */}
    throw new DataError('network','业务分析生成失败（错误码：analyst_generation_failed）');
   }
@@ -151,7 +152,7 @@ export class AnalystMockRepository implements AnalystRepository {
      const retained=proposed.requirements;proposed.requirements=retained.filter(need=>need.origin==='business_interview');
      for(const node of operation.value.nodes){
       const needs=[...node.knowledge_needs.map(description=>({kind:'knowledge_asset' as const,description})),...(node.role_need?[{kind:'business_role' as const,description:node.role_need}]:[]),...(node.capability_need?[{kind:'enterprise_capability' as const,description:node.capability_need}]:[])];
-      for(const need of needs)proposed.requirements.push(retained.find(item=>item.source_node_id===node.id&&item.kind===need.kind&&item.description===need.description)??{id:crypto.randomUUID(),...need,source_node_id:node.id,origin:'blueprint_analysis',mandatory:true,confirmed:false});
+      for(const need of needs)proposed.requirements.push(retained.find(item=>item.source_node_id===node.id&&item.kind===need.kind&&item.description===need.description)??{id:randomId(),...need,source_node_id:node.id,origin:'blueprint_analysis',mandatory:true,confirmed:false});
      }
      proposed.bindings=proposed.bindings.filter(binding=>proposed.requirements.some(need=>need.id===binding.requirement_id));
     }else if(operation.kind==='set_data_schema'){proposed.fields=operation.fields;proposed.ui_fields=operation.ui_fields;}
@@ -160,10 +161,10 @@ export class AnalystMockRepository implements AnalystRepository {
    }
    const before=JSON.parse(JSON.stringify(context.authoritative_draft)) as Record<string,unknown>;
    const diff=Object.entries(proposed).filter(([section,value])=>JSON.stringify(before[section])!==JSON.stringify(value)).map(([section,value])=>({section,before:JSON.stringify(before[section]),after:JSON.stringify(value)}));
-   proposal={id:crypto.randomUUID(),business_id:business.id,base_revision:business.revision,interview,proposed:decodeBlueprint(proposed),diff,actor_id:this.owner,created_at:now,trace_id:crypto.randomUUID(),status:'pending',provider:'deterministic'};
+   proposal={id:randomId(),business_id:business.id,base_revision:business.revision,interview,proposed:decodeBlueprint(proposed),diff,actor_id:this.owner,created_at:now,trace_id:randomId(),status:'pending',provider:'deterministic'};
   }
   const completed:AnalystTurn={...latestTurn,status:proposal?'proposal':'questions',questions,proposal_id:proposal?.id??null,result_hash:await digest({job_id:job.id,turn_id:turn.id,context_hash:job.context_hash,response:reply}),revision:latestTurn.revision+1,updated_at:now};
-  const message:AnalystMessage={id:crypto.randomUUID(),conversation_id:conversation.id,turn_id:turn.id,owner_id:this.owner,role:'assistant',text:proposal?.interview.statement??questions.join('\n'),created_at:now};
+  const message:AnalystMessage={id:randomId(),conversation_id:conversation.id,turn_id:turn.id,owner_id:this.owner,role:'assistant',text:proposal?.interview.statement??questions.join('\n'),created_at:now};
   await this.records.commit({updates:[{...latestTurnRow,...input('turn',completed)}],creates:[{module:'messages',id:message.id,input:input('message',message)},...(proposal?[{module:'proposals' as const,id:proposal.id,input:{...input('proposal',proposal),status:'Needs Confirmation',fields:{...input('proposal',proposal).fields,target:business.id,base_revision:business.revision}}}]:[])],checks:[latest.row,latestBusiness]});
   return structuredClone(completed);
  }
@@ -171,12 +172,12 @@ export class AnalystMockRepository implements AnalystRepository {
   const {row,conversation}=await this.current(reference,request.expected_conversation_revision),turnRow=await this.records.get('messages',turnId),turn=previewTurn(payload(turnRow,'turn'),conversation);
   if(turn.revision!==request.expected_turn_revision)conflict();if(turn.status==='cancelled')return turn;
   if(turn.status!=='accepted'&&turn.status!=='generating')conflict();
-  const cancelled:AnalystTurn={...turn,status:'cancelled',revision:turn.revision+1,trace_id:crypto.randomUUID(),updated_at:new Date().toISOString()};
+  const cancelled:AnalystTurn={...turn,status:'cancelled',revision:turn.revision+1,trace_id:randomId(),updated_at:new Date().toISOString()};
   await this.records.commit({updates:[{...turnRow,...input('turn',cancelled)}],creates:[],checks:[row]});return structuredClone(cancelled);
  }
  async archive(reference:AnalystConversation,request:AnalystArchiveRequest):Promise<AnalystConversation>{
   const {row,conversation}=await this.current(reference);if(conversation.revision!==request.expected_conversation_revision)conflict();if(conversation.status==='archived')return conversation;
-  const archived:AnalystConversation={...conversation,status:'archived',revision:conversation.revision+1,trace_id:crypto.randomUUID(),updated_at:new Date().toISOString()};
+  const archived:AnalystConversation={...conversation,status:'archived',revision:conversation.revision+1,trace_id:randomId(),updated_at:new Date().toISOString()};
   await this.records.update({...row,...input('conversation',archived),status:'Archived'});return structuredClone(archived);
  }
  async proposal(reference:AnalystConversation,turnId:string):Promise<AnalystProposal>{const turn=await this.turn(reference,turnId);if(!turn.proposal_id)throw new DataError('not_found','此轮分析尚无提案');return decodeAnalystProposal(payload(await this.records.get('proposals',turn.proposal_id),'proposal'),reference);}
@@ -188,7 +189,7 @@ export class AnalystMockRepository implements AnalystRepository {
   if(proposal.id!==request.proposal_id||proposal.status!=='pending'||proposal.base_revision!==business.revision||business.revision!==request.expected_business_revision)conflict();checkedDraft(business,this.owner);
   const confirmedBlueprint={...proposal.proposed,requirements:proposal.proposed.requirements.map(need=>({...need,confirmed:true}))};
   const now=new Date().toISOString(),dto:BusinessDto={id:business.id,draft_id:String(business.fields.draft_id),owner_id:this.owner,revision:business.revision+1,blueprint:confirmedBlueprint,created_at:String(business.fields.analyst_created_at),updated_at:now},projected=adaptBusiness(dto);
-  const confirmation:AnalystConfirmation={id:crypto.randomUUID(),conversation_id:conversation.id,turn_id:turnId,business_id:business.id,proposal_id:proposal.id,actor_id:this.owner,request:normalized,request_hash:hash,business_revision:dto.revision,trace_id:crypto.randomUUID(),created_at:now};
+  const confirmation:AnalystConfirmation={id:randomId(),conversation_id:conversation.id,turn_id:turnId,business_id:business.id,proposal_id:proposal.id,actor_id:this.owner,request:normalized,request_hash:hash,business_revision:dto.revision,trace_id:randomId(),created_at:now};
   await this.records.commit({updates:[{...business,...projected,source:'mock',revision:business.revision,fields:{...business.fields,...projected.fields}},{...proposalRow,...input('proposal',{...proposal,status:'confirmed'}),status:'Confirmed'}],creates:[{module:'messages',id:confirmation.id,input:input('confirmation',confirmation)}],checks:[row]});
   return structuredClone(confirmation);
  }
@@ -240,7 +241,7 @@ export class AnalystMockRepository implements AnalystRepository {
   if(!readiness.test_ready)conflict();
   const previous=(await this.records.list('revisions')).find(record=>record.fields.analyst_kind==='version'&&record.fields.target===business.id&&record.fields.revision===business.revision);
   if(previous){const version=decodeAnalystPreviewVersion(payload(previous,'version')),fact=Object.fromEntries(Object.entries(version).filter(([key])=>!['status','integrity_hash'].includes(key)));if(version.id!==previous.id||version.business_id!==business.id||version.revision!==business.revision||version.actor_id!==this.owner||version.integrity_hash!==await digest(canonical(fact)))conflict();return version;}
-  const fact={id:crypto.randomUUID(),business_id:business.id,revision:business.revision,blueprint,dependencies:refs,readiness,actor_id:this.owner,trace_id:crypto.randomUUID(),frozen_at:new Date().toISOString()},version:BusinessVersion={...fact,integrity_hash:await digest(canonical(fact)),status:'Frozen'};
+  const fact={id:randomId(),business_id:business.id,revision:business.revision,blueprint,dependencies:refs,readiness,actor_id:this.owner,trace_id:randomId(),frozen_at:new Date().toISOString()},version:BusinessVersion={...fact,integrity_hash:await digest(canonical(fact)),status:'Frozen'};
   await this.records.commit({updates:[],creates:[{module:'revisions',id:version.id,input:{...input('version',version),status:'Frozen',fields:{...input('version',version).fields,target:business.id,revision:business.revision,production_ready:false,s2_blueprint:JSON.stringify(blueprint),snapshot:JSON.stringify(version)},links:[business.id]}}],checks:[row,business,...resources]});return structuredClone(version);
  }
 }

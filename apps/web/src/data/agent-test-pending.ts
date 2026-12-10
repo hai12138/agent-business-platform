@@ -1,6 +1,7 @@
 import { platformId } from './access';
 import { DataError } from './contracts';
 import type { AgentTestConfiguration } from './agent-runtime-test';
+import { randomId, subtleDigest } from './webcrypto';
 
 interface Storage { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
 export interface PendingAgentTest {
@@ -9,7 +10,7 @@ export interface PendingAgentTest {
 }
 const invalid = () => new DataError('validation', '保留的智能体测试申请无效，不能创建替代申请');
 const storageKey = (owner: string, version: string) => 'abp.agent-test.pending.v1:' + platformId(owner) + ':' + platformId(version);
-const fingerprint = async (input: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input.trim())))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const fingerprint = async (input: string) => [...new Uint8Array(await subtleDigest('SHA-256', new TextEncoder().encode(input.trim())))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
 /** Keep only provenance and a fingerprint, never the input text or an authentication token. */
 export class AgentTestPendingStore {
@@ -36,7 +37,7 @@ export class AgentTestPendingStore {
       if (existing.configurationId !== configuration.id || existing.revision !== configuration.revision || existing.digest !== configuration.digest || existing.channel !== channel || existing.inputHash !== inputHash || existing.claimId) throw new DataError('conflict', '请使用原配置、原渠道和原测试输入核对同一申请；不能换标识重复提交');
       return existing;
     }
-    const pending: PendingAgentTest = { key: 'agent-test-' + crypto.randomUUID(), ownerId: owner, versionId: configuration.version.id,
+    const pending: PendingAgentTest = { key: 'agent-test-' + randomId(), ownerId: owner, versionId: configuration.version.id,
       configurationId: configuration.id, revision: configuration.revision, digest: configuration.digest, channel, inputHash };
     this.storage.setItem(storageKey(owner, pending.versionId), JSON.stringify(pending));
     return pending;

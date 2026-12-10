@@ -5,9 +5,10 @@ import { userError } from '../data/user-display';
 import { Alert, Button, Card, Textarea } from '../ui/components';
 import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
+import { randomId } from '../data/webcrypto';
 
 const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
-const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
+const keyFor = (prefix: string) => prefix + '-' + randomId();
 const TERMINAL = ['completed', 'failed', 'cancelled'];
 
 interface ChatTurn { id: string; text: string; status: string; revision: number; view?: SessionTurnView }

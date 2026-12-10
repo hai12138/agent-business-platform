@@ -4,20 +4,21 @@ import {canonicalCapabilityValue} from './business-capability-authoring';
 import type {BusinessBlueprint,Interview} from './business-modeling-contract';
 import {DataError,HttpResponseError,type RecordModel} from './contracts';
 import {decodePluginRuntime,type PluginRuntimeBinding} from './plugin-runtime-contract';
+import { randomId, subtleDigest } from './webcrypto';
 interface Store{getItem(key:string):string|null;setItem(key:string,value:string):void}
 interface Pending{actor:string;business:string;revision:number;baseHash:string;interview:Interview;proposal:string|null;kind:'propose'|'confirm'}
 type Model=Pick<BusinessModelingRepository,'get'|'history'|'resources'|'proposals'|'propose'|'confirm'>;
 const equal=(a:unknown,b:unknown)=>canonicalCapabilityValue(a)===canonicalCapabilityValue(b);
 const fail=(text='配置提案无法核实')=>new DataError('validation',text);
 const confirmed=(blueprint:BusinessBlueprint):BusinessBlueprint=>({...blueprint,requirements:blueprint.requirements.map(r=>({...r,confirmed:true}))});
-async function hash(v:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonicalCapabilityValue(v)))),b=>b.toString(16).padStart(2,'0')).join('');}
+async function hash(v:unknown){return Array.from(new Uint8Array(await subtleDigest('SHA-256',new TextEncoder().encode(canonicalCapabilityValue(v)))),b=>b.toString(16).padStart(2,'0')).join('');}
 export function notificationInterview(record:RecordModel,binding:PluginRuntimeBinding):Interview{
  const before=realBlueprint(record);if(record.status!=='Draft'||before.schema_version==='1'||before.requirements.some(r=>!r.confirmed)||!before.runtime_definition?.human_tasks.some(t=>t.node_id===binding.node_id))throw fail('请选择当前草稿的人员任务');
  const previous=before.schema_version==='5'?before.plugin_runtime.bindings:[];
  const matches=previous.filter(b=>b.mechanism==='notification'&&b.node_id===binding.node_id);if(matches.length>1)throw fail('此节点含多条通知，请先明确目标配置');
  const value=decodePluginRuntime({bindings:[...previous.filter(b=>b.id!==matches[0]?.id),{...binding,id:matches[0]?.id??binding.id}]});
  if(before.schema_version==='5'&&equal(value,before.plugin_runtime))throw fail('通知配置未变化');
- return {statement:'配置节点 '+binding.node_id+' 的任务完成站内通知。\n请求标识：'+crypto.randomUUID(),operations:[{kind:'set_plugin_runtime',value}]};
+ return {statement:'配置节点 '+binding.node_id+' 的任务完成站内通知。\n请求标识：'+randomId(),operations:[{kind:'set_plugin_runtime',value}]};
 }
 export function notificationProposal(base:RecordModel,interview:Interview,proposal:RecordModel,actor:string):BusinessBlueprint{
  const d=proposalDefinition(proposal),before=realBlueprint(base),op=interview.operations[0];

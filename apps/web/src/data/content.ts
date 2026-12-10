@@ -1,6 +1,7 @@
 import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {DataError,HttpResponseError} from './contracts';
 import type {StoragePort} from './mock';
+import { randomId, subtleDigest } from './webcrypto';
 
 export function bytesToBase64(data:Uint8Array){let binary='';for(let i=0;i<data.length;i+=0x8000)binary+=String.fromCharCode(...data.subarray(i,i+0x8000));return btoa(binary);}
 export interface ContentCapabilities {media_types:string[];attachment_media_types?:'any';file_max_bytes:number;request_max_bytes:number;stored_bytes_limit:number;max_sources:number;processing_available:false;retrieval_available:false;publication_available:false;blockers:string[]}
@@ -48,7 +49,7 @@ export class ContentClient {
     if(!['text/plain','text/markdown'].includes(file.media_type)){
       const row=object(await this.read('/files/'+platformId(file.id)+'/text'));
       if(row.file_id!==file.id||row.source_sha256!==source.sha256||row.profile!==(file.media_type==='text/html'?'platform-html-text/1':'platform-document-text/1;pypdf=6.21.4')||row.original_bytes!==false||typeof row.text!=='string'||!Array.isArray(row.locations)||row.locations.length>10000)throw invalid();
-      const raw=new TextEncoder().encode(row.text),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
+      const raw=new TextEncoder().encode(row.text),digest=Array.from(new Uint8Array(await subtleDigest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
       if(raw.length!==row.byte_length||raw.length>2097152||digest!==row.text_sha256)throw invalid();
       let end=0;const locations=row.locations.map(value=>{const item=object(value);if(!['page','paragraph'].includes(String(item.kind))||!Number.isSafeInteger(item.number)||Number(item.number)<1||!Number.isSafeInteger(item.start)||!Number.isSafeInteger(item.end)||Number(item.start)<end||Number(item.end)<Number(item.start)||Number(item.end)>raw.length)throw invalid();end=Number(item.end);return item as unknown as {kind:string;number:number;start:number;end:number};});
       if(!this.token.checkAvailability()||this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
@@ -58,7 +59,7 @@ export class ContentClient {
     }
     const body=await this.transport.request('/files/'+platformId(file.id)+'/content','GET',undefined,'blob');
     if(!(body instanceof Blob)||body.size!==file.byte_length)throw invalid();
-    const bytes=await body.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const bytes=await body.arrayBuffer(),hash=Array.from(new Uint8Array(await subtleDigest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
     if(hash!==source.sha256)throw invalid();
     let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw invalid();}
     if(!this.token.checkAvailability()||this.token.snapshot()!==session)throw new DataError('permission','会话已变化，请重新读取');
@@ -81,7 +82,7 @@ export class ContentClient {
   private async actor(){const session=object(await this.read('/access/session'));if(session.subject_type!=='human')throw new DataError('permission','内容操作需要当前人员');return platformId(session.subject_id);}
   /** Marks the knowledge base usable by public (visitor) agents; needs update permission. */
   async setPublic(id:string,value:boolean):Promise<ContentAsset>{return asset(await this.read('/knowledge-assets/'+platformId(id)+'/public','PUT',{public:value}));}
-  async command(operation:ContentOperation,id:string|null,body:object,key:string=crypto.randomUUID()):Promise<ContentReceipt>{return this.write(operation,id,body,key);}
+  async command(operation:ContentOperation,id:string|null,body:object,key:string=randomId()):Promise<ContentReceipt>{return this.write(operation,id,body,key);}
   private async write(operation:ContentOperation,id:string|null,body:object,key:string,web=false):Promise<ContentReceipt>{
     if(this.pendingWrite)throw new DataError('conflict','先核实上一条未知写入，不能直接重试');
     const saved=this.sourceUpload;
@@ -105,7 +106,7 @@ export class ContentClient {
   async uploadSource(file:File,caps:ContentCapabilities,assetId:string){return this.saveSource(assetId,environment=>this.upload(file,caps,environment));}
   async captureWebSource(url:string,name:string,assetId:string){
     const target=new URL(url);if(!['http:','https:'].includes(target.protocol)||target.username||target.password||target.hash||url.length>2000)throw new DataError('validation','请输入完整的 HTTP 或 HTTPS 网页地址');
-    return this.saveSource(assetId,environment=>this.write('file.create',null,{url,name,environment},crypto.randomUUID(),true));
+    return this.saveSource(assetId,environment=>this.write('file.create',null,{url,name,environment},randomId(),true));
   }
   private async saveSource(assetId:string,save:(environment:'TEST')=>Promise<ContentReceipt>){
     if(this.pendingWrite||this.sourceUpload)throw new DataError('conflict','先核实已有上传或关联，不能重复上传');
@@ -130,10 +131,10 @@ export class ContentClient {
     if(current.disabled||original.disabled)throw new DataError('permission','知识库或来源已禁用，未关联文件');
     if(current.sources.some(source=>source.file_id===saved.file_id)){this.rememberUpload(null);return null;}
     if(current.revision!==saved.revision)throw new DataError('conflict','草稿修订已变化；文件仍保留，未自动重放或覆盖来源');
-    const key=crypto.randomUUID();this.rememberUpload({...saved,association_key:key});
+    const key=randomId();this.rememberUpload({...saved,association_key:key});
     return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
-  async upload(file:File,caps:ContentCapabilities,environment:'TEST',key:string=crypto.randomUUID(),purpose:'knowledge'|'attachment'='knowledge'){
+  async upload(file:File,caps:ContentCapabilities,environment:'TEST',key:string=randomId(),purpose:'knowledge'|'attachment'='knowledge'){
     const extension=file.name.toLowerCase().split('.').pop()??'',known=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'} as Record<string,string>)[extension];
     const type=purpose==='attachment'?(known??(file.type||'application/octet-stream')):known;
     if(!type||purpose==='knowledge'&&!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation',purpose==='attachment'?'文件为空或超过单个文件大小上限':'请选择容量范围内的 TXT、Markdown、PDF 或 DOCX 文件');

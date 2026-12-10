@@ -3,6 +3,7 @@ import {DataError,type RecordModel} from './contracts';
 import type {DiscoveryReceipt} from './integration-api';
 import {readOpenApiDocument} from './openapi-document';
 import {platform,type PlatformService} from './service';
+import { randomId } from './webcrypto';
 
 export interface ConfigurationReceipt {source?:RecordModel;binding?:Record<string,unknown>;discovery?:DiscoveryReceipt;capability?:RecordModel}
 
@@ -21,7 +22,7 @@ export class IntegrationConfigurationService {
   closed(fields,['name','source','service_identity_id','signing_credential_ref','environment']);
   if(this.data.modeFor('data-sources')!=='api'||this.data.modeFor('capabilities')!=='api'||fields.environment!=='TEST')throw new DataError('validation','真实事件配置需要两个 API 目录');
   const sourceId=platformId(fields.source),name=required(fields.name,'事件名称',160);
-  const binding={id:crypto.randomUUID(),revision:1,kind:'event',source_id:sourceId,environment:'TEST',service_identity_id:platformId(fields.service_identity_id),signing_credential_ref:platformId(fields.signing_credential_ref),enabled:true};
+  const binding={id:randomId(),revision:1,kind:'event',source_id:sourceId,environment:'TEST',service_identity_id:platformId(fields.service_identity_id),signing_credential_ref:platformId(fields.signing_credential_ref),enabled:true};
   return new ConfigurationIntent(async receipts=>{
    const source=await this.data.get('data-sources',sourceId);
    if(source.source!=='api'||source.fields.kind!=='event'||source.status!=='enabled')throw new DataError('validation','请选择已登记且启用的事件来源');
@@ -68,7 +69,7 @@ export class IntegrationConfigurationService {
   }
   if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确的数据库');
   const port=Number(fields.port);if(!Number.isInteger(port)||port<1||port>65535)throw new DataError('validation','端口必须为 1–65535');
-  const configuration={id:crypto.randomUUID(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),...postgresOperation(fields,binding),enabled:true};
+  const configuration={id:randomId(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),...postgresOperation(fields,binding),enabled:true};
   return new ConfigurationIntent(async receipts=>{
    receipts.source=await readSource();
    await saveBinding(receipts,configuration);
@@ -114,7 +115,7 @@ function restConfiguration(fields:Record<string,string>):Record<string,unknown>{
  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname!=='/'||!path.startsWith('/')||path.startsWith('//')||/[?#\r\n]/.test(path))throw new DataError('validation','连接必须使用不含凭据的基础地址与独立接口路径');
  if(!['GET','POST','PUT','PATCH','DELETE'].includes(fields.method)||!['none','bearer'].includes(fields.authentication))throw new DataError('validation','请明确请求方法和认证方式');
  if(fields.authentication==='none'&&fields.credential_ref?.trim())throw new DataError('validation','无认证连接不能携带未使用的凭据引用');
- return {id:crypto.randomUUID(),revision:1,kind:'rest',environment:'TEST',origin,path,method:fields.method,approved_addresses:addresses(fields.approved_addresses),authentication:fields.authentication,credential_ref:fields.authentication==='bearer'?platformId(fields.credential_ref):null,enabled:true};
+ return {id:randomId(),revision:1,kind:'rest',environment:'TEST',origin,path,method:fields.method,approved_addresses:addresses(fields.approved_addresses),authentication:fields.authentication,credential_ref:fields.authentication==='bearer'?platformId(fields.credential_ref):null,enabled:true};
 }
 function identifier(value:string|undefined):string{const result=required(value,'明确的数据库标识符',63);if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(result))throw new DataError('validation','数据库标识符格式无效');return result;}
 function columns(value:string|undefined):string[]{const result=required(value,'列白名单',6400).split(',').map(identifier);if(result.length>100||new Set(result).size!==result.length)throw new DataError('validation','列白名单须为 1–100 个不重复字段');return result;}

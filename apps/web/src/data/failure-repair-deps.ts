@@ -21,6 +21,7 @@ import { platform } from './service';
 import { assignMissingRoles, readRoleStates } from './test-runtime-driver';
 import { buildPublishAllDeps } from '../features/PublishAllCapabilities';
 import { requiredNodeRoles } from './publish-all';
+import { randomId } from './webcrypto';
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const FLOW_POLLS = 90;
@@ -94,7 +95,7 @@ export function buildRepairDeps(context: RepairContext): RepairDeps {
       if (!row) throw new Error('请先设置业务分析默认模型');
       return runFlowRequest({
         analyst, conversation: owner, businessRevision: async () => (await platform.http.businesses.get(businessId)).revision,
-        invoke: (conversation, turn) => configured.invoke(row, conversation, turn), key: () => 'flow-repair-' + crypto.randomUUID(), wait: () => sleep(2000),
+        invoke: (conversation, turn) => configured.invoke(row, conversation, turn), key: () => 'flow-repair-' + randomId(), wait: () => sleep(2000),
       }, request);
     },
     async capabilityExists(publicationId) {

@@ -1,3 +1,4 @@
+import { copyText } from '../data/clipboard';
 import { formatDateTime } from '../ui/datetime';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { access, accessToken, platformId } from '../data/access';
@@ -16,6 +17,7 @@ import { publicationReader, resolveCapabilityNames } from '../data/release-capab
 import { Link } from '../ui/router';
 import { AgentReleaseOverview } from './AgentReleaseOverview';
 import { ReleaseWizard } from './ReleaseWizard';
+import { randomId } from '../data/webcrypto';
 import './release-overview.css';
 import './release-center.css';
 
@@ -94,7 +96,7 @@ function ReleaseSession({ view, agentId }: { view: string; agentId?: string }) {
     if (!draft || disabled || !confirmed || !reason.trim() || submitting.current) return;
     submitting.current = true; setBusy(true); setNotice(''); let original: Pending | undefined;
     try {
-      const key = crypto.randomUUID(), body = { ...draft.fields, idempotency_key: key, reason: reason.trim(), confirmed: true };
+      const key = randomId(), body = { ...draft.fields, idempotency_key: key, reason: reason.trim(), confirmed: true };
       original = { actor, key, operation: draft.operation, target: draft.target, hash: await requestHash(draft.operation, draft.target, body) };
       if (!current()) return; journal.begin(original); setPending(original);
       await complete(await client.submit(original, body), original);
@@ -182,6 +184,6 @@ export function VisitorLink({ id, enabled }: { id: string; enabled: boolean }) {
   const [copied, setCopied] = useState(false);
   return <div className="stack"><p><strong>公开链接</strong>{enabled ? '' : '（当前未启用，访客打开会提示“当前不可用”）'}</p>
     <Input readOnly aria-label="公开链接" value={link} />
-    <div className="actions"><Button variant="secondary" onClick={() => { void navigator.clipboard?.writeText(link).then(() => setCopied(true)); }}>{copied ? '已复制' : '复制链接'}</Button></div>
+    <div className="actions"><Button variant="secondary" onClick={() => { void copyText(link).then(setCopied); }}>{copied ? '已复制' : '复制链接'}</Button></div>
     {enabled && <WechatQr content={link} label="公开链接二维码" size={180} />}</div>;
 }

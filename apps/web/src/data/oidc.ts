@@ -2,7 +2,8 @@ import { access,AccessHttpError,type AccessService,type AccessSession } from './
 import { DataError } from './contracts';
 import { OidcRenewal } from './oidc-renewal';
 import { isProductRoute } from '../ui/product-routes';
-export interface OidcConfiguration {issuer:string;clientId:string;redirectUri:string;allowInsecureLoopback?:boolean}
+import { subtleDigest } from './webcrypto';
+export interface OidcConfiguration {issuer:string;clientId:string;redirectUri:string;allowInsecureLoopback?:boolean;allowSameOriginHttp?:boolean}
 interface LoginStorage {getItem(key:string):string|null;setItem(key:string,value:string):void;removeItem(key:string):void}
 const KEY='abp.oidc.pkce.pending';
 const LOGOUT_KEY='abp.oidc.logout.pending';
@@ -80,7 +81,7 @@ export class OidcLogin {
   }
   private endpoints(){
     const issuer=new URL(this.config.issuer);const redirect=new URL(this.config.redirectUri);
-    for(const url of [issuer,redirect])if(url.username||url.password||url.hash||url.search||url.protocol!=='https:'&&!(this.config.allowInsecureLoopback&&url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)))throw failure();
+    for(const url of [issuer,redirect])if(url.username||url.password||url.hash||url.search||url.protocol!=='https:'&&!(this.config.allowInsecureLoopback&&url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname))&&!sameOriginHttp(this.config,url))throw failure();
     if(!this.config.clientId||redirect.pathname!=='/login'||this.config.issuer.endsWith('/'))throw failure();
     return {authorization:this.config.issuer+'/protocol/openid-connect/auth',token:this.config.issuer+'/protocol/openid-connect/token',logout:this.config.issuer+'/protocol/openid-connect/logout'};
   }
@@ -146,7 +147,7 @@ export class OidcLogin {
   private async prepare(returnTo:string,attempt:number,generation:number,epoch:string,forceAuthentication:boolean){
     const endpoints=this.endpoints();
     const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));const state=base64url(crypto.getRandomValues(new Uint8Array(32)));
-    const challenge=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    const challenge=base64url(new Uint8Array(await subtleDigest('SHA-256',new TextEncoder().encode(verifier))));
     if(attempt!==this.attempt||generation!==this.access.token.sessionSnapshot()||epoch!==this.epoch())throw failure();
     this.storage.setItem(KEY,JSON.stringify({verifier,state,epoch,forceAuthentication,issuer:this.config.issuer,clientId:this.config.clientId,redirectUri:this.config.redirectUri,createdAt:this.now(),returnTo:returnPath(returnTo)}));
     // Reload/new-tab bootstrap may reuse the existing IdP SSO session. Explicit logout
@@ -163,7 +164,7 @@ export class OidcLogin {
     const epoch=this.epoch(),bound={...this.config};
     const current=()=>{
       const matches=epoch===this.epoch()&&epoch===this.epoch()&&bound.issuer===this.config.issuer&&bound.clientId===this.config.clientId&&
-        bound.redirectUri===this.config.redirectUri&&bound.allowInsecureLoopback===this.config.allowInsecureLoopback;
+        bound.redirectUri===this.config.redirectUri&&bound.allowInsecureLoopback===this.config.allowInsecureLoopback&&bound.allowSameOriginHttp===this.config.allowSameOriginHttp;
       return matches&&attempt===this.attempt&&generation===this.access.token.sessionSnapshot();
     };
     try{
@@ -207,12 +208,14 @@ export class OidcLogin {
   }
 }
 export const realAccessEnabled=(typeof window!=='undefined'&&window.__ABP_CONFIG__?.dataMode==='api')||import.meta.env.VITE_DATA_MODE==='api'||Object.entries(import.meta.env).some(([key,value])=>key.startsWith('VITE_MODE_')&&value==='api');
-export interface AbpConfig{issuer?:string;clientId?:string;dataMode?:string}
+export interface AbpConfig{issuer?:string;clientId?:string;dataMode?:string;transport?:'http'}
+/** A plain-HTTP installation (config.js says so) accepts only its own origin over http. */
+export const sameOriginHttp=(config:{allowSameOriginHttp?:boolean},url:URL,origin:string=typeof window!=='undefined'?window.location.origin:'')=>config.allowSameOriginHttp===true&&url.protocol==='http:'&&url.origin===origin;
 declare global{interface Window{__ABP_CONFIG__?:AbpConfig}}
 /** Deployment config written by the edge at start (window.__ABP_CONFIG__) wins; the build-time values remain the fallback. */
 export const runtimeConfig=(config:AbpConfig|undefined,env:Record<string,string|undefined>)=>({issuer:config?.issuer||env.VITE_OIDC_ISSUER,clientId:config?.clientId||env.VITE_OIDC_CLIENT_ID});
 const {issuer,clientId}=runtimeConfig(typeof window!=='undefined'?window.__ABP_CONFIG__:undefined,import.meta.env as Record<string,string|undefined>);
-export const oidcLogin=typeof window!=='undefined'&&issuer&&clientId?new OidcLogin({issuer,clientId,redirectUri:window.location.origin+'/login',allowInsecureLoopback:import.meta.env.VITE_OIDC_ALLOW_LOOPBACK==='true'},window.sessionStorage,access,undefined,undefined,window.localStorage):undefined;
+export const oidcLogin=typeof window!=='undefined'&&issuer&&clientId?new OidcLogin({issuer,clientId,redirectUri:window.location.origin+'/login',allowInsecureLoopback:import.meta.env.VITE_OIDC_ALLOW_LOOPBACK==='true',allowSameOriginHttp:window.__ABP_CONFIG__?.transport==='http'},window.sessionStorage,access,undefined,undefined,window.localStorage):undefined;
 let completion:Promise<{session:Awaited<ReturnType<AccessService['session']>>;returnTo:string}>|undefined;
 let completionUrl:string|undefined;
 let logoutCompleted=false;

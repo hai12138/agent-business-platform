@@ -4,6 +4,7 @@ import { workflowXml } from './business';
 import type { ResourceKind,Workflow,WorkflowNode } from './business-modeling-contract';
 import type { DataField } from './business-modeling-contract';
 import type { BusinessField,BusinessNode } from './business-workspace';
+import { randomId } from './webcrypto';
 
 function semanticNode(id:string,name:string,kind:WorkflowNode['kind']):WorkflowNode {
  return {id,name,kind,role_requirement_id:null,capability_requirement_id:null,permission_policy:null,
@@ -20,7 +21,7 @@ export function workflowDefinition(xml:string,previous:Workflow|null):Workflow{
   if(kinds[match[1]]==='timer'&&(!prior||prior.kind!=='timer'||!prior.timer_duration_seconds))throw new DataError('unsupported','新增定时器需要显式的结构化时长配置；当前编辑仅保留已有配置');
   return {...(prior??semanticNode(attrs.id,name,kinds[match[1]])),name,kind:kinds[match[1]]};
  });
- return {id:previous?.id??crypto.randomUUID(),revision:(previous?.revision??0)+1,bpmn_xml:xml,nodes};
+ return {id:previous?.id??randomId(),revision:(previous?.revision??0)+1,bpmn_xml:xml,nodes};
 }
 /** Deterministic structured input adapter. Suggestions stay pending until a separate confirmation. */
 export class RealBusinessWorkspace {
@@ -29,7 +30,7 @@ export class RealBusinessWorkspace {
   if(!name.trim()||!description.trim())throw new DataError('validation','请填写业务名称和业务目标');
   const draft=await this.repository.create({name,description,fields:{}});
   const steps=description.split(/→|；|;|\n/).map(s=>s.trim()).filter(Boolean),ids=steps.map((_,i)=>'step-'+i);
-  const initial=crypto.randomUUID(),terminal=crypto.randomUUID();
+  const initial=randomId(),terminal=randomId();
   await this.repository.propose(draft,{statement:description,operations:[
    {kind:'set_workflow',value:workflowDefinition(workflowXml(steps,ids),null)},
    {kind:'set_status_model',statuses:[

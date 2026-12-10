@@ -2,6 +2,12 @@ import {platformId} from './access';
 import type {AgentResourceReference} from './agent-assembly';
 import {DataError} from './contracts';
 import {credentialError} from './model-credentials';
+import { randomId } from './webcrypto';
+
+/** API keys are typed only on a trusted HTTPS page; a plain-HTTP installation (config.js transport) allows it with a warning. */
+export const plainHttpInstallation=():boolean=>typeof window!=='undefined'&&window.__ABP_CONFIG__?.transport==='http'&&window.location.protocol==='http:';
+export const secretEntryAllowed=():boolean=>typeof window!=='undefined'&&(plainHttpInstallation()||window.location.protocol==='https:'&&window.isSecureContext);
+export const PLAIN_HTTP_KEY_WARNING='当前通过 HTTP 访问，密钥会以明文在网络中传输。';
 
 export interface ModelConfiguration {
   name:string;provider:string;model_id:string;endpoint:string;
@@ -109,9 +115,9 @@ export class ModelGovernanceClient {
   }
   models(){return this.list<ModelConfiguration>('model-registry');}
   async saveConfiguration(configuration:ModelConfiguration,secret:string,current?:MetadataRecord<ModelConfiguration>){
-    if(secret&&typeof window!=='undefined'&&(window.location.protocol!=='https:'||!window.isSecureContext))throw new DataError('validation','API 密钥只能通过可信 HTTPS 页面提交');
+    if(secret&&typeof window!=='undefined'&&!secretEntryAllowed())throw new DataError('validation','API 密钥只能通过可信 HTTPS 页面提交');
     if(secret&&(secret.length>4096||/[^!-~]/.test(secret)||JSON.stringify(configuration).includes(secret)))throw new DataError('validation','API 密钥格式无效，或被填入配置字段；请检查输入');
-    const body={configuration,idempotency_key:crypto.randomUUID(),...(current?{expected_revision:current.revision}:{}),...(secret?{secret}:{})};
+    const body={configuration,idempotency_key:randomId(),...(current?{expected_revision:current.revision}:{}),...(secret?{secret}:{})};
     try{
       const result=readMetadata(await this.transport.request('/model-registry'+(current?'/'+platformId(current.id):'')+'/configuration','POST',body),'model-registry') as MetadataRecord<ModelConfiguration>;
       if(current&&(result.id!==current.id||result.revision<current.revision||result.revision>current.revision+2))throw invalid();

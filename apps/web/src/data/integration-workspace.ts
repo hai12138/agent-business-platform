@@ -3,6 +3,7 @@ import {accessToken} from './access';
 import type { CapabilityTestReceipt } from './integration-api';
 import type { FieldMapping } from './resource-registry';
 import { platform, type PlatformService } from './service';
+import { randomId } from './webcrypto';
 
 export class IntegrationWorkspaceService {
  constructor(private readonly data:PlatformService) {}
@@ -31,7 +32,7 @@ export class IntegrationWorkspaceService {
   }
   return Object.fromEntries(output);
  }
- testIntent(record:RecordModel,input:Record<string,unknown>,requestId=crypto.randomUUID()):CapabilityTestIntent {
+ testIntent(record:RecordModel,input:Record<string,unknown>,requestId=randomId()):CapabilityTestIntent {
   if(record.source!=='api'||record.module!=='capabilities'||this.data.modeFor('capabilities')!=='api')throw new DataError('validation','真实测试需要 API 模式的精确能力版本');
   if(!input||Array.isArray(input)||typeof input!=='object')throw new DataError('validation','测试输入须为契约 JSON 对象');
   return new CapabilityTestIntent(this.data,structuredClone(record),structuredClone(input),requestId);

@@ -3,6 +3,7 @@ import {BusinessPolicyRepository,visiblePages,type PolicyCommand} from '../data/
 import {decodePolicyDefinition,type PolicyDetail,type PolicyImpact,type PolicyItem,type PolicyVersion} from '../data/business-policy-contract';
 import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
 import type {BusinessModelingRepository} from '../data/business-api';
+import { randomId } from '../data/webcrypto';
 
 export interface PolicyRights {actor:string;create:boolean;revise:boolean;enable:boolean;disable:boolean;propose:boolean;confirm:boolean;bind:boolean}
 export interface PolicyState {busy:boolean;message:string;conflict:boolean;rights?:PolicyRights;items:PolicyItem[];detail?:PolicyDetail;history:PolicyVersion[];impact?:{head:PolicyDetail['head'];items:PolicyImpact[]};roles:RecordModel[];candidates:RecordModel[];pending?:PolicyCommand|'model';modelProposal?:RecordModel;business?:RecordModel}
@@ -59,7 +60,7 @@ export class BusinessPolicyController {
   try {
    const rights=await this.permissions();if(!this.owns())return;this.publish({rights});
    if(!rights[input.operation])throw new DataError('permission','当前身份缺少此操作权限');
-   command={...input,key:crypto.randomUUID(),actor:rights.actor};this.publish({pending:command});
+   command={...input,key:randomId(),actor:rights.actor};this.publish({pending:command});
    const receipt=await this.repository.command(command);if(!this.owns())return;
    committed=true;
    const detail=await this.repository.detail(receipt.policy_id),items=await visiblePages(offset=>this.repository.list('',offset));

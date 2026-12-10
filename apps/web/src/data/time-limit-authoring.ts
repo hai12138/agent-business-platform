@@ -4,6 +4,7 @@ import type { BusinessBlueprint, Interview } from './business-modeling-contract'
 import { DataError, type RecordModel } from './contracts';
 import { nextWorkflowRevision } from './node-notification-authoring';
 import { isTimeLimit, timeLimitText, type TimeLimit } from './time-limit';
+import { randomId } from './webcrypto';
 
 type Runtime = NonNullable<BusinessBlueprint['runtime_definition']>;
 type Task = { node_id: string; time_limit?: TimeLimit };
@@ -54,7 +55,7 @@ export function timeLimitInterview(record: RecordModel, target: TimeLimitTarget,
   decodeBlueprint({ ...before, runtime_definition: value });
   const revision = nextWorkflowRevision(record, history);
   const label = target.kind === 'process' ? '流程整体' : '节点 ' + target.nodeId;
-  return { statement: '配置' + label + '的办理时限；流程工件修订 ' + before.workflow!.revision + ' → ' + revision + '。\n请求标识：' + crypto.randomUUID(), operations: [{ kind: 'set_runtime_definition', value }, { kind: 'set_workflow', value: { ...before.workflow!, revision } }] };
+  return { statement: '配置' + label + '的办理时限；流程工件修订 ' + before.workflow!.revision + ' → ' + revision + '。\n请求标识：' + randomId(), operations: [{ kind: 'set_runtime_definition', value }, { kind: 'set_workflow', value: { ...before.workflow!, revision } }] };
 }
 
 function stripLimits(value: Runtime) {

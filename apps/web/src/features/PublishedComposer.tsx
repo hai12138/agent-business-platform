@@ -4,6 +4,7 @@ import { AttachmentClient, type Attachment } from '../data/attachments';
 import { ContentClient } from '../data/content';
 import { platform } from '../data/service';
 import { userError } from '../data/user-display';
+import { randomId } from '../data/webcrypto';
 import './published-composer.css';
 
 /** Enter sends; Shift+Enter and IME composition (including keyCode 229) never send. */
@@ -70,7 +71,7 @@ export function PublishedComposer({ chipState, text, onText, onSend, running, on
   async function add(files: FileList | null) {
     const picked = [...(files ?? [])];
     if (picked.length === 0) return;
-    const added = picked.map(file => ({ id: crypto.randomUUID(), name: file.name, state: 'uploading' as const, file }));
+    const added = picked.map(file => ({ id: randomId(), name: file.name, state: 'uploading' as const, file }));
     setChips(current => [...current, ...added]);
     try {
       const conversation = conversationId || await ensureConversation();

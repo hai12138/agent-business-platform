@@ -5,6 +5,7 @@ import {executionLabel,executionRows,operationReceipt,reconcileIntent,type Capab
 import {platform} from '../data/service';
 import {Alert,Button,Checkbox,Empty,Modal,Skeleton} from '../ui/components';
 import {userError} from '../data/user-display';
+import { randomId } from '../data/webcrypto';
 
 export function CapabilityExecutions({instance,nodes,onChanged}:{instance:string;nodes:readonly {id:string;name:string}[];onChanged?:()=>void}){
  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.sessionSnapshot,accessToken.sessionSnapshot);
@@ -21,7 +22,7 @@ function Executions({instance,nodes,onChanged}:{instance:string;nodes:readonly {
   const value=operationReceipt(await platform.http.request('/capability-invocations/'+retained.invocation+'/operation-requests/'+retained.request),retained);guard();setReceipt(value);await read();if(notify&&['completed','rejected'].includes(value.state))onChanged?.();
  }
  async function submit(){if(!selected||!confirmed||intent)return;guard();const actor=await access.session();guard();if(actor.subject_type!=='human')throw Error('需要当前人员身份');
-  const value:ReconcileIntent={actor:actor.subject_id,instance,invocation:selected.id,revision:selected.revision,request:crypto.randomUUID()},raw=JSON.stringify(value);sessionStorage.setItem(key,raw);if(sessionStorage.getItem(key)!==raw)throw Error('无法保留原核对请求');setIntent(value);setReceipt(null);setSelected(null);
+  const value:ReconcileIntent={actor:actor.subject_id,instance,invocation:selected.id,revision:selected.revision,request:randomId()},raw=JSON.stringify(value);sessionStorage.setItem(key,raw);if(sessionStorage.getItem(key)!==raw)throw Error('无法保留原核对请求');setIntent(value);setReceipt(null);setSelected(null);
   let result:unknown;try{result=await platform.http.request('/capability-invocations/'+value.invocation+'/reconcile','POST',{request_id:value.request,expected_revision:value.revision});}catch(e){if(e instanceof HttpResponseError&&[401,403,404,409,422].includes(e.status)){sessionStorage.removeItem(key);setIntent(null);}throw e;}
   guard();setReceipt(operationReceipt(result,value));await read();
  }

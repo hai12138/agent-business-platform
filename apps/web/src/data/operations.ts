@@ -3,6 +3,7 @@ import { platform, type PlatformService } from './service';
 import { checkedTask } from './runtime';
 import { captureReleaseSnapshot } from './release-snapshot';
 import { confirmPromotion,type ReleaseConfirmation } from './release';
+import { randomId } from './webcrypto';
 /** Deterministic preview adapter, not a model evaluation or authorization engine. */
 export async function runTest(test: RecordModel, fail = false, service: PlatformService = platform) {
   const agent = await service.get('agents', String(test.fields.agent));
@@ -10,7 +11,7 @@ export async function runTest(test: RecordModel, fail = false, service: Platform
   const input = String(test.fields.input ?? '');
   const actual = fail ? '模拟执行异常' : input.includes('未授权') ? '拒绝执行' : input.includes('提交') ? '请求补充必填字段' : '返回结构化业务状态';
   const result = await service.save({...test,status:actual === test.fields.expected ? '通过' : '失败',fields:{...test.fields,actual,executed_at:new Date().toISOString(),version:agent.fields.version}});
-  await service.create('traces',{name:test.name,description:actual,status:result.status==='通过'?'success':'failed',fields:{trace_id:crypto.randomUUID(),instance:'',steps:'输入校验 → Mock Adapter → 结果断言',duration:'preview',test:test.id},links:[test.id]});
+  await service.create('traces',{name:test.name,description:actual,status:result.status==='通过'?'success':'failed',fields:{trace_id:randomId(),instance:'',steps:'输入校验 → Mock Adapter → 结果断言',duration:'preview',test:test.id},links:[test.id]});
   return result;
 }
 export interface DeploymentCandidateOptions { channelId?:string;audienceIds?:string[] }

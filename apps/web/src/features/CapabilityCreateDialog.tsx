@@ -4,6 +4,7 @@ import {HttpResponseError,type RecordModel} from '../data/contracts';
 import {platform} from '../data/service';
 import {Alert,Button,Field,Input,Modal,Select} from '../ui/components';
 import {resourceError} from './resource-display';
+import { randomId } from '../data/webcrypto';
 type Intent={actor:string;request:string;source:string;name:string;kind:'Query'|'Action'};
 const key='abp.capability-create.v1';
 function saved():Intent|null{const raw=sessionStorage.getItem(key);if(!raw)return null;const v=JSON.parse(raw) as Intent;[v.actor,v.request,v.source].forEach(platformId);if(!['Query','Action'].includes(v.kind)||!v.name?.trim())throw Error('原创建记录无效');return v;}
@@ -12,7 +13,7 @@ export function CapabilityCreateDialog({sources,onClose,onSaved}:{sources:Record
  const flight=useRef(false),epoch=useRef(accessToken.sessionSnapshot());
  async function save(recover=false){if(flight.current||intent&&!recover)return;flight.current=true;setBusy(true);setError('');
   try{if(epoch.current!==accessToken.sessionSnapshot())throw Error('会话已改变');const actor=await access.session();if(actor.subject_type!=='human'||epoch.current!==accessToken.sessionSnapshot())throw Error('会话已改变');
-   const value=intent??{actor:actor.subject_id,request:crypto.randomUUID(),source:platformId(source),name:name.trim(),kind};if(value.actor!==actor.subject_id)throw Error('请由原操作者核实');let result:RecordModel;
+   const value=intent??{actor:actor.subject_id,request:randomId(),source:platformId(source),name:name.trim(),kind};if(value.actor!==actor.subject_id)throw Error('请由原操作者核实');let result:RecordModel;
    if(recover)result=await platform.http.integrations.creationRequest(value.request);
    else{const raw=JSON.stringify(value);sessionStorage.setItem(key,raw);if(sessionStorage.getItem(key)!==raw)throw Error('无法保留原创建请求');setIntent(value);
     try{result=await platform.http.integrations.detect(value.source,value.name,value.kind,value.request);}catch(e){if(e instanceof HttpResponseError&&[401,403,404,409,422].includes(e.status)){sessionStorage.removeItem(key);setIntent(null);}throw e;}

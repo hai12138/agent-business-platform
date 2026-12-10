@@ -33,6 +33,7 @@ import { CLASS_ORDER, CLASS_TEXT, DISCLOSURE, FailureDiagnosisClient, REPAIR_STE
 import { buildRepairDeps } from '../data/failure-repair-deps';
 import { buildTestRuntimeDriver, listExistingTasks } from '../data/test-runtime-driver';
 import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
+import { randomId } from '../data/webcrypto';
 
 const POLL_MS = 2000;
 const VERDICT_TEXT = { passed: '通过', passed_after_follow_up: '补充后通过', manual_passed: '人工通过', failed: '未通过', error: '出错' } as const;
@@ -248,7 +249,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         const format = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败';
         const outcome = await runPreparation({
           ensureDeployment: () => driver.ensureDeployment(), start: async (deploymentId, key) => { const started = await driver.plainStart(deploymentId, key); if (businessVersion) addLeftover(ownerId, businessVersion.business_id, started.instanceId); return started; }, openTask: instanceId => driver.openTask(instanceId),
-          act: (view, action, key) => driver.plainTask(view, action, key), interaction: taskId => driver.view(taskId), newKey: () => 'routing-prep-' + crypto.randomUUID(),
+          act: (view, action, key) => driver.plainTask(view, action, key), interaction: taskId => driver.view(taskId), newKey: () => 'routing-prep-' + randomId(),
         }, livePlan, format, (done, total) => { if (mounted.current) setProgress({ stage: '准备待办', done, total }); });
         created.current = outcome.createdInstanceIds;
         entriesRef.current = preparationEntries(runCases, outcome.unavailable);
@@ -265,7 +266,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   };
   const startEvaluation = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
     const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
-    const run = await client.request(target, testChannels(target.channels)[0] ?? 'web', runCases, 'routing-eval:' + crypto.randomUUID(), fieldValues);
+    const run = await client.request(target, testChannels(target.channels)[0] ?? 'web', runCases, 'routing-eval:' + randomId(), fieldValues);
     saveEntries(run.id, entriesRef.current.length ? entriesRef.current : preparationEntries(runCases, []));
     follow(run.id, target);
   };
@@ -305,7 +306,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     const runId = active.run.id;
     try {
       const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
-      const retestRun = await client.request(configuration, active.run.channel, buildRetestCases(active.run.cases, failedIndexes(active)), 'retest:' + crypto.randomUUID(), fieldValues, runId);
+      const retestRun = await client.request(configuration, active.run.channel, buildRetestCases(active.run.cases, failedIndexes(active)), 'retest:' + randomId(), fieldValues, runId);
       let retest = await client.read(retestRun.id);
       while (retest.state !== 'completed') {
         await new Promise(resolve => setTimeout(resolve, POLL_MS));
@@ -316,7 +317,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       setStable(verdict.stable); setUnstable(verdict.unstable);
       if (!verdict.stable.length) { setRetestNote(ALL_UNSTABLE_TEXT); setRepairBusy(false); return; }
       const stableEntries = entries.filter(item => verdict.stable.includes(item.case_index));
-      const run = verdict.unstable.length ? await repairClient.request(runId, 'failure-diagnosis:' + crypto.randomUUID(), stableEntries, verdict.stable) : await repairClient.request(runId, 'failure-diagnosis:' + crypto.randomUUID(), stableEntries);
+      const run = verdict.unstable.length ? await repairClient.request(runId, 'failure-diagnosis:' + randomId(), stableEntries, verdict.stable) : await repairClient.request(runId, 'failure-diagnosis:' + randomId(), stableEntries);
       const tick = async () => {
         try {
           const readback = await repairClient.read(run.id, runId);
@@ -364,7 +365,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const generate = async () => {
     setGenerating(true); setGenerationNotice(undefined); setRegenerateAsk(false);
     try {
-      const run = await generator.request(configuration, testChannels(configuration.channels)[0] ?? 'web', perCapability, negativeCount, 'routing-cases:' + crypto.randomUUID());
+      const run = await generator.request(configuration, testChannels(configuration.channels)[0] ?? 'web', perCapability, negativeCount, 'routing-cases:' + randomId());
       followGeneration(run.id, configuration);
     } catch (reason) { if (mounted.current) { setGenerationNotice({ tone: 'red', text: generationRequestError(reason) }); setGenerating(false); setGenerationConfirmed(false); } }
   };

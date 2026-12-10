@@ -6,6 +6,7 @@ import {decodePluginRuntime,type PluginRuntimeConfiguration} from './plugin-runt
 import {decodeRuntimeCommand} from './workflow-runtime';
 import type {RuntimeValue,RuntimeCommand} from './workflow-runtime-contract';
 import type {NotificationRuntime} from './local-notifications';
+import { randomId } from './webcrypto';
 interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
 export interface TriggerExecution {
  occurrence:{id:string;activation_id:string;binding_id:string;kind:'event'|'schedule';source_event_id:string|null;source_instance_id:string|null;source_task_id:string|null;due:string|null;service_id:string;trace_id:string};
@@ -32,7 +33,7 @@ export class TriggerClient {
  private save(p:Pending|null){if(!this.storage)throw new DataError('validation','无法保存原请求，尚未提交');const value=p?JSON.stringify(p):'';this.storage.setItem(KEY,value);if(this.storage.getItem(KEY)!==value)throw fail();for(const fn of this.listeners)fn();}
  private settle(p:Pending){if(!equal(this.pending(),p))throw fail();this.save(null);}
  private accept(v:unknown,p:Pending){const r=obj(v),row=obj(p.kind==='activate'?r.activation??r:r.control??r);platformId(row.id);if(row.actor_id!==p.actor||row.idempotency_key!==p.key||Object.entries(p.expected).some(([k,v])=>!equal(row[k],v)))throw fail();return row;}
- private async command(p:Omit<Pending,'key'>,path:string){if(this.flight||this.pending())throw new DataError('conflict','请先读取原触发器操作');const stamp=this.stamp();this.flight=true;let saved:Pending|undefined;try{if(await this.actor()!==p.actor)throw new DataError('permission','请核对当前申请人');saved={...p,key:crypto.randomUUID()};this.save(saved);const r=this.accept(await this.request(path,'POST',{...p.body,idempotency_key:saved.key}),saved);if(stamp!==this.stamp())throw fail();this.settle(saved);return r;}catch(e){if(saved&&stamp===this.stamp()&&e instanceof HttpResponseError&&[400,401,403,409,422].includes(e.status))this.settle(saved);throw e;}finally{this.flight=false;}}
+ private async command(p:Omit<Pending,'key'>,path:string){if(this.flight||this.pending())throw new DataError('conflict','请先读取原触发器操作');const stamp=this.stamp();this.flight=true;let saved:Pending|undefined;try{if(await this.actor()!==p.actor)throw new DataError('permission','请核对当前申请人');saved={...p,key:randomId()};this.save(saved);const r=this.accept(await this.request(path,'POST',{...p.body,idempotency_key:saved.key}),saved);if(stamp!==this.stamp())throw fail();this.settle(saved);return r;}catch(e){if(saved&&stamp===this.stamp()&&e instanceof HttpResponseError&&[400,401,403,409,422].includes(e.status))this.settle(saved);throw e;}finally{this.flight=false;}}
  async deployment(id:string):Promise<TriggerDeployment>{
   const r=obj(await this.request('/workflow-deployments/'+platformId(id)+'/triggers'));if(r.deployment_id!==id)throw fail();platformId(r.business_id);platformId(r.version_id);if(!/^[a-f0-9]{64}$/.test(String(r.snapshot_hash)))throw fail();
   if(r.configuration!==null){decodePluginRuntime(r.configuration);if(!/^[a-f0-9]{64}$/.test(String(r.configuration_digest)))throw fail();}

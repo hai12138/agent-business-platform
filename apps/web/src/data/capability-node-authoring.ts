@@ -4,6 +4,7 @@ import {canonicalCapabilityValue} from './business-capability-authoring';
 import {readBpmnProcess,withBpmnDiagram} from './bpmn-layout';
 import type {BusinessBlueprint,CapabilityContract,CapabilityNodeDefinition,Interview,MappingDefinition,Requirement} from './business-modeling-contract';
 import {DataError,type RecordModel} from './contracts';
+import { randomId, subtleDigest } from './webcrypto';
 
 const equal=(a:unknown,b:unknown)=>canonicalCapabilityValue(a)===canonicalCapabilityValue(b);
 const fail=(message='外部能力节点提案无法核实'):never=>{throw new DataError('validation',message);};
@@ -28,7 +29,7 @@ export function insertCapabilityXml(xml:string,flowId:string,nodeId:string,name:
 }
 async function requirementId(workflow:string,node:string,description:string){
  const ns=Uint8Array.from('6ba7b8119dad11d180b400c04fd430c8'.match(/../g)!.map(v=>parseInt(v,16))),name=new TextEncoder().encode(workflow+':'+node+':enterprise_capability:'+description),data=new Uint8Array(ns.length+name.length);data.set(ns);data.set(name,ns.length);
- const bytes=new Uint8Array(await crypto.subtle.digest('SHA-1',data)).slice(0,16);bytes[6]=(bytes[6]&15)|80;bytes[8]=(bytes[8]&63)|128;
+ const bytes=new Uint8Array(await subtleDigest('SHA-1',data)).slice(0,16);bytes[6]=(bytes[6]&15)|80;bytes[8]=(bytes[8]&63)|128;
  const hex=Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('');return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
 export function nodeMapping(value:unknown,b:BusinessBlueprint,direction:'input'|'result'):MappingDefinition|null{
@@ -56,10 +57,10 @@ export async function capabilityNodeInterview(record:RecordModel,input:{flowId:s
  if(revisions.length!==record.revision||revisions.some((r,i)=>r.revision!==i+1)||!equal(revisions.at(-1)?.blueprint,b))fail('修订历史不完整或草稿已变化');
  const revision=Math.max(...revisions.filter(r=>r.blueprint.workflow?.id===workflow!.id).map(r=>r.blueprint.workflow!.revision))+1;
  if(!Number.isSafeInteger(revision))fail('流程修订无效');
- const nodeId='cap_'+crypto.randomUUID().replaceAll('-',''),need=await requirementId(workflow!.id,nodeId,capability.name);
+ const nodeId='cap_'+randomId().replaceAll('-',''),need=await requirementId(workflow!.id,nodeId,capability.name);
  const declaration:CapabilityNodeDefinition={node_id:nodeId,capability:{capability_id:capId,version},contract,service_identity_id:input.serviceId,input_mapping:nodeMapping(input.input,b,'input'),result_mapping:nodeMapping(input.result,b,'result')};
  const value={...workflow!,revision,bpmn_xml:insertCapabilityXml(workflow!.bpmn_xml,input.flowId,nodeId,name),nodes:[...workflow!.nodes,{id:nodeId,name,kind:'capability' as const,role_requirement_id:null,capability_requirement_id:need,permission_policy:null,knowledge_needs:[],role_need:null,capability_need:capability.name,execution_mode:'external' as const,precondition_rule_id:null}]};
- return {statement:'在连线 '+input.flowId+' 插入外部能力节点「'+name+'」，固定 '+capability.name+' v'+version+' 与服务身份。确认后需绑定该能力需求。\n请求标识：'+crypto.randomUUID(),operations:[{kind:'set_workflow',value},{kind:'set_runtime_definition',value:{...b.runtime_definition!,capability_nodes:[...(b.runtime_definition!.capability_nodes??[]),declaration]}}]};
+ return {statement:'在连线 '+input.flowId+' 插入外部能力节点「'+name+'」，固定 '+capability.name+' v'+version+' 与服务身份。确认后需绑定该能力需求。\n请求标识：'+randomId(),operations:[{kind:'set_workflow',value},{kind:'set_runtime_definition',value:{...b.runtime_definition!,capability_nodes:[...(b.runtime_definition!.capability_nodes??[]),declaration]}}]};
 }
 export function capabilityNodeProposal(base:RecordModel,interview:Interview,proposal:RecordModel,actor:string):BusinessBlueprint{
  const d=proposalDefinition(proposal),before=realBlueprint(base),[w,r]=interview.operations;

@@ -3,6 +3,7 @@ import { platform,type PlatformService } from './service';
 import { stringList } from './runtime';
 import { requirePreviewCredentialReference } from './credential-references';
 import { modelDisplay } from './model-display';
+import { randomId } from './webcrypto';
 export const modelCapabilities=['Chat','Reasoning','ToolCalling','StructuredOutput','Streaming','Embedding','Vision','Rerank'] as const;
 export const modelTasks=[['business_modeling','业务分析与建模','Reasoning'],['structured_extraction','结构化抽取','StructuredOutput'],['workflow_analysis','流程冲突分析','Reasoning'],['document_vision','图片与扫描件','Vision'],['test_generation','测试用例生成','Reasoning'],['background_evaluation','后台评估','Reasoning']] as const;
 export const governanceDomains=[
@@ -86,7 +87,7 @@ export async function createPreviewCredential(provider:string,environment:string
   if(!provider||environment!=='TEST')throw new DataError('validation','请选择供应方和环境');
   if(service.modeFor('models')==='api')throw new DataError('unsupported','凭据创建 API 尚未提供');
   const actor=await service.get('users',actorId);if(actor.status!=='enabled'||actor.fields.principal_kind!=='human')throw new DataError('permission','需要启用的人员');
-  const reference='credential://preview/'+crypto.randomUUID();
+  const reference='credential://preview/'+randomId();
   await service.create('revisions',{name:provider+' · 合成凭据引用',description:'仅用于前端预览；没有存储真实密钥',status:'available',fields:{kind:'credential-reference',provider,environment,credential_ref:reference,allowed_user_ids:JSON.stringify([actor.id]),synthetic:true},links:[]});return reference;
 }
 export async function synchronizeGatewayPreview(service:PlatformService=platform){

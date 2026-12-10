@@ -4,6 +4,7 @@ import {canonicalCapabilityValue} from '../data/business-capability-authoring';
 import {changedRuntimeRoles,usableRuntimeRoles,proposalRoleInput,runtimeRoleInterview,sameRuntimeValue,verifyRuntimeRoleInterview,type RuntimeRoleInput} from '../data/runtime-role-authoring';
 import type {Interview} from '../data/business-modeling-contract';
 import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
+import { randomId, subtleDigest } from '../data/webcrypto';
 
 type StoragePort=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 type ModelPort=Pick<BusinessModelingRepository,'get'|'resources'|'proposals'|'history'|'propose'|'confirm'|'reject'>;
@@ -16,7 +17,7 @@ function requestId(interview:Interview):string|undefined{
  const matches=[...interview.statement.matchAll(/(?:^|\n)请求标识：([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?=\n|$)/g)];
  return matches.length===1&&interview.statement.endsWith('请求标识：'+matches[0][1])?matches[0][1]:undefined;
 }
-async function digest(value:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonicalCapabilityValue(value)))),byte=>byte.toString(16).padStart(2,'0')).join('');}
+async function digest(value:unknown){return Array.from(new Uint8Array(await subtleDigest('SHA-256',new TextEncoder().encode(canonicalCapabilityValue(value)))),byte=>byte.toString(16).padStart(2,'0')).join('');}
 /** Only request identity/digests are retained. Credentials and full Business definitions are never persisted here. */
 export class RuntimeRoleAuthoringController {
  private state:RuntimeRoleState;private listeners=new Set<()=>void>();private closed=false;private generation:number;private actor='';private history:RecordModel[]=[];
@@ -104,7 +105,7 @@ export class RuntimeRoleAuthoringController {
    const pending=this.pending();if(pending){this.publish({pending});return;}
    const [current,roles,history]=await Promise.all([this.model.get(this.state.business.id),this.model.resources(this.state.business.id,'business_role'),this.model.history(this.state.business.id)]);if(!this.available())return;
    if(current.revision!==this.state.business.revision||!sameRuntimeValue(realBlueprint(current),realBlueprint(this.state.business)))throw new HttpResponseError(409,'conflict','业务已变化；请读取后重新核对角色选择');
-   this.history=history;this.publish({roles:usableRuntimeRoles(roles)});const base=this.state.business,prepared=runtimeRoleInterview(base,input,roles,history),identity=crypto.randomUUID(),interview={...prepared,statement:prepared.statement+'\n请求标识：'+identity};
+   this.history=history;this.publish({roles:usableRuntimeRoles(roles)});const base=this.state.business,prepared=runtimeRoleInterview(base,input,roles,history),identity=randomId(),interview={...prepared,statement:prepared.statement+'\n请求标识：'+identity};
    intent={actor:this.actor,business:base.id,node:this.nodeId,kind:'propose',baseRevision:base.revision,baseDigest:await digest(realBlueprint(base)),interviewDigest:await digest(interview),proposalId:null,requestId:identity};if(!this.available()||!this.retain(intent))return;
    sent=true;const proposal=await this.model.propose(base,interview);if(!this.available())return;this.verify(proposal,base,interview);if(!this.settle(intent))return;this.publish({proposal,saved:undefined,message:'运行角色提案已保存。请审阅完整差异，再独立确认。'});
   }catch(error){this.failure(error,sent,intent);}

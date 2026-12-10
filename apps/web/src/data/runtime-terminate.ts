@@ -3,6 +3,7 @@ import { HttpResponseError } from './contracts';
 import { platform } from './service';
 import { runtimeClient } from './runtime-client';
 import type { RuntimeSummary } from './workflow-runtime-contract';
+import { randomId } from './webcrypto';
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 export const TERMINATE_FORBIDDEN = '需要终止测试流程权限';
@@ -15,7 +16,7 @@ export function terminateError(reason: unknown): string {
 }
 
 /** One administrator termination: submit the command, then wait for its receipt. */
-export async function terminateInstance(instance: Pick<RuntimeSummary, 'id' | 'revision'>, reason: string, key = 'terminate-' + crypto.randomUUID(), wait = 1000): Promise<void> {
+export async function terminateInstance(instance: Pick<RuntimeSummary, 'id' | 'revision'>, reason: string, key = 'terminate-' + randomId(), wait = 1000): Promise<void> {
   const receipt = await platform.http.request('/business-instances/' + instance.id + '/terminate', 'POST', { expected_revision: instance.revision, reason, idempotency_key: key }) as { id: string };
   for (let i = 0; i < 60; i++) {
     const current = await runtimeClient.repository.receipt(receipt.id);

@@ -2,6 +2,7 @@ import {accessToken,platformId,type MemoryAccessToken} from './access';
 import {canonicalCapabilityValue} from './business-capability-authoring';
 import {DataError,HttpResponseError,type RecordModel} from './contracts';
 import type {IntegrationRepository} from './integration-api';
+import { randomId } from './webcrypto';
 
 interface Store{getItem(key:string):string|null;setItem(key:string,value:string):void}
 export interface EventInput{source:string;sourceName:string;name:string;service:string;credential:string}
@@ -36,7 +37,7 @@ export class EventConfigurationClient{
  async start(input:EventInput){return this.guarded(async(actor,guard)=>{
   if(this.pending())throw bad('请先核实原事件配置');
   input={...input,name:text(input.name),source:input.source?platformId(input.source):'',sourceName:input.source?'':text(input.sourceName),service:platformId(input.service),credential:platformId(input.credential)};
-  const p:EventConfiguration={actor,input,sourceRequest:crypto.randomUUID(),candidateRequest:crypto.randomUUID(),bindingId:crypto.randomUUID(),phase:'source',uncertain:false,source:null,capability:null};
+  const p:EventConfiguration={actor,input,sourceRequest:randomId(),candidateRequest:randomId(),bindingId:randomId(),phase:'source',uncertain:false,source:null,capability:null};
   this.save(p);return this.advance(p,guard);
  });}
  async continue(){return this.guarded(async(actor,guard)=>{const p=this.pending();if(!p||p.actor!==actor||p.uncertain||p.phase==='done')throw bad('请核实原事件配置');return this.advance(p,guard);});}

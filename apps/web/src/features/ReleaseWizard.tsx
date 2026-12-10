@@ -1,3 +1,4 @@
+import { copyText } from '../data/clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { access } from '../data/access';
 import { ADDRESS_NOTE, agentAddress } from '../data/agent-deep-link';
@@ -15,7 +16,7 @@ interface Records { tests: TestVersion[]; candidates: Candidate[]; deployments: 
 export function CopyOpen({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return <span className="actions"><code className="release-address">{url}</code>
-    <Button variant="secondary" onClick={() => { void navigator.clipboard?.writeText(url).then(() => setCopied(true)).catch(() => setCopied(false)); }}>{copied ? '已复制' : '复制'}</Button>
+    <Button variant="secondary" onClick={() => { void copyText(url).then(setCopied); }}>{copied ? '已复制' : '复制'}</Button>
     <a className="button button-secondary" href={url} target="_blank" rel="noreferrer">打开</a></span>;
 }
 

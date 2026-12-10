@@ -1,5 +1,6 @@
 import {accessToken, platformId, type MemoryAccessToken} from './access';
 import {DataError, HttpResponseError} from './contracts';
+import { randomId } from './webcrypto';
 
 export interface ProcessingTarget {asset:string;intent:string;generation:string;revision:number}
 export interface ProcessingView {
@@ -91,7 +92,7 @@ export class ContentProcessingClient {
     this.changing=true;
     try{
       const actor=await this.actor();if(session!==this.token.snapshot())throw changed();
-      const pending:Pending={actor,asset:target.asset,intent:target.intent,key:crypto.randomUUID(),action};
+      const pending:Pending={actor,asset:target.asset,intent:target.intent,key:randomId(),action};
       this.remember(pending);
       try{
         const raw=await this.request(path+(action==='cancel'?'/cancel':''),'POST',{

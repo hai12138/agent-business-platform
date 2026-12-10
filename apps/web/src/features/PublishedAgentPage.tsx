@@ -30,12 +30,13 @@ import { RuntimeInteraction } from './RuntimeInteraction';
 import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
 import { runtimeLabel } from './runtime-labels';
+import { randomId } from '../data/webcrypto';
 
 const PAGE_TURNS = 20;
 const REVEAL_FLUSH_MS = 320;
 const NEAR_BOTTOM_PX = 80;
 export const CONVERSATION_PAGE = 50;
-const keyFor = (prefix: string) => prefix + '-' + crypto.randomUUID();
+const keyFor = (prefix: string) => prefix + '-' + randomId();
 const messageOf = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成，请稍后重试';
 export const OLD_CONVERSATION_TEXT = '该对话属于旧版本，请新建对话';
 export const OTHER_PAGE_OPENING_TEXT = '另一个页面正在新建对话，请稍候再发送';

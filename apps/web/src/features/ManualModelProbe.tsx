@@ -6,6 +6,7 @@ import type {MetadataRecord,ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {Alert,Button} from '../ui/components';
 import {ModelProbeReadiness} from './ModelProbeReadiness';
+import { randomId } from '../data/webcrypto';
 
 export function supportsManualProbe(config:ModelConfiguration){
   return config.environment==='TEST'&&config.type==='Chat'&&config.location==='cloud'
@@ -95,7 +96,7 @@ export function ManualModelProbe({row,state,generation,allowed}:{row:MetadataRec
         if(current()){setQuote(next);setConfirmed(false);}
       }else if(action==='confirm'&&quote&&state.generation){
         setSubmitted(true);
-        const value=await platform.http.request(path+'/confirm','POST',{expected_revision:row.revision,credential_generation:state.generation,idempotency_key:crypto.randomUUID(),offer_hash:quote.offer_hash,confirmed:true});
+        const value=await platform.http.request(path+'/confirm','POST',{expected_revision:row.revision,credential_generation:state.generation,idempotency_key:randomId(),offer_hash:quote.offer_hash,confirmed:true});
         const test=readConnectionTest(value,row.id,row.revision,state.generation);
         if(current())setResult(test);
       }else if(result){

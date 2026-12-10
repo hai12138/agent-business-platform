@@ -1,4 +1,5 @@
 import {DataError} from './contracts';
+import { subtleDigest } from './webcrypto';
 
 export interface ClockInterval {start_minute:number;end_minute:number}
 export interface WeeklyInterval extends ClockInterval {weekday:number}
@@ -34,7 +35,7 @@ export function decodeCalendar(value:unknown):CalendarDefinition {
  return {profile:r.profile,timezone:r.timezone,weekly,exceptions};
 }
 const canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,v])=>[key,canonical(v)])):value;
-export async function calendarHash(value:CalendarDefinition){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical(value)))))].map(b=>b.toString(16).padStart(2,'0')).join('');}
+export async function calendarHash(value:CalendarDefinition){return [...new Uint8Array(await subtleDigest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical(value)))))].map(b=>b.toString(16).padStart(2,'0')).join('');}
 export async function decodeCalendarResult(value:unknown,configuration:CalendarDefinition,input:{start:string;working_seconds:number;inverse:boolean}):Promise<CalendarResult>{
  const r=calendarObject(value,['profile','configuration_digest','timezone','timezone_sha256','timezone_snapshot','start','due','working_seconds','inverse']);
  if(r.profile!==configuration.profile||r.configuration_digest!==await calendarHash(configuration)||r.timezone!==configuration.timezone||r.timezone_snapshot!=='pytz-2026.5'||typeof r.timezone_sha256!=='string'||!/^[a-f0-9]{64}$/.test(r.timezone_sha256)||typeof r.start!=='string'||typeof r.due!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(r.start)||!/(Z|[+-]\d\d:\d\d)$/.test(r.due)||!Number.isFinite(Date.parse(r.due))||Date.parse(r.start)!==Date.parse(input.start)||r.working_seconds!==input.working_seconds||r.inverse!==input.inverse||(r.inverse?Date.parse(r.due)>Date.parse(r.start):Date.parse(r.due)<Date.parse(r.start)))throw calendarInvalid();

@@ -2,6 +2,7 @@ import {DataError} from './contracts';
 import {accessToken} from './access';
 import type {DiscoveryBinding,DiscoveryJobReceipt} from './integration-api';
 import {platform,type PlatformService} from './service';
+import { randomId } from './webcrypto';
 
 export class IntegrationDiscoveryService {
  constructor(private readonly data:PlatformService){}
@@ -17,7 +18,7 @@ export class IntegrationDiscoveryService {
 }
 export class DiscoveryIntent {
  sent=false;
- readonly requestId=crypto.randomUUID();
+ readonly requestId=randomId();
  private pending:Promise<DiscoveryJobReceipt>|undefined;
  private receipt:DiscoveryJobReceipt|undefined;
  constructor(private readonly data:PlatformService,readonly binding:DiscoveryBinding){}

@@ -4,11 +4,14 @@ set -eu
 : "${ABP_PUBLIC_BASE_URL:?}"
 REALM="${ABP_REALM:-abp}"
 CLIENT="${ABP_WEB_CLIENT_ID:-abp-web}"
+TRANSPORT_LINE=""
+[ "${ABP_TLS_MODE:-file}" != none ] || TRANSPORT_LINE=',
+  transport: "http"'
 cat > /srv/config.js <<JS
 window.__ABP_CONFIG__ = {
   issuer: "${ABP_PUBLIC_BASE_URL}/auth/realms/${REALM}",
   clientId: "${CLIENT}",
-  dataMode: "api"
+  dataMode: "api"${TRANSPORT_LINE}
 };
 JS
 MODE="${ABP_TLS_MODE:-file}"
@@ -29,7 +32,12 @@ case "$MODE" in
     GLOBAL="	auto_https disable_redirects
 	default_sni ${SITE}"
     TLS="tls internal" ;;
-  *) echo "ABP_TLS_MODE must be file, acme or internal" >&2; exit 1 ;;
+  none)
+    # Plain HTTP only (private installations without certificates): the site is the exact HTTP address.
+    GLOBAL="	auto_https off"
+    SITE="http://${SITE}"
+    TLS="" ;;
+  *) echo "ABP_TLS_MODE must be file, acme, internal or none" >&2; exit 1 ;;
 esac
 # Behind a reverse proxy (Nginx...) on this host or LAN: honour its X-Forwarded-* headers.
 if [ "${ABP_BEHIND_PROXY:-}" = 1 ]; then

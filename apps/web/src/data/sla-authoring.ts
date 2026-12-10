@@ -3,6 +3,7 @@ import {canonicalCapabilityValue} from './business-capability-authoring';
 import type {BusinessBlueprint,Interview} from './business-modeling-contract';
 import {DataError,type RecordModel} from './contracts';
 import {decodePluginRuntime,type PluginRuntimeBinding} from './plugin-runtime-contract';
+import { randomId } from './webcrypto';
 const equal=(a:unknown,b:unknown)=>canonicalCapabilityValue(a)===canonicalCapabilityValue(b);
 const fail=(message='SLA 提案无法核实')=>new DataError('validation',message);
 export function slaInterview(record:RecordModel,binding:PluginRuntimeBinding):Interview {
@@ -12,7 +13,7 @@ export function slaInterview(record:RecordModel,binding:PluginRuntimeBinding):In
  if(matches.length>1)throw fail('此节点有多条 SLA 配置');
  const value=decodePluginRuntime({bindings:[...previous.filter(b=>b.id!==matches[0]?.id),{...binding,id:matches[0]?.id??binding.id}]}),configuration={...before.configuration,sla:[...before.configuration.sla.filter(s=>s.node_id!==binding.node_id),{node_id:binding.node_id,deadline_minutes:minutes,calendar:binding.calendar??null}]};
  if(before.schema_version==='5'&&equal(value,before.plugin_runtime)&&equal(configuration,before.configuration))throw fail('SLA 配置未变化');
- return {statement:'配置节点 '+binding.node_id+' 的 SLA 到期提醒。\n请求标识：'+crypto.randomUUID(),operations:[{kind:'set_configuration',value:configuration},{kind:'set_plugin_runtime',value}]};
+ return {statement:'配置节点 '+binding.node_id+' 的 SLA 到期提醒。\n请求标识：'+randomId(),operations:[{kind:'set_configuration',value:configuration},{kind:'set_plugin_runtime',value}]};
 }
 export function slaProposal(base:RecordModel,interview:Interview,proposal:RecordModel,actor:string):BusinessBlueprint {
  const d=proposalDefinition(proposal),before=realBlueprint(base),[c,p]=interview.operations;

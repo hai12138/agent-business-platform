@@ -5,6 +5,7 @@ import { RealBusinessWorkspace } from './business-workspace-real';
 import { isAnalystMockDraft,StructuredMockBusinessWorkspace } from './business-structured-mock';
 import { PlatformService, platform } from './service';
 import {appendReminderXml,projectBpmnXml,workflowXml} from './business';
+import { randomId } from './webcrypto';
 
 export interface BusinessField { id: string; name: string; code: string; type: string; required: boolean; sensitive: boolean; nodes: string[]; validation: string }
 /** Who handles a human step without a business role: the applicant, named people and/or subjects. */
@@ -69,7 +70,7 @@ export class BusinessWorkspaceService {
     const links=[record.id,enterprise.id];
     const changedBusiness={...record,fields:{...record.fields,tests_passed:false,production_approved:false,readiness:'Needs Confirmation'}};
     if(existing)return (await this.data.mock.commit({updates:[{...existing,name:declaration.name,fields:{...existing.fields,...fields},links},changedBusiness],creates:[]})).updated[0];
-    return (await this.data.mock.commit({updates:[changedBusiness],creates:[{module:'capabilities',id:crypto.randomUUID(),input:{name:declaration.name,description:'由业务明确声明的对外契约',status:'Draft',fields,links}}]})).created[0];
+    return (await this.data.mock.commit({updates:[changedBusiness],creates:[{module:'capabilities',id:randomId(),input:{name:declaration.name,description:'由业务明确声明的对外契约',status:'Draft',fields,links}}]})).created[0];
   }
   private async validateDeclaration(declaration:BusinessCapabilityDeclaration) {
     if(Object.values(declaration).some(value=>!value.trim())||!/^[A-Za-z][A-Za-z0-9_.-]*$/.test(declaration.code)||!/^\d+\.\d+\.\d+(?:-draft)?$/.test(declaration.version))throw new DataError('validation','请填写完整且有效的能力名称、编码、版本与契约');
@@ -84,7 +85,7 @@ export class BusinessWorkspaceService {
     const latest=await this.data.get('businesses',source.id);
     if(latest.status!=='Published'||latest.revision!==source.revision)throw new DataError('conflict','请从固定的已发布业务版本创建修订');
     const {enterprise,provider}=await this.validateDeclaration(declaration);
-    const ownerId=crypto.randomUUID(),capabilityId=crypto.randomUUID(),parts=/^(\d+)\.(\d+)\.(\d+)/.exec(String(source.fields.version));
+    const ownerId=randomId(),capabilityId=randomId(),parts=/^(\d+)\.(\d+)\.(\d+)/.exec(String(source.fields.version));
     if(!parts)throw new DataError('validation','来源业务版本无效');
     const version=parts[1]+'.'+parts[2]+'.'+String(Number(parts[3])+1)+'-draft';
     const result=await this.data.mock.commit({updates:[],creates:[

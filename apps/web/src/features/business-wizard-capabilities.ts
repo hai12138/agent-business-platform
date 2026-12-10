@@ -5,6 +5,7 @@ import type { RecordModel } from '../data/contracts';
 import type { RuntimeActionName } from '../data/workflow-runtime-contract';
 import { displayDefinitionCapabilityKind } from '../data/business-definition-display';
 import { actionLabels } from './RuntimeInteraction';
+import { randomId } from '../data/webcrypto';
 
 export interface CapabilitySuggestion {
   key: string;
@@ -63,7 +64,7 @@ function buildDeclaration(input: {
   const ids = capabilityFields(input.blueprint, input.operation, input.nodeId ?? '', direction).map(field => field.id);
   const workflowOperation = !query ? (input.operation === 'start' ? 'start' as const : input.taskAction) : undefined;
   return {
-    id: crypto.randomUUID(),
+    id: randomId(),
     version: '1.0.0',
     name: input.name,
     kind: input.kind,

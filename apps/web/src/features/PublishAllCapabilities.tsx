@@ -17,6 +17,7 @@ import { Alert, Button, Checkbox, Card, Input, Select, Skeleton, Table } from '.
 import { Link } from '../ui/router';
 import { actionLabels } from './RuntimeInteraction';
 import { buildTestRuntimeDriver, pollCommand } from '../data/test-runtime-driver';
+import { randomId } from '../data/webcrypto';
 
 export function publishError(reason: unknown): string {
   if (reason instanceof HttpResponseError || reason instanceof DataError) return businessPublicationError(reason);
@@ -36,7 +37,7 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
   const { pick, testFiles, taskBody } = driver;
   const candidateOf = (id: string) => { const value = candidates.get(id); if (!value) throw new Error('候选已失效，请重试。'); return value; };
   return {
-    newKey: () => 'publish-all-' + crypto.randomUUID(),
+    newKey: () => 'publish-all-' + randomId(),
     onRow,
     format: publishError,
     ensureDeployment: () => driver.ensureDeployment(),

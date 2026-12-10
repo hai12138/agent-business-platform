@@ -1,6 +1,7 @@
 import { access, platformId, type AccessAction, type AccessService, type PolicyInput, type RolePolicies } from './access';
 import { DataError, type RecordModel } from './contracts';
 import { BusinessPolicyPendingJournal, type BusinessPolicyPending } from './business-role-policy-pending';
+import { subtleDigest } from './webcrypto';
 
 export interface BusinessPolicyReview {
   roleId: string;
@@ -41,7 +42,7 @@ function ruleKey(rule: PolicyInput): string {
 function inputKey(rules: PolicyInput[]): string { return JSON.stringify(rules.map(ruleKey).sort()); }
 async function inputDigest(rules: PolicyInput[]): Promise<string> {
   const bytes = new TextEncoder().encode(inputKey(rules));
-  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  const hash = await subtleDigest('SHA-256', bytes);
   return [...new Uint8Array(hash)].map(value => value.toString(16).padStart(2, '0')).join('');
 }
 function snapshotKey(snapshot: RolePolicies): string {

@@ -2,6 +2,7 @@ import {platformId} from './access';
 import {DataError} from './contracts';
 import {decodeTimeLimitStatus} from './time-limit';
 import type {RuntimePage,RuntimeTask,RuntimeSummary,RuntimeFailure,RuntimeField,TaskInteraction,RuntimeCommand,TaskInput,TaskCommandInput,RuntimeValue,RuntimeDetail,RuntimeTimeline,RuntimeDeployment,RuntimeStart,RuntimeEvent} from './workflow-runtime-contract';
+import { randomId } from './webcrypto';
 
 export interface RuntimeTransport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
 export interface WorkFilter {businessId?:string;instanceId?:string}
@@ -103,13 +104,13 @@ export class RuntimeService {
  timeline(instanceId:string){return this.repository.timeline(instanceId);}
  deployments(businessId?:string){return this.collect(after=>this.repository.deployments(businessId,after));}
  startInteraction(deploymentId:string){return this.repository.startInteraction(deploymentId);}
- prepareStart(view:RuntimeStart,fields:Record<string,RuntimeValue>,confirmed:boolean,key:string=crypto.randomUUID()):RuntimeSubmission{
+ prepareStart(view:RuntimeStart,fields:Record<string,RuntimeValue>,confirmed:boolean,key:string=randomId()):RuntimeSubmission{
   if(!confirmed||!view.deployment.ready||!view.sources.includes('admin_test'))throw new DataError('validation','请确认可执行的部署');
   for(const name of Object.keys(fields))if(!view.fields.some(f=>f.id===name&&!f.readonly))throw new DataError('validation','字段不属于可提交范围');
   const values={...fields},deploymentId=view.deployment.id,businessId=view.deployment.business_id,versionId=view.deployment.version_id;
   return new RuntimeSubmission(async()=>{const result=await this.repository.start(deploymentId,values,key);if(result.business_id!==businessId||result.version_id!==versionId)return invalid();return result;},id=>this.repository.receipt(id));
  }
- prepareTask(view:TaskInteraction,input:TaskInput,key:string=crypto.randomUUID()):RuntimeSubmission{
+ prepareTask(view:TaskInteraction,input:TaskInput,key:string=randomId()):RuntimeSubmission{
   const option=view.actions.find(a=>a.action===input.action);
   if(!input.confirmed||!option?.enabled||view.task.pending_command_id)throw new DataError('permission','请确认当前可用动作与任务修订');
   if(option.requires_reason&&!input.comment.trim())throw new DataError('validation','请填写处理原因');
