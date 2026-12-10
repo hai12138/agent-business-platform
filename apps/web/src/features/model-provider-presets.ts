@@ -1,3 +1,4 @@
+import {modelEndpointAllowed} from '../data/model-address';
 import type {ModelConfiguration} from '../data/model-governance';
 
 /** Registry declarations only. Neither a preset nor a valid URL admits a transport. */
@@ -21,9 +22,9 @@ export function modelConnectionIssues(value:ModelConfiguration):string[]{
     const url=new URL(value.endpoint),authority=value.endpoint.match(/^https?:\/\/([^/]+)/i)?.[1];
     if(!authority||!url.hostname||!['https:','http:'].includes(url.protocol)||value.endpoint.length>2048||/[\s\\?#]/.test(value.endpoint)||authority.includes('@'))throw new Error();
     // Do not accept URL-normalized aliases (127.1, integer/hex hosts) as loopback drafts.
-    if(url.protocol==='http:'&&(value.location!=='local'||!/^((localhost|127\.0\.0\.1)|\[::1\])(?::\d+)?$/i.test(authority)))throw new Error();
+    if(url.protocol==='http:'&&!modelEndpointAllowed(url.protocol,authority.replace(/:\d+$/,'').toLowerCase(),value.location))throw new Error();
   }catch{
-    issues.push('API 地址须为有效 HTTPS 地址，不能含账号、密码、查询参数或片段；仅本地草稿可使用 localhost、127.0.0.1 或 [::1] 的 HTTP 地址');
+    issues.push('API 地址须为有效 HTTPS 地址，不能含账号、密码、查询参数或片段；HTTP 地址仅限位置为“本地”的模型，且须是回环或内网地址');
   }
   return issues;
 }
