@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import JsonValue, SecretStr
 
-from agent_platform_api.provider_boundary import ProviderBoundaryError
+from agent_platform_api.provider_boundary import ProviderBoundaryError, chat_options
 from agent_platform_api.provider_http import ProviderUsageResult
 
 from .domain import ProviderAdmission, ProviderClaim
@@ -96,14 +96,19 @@ def step_validator(
     unchanged and the checked body is what is sent."""
 
     def validate(admission: ProviderAdmission, payload: JsonValue) -> str:
-        config, options = admission.configuration, admission.configuration.deepseek
+        config = admission.configuration
+        options = chat_options(config)
         if options is None:
             raise ProviderBoundaryError("provider_configuration_invalid")
+        # The step frame carries a fixed placeholder address (the child has no network); only
+        # DeepSeek also requires it to be the registered endpoint. The destination is never taken
+        # from the frame.
+        deepseek = config.protocol == "deepseek-chat/1"
         if not isinstance(payload, dict) or set(payload) != {"url", "method", "body"}:
             raise ProviderBoundaryError("provider_step_frame_invalid")
         if (
             payload["url"] != _ENDPOINT
-            or payload["url"] != config.endpoint
+            or (deepseek and payload["url"] != config.endpoint)
             or payload["method"] != "POST"
         ):
             raise ProviderBoundaryError("provider_step_endpoint_invalid")
@@ -142,8 +147,13 @@ def step_validator(
             raise ProviderBoundaryError("provider_step_messages_invalid")
         if not all(_message_ok(message) for message in messages):
             raise ProviderBoundaryError("provider_step_message_shape_invalid")
+        if not deepseek:
+            # `thinking` is DeepSeek-specific; the other fields go out unchanged.
+            wire = {key: value for key, value in wire.items() if key != "thinking"}
         if temperature is not None:
-            return json.dumps({**wire, "temperature": temperature}, ensure_ascii=False)
+            wire = {**wire, "temperature": temperature}
+        if temperature is not None or not deepseek:
+            return json.dumps(wire, ensure_ascii=False)
         return body
 
     return validate
@@ -207,7 +217,7 @@ class DshSessionStepTransport:
     ) -> ProviderUsageResult:
         import time
 
-        options = admission.configuration.deepseek
+        options = chat_options(admission.configuration)
         if options is None:
             raise ProviderBoundaryError("provider_configuration_invalid")
         end = time.monotonic() + admission.configuration.timeout_seconds
@@ -231,7 +241,7 @@ class DshSessionStepTransport:
             raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
         cost = (
             input_tokens * options.input_minor_units_per_million
-            + output_tokens * options.output_minor_units_per_million
+            + output_tokens * (options.output_minor_units_per_million or 0)
             + 999999
         ) // 1000000
         return ProviderUsageResult(

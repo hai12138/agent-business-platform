@@ -158,7 +158,9 @@ def test_frames_are_closed_and_results_need_an_egress_filter() -> None:
 def admission(max_tokens: int = 1024) -> Any:
     options = SimpleNamespace(model="deepseek-chat", max_tokens=max_tokens)
     config = SimpleNamespace(
+        protocol="deepseek-chat/1",
         deepseek=options,
+        openai_compatible=None,
         endpoint="https://api.deepseek.com/chat/completions",
         max_input_bytes=1048576,
     )

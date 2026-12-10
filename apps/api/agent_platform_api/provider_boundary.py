@@ -228,6 +228,16 @@ def model_destination_location(scheme: str, addresses: Iterable[str]) -> str | N
     return None
 
 
+def chat_operation_endpoint(saved: str, protocol: str) -> str:
+    """The URL a chat step goes to. DeepSeek is unchanged; an OpenAI-compatible root (`.../v1`)
+    gets `/chat/completions`; a saved full `.../chat/completions` is not doubled."""
+    if protocol != "openai-compatible/1" or urlsplit(saved).path.rstrip("/").endswith(
+        "/chat/completions"
+    ):
+        return saved
+    return openai_operation_endpoint(saved, "Chat")
+
+
 def embedding_operation_endpoint(saved: str) -> str:
     """The URL an embedding call goes to: a saved root (`.../v1`) gets `/embeddings`; DashScope
     roots use their own path; a saved full `.../embeddings` URL is unchanged."""
@@ -245,6 +255,8 @@ def model_literal_host_allowed(hostname: str, location: str) -> bool:
     except ValueError:
         return True
     return model_address_allowed(hostname, location)
+
+
 OPENAI_OPERATION_PATHS = {
     "Chat": "/chat/completions",
     "Embedding": "/embeddings",

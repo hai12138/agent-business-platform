@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from http.client import HTTPResponse
 from pathlib import Path
 from typing import Literal, cast
+from urllib.parse import urlsplit
 
 from pydantic import JsonValue, SecretStr
 
@@ -27,11 +28,15 @@ from agent_platform_api.persistence.connection import (
     platform_database_deadline,
     require_standalone_dispatch,
 )
-from agent_platform_api.provider_boundary import ProviderBoundaryError
+from agent_platform_api.provider_boundary import (
+    ProviderBoundaryError,
+    chat_operation_endpoint,
+    chat_options,
+)
 from agent_platform_api.provider_http import ProviderUsageResult
 
 from .deadline import NetworkDeadline
-from .destination import PinnedHTTPSConnection, resolve_destination
+from .destination import PinnedHTTPConnection, PinnedHTTPSConnection, resolve_destination
 from .domain import PRE_SEND_FAILURE_CODE, ProviderAdmission, ProviderClaim
 from .dsh_offline import _DshExecutionTransport
 from .observer import ProviderStage, observe
@@ -353,10 +358,7 @@ def _wire_body(
                 wire.get("max_tokens") != options.max_tokens
                 if options.max_tokens is not None
                 else wire.get("max_tokens") is not None
-                and (
-                    type(wire["max_tokens"]) is not int
-                    or not 1 <= wire["max_tokens"] <= 393216
-                )
+                and (type(wire["max_tokens"]) is not int or not 1 <= wire["max_tokens"] <= 393216)
             )
             or wire.get("response_format")
             != ({"type": "json_object"} if admission.business_id is not None else None)
@@ -389,8 +391,18 @@ def _https_exchange(
 ) -> JsonValue:
     require_standalone_dispatch()
     body = validate(admission, payload) if validate is not None else _wire_body(admission, payload)
-    options = admission.configuration.deepseek
+    options = (
+        chat_options(admission.configuration)
+        if validate is not None
+        else admission.configuration.deepseek
+    )
     assert options is not None
+    configuration = admission.configuration
+    destination = urlsplit(chat_operation_endpoint(configuration.endpoint, configuration.protocol))
+    plain_http = destination.scheme == "http" and configuration.protocol == "openai-compatible/1"
+    request_path = (
+        destination.path if configuration.protocol == "openai-compatible/1" else "/chat/completions"
+    ) or "/chat/completions"
 
     def local_current() -> None:
         if options.price_valid_until <= datetime.now(UTC):
@@ -403,7 +415,7 @@ def _https_exchange(
             raise ProviderBoundaryError("provider_cancelled")
         local_current()
 
-    connection: PinnedHTTPSConnection | None = None
+    connection: PinnedHTTPSConnection | PinnedHTTPConnection | None = None
     attempted = False
     connected = False
     deadline = NetworkDeadline(max(0.001, end - time.monotonic()))
@@ -417,7 +429,11 @@ def _https_exchange(
         )
         host, port, address = resolve_destination(admission, deadline)
         current()
-        connection = PinnedHTTPSConnection(host, port, address, deadline)
+        connection = (
+            PinnedHTTPConnection(host, port, address, deadline)
+            if plain_http
+            else PinnedHTTPSConnection(host, port, address, deadline)
+        )
         connection.connect()
         connected = True
         observe(ProviderStage.TLS_CONNECTED)
@@ -431,7 +447,7 @@ def _https_exchange(
         observe(ProviderStage.REQUEST_ENTERED)
         connection.request(
             "POST",
-            "/chat/completions",
+            request_path,
             body=body.encode(),
             headers={
                 "Content-Type": "application/json",
