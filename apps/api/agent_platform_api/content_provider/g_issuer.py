@@ -789,7 +789,10 @@ class TrustedWorkloadIssuer:
             "engine_egress",
             "provider_egress",
         ):
-            if getattr(admission, name) != getattr(binding, name):
+            expected = getattr(binding, name)
+            if name == "endpoint":
+                expected = embedding_operation_endpoint(expected)
+            if getattr(admission, name) != expected:
                 raise BrokerError("content_provider_denied")
         if (
             admission.sources != manifest.sources

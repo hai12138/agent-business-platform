@@ -176,3 +176,32 @@ def test_restart_signals_this_process_and_a_local_runtime_gets_no_service(
     assert container.state.knowledge_setup_dsn == "postgresql://unused"
     assert "/v1/knowledge-setup" in app.openapi()["paths"]
     assert ModelGovernanceService  # the container wiring needs a real governance service
+
+
+def test_an_engine_that_is_still_starting_is_a_stable_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_platform_api.knowledge_engine.domain import KnowledgeEngineError
+
+    ready(tmp_path)
+
+    def starting(*a: Any, **k: Any) -> list[str]:
+        raise KnowledgeEngineError("rc2_provisioning_outcome_unknown")
+
+    setup, restarts, _ = make(tmp_path, phase=starting)
+
+    class Connection:
+        def __enter__(self) -> Connection:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    import psycopg
+
+    monkeypatch.setattr(psycopg, "connect", lambda dsn: Connection())
+    monkeypatch.setattr(init_content, "admin_identity", lambda connection, user: ("a", uuid4()))
+    with pytest.raises(SetupError) as refused:
+        setup.enable(ADMIN, uuid4())
+    assert (refused.value.code, refused.value.status) == ("knowledge_engine_unready", 409)
+    assert restarts == []

@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.knowledge_engine.domain import KnowledgeEngineError
 from agent_platform_api.model_governance.service import ModelGovernanceService
 
 logger = logging.getLogger(__name__)
@@ -128,6 +129,8 @@ class KnowledgeSetup:
                 )
             except tools.InitError as error:
                 raise SetupError(error.code, 409, str(error)) from error
+            except KnowledgeEngineError as error:
+                raise SetupError("knowledge_engine_unready", 409, str(error)) from error
         finally:
             self._lock.release()
         self.restart()
