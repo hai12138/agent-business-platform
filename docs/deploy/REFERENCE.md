@@ -25,7 +25,7 @@
 - 完整包 `abp-full-<版本>-<架构>.tar`：含全部镜像，首次安装和第三方组件版本变化时使用。
 - 更新包 `abp-app-<版本>-<架构>.tar`：只含平台和边缘代理两个镜像，日常更新使用。
 
-先从包里取出 `abp`，再安装（默认安装目录 `/opt/abp`，可用环境变量 `ABP_HOME` 改）：
+先从包里取出 `abp`，再安装（默认安装目录 `/opt/abp`，可在命令前加 `ABP_HOME=/data/abp` 改）：
 
 ```sh
 tar -xf abp-full-0.1.0-amd64.tar abp
@@ -66,7 +66,7 @@ sudo sh ./abp install abp-full-0.1.0-amd64.tar --domain platform.example.com --t
 知识引擎随安装包一起启动，但平台需要一次启用步骤。先在“模型”页添加一个**嵌入模型**（公网 https 地址）并保存它的 API 密钥，然后运行：
 
 ```sh
-sudo sh ./abp knowledge enable --admin admin --embedding-model "<模型名称>"
+sudo abp knowledge enable --admin admin --embedding-model "<模型名称>"
 ```
 
 `--admin` 是批准启用的平台管理员的登录名（运行命令的人和这位管理员共同承担这一步的责任，系统记录会写明由其批准）。命令会创建知识引擎的服务账号和令牌、两条数据外发目标和一条外发策略、并在知识引擎里登记嵌入模型，然后关闭知识引擎的公开注册并重启平台。创建的记录列在屏幕上和 `logs/knowledge-enable-<时间>.log` 里（不含密钥）。模型不存在、未启用、不是嵌入模型或没有保存密钥时，命令会拒绝并提示先去“模型”页配置。
@@ -75,7 +75,9 @@ sudo sh ./abp knowledge enable --admin admin --embedding-model "<模型名称>"
 
 ## 5. 目录和文件
 
-`ABP_HOME` 下：
+**安装目录的确定与命令链接。** 每条命令按顺序确定安装目录：环境变量 `ABP_HOME`（显式指定）> 安装记录 `/etc/abp/home` > 默认 `/opt/abp`。`abp install` 把安装目录的绝对路径写入 `/etc/abp/home`（目录 0755、文件 0644、一行），并创建链接 `/usr/local/bin/abp` → `<安装目录>/current/abp`；链接经过 `current`，所以升级和回滚会自动切换命令版本。一台服务器只装一套：记录指向的目录已有安装时，在另一个目录再装会被拒绝（“这台服务器已经安装在 <目录>”）。`abp status` 会打印使用的安装目录。演练或测试可用环境变量 `ABP_HOME_RECORD`、`ABP_BIN_LINK` 改记录和链接的位置（无权限写入时只警告，之后用 `ABP_HOME=<目录>` 或 `<安装目录>/current/abp` 运行）。
+
+安装目录（下称 `ABP_HOME`）下：
 
 - `releases/<版本>/`：每个版本的 compose 文件、清单、`abp` 副本。
 - `current`：指向当前版本的链接。
@@ -87,7 +89,7 @@ sudo sh ./abp knowledge enable --admin admin --embedding-model "<模型名称>"
 
 ```sh
 tar -xf abp-app-0.1.1-amd64.tar abp   # 可选：用新版本自带的 abp
-sudo sh ./abp upgrade abp-app-0.1.1-amd64.tar
+sudo abp upgrade abp-app-0.1.1-amd64.tar
 ```
 
 - 版本号必须比当前新；同版本或更低版本会拒绝（`--force` 可强制）。
@@ -99,7 +101,7 @@ sudo sh ./abp upgrade abp-app-0.1.1-amd64.tar
 ## 7. 回滚
 
 ```sh
-sudo sh ./abp rollback
+sudo abp rollback
 ```
 
 回到上一个版本，并恢复上次更新前的备份。**更新之后写入的数据会丢失。** 命令要求输入 `ROLLBACK` 确认；`--yes` 跳过确认。
@@ -119,7 +121,7 @@ sudo sh ./abp rollback
 只适用于 `file` 方式：
 
 ```sh
-sudo sh ./abp cert /path/to/new-cert.pem /path/to/new-key.pem
+sudo abp cert /path/to/new-cert.pem /path/to/new-key.pem
 ```
 
 命令先检查证书和私钥匹配，再替换并重启边缘代理；不匹配时拒绝，原证书不变。

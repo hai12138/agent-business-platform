@@ -11,11 +11,21 @@
 #   abp knowledge enable --admin <login> --embedding-model <name> [--rebuild]
 #   abp admin-password [--stdin]
 #
-# ABP_HOME (default /opt/abp): releases/<version>/ current config/{abp.env,secrets,tls} backups/<stamp>/
+# Install directory: env ABP_HOME > the record /etc/abp/home (written by install) > /opt/abp. Layout:
+#   releases/<version>/ current config/{abp.env,secrets,tls} backups/<stamp>/
+# install also links /usr/local/bin/abp -> <install dir>/current/abp (ABP_HOME_RECORD / ABP_BIN_LINK relocate both).
 set -eu
 trap 'rm -f "${ABP_HOME:-/nonexistent}"/tmp/pgenv.* 2>/dev/null || true' EXIT
 
-ABP_HOME="${ABP_HOME:-/opt/abp}"
+ABP_HOME_RECORD="${ABP_HOME_RECORD:-/etc/abp/home}"
+ABP_BIN_LINK="${ABP_BIN_LINK:-/usr/local/bin/abp}"
+if [ -z "${ABP_HOME:-}" ]; then
+  if [ -r "$ABP_HOME_RECORD" ] && [ -n "$(sed -n '1p' "$ABP_HOME_RECORD")" ]; then
+    ABP_HOME=$(sed -n '1p' "$ABP_HOME_RECORD")
+  else
+    ABP_HOME=/opt/abp
+  fi
+fi
 HEALTH_WAIT="${ABP_HEALTH_WAIT:-300}"
 
 die() { echo "abp: $*" >&2; exit 1; }
@@ -39,6 +49,21 @@ compose_up() {
 home_abs() {
   mkdir -p "$ABP_HOME"
   ABP_HOME=$(cd "$ABP_HOME" && pwd)
+}
+
+register_install() {  # the install record and the command link; a failure only warns
+  record_dir=$(dirname "$ABP_HOME_RECORD")
+  if mkdir -p "$record_dir" 2>/dev/null && chmod 755 "$record_dir" 2>/dev/null \
+     && printf '%s\n' "$ABP_HOME" > "$ABP_HOME_RECORD" 2>/dev/null && chmod 644 "$ABP_HOME_RECORD"; then
+    say "安装目录已记录：$ABP_HOME_RECORD"
+  else
+    say "WARNING: 无法写入 $ABP_HOME_RECORD；之后的命令需要设置 ABP_HOME=$ABP_HOME"
+  fi
+  if mkdir -p "$(dirname "$ABP_BIN_LINK")" 2>/dev/null && ln -sfn "$ABP_HOME/current/abp" "$ABP_BIN_LINK" 2>/dev/null; then
+    say "命令已链接：$ABP_BIN_LINK"
+  else
+    say "WARNING: 无法创建命令链接 $ABP_BIN_LINK；请直接运行 $ABP_HOME/current/abp"
+  fi
 }
 
 host_arch() {
@@ -277,6 +302,12 @@ cmd_install() {
   home_abs
   init_log install
   [ ! -e "$(cfg)/abp.env" ] || die "$ABP_HOME is already installed (use abp upgrade)"
+  if [ -r "$ABP_HOME_RECORD" ]; then
+    recorded=$(sed -n '1p' "$ABP_HOME_RECORD")
+    if [ -n "$recorded" ] && [ "$recorded" != "$ABP_HOME" ] && [ -e "$recorded/config/abp.env" ]; then
+      die "这台服务器已经安装在 $recorded"
+    fi
+  fi
   command -v docker >/dev/null 2>&1 || die "docker is required"
   docker compose version >/dev/null 2>&1 || die "the docker compose plugin is required"
 
@@ -352,6 +383,7 @@ cmd_install() {
       echo "ABP_RAGFLOW_REGISTER=1"
     } > "$(cfg)/abp.env"
   )
+  register_install
   say "starting (migration and identity initialisation run first)"
   compose_up || die "start failed (abp logs init / abp logs migrate)"
   if health "$HEALTH_WAIT"; then
@@ -447,6 +479,7 @@ cmd_rollback() {
 cmd_status() {
   home_abs
   [ -e "$(cfg)/abp.env" ] || die "not installed"
+  say "install dir: $ABP_HOME"
   say "release: $(current_release) ($(env_get "$ABP_HOME/current/images.env" ABP_KIND) bundle, commit $(env_get "$ABP_HOME/current/images.env" ABP_COMMIT))"
   say "url: $(env_get "$(cfg)/abp.env" ABP_PUBLIC_BASE_URL)"
   say "knowledge: $(knowledge_state)"
@@ -607,7 +640,7 @@ cmd_prune() {
   say "完成"
 }
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [ $# -ge 1 ] || usage
 command="$1"; shift
