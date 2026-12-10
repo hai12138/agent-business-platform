@@ -1,5 +1,5 @@
 import {modelEndpointAllowed} from '../data/model-address';
-import type {ModelConfiguration} from '../data/model-governance';
+import {defaultModelCallSettings,type ModelConfiguration} from '../data/model-governance';
 
 /** Registry declarations only. Neither a preset nor a valid URL admits a transport. */
 export const modelProviderPresets=[
@@ -31,7 +31,7 @@ export function modelConnectionIssues(value:ModelConfiguration):string[]{
 
 // Public documentation examples only, never operator admission or a verified model claim.
 // Source: https://api-docs.deepseek.com/ (checked 2026-10-09).
-export function initialModelConfiguration():ModelConfiguration{return {name:'DeepSeek 测试模型',provider:'DeepSeek',model_id:'deepseek-flash',endpoint:'https://api.deepseek.com/chat/completions',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};}
+export function initialModelConfiguration():ModelConfiguration{return {name:'DeepSeek 测试模型',provider:'DeepSeek',model_id:'deepseek-flash',endpoint:'https://api.deepseek.com/chat/completions',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null,call_settings:{...defaultModelCallSettings}};}
 export const initialModelReason='创建模型配置草稿';
 const presetFillsExample=(provider:string)=>provider==='DeepSeek'||provider==='阿里百炼'||provider==='OpenAI-compatible'||provider==='OpenAI-compatible-local';
 export function applyModelProviderPreset(form:ModelConfiguration,provider:string):ModelConfiguration{
