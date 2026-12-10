@@ -228,6 +228,16 @@ def model_destination_location(scheme: str, addresses: Iterable[str]) -> str | N
     return None
 
 
+def embedding_operation_endpoint(saved: str) -> str:
+    """The URL an embedding call goes to: a saved root (`.../v1`) gets `/embeddings`; DashScope
+    roots use their own path; a saved full `.../embeddings` URL is unchanged."""
+    if urlsplit(saved).path.rstrip("/").endswith("/embeddings"):
+        return saved
+    if dashscope_compatible_endpoint(saved):
+        return dashscope_operation_endpoint(saved, "Embedding")
+    return saved.rstrip("/") + OPENAI_OPERATION_PATHS["Embedding"]
+
+
 def model_literal_host_allowed(hostname: str, location: str) -> bool:
     """A numeric host in an endpoint is checked as it stands; a name is checked at resolution."""
     try:

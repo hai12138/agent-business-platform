@@ -130,3 +130,22 @@ def test_domain_validation_follows_the_policy(endpoint: str, location: str, vali
     else:
         with pytest.raises(ValueError):
             configuration(endpoint, location)
+
+
+def test_the_embedding_operation_url_is_derived_from_the_saved_endpoint() -> None:
+    from agent_platform_api.provider_boundary import embedding_operation_endpoint as op
+
+    assert (
+        op("http://host.docker.internal:18099/v1")
+        == "http://host.docker.internal:18099/v1/embeddings"
+    )
+    assert op("http://10.0.0.5/v1/") == "http://10.0.0.5/v1/embeddings"
+    assert op("https://api.example.com/v1/embeddings") == "https://api.example.com/v1/embeddings"
+    assert (
+        op("https://dashscope.aliyuncs.com/compatible-mode/v1")
+        == "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
+    )
+    assert (
+        op("https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings")
+        == "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
+    )

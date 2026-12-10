@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.events.context import event_context
 from agent_platform_api.model_credentials.service import ModelCredentialService
+from agent_platform_api.provider_boundary import embedding_operation_endpoint
 
 from .domain import Admission, BrokerError
 from .ports import CurrentAuthority, Phase
@@ -28,11 +29,11 @@ class CredentialOwnerAuthority:
                 subject,
                 trace_id,
             )
-        if (binding.provider, binding.model_id, binding.endpoint) != (
-            admission.provider,
-            admission.upstream_model,
-            admission.endpoint,
-        ):
+        if (
+            binding.provider,
+            binding.model_id,
+            embedding_operation_endpoint(binding.endpoint),
+        ) != (admission.provider, admission.upstream_model, admission.endpoint):
             raise BrokerError("content_provider_denied")
 
 

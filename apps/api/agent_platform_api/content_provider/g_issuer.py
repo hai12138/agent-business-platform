@@ -37,6 +37,7 @@ from agent_platform_api.model_governance.domain import ModelConfiguration
 from agent_platform_api.model_governance.service import ModelGovernanceService
 from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
+from agent_platform_api.provider_boundary import embedding_operation_endpoint
 
 from .domain import (
     Admission,
@@ -998,7 +999,6 @@ class TrustedWorkloadIssuer:
                         "model",
                         "provider",
                         "upstream_model",
-                        "endpoint",
                         "allowed_addresses",
                         "dimensions",
                         "credential",
@@ -1008,6 +1008,7 @@ class TrustedWorkloadIssuer:
                         "provider_egress",
                     )
                 },
+                endpoint=embedding_operation_endpoint(binding.endpoint),
                 source_manifest=manifest.reference(),
                 sources=manifest.sources,
                 classification=ceiling.classification,
