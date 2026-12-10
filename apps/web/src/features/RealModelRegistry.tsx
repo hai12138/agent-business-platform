@@ -136,10 +136,9 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
           </div>
           <p className="muted">真实连接测试适配器支持 deepseek-chat/1、dashscope-compatible/1 与 openai-compatible/1；其他协议仅保存配置。</p>
         </Disclosure>
-        <Disclosure title="调用策略（已有默认值，可按需修改）">
-          <p className="muted">参数随版本保存，并受部署限额约束。</p>
+        <Disclosure title="调用参数（可选，已有默认值）">
+          <p className="muted">只影响这个模型的连接超时；输出长度由模型自身的上限决定。</p>
           <Field label="调用超时（秒）"><Input type="number" min={1} max={600} value={(form.call_settings??defaultModelCallSettings).timeout_seconds} onChange={e=>setForm({...form,call_settings:{...(form.call_settings??defaultModelCallSettings),timeout_seconds:Number(e.target.value)}})}/></Field>
-          <Field label="最大输出词元数"><Input type="number" min={1} max={393216} value={(form.call_settings??defaultModelCallSettings).max_output_tokens} onChange={e=>setForm({...form,call_settings:{...(form.call_settings??defaultModelCallSettings),max_output_tokens:Number(e.target.value)}})}/></Field>
           <p>非流式输出，不自动重试；修改后需重新测试。</p>
         </Disclosure>
         {submitted&&advancedIssues.length>0&&<Alert tone="red">{advancedIssues.join('；')}</Alert>}

@@ -102,7 +102,8 @@ it('keeps original environment and type values in translated options and the exa
   select(node,'模型类型').props.onChange?.({target:{value:'Embedding'}} as ChangeEvent<HTMLSelectElement>);
   const dimension=elements(view()).find(element=>element.type===Field&&element.props.label==='文本向量声明维度')!;expect(dimension).toBeDefined();
   const input=elements(dimension).find(element=>element.type===Input) as ReactElement<Parameters<typeof Input>[0]>;input.props.onChange?.({target:{value:'1024'}} as ChangeEvent<HTMLInputElement>);
-  expect(elements(view()).some(element=>element.type===Field&&element.props.label==='最大输出词元数')).toBe(true);
+  expect(elements(view()).some(element=>element.type===Field&&element.props.label==='调用超时（秒）')).toBe(true);
+  expect(elements(view()).some(element=>element.type===Field&&element.props.label==='最大输出词元数')).toBe(false);
   const configuration={...initial,type:'Embedding' as const,embedding_dimensions:1024};
   const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue({...saved(),configuration});click(view(),'保存配置');await flush();
   expect(save).toHaveBeenCalledExactlyOnceWith(configuration,'',undefined);expect(initialModelConfiguration()).toEqual(initial);

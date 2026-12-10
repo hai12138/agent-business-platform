@@ -16,7 +16,9 @@ describe('authoritative metadata boundary',()=>{
     const call_settings={timeout_seconds:7,max_output_tokens:256,stream:false,retry_limit:0};
     const saved=readMetadata({...record,configuration:{...config,call_settings}},'model-registry');
     expect(saved.configuration).toEqual({...config,call_settings});expect(saved.runtime_eligible).toBe(false);
-    for(const patch of [{timeout_seconds:0},{max_output_tokens:393217},{stream:true},{retry_limit:1},{currency:'USD'}])expect(()=>readMetadata({...record,configuration:{...config,call_settings:{...call_settings,...patch}}},'model-registry')).toThrow();
+    const stored=readMetadata({...record,configuration:{...config,call_settings:{...call_settings,max_output_tokens:null}}},'model-registry');
+    expect((stored.configuration as {call_settings:{max_output_tokens:number|null}}).call_settings.max_output_tokens).toBeNull();
+    for(const patch of [{timeout_seconds:0},{max_output_tokens:393217},{max_output_tokens:0},{max_output_tokens:'8'},{stream:true},{retry_limit:1},{currency:'USD'}])expect(()=>readMetadata({...record,configuration:{...config,call_settings:{...call_settings,...patch}}},'model-registry')).toThrow();
   });
   it('submits optional Key exactly once and never serializes blank Key as a revoke',async()=>{
     const bodies:unknown[]=[];const request=vi.fn(async(_path:string,_method?:string,body?:unknown)=>{bodies.push(structuredClone(body));return record;});
@@ -89,7 +91,7 @@ describe('explicit TEST re-enable boundary',()=>{
     await expect(new ModelGovernanceClient({request}).enable(disabled(),'reason',true)).rejects.toThrow();expect(request).toHaveBeenCalledOnce();
   });
   it('defaults to a 120 s timeout and 8192 output tokens and accepts up to 600 s',()=>{
-    expect(defaultModelCallSettings).toEqual({timeout_seconds:120,max_output_tokens:8192,stream:false,retry_limit:0});
+    expect(defaultModelCallSettings).toEqual({timeout_seconds:120,max_output_tokens:null,stream:false,retry_limit:0});
     expect(modelConfigurationIssues({...config,call_settings:{...defaultModelCallSettings,timeout_seconds:600}})).toEqual([]);
     expect(modelConfigurationIssues({...config,call_settings:{...defaultModelCallSettings,timeout_seconds:601}}).length).toBeGreaterThan(0);
     expect(modelConfigurationIssues({...config,call_settings:{...defaultModelCallSettings,timeout_seconds:0}}).length).toBeGreaterThan(0);
@@ -97,5 +99,12 @@ describe('explicit TEST re-enable boundary',()=>{
   it('does not retry unknown write outcome',async()=>{
     const request=vi.fn().mockRejectedValue(new Error('network unknown'));
     await expect(new ModelGovernanceClient({request}).enable(disabled(),'reason',true)).rejects.toThrow('network unknown');expect(request).toHaveBeenCalledOnce();
+  });
+  it('saves a model with a key when the stored record has a null output limit (the credential flow decodes the saved record)',async()=>{
+    const stored={...record,configuration:{...config,call_settings:{timeout_seconds:120,max_output_tokens:null,stream:false,retry_limit:0}}};
+    const request=vi.fn().mockResolvedValue(stored);
+    const saved=await new ModelGovernanceClient({request}).saveConfiguration(config,'dummy-key-123',undefined);
+    expect(saved.configuration.call_settings?.max_output_tokens).toBeNull();
+    expect(request).toHaveBeenCalledWith('/model-registry/configuration','POST',expect.objectContaining({configuration:config}));
   });
 });
