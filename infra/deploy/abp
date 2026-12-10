@@ -112,8 +112,21 @@ health() {  # health SECONDS
   waited=0
   site=$(env_get "$(cfg)/abp.env" ABP_SITE_ADDRESS)
   while [ "$waited" -lt "$1" ]; do
-    if compose exec -T edge wget -q -O- --no-check-certificate --header "Host: $site" \
-        https://127.0.0.1/api/health 2>/dev/null | grep -q '"status":"ok"'; then
+    # Through the edge, as a client of it: the edge image's busybox TLS client cannot talk to Caddy's
+    # internal (ECDSA) certificates, so the platform image's Python does the request (SNI = the site).
+    if compose exec -T -e ABP_HEALTH_HOST="$site" platform python -c '
+import os, socket, ssl
+host = os.environ["ABP_HEALTH_HOST"]
+context = ssl._create_unverified_context()
+with context.wrap_socket(socket.create_connection(("edge", 443), timeout=5), server_hostname=host) as tls:
+    tls.sendall(("GET /api/health HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host).encode())
+    data = b""
+    while True:
+        chunk = tls.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+print(data.decode(errors="replace"))' 2>/dev/null | grep -q '"status":"ok"'; then
       return 0
     fi
     waited=$((waited + 3))

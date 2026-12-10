@@ -73,6 +73,18 @@ sudo abp knowledge enable --admin admin --embedding-model "<模型名称>"
 
 启用后请做一次验证：新建知识库，上传一个小文档，等待处理完成，再做一次检索测试。
 
+## 4.1 放在已有反向代理（Nginx）后面
+
+`abp install … --behind-proxy`（写入 `config/abp.env` 的 `ABP_BEHIND_PROXY=1`）：
+
+- 公开地址固定为 `https://<域名>`，不带端口，与 `--port-https` 无关；Keycloak 主机名、登录回调地址、微信链接、网页配置都由它生成。
+- 未指定时默认 `--bind 127.0.0.1 --port-https 8443 --port-http 8080 --tls internal`（Nginx 到平台这一跳使用平台自带的内部证书）。也可用 `--tls file`；`--tls acme` 会被拒绝，因为域名证书由前面的代理管理。
+- 边缘代理（Caddy）信任私有地址和本机来源的 `X-Forwarded-*` 头；Nginx 需要传递 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`、`X-Forwarded-Host`，并对上游使用 `proxy_ssl_server_name on; proxy_ssl_name $host;`，使 SNI 等于域名。
+- 平台的文件上传请求最大约 70 MB（单文件 50 MB 的 base64 编码），Nginx 的 `client_max_body_size` 设为 200m 足够。
+- 没有使用 WebSocket；回答预览是 `POST /api/v1/turn-streams` 的事件流，Nginx 需要 `proxy_buffering off`（平台也返回 `X-Accel-Buffering: no`）。
+- `abp status` 显示 `behind proxy: yes, local https://127.0.0.1:8443`。
+- 演练用环境变量 `ABP_PUBLIC_URL_OVERRIDE` 可在安装时覆盖公开地址（仅供演练，不用于正式部署）。
+
 ## 5. 目录和文件
 
 **安装目录的确定与命令链接。** 每条命令按顺序确定安装目录：环境变量 `ABP_HOME`（显式指定）> 安装记录 `/etc/abp/home` > 默认 `/opt/abp`。`abp install` 把安装目录的绝对路径写入 `/etc/abp/home`（目录 0755、文件 0644、一行），并创建链接 `/usr/local/bin/abp` → `<安装目录>/current/abp`；链接经过 `current`，所以升级和回滚会自动切换命令版本。一台服务器只装一套：记录指向的目录已有安装时，在另一个目录再装会被拒绝（“这台服务器已经安装在 <目录>”）。`abp status` 会打印使用的安装目录。演练或测试可用环境变量 `ABP_HOME_RECORD`、`ABP_BIN_LINK` 改记录和链接的位置（无权限写入时只警告，之后用 `ABP_HOME=<目录>` 或 `<安装目录>/current/abp` 运行）。

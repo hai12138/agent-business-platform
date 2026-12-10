@@ -10,18 +10,18 @@
 - **证书**，二选一：
   - 有证书文件：准备好 `cert.pem`、`key.pem`；
   - 没有证书文件：服务器能访问公网，并同时开放 80 端口，安装时自动申请。
-- **安装包**：把 `abp-full-1.0.2-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
+- **安装包**：把 `abp-full-1.0.3-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
 
 ## 1. 安装
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing        # 应显示 OK
-tar -xf abp-full-1.0.2-amd64.tar abp
+tar -xf abp-full-1.0.3-amd64.tar abp
 
 # 有证书文件
-sudo sh ./abp install abp-full-1.0.2-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
+sudo sh ./abp install abp-full-1.0.3-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
 # 或：自动申请证书
-sudo sh ./abp install abp-full-1.0.2-amd64.tar --domain ai.example.com --tls acme --email you@example.com
+sudo sh ./abp install abp-full-1.0.3-amd64.tar --domain ai.example.com --tls acme --email you@example.com
 ```
 
 几分钟后屏幕会打印访问地址。安装目录默认是 `/opt/abp`；要装到别的目录，在命令前加目录，例如 `sudo ABP_HOME=/data/abp sh ./abp install …`。安装会记住这个目录并创建 `abp` 命令，之后所有命令都是 `sudo abp …`，不用再写目录。如果提示 `sudo: abp: command not found`（部分 CentOS / RHEL 系统），改用 `sudo /usr/local/bin/abp …`。
@@ -49,6 +49,43 @@ sudo abp knowledge enable --admin admin --embedding-model "<第 3 步的文本�
 ```
 
 启用后验证一次：新建知识库 → 上传一个小文档 → 等它处理完成 → 用检索测试搜一句文档里的话。
+
+## 服务器已有 Nginx 时
+
+如果服务器上的 Nginx 已经占用 443 并管理多个域名，让平台只在本机监听，由 Nginx 转发：
+
+```sh
+sudo sh ./abp install abp-full-1.0.3-amd64.tar --domain ai.example.com --behind-proxy
+```
+
+平台只监听 `127.0.0.1:8443`，访问地址是 `https://ai.example.com`（不带端口）。这个域名的证书在 Nginx 里配置，不用交给 abp。在 Nginx 里新增（域名、证书路径换成自己的）：
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name ai.example.com;
+    ssl_certificate     /path/to/cert.pem;
+    ssl_certificate_key /path/to/key.pem;
+
+    client_max_body_size 200m;
+
+    location / {
+        proxy_pass https://127.0.0.1:8443;
+        proxy_ssl_server_name on;
+        proxy_ssl_name $host;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+}
+```
+
+然后 `sudo nginx -t && sudo nginx -s reload`，再用浏览器打开 `https://ai.example.com`。
 
 ## 日常维护
 
