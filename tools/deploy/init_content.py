@@ -559,24 +559,10 @@ def resolve_model(
         owner_id=owner[0],
         provider=configuration.provider,
         upstream_model=configuration.model_id,
-        endpoint=embeddings_endpoint(configuration.endpoint),
+        endpoint=configuration.endpoint,
         dimensions=configuration.embedding_dimensions,
         addresses=addresses,
     )
-
-
-def embeddings_endpoint(endpoint: str) -> str:
-    """The operation URL: a model is saved as its root (`…/v1`); the embeddings call goes to `…/embeddings`."""
-    from agent_platform_api.provider_boundary import (
-        dashscope_compatible_endpoint,
-        dashscope_operation_endpoint,
-    )
-
-    if urlsplit(endpoint).path.rstrip("/").endswith("/embeddings"):
-        return endpoint
-    if dashscope_compatible_endpoint(endpoint):
-        return dashscope_operation_endpoint(endpoint, "Embedding")
-    return endpoint.rstrip("/") + "/embeddings"
 
 
 def resolve_addresses(

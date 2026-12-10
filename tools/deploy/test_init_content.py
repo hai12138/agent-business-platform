@@ -351,13 +351,3 @@ def test_model_phase_needs_the_engine_and_records_the_approver_and_reason(
         )
     assert already.value.code == "knowledge_already_enabled"
 
-
-def test_embeddings_endpoint_is_the_operation_url_of_the_saved_root() -> None:
-    f = init_content.embeddings_endpoint
-    assert f("http://10.0.0.5:8000/v1") == "http://10.0.0.5:8000/v1/embeddings"
-    assert f("http://10.0.0.5:8000/v1/") == "http://10.0.0.5:8000/v1/embeddings"
-    assert f("https://api.example.com/v1/embeddings") == "https://api.example.com/v1/embeddings"
-    assert (
-        f("https://dashscope.aliyuncs.com/compatible-mode/v1")
-        == "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
-    )
