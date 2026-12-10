@@ -24,7 +24,7 @@ sudo sh ./abp install abp-full-1.0.2-amd64.tar --domain ai.example.com --tls fil
 sudo sh ./abp install abp-full-1.0.2-amd64.tar --domain ai.example.com --tls acme --email you@example.com
 ```
 
-几分钟后屏幕会打印访问地址。安装目录默认是 `/opt/abp`；要装到别的目录，在命令前加目录，例如 `sudo ABP_HOME=/data/abp sh ./abp install …`。安装会记住这个目录并创建 `abp` 命令，之后所有命令都是 `sudo abp …`，不用再写目录。
+几分钟后屏幕会打印访问地址。安装目录默认是 `/opt/abp`；要装到别的目录，在命令前加目录，例如 `sudo ABP_HOME=/data/abp sh ./abp install …`。安装会记住这个目录并创建 `abp` 命令，之后所有命令都是 `sudo abp …`，不用再写目录。如果提示 `sudo: abp: command not found`（部分 CentOS / RHEL 系统），改用 `sudo /usr/local/bin/abp …`。
 
 数据库和知识库数据在 Docker 数据目录，默认 `/var/lib/docker`；要放到别的磁盘，安装平台前在 `/etc/docker/daemon.json` 设置 `data-root`。
 
