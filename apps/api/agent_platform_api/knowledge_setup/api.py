@@ -142,8 +142,17 @@ class SetupError(Exception):
 
 def get_setup(request: Request) -> KnowledgeSetup | None:
     get_access(request)
-    setup = getattr(request.app.state, "knowledge_setup", None)
-    return setup if isinstance(setup, KnowledgeSetup) else None
+    state = request.app.state
+    setup = getattr(state, "knowledge_setup", None)
+    if isinstance(setup, KnowledgeSetup):
+        return setup
+    # Built on first use: the model governance service is composed after the routes are installed.
+    dsn = getattr(state, "knowledge_setup_dsn", None)
+    governance = getattr(state, "model_governance", None)
+    if dsn and isinstance(governance, ModelGovernanceService):
+        state.knowledge_setup = KnowledgeSetup(dsn, governance)
+        return state.knowledge_setup  # type: ignore[no-any-return]
+    return None
 
 
 def get_subject(request: Request) -> Subject:
@@ -181,6 +190,5 @@ def enable_setup(body: EnableBody, setup: Setup, actor: Actor) -> Restarting:
 def install_knowledge_setup(application: Any, dsn: str, *, container: bool) -> None:
     """Routes always (local: `unavailable`); the service only on a container installation."""
     application.include_router(router)
-    governance = getattr(application.state, "model_governance", None)
-    if container and isinstance(governance, ModelGovernanceService):
-        application.state.knowledge_setup = KnowledgeSetup(dsn, governance)
+    if container:
+        application.state.knowledge_setup_dsn = dsn

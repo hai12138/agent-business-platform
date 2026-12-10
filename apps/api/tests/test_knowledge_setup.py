@@ -170,5 +170,9 @@ def test_restart_signals_this_process_and_a_local_runtime_gets_no_service(
     app.state.model_governance = SimpleNamespace()
     setup_api.install_knowledge_setup(app, "postgresql://unused", container=False)
     assert getattr(app.state, "knowledge_setup", None) is None
+    assert getattr(app.state, "knowledge_setup_dsn", None) is None
+    container = FastAPI()
+    setup_api.install_knowledge_setup(container, "postgresql://unused", container=True)
+    assert container.state.knowledge_setup_dsn == "postgresql://unused"
     assert "/v1/knowledge-setup" in app.openapi()["paths"]
     assert ModelGovernanceService  # the container wiring needs a real governance service
