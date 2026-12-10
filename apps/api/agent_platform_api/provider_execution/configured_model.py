@@ -43,6 +43,7 @@ from agent_platform_api.provider_boundary import (
     DashScopeEmbeddingOptions,
     chat_options,
     dashscope_compatible_endpoint,
+    model_address_allowed,
 )
 
 from .configuration_binding import ConfigurationBindings
@@ -90,7 +91,7 @@ def current_global_addresses(host: str) -> tuple[str, ...]:
     found = {
         str(ip_address(row[4][0]))
         for row in answers
-        if ip_address(row[4][0]).is_global and not ip_address(row[4][0]).is_multicast
+        if model_address_allowed(str(ip_address(row[4][0])), "cloud")
     }
     return tuple(sorted(found))
 

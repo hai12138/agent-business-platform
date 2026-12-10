@@ -20,6 +20,7 @@ from agent_platform_api.provider_boundary import (
     OpenAICompatibleOptions,
     dashscope_compatible_endpoint,
     dashscope_operation_endpoint,
+    model_destination_location,
     openai_compatible_endpoint,
     openai_compatible_local_http,
     openai_operation_endpoint,
@@ -73,11 +74,11 @@ class ConnectionProbePolicy(Definition):
             raise ValueError("connection_probe_policy_invalid")
         for address in self.allowed_addresses:
             parsed = ip_address(address)
-            local = self.protocol == "openai-compatible/1" and parsed.is_loopback
-            if (
-                not (parsed.is_global or local)
-                or parsed.is_multicast
-                or str(parsed) != address
+            location = model_destination_location("http", (address,)) or (
+                model_destination_location("https", (address,))
+            )
+            if str(parsed) != address or location is None or (
+                location != "cloud" and self.protocol != "openai-compatible/1"
             ):
                 raise ValueError("connection_probe_destination_invalid")
         for reference in (self.provider, self.destination, self.budget):

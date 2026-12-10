@@ -530,14 +530,22 @@ def resolve_model(
             "model_no_credential",
         )
     target = urlsplit(configuration.endpoint)
-    if target.scheme != "https" or not target.hostname:
+    from agent_platform_api.provider_boundary import model_scheme_allowed
+
+    if not target.hostname or not model_scheme_allowed(target.scheme, configuration.location):
         raise InitError(
-            "嵌入模型的地址必须是 https 公网地址。", "model_address_invalid"
+            "云端嵌入模型的地址必须是 https；本地模型可以是 http 或 https。",
+            "model_address_invalid",
         )
-    addresses = (resolver or resolve_addresses)(target.hostname)
+    port = target.port or (443 if target.scheme == "https" else 80)
+    location = configuration.location
+    addresses = (resolver or (lambda host: resolve_addresses(host, port, location)))(
+        target.hostname
+    )
     if not addresses:
         raise InitError(
-            f"无法解析嵌入模型地址 {target.hostname}，或它不是公网地址。",
+            f"无法解析嵌入模型地址 {target.hostname}，或它不在允许的范围内"
+            "（云端：公网地址；本地：回环或内网地址，不含 Docker 内部网络）。",
             "model_address_invalid",
         )
     return ModelFacts(
@@ -555,13 +563,17 @@ def resolve_model(
     )
 
 
-def resolve_addresses(host: str) -> tuple[str, ...]:
+def resolve_addresses(
+    host: str, port: int = 443, location: str = "cloud"
+) -> tuple[str, ...]:
+    from agent_platform_api.provider_boundary import model_addresses_allowed
+
     try:
-        rows = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        rows = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError:
         return ()
     found = {str(ip_address(row[4][0])) for row in rows}
-    if not found or any(not ip_address(value).is_global for value in found):
+    if not model_addresses_allowed(found, location):
         return ()
     return tuple(sorted(found))
 

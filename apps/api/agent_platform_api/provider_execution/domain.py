@@ -17,6 +17,7 @@ from agent_platform_api.provider_boundary import (
     ROUTING_CASE_EXECUTION_PROFILE,
     ProviderBoundaryError,
     ProviderOperatorConfiguration,
+    model_destination_location,
     openai_compatible_local_http,
 )
 
@@ -134,11 +135,9 @@ class ProviderAdmission(Definition):
         )
         for value in self.allowed_addresses:
             address = ip_address(value)
-            if (
-                str(address) != value
-                or address.is_multicast
-                or not (address.is_global or (local and address.is_loopback))
-            ):
+            if str(address) != value or model_destination_location(
+                "http" if local else "https", (value,)
+            ) is None:
                 raise ValueError("provider_destination_invalid")
         return self
 

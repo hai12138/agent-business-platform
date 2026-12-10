@@ -7,7 +7,7 @@ import ssl
 from typing import cast
 from urllib.parse import urlsplit
 
-from agent_platform_api.provider_boundary import OPENAI_COMPATIBLE_LOOPBACK_HOSTS
+from agent_platform_api.provider_boundary import model_destination_location
 
 from .deadline import NetworkDeadline
 from .domain import ExecutionError, ProviderAdmission
@@ -18,7 +18,7 @@ def _local_http(admission: ProviderAdmission, host: str | None) -> bool:
     return (
         target.scheme == "http"
         and admission.configuration.protocol == "openai-compatible/1"
-        and host in OPENAI_COMPATIBLE_LOOPBACK_HOSTS
+        and host is not None
     )
 
 
@@ -36,10 +36,8 @@ def resolve_destination(
         addresses = {str(ipaddress.ip_address(row[4][0])) for row in answers}
         if not addresses or not addresses <= set(admission.allowed_addresses):
             raise ValueError
-        if local:
-            if any(not ipaddress.ip_address(value).is_loopback for value in addresses):
-                raise ValueError
-        elif any(not ipaddress.ip_address(value).is_global for value in addresses):
+        # one policy: https to public addresses, or http/https to loopback and private ranges
+        if model_destination_location(target.scheme, addresses) is None:
             raise ValueError
     except Exception:
         raise ExecutionError("provider_destination_denied") from None
@@ -51,7 +49,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 
     def __init__(self, host: str, port: int, address: str, deadline: NetworkDeadline) -> None:
         parsed = ipaddress.ip_address(address)
-        if not parsed.is_global or parsed.is_multicast or str(parsed) != address:
+        if str(parsed) != address or model_destination_location("https", (address,)) is None:
             raise ExecutionError("provider_destination_denied")
         context = ssl.create_default_context()
         context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -96,7 +94,7 @@ class PinnedHTTPConnection(http.client.HTTPConnection):
 
     def __init__(self, host: str, port: int, address: str, deadline: NetworkDeadline) -> None:
         parsed = ipaddress.ip_address(address)
-        if not parsed.is_loopback or parsed.is_multicast or str(parsed) != address:
+        if str(parsed) != address or model_destination_location("http", (address,)) != "local":
             raise ExecutionError("provider_destination_denied")
         super().__init__(host, port, timeout=deadline.remaining())
         self._pinned_address = address

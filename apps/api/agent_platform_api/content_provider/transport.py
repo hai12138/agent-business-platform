@@ -11,8 +11,12 @@ from urllib.parse import urlsplit
 from pydantic import SecretStr
 
 from agent_platform_api.persistence.connection import require_standalone_dispatch
+from agent_platform_api.provider_boundary import model_destination_location
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
-from agent_platform_api.provider_execution.destination import PinnedHTTPSConnection
+from agent_platform_api.provider_execution.destination import (
+    PinnedHTTPConnection,
+    PinnedHTTPSConnection,
+)
 
 from .domain import BrokerError
 
@@ -44,11 +48,12 @@ class DirectEmbeddingTransport:
         if not math.isfinite(remaining) or remaining <= 0:
             raise BrokerError("content_provider_expired")
         deadline = NetworkDeadline(min(admission.deadline_seconds, remaining))
-        connection: PinnedHTTPSConnection | None = None
+        connection: PinnedHTTPSConnection | PinnedHTTPConnection | None = None
         try:
             destination = urlsplit(admission.endpoint)
-            host, port = destination.hostname, destination.port or 443
-            if host is None or destination.scheme != "https":
+            secure = destination.scheme == "https"
+            host, port = destination.hostname, destination.port or (443 if secure else 80)
+            if host is None or destination.scheme not in ("https", "http"):
                 raise BrokerError()
             answers = deadline.resolve(
                 lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -57,10 +62,14 @@ class DirectEmbeddingTransport:
             if (
                 not addresses
                 or not addresses <= set(admission.allowed_addresses)
-                or any(not ipaddress.ip_address(a).is_global for a in addresses)
+                or model_destination_location(destination.scheme, addresses) is None
             ):
                 raise BrokerError("content_provider_denied")
-            connection = PinnedHTTPSConnection(host, port, sorted(addresses)[0], deadline)
+            connection = (
+                PinnedHTTPSConnection(host, port, sorted(addresses)[0], deadline)
+                if secure
+                else PinnedHTTPConnection(host, port, sorted(addresses)[0], deadline)
+            )
             key = secret.get_secret_value()
             if not key or len(key) > 8192 or any(not 33 <= ord(c) <= 126 for c in key):
                 raise BrokerError("content_provider_denied")

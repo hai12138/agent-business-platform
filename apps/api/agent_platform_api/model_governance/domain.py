@@ -8,6 +8,10 @@ from pydantic import Field, model_validator
 
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.environment import Environment as Environment
+from agent_platform_api.provider_boundary import (
+    model_literal_host_allowed,
+    model_scheme_allowed,
+)
 
 Kind = Literal["registry", "policy"]
 PLATFORM_TASKS = frozenset(
@@ -72,13 +76,8 @@ class ModelConfiguration(Definition):
             or "#" in self.endpoint
             or "\\" in self.endpoint
             or any(c.isspace() for c in self.endpoint)
-            or (
-                endpoint.scheme == "http"
-                and (
-                    self.location != "local"
-                    or endpoint.hostname not in ("localhost", "127.0.0.1", "::1")
-                )
-            )
+            or not model_scheme_allowed(endpoint.scheme, self.location)
+            or not model_literal_host_allowed(endpoint.hostname, self.location)
         ):
             raise ValueError("invalid_metadata_endpoint")
         _ = endpoint.port

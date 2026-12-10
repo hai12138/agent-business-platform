@@ -685,9 +685,11 @@ def test_exact_bytes_order_and_duplicate_text_are_not_normalized() -> None:
     [
         {"deadline_seconds": 31},
         {"dimensions": True},
-        {"endpoint": "http://localhost/embeddings"},
-        {"allowed_addresses": ("127.0.0.1",)},
-        {"allowed_addresses": ("::1",)},
+        {"endpoint": "http://169.254.169.254/embeddings"},
+        {"allowed_addresses": ("169.254.169.254",)},
+        {"allowed_addresses": ("fe80::1",)},
+        {"allowed_addresses": ("0.0.0.0",)},  # noqa: S104
+        {"allowed_addresses": ("93.184.216.34", "10.0.0.1")},
     ],
 )
 def test_domain_does_not_allow_scope_or_destination_widening(changed: dict[str, object]) -> None:

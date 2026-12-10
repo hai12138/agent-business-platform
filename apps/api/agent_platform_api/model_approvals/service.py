@@ -31,6 +31,7 @@ from agent_platform_api.persistence.model_approval_repository import (
 from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
+from agent_platform_api.provider_boundary import model_address_allowed, model_scheme_allowed
 from agent_platform_api.provider_execution.readiness import approval_protocol
 
 from .domain import (
@@ -57,9 +58,7 @@ def _resolve_addresses(host: str, port: int, *, local: bool) -> tuple[str, ...]:
             address = ip_address(row[4][0])
         except ValueError:
             continue
-        if address.is_multicast:
-            continue
-        if (address.is_loopback if local else address.is_global):
+        if model_address_allowed(str(address), "local" if local else "cloud"):
             found.add(str(address))
     return tuple(sorted(found))
 
@@ -132,12 +131,14 @@ class ModelApprovalService:
         except MetadataError as error:
             raise ApprovalError("model_approval_not_found") from error
 
-    def _resolved(self, endpoint: str) -> tuple[str, ...]:
+    def _resolved(self, endpoint: str, location: str | None = None) -> tuple[str, ...]:
         parts = _endpoint_parts(endpoint)
         if parts is None:
             return ()
         scheme, host, port = parts
-        local = scheme == "http"
+        local = (location == "local") if location else scheme == "http"
+        if not model_scheme_allowed(scheme, "local" if local else "cloud"):
+            return ()
         return _resolve_addresses(host, port, local=local)
 
     def _status(
@@ -248,7 +249,7 @@ class ModelApprovalService:
         record = self._registry(registry_id, subject, trace)
         row = self.repository.get(registry_id)
         endpoint = row["endpoint"] if row is not None else self._endpoint(record)
-        resolved = self._resolved(endpoint) if endpoint else ()
+        resolved = self._resolved(endpoint, self._location(record)) if endpoint else ()
         return self._item(registry_id, row, record, resolved, trace)
 
     def resolve(self, registry_id: UUID, subject: Subject, trace: UUID) -> tuple[str, ...]:
@@ -256,10 +257,15 @@ class ModelApprovalService:
         endpoint = self._endpoint(record)
         if endpoint is None:
             raise ApprovalError("model_approval_protocol_unsupported")
-        resolved = self._resolved(endpoint)
+        resolved = self._resolved(endpoint, self._location(record))
         if not resolved:
             raise ApprovalError("model_approval_addresses_changed")
         return resolved
+
+    @staticmethod
+    def _location(record: MetadataRecord) -> str | None:
+        location = getattr(record.configuration, "location", None)
+        return str(location) if location else None
 
     def _endpoint(self, record: MetadataRecord) -> str | None:
         config = record.configuration
@@ -334,7 +340,7 @@ class ModelApprovalService:
                 raise ApprovalError("model_approval_invalid")
             if not is_chat and body.output_minor_units_per_million is not None:
                 raise ApprovalError("model_approval_invalid")
-            resolved = self._resolved(config.endpoint)
+            resolved = self._resolved(config.endpoint, config.location)
             if not resolved or not set(body.allowed_addresses) <= set(resolved):
                 raise ApprovalError("model_approval_addresses_changed")
             parts = _endpoint_parts(config.endpoint)
@@ -419,5 +425,6 @@ class ModelApprovalService:
             updated = self.repository.get(registry_id)
             assert updated is not None
         return self._item(
-            registry_id, updated, record, self._resolved(updated["endpoint"]), trace
+            registry_id, updated, record,
+            self._resolved(updated["endpoint"], self._location(record)), trace
         )

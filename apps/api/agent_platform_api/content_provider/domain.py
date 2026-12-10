@@ -21,6 +21,7 @@ from pydantic import (
 )
 
 from agent_platform_api.content.configuration import ExactConfigurationReference as Reference
+from agent_platform_api.provider_boundary import model_destination_location
 
 Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Positive = Annotated[int, Field(strict=True, gt=0, le=10**12)]
@@ -186,7 +187,7 @@ class Admission(Value):
             raise ValueError("admission_policy_lifetime_mismatch")
         target = urlsplit(self.endpoint)
         if (
-            target.scheme != "https"
+            target.scheme not in ("https", "http")
             or not target.hostname
             or target.username
             or target.password
@@ -201,8 +202,16 @@ class Admission(Value):
             raise ValueError("duplicate_address")
         for address in self.allowed_addresses:
             parsed = ipaddress.ip_address(address)
-            if not parsed.is_global or parsed.is_multicast or str(parsed) != address:
+            if (
+                str(parsed) != address
+                or model_destination_location(target.scheme, (address,)) is None
+            ):
                 raise ValueError("public_pinned_address_required")
+        if (
+            self.allowed_addresses
+            and model_destination_location(target.scheme, self.allowed_addresses) is None
+        ):
+            raise ValueError("public_pinned_address_required")  # mixed public and private
         if len({x.id for x in self.sources}) != len(self.sources):
             raise ValueError("duplicate_source")
         if len({e.digest for e in self.envelopes}) != len(self.envelopes):

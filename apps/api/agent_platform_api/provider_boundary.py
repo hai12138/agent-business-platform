@@ -1,5 +1,7 @@
 """A3 operator admission, not a provider registry, default, grant or commercial approval."""
 
+import ipaddress
+from collections.abc import Iterable
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
@@ -133,6 +135,106 @@ def dashscope_operation_endpoint(saved: str, model_type: str) -> str:
 
 
 OPENAI_COMPATIBLE_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+# ---- where a model endpoint may point (one policy for every check) -------------------------------
+_PRIVATE_NETWORKS = tuple(
+    ipaddress.ip_network(value)
+    for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
+)
+ROUTE_TABLE = "/proc/net/route"
+
+
+def connected_networks(
+    route_table: str | None = None,
+) -> tuple[ipaddress.IPv4Network, ...]:
+    """The container's own directly connected IPv4 subnets (the Docker networks it is attached to),
+    read from the route table; none where there is no such table (macOS, tests)."""
+    try:
+        with open(route_table or ROUTE_TABLE, encoding="ascii") as handle:
+            rows = handle.read().splitlines()[1:]
+    except OSError:
+        return ()
+    found: list[ipaddress.IPv4Network] = []
+    for row in rows:
+        fields = row.split()
+        if len(fields) < 8 or int(fields[3], 16) & 0x2 or int(fields[2], 16) != 0:
+            continue  # only up routes without a gateway are directly connected
+        network = int(fields[1], 16).to_bytes(4, "little")
+        mask = int(fields[7], 16).to_bytes(4, "little")
+        if mask == b"\x00\x00\x00\x00":
+            continue
+        try:
+            found.append(
+                ipaddress.IPv4Network(
+                    (ipaddress.IPv4Address(network), str(ipaddress.IPv4Address(mask))), strict=False
+                )
+            )
+        except ValueError:
+            continue
+    return tuple(found)
+
+
+def model_address_allowed(
+    address: str,
+    location: str,
+    *,
+    connected: tuple[ipaddress.IPv4Network, ...] | None = None,
+) -> bool:
+    """`cloud`: a public address. `local`: loopback or a private range (10/8, 172.16/12, 192.168/16,
+    100.64/10, fc00::/7). Never: link-local (incl. cloud metadata), multicast, unspecified,
+    reserved, or an address on the platform container's own Docker networks."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if ip.is_loopback:
+        return location == "local"
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+        return False
+    if location == "cloud":
+        return ip.is_global
+    if location != "local":
+        return False
+    networks = connected_networks() if connected is None else connected
+    if isinstance(ip, ipaddress.IPv4Address) and any(ip in network for network in networks):
+        return False
+    return ip.is_loopback or any(ip in network for network in _PRIVATE_NETWORKS)
+
+
+def model_addresses_allowed(
+    addresses: Iterable[str],
+    location: str,
+    *,
+    connected: tuple[ipaddress.IPv4Network, ...] | None = None,
+) -> bool:
+    """Every resolved address must pass: a public and a private answer together are refused."""
+    found = tuple(addresses)
+    return bool(found) and all(
+        model_address_allowed(value, location, connected=connected) for value in found
+    )
+
+
+def model_scheme_allowed(scheme: str, location: str) -> bool:
+    """`cloud`: https. `local`: http or https."""
+    return scheme == "https" or (scheme == "http" and location == "local")
+
+
+def model_destination_location(scheme: str, addresses: Iterable[str]) -> str | None:
+    """`cloud` or `local` when the scheme and every resolved address fit one location, else None."""
+    found = tuple(addresses)
+    for location in ("cloud", "local"):
+        if model_scheme_allowed(scheme, location) and model_addresses_allowed(found, location):
+            return location
+    return None
+
+
+def model_literal_host_allowed(hostname: str, location: str) -> bool:
+    """A numeric host in an endpoint is checked as it stands; a name is checked at resolution."""
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        return True
+    return model_address_allowed(hostname, location)
 OPENAI_OPERATION_PATHS = {
     "Chat": "/chat/completions",
     "Embedding": "/embeddings",
@@ -141,7 +243,7 @@ OPENAI_OPERATION_PATHS = {
 
 
 def openai_compatible_endpoint(value: str) -> bool:
-    """Root address only: https any host, or http loopback for local models."""
+    """Root address only: https any host, or http (a `local` model; the addresses are checked)."""
     try:
         target = urlsplit(value)
     except ValueError:
@@ -162,7 +264,7 @@ def openai_compatible_endpoint(value: str) -> bool:
         return False
     if target.scheme == "https" and target.hostname:
         return True
-    return target.scheme == "http" and target.hostname in OPENAI_COMPATIBLE_LOOPBACK_HOSTS
+    return target.scheme == "http" and bool(target.hostname)
 
 
 def openai_compatible_local_http(value: str) -> bool:
@@ -474,7 +576,8 @@ class ProviderOperatorConfiguration(Definition):
         local_http = (
             self.protocol == "openai-compatible/1"
             and target.scheme == "http"
-            and target.hostname in OPENAI_COMPATIBLE_LOOPBACK_HOSTS
+            and bool(target.hostname)
+            and model_literal_host_allowed(target.hostname or "", "local")
         )
         if (
             (target.scheme != "https" and not local_http)
