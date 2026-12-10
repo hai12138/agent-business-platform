@@ -90,6 +90,7 @@ sudo abp knowledge enable --admin admin --embedding-model "<模型名称>"
 - `abp install --http`：写入 `ABP_TLS_MODE=none`、`ABP_INSECURE_HTTP=1`，入口只监听 HTTP 端口，公开地址 `http://<地址>[:端口]`；Keycloak 领域 `sslRequired=none`，访客 Cookie 不带 `Secure`，`config.js` 带 `transport: "http"`（前端据此接受同源 http 登录、在 HTTP 页面提交模型密钥并显示明文警告）。与 `--tls/--cert/--key/--email/--port-https/--behind-proxy` 互斥。
 - 知识库：`abp install/upgrade` 自动完成与模型无关的部分（知识引擎服务账号与令牌，并关闭 RAGFlow 公开注册）；管理员在 模型配置 点 “设为知识库向量模型”（`POST /v1/knowledge-setup`）完成其余部分，平台随后自行重启。`abp knowledge enable --admin <登录名> --embedding-model <名称>`（`--rebuild`）保留为服务器上的备用方式。`abp status` 的知识库一行：`enabled` / `等待在模型配置中设置向量模型` / `not ready`。
 - 模型地址策略（所有模型与向量调用共用）：云端模型 = https + 公网地址；本地模型 = http 或 https + 回环或内网地址（10/8、172.16/12、192.168/16、100.64/10、fc00::/7）。两类都拒绝链路本地（含 169.254.169.254）、组播、未指定、保留地址、公网与内网混合的解析结果，以及平台容器自身直连的 Docker 网络（防止访问数据库、Keycloak、RAGFlow 等内部服务）。向量模型保存为根地址（`…/v1`）时，调用 `…/v1/embeddings`。内网 HTTPS 只接受受信任证书。
+- 智能体对话使用的模型：`deepseek-chat/1`（DeepSeek 官方接口）或 `openai-compatible/1` 的 Chat 模型。会话步骤由 DSH 子进程构造请求（子进程无网络，请求里的 `https://api.deepseek.com/chat/completions` 只是固定的帧地址），平台校验后按模型登记的根地址加 `/chat/completions`（已是完整地址时不再追加）发出；`location=local` 的 http 地址用固定地址的 HTTP 连接，其他用 HTTPS。发出前去掉 DeepSeek 专有字段 `thinking`。要求：流式输出、`stream_options.include_usage`（用量以流式 `usage` 为准，缺失则本轮结果记为未知）、函数调用。vLLM 需 `--enable-auto-tool-choice` 与对应解析器；Ollama 需支持工具调用的模型。
 - 重启策略：platform-db、keycloak-db、keycloak、flowable-db、flowable、platform、edge 均为 `restart: unless-stopped`，服务器重启后自动恢复。
 
 ## 5. 目录和文件

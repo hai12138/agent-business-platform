@@ -47,3 +47,9 @@ DeepSeek 官方接口的行为与校验；DSH 子进程与制品；批准、外�
 - 本机演练（`--http`，内网假模型，支持流式、usage 与工具调用）：登录用户在门户与智能体对话得到回复；
   知识问答智能体引用知识库内容；访客链接未登录对话两轮同一会话。之后做一次 DeepSeek 路径回归（只校验、不调用外部模型）。
 - 更新 `docs/deploy/README.md`、`REFERENCE.md` 的模型要求，出 1.0.4 安装包。
+
+## 5. 结果（2026-12-10，已实现）
+
+- 提交：`92aad3c4`（`dsh_session.py` 按协议校验、`dsh_transport.py` 目的地与连接、`provider_boundary.py` 的 `chat_operation_endpoint`）及测试 `test_agent_session_openai_compatible.py`。DSH 子进程与制品未改；`dsh_offline.py` 的 DeepSeek 专用检查属于另一条路径（分析/连接探测），未动。
+- 本机演练（`--http`，内网假模型，流式 + usage + 工具调用，请求中不含 `thinking`）：登录用户在门户得到回复（先调用知识检索工具，再回答“工作日 9:00–18:00”）；访客链接未登录两轮对话在同一会话内；DeepSeek 路径仅做单元测试回归，未调用外部模型。
+
