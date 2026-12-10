@@ -149,3 +149,19 @@ def test_the_embedding_operation_url_is_derived_from_the_saved_endpoint() -> Non
         op("https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings")
         == "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
     )
+
+
+def test_a_saved_root_digest_matches_the_derived_admission_endpoint() -> None:
+    from hashlib import sha256
+
+    from agent_platform_api.content.live_provider import _saved_endpoint
+    from agent_platform_api.provider_boundary import embedding_operation_endpoint
+
+    saved = "http://10.0.0.5:8000/v1"
+    derived = embedding_operation_endpoint(saved)
+    assert _saved_endpoint(derived) == saved
+    assert (
+        sha256(_saved_endpoint(derived).encode()).hexdigest() == sha256(saved.encode()).hexdigest()
+    )
+    full = "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings"
+    assert sha256(full.encode()).hexdigest() != sha256(_saved_endpoint(full).encode()).hexdigest()

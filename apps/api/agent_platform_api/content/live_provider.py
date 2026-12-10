@@ -47,6 +47,12 @@ def query_context(
     )
 
 
+def _saved_endpoint(operation: str) -> str:
+    """The saved root an admission's `.../embeddings` URL was derived from."""
+    suffix = "/embeddings"
+    return operation[: -len(suffix)] if operation.endswith(suffix) else operation
+
+
 class LiveProviderGuard(Protocol):
     query_supported: bool
 
@@ -138,7 +144,11 @@ class BrokerExecutionGuard:
             or admission.model != model.model
             or admission.provider != model.provider
             or admission.upstream_model != model.model_id
-            or sha(admission.endpoint.encode("utf-8")) != model.endpoint_digest
+            or model.endpoint_digest
+            not in (
+                sha(admission.endpoint.encode("utf-8")),
+                sha(_saved_endpoint(admission.endpoint).encode("utf-8")),
+            )
             or admission.dimensions != model.dimensions
             or admission.credential != model.credential
             or admission.credential_generation != model.credential_generation
