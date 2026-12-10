@@ -1,0 +1,186 @@
+"""Knowledge setup on a container installation: the administrator picks the embedding model.
+
+The model-independent half is done by `abp install/upgrade` (RAGFlow service token).
+`POST /v1/knowledge-setup` runs the model half in this process with the caller as the approver,
+then lets the process exit so the restart policy brings it back with the knowledge profile."""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Annotated, Any, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
+
+from agent_platform_api.authorization.api import get_access
+from agent_platform_api.authorization.domain import Subject
+from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.model_governance.service import ModelGovernanceService
+
+logger = logging.getLogger(__name__)
+SECRETS_DIR = Path("/run/abp/secrets")
+RESTART_DELAY = 1.5
+FORCE_EXIT_DELAY = 20.0
+
+router = APIRouter(tags=["knowledge-setup"])
+
+
+class EmbeddingModel(BaseModel):
+    id: str
+    name: str
+
+
+class SetupState(BaseModel):
+    state: Literal["unavailable", "ready", "enabled"]
+    embedding_model: EmbeddingModel | None = None
+
+
+class EnableBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    embedding_model_id: UUID
+
+
+class Restarting(BaseModel):
+    state: Literal["restarting"] = "restarting"
+
+
+def graceful_exit() -> None:
+    """SIGTERM to this process once the response has flushed; a hard exit if it does not stop."""
+
+    def terminate() -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        threading.Timer(FORCE_EXIT_DELAY, lambda: os._exit(0)).start()
+
+    timer = threading.Timer(RESTART_DELAY, terminate)
+    timer.daemon = True
+    timer.start()
+
+
+class KnowledgeSetup:
+    def __init__(
+        self,
+        dsn: str,
+        governance: ModelGovernanceService,
+        *,
+        secrets_dir: Path = SECRETS_DIR,
+        restart: Callable[[], None] = graceful_exit,
+        phase: Callable[..., list[str]] | None = None,
+    ) -> None:
+        self.dsn, self.governance, self.secrets_dir = dsn, governance, secrets_dir
+        self.restart, self._phase = restart, phase
+        self._lock = threading.Lock()
+
+    def _tools(self) -> Any:
+        from tools.deploy import init_content
+
+        return init_content
+
+    def state(self) -> SetupState:
+        tools = self._tools()
+        if tools.model_enabled(self.secrets_dir):
+            import json
+
+            marker = json.loads((self.secrets_dir / "content" / "enabled.json").read_text())
+            return SetupState(
+                state="enabled",
+                embedding_model=EmbeddingModel(
+                    id=str(marker.get("model_id", "")), name=str(marker.get("model", ""))
+                ),
+            )
+        return SetupState(state="ready" if tools.engine_ready(self.secrets_dir) else "unavailable")
+
+    def read(self, subject: Subject) -> SetupState:
+        self.governance.require(subject, "registry", "create", None, "TEST", uuid4())
+        return self.state()
+
+    def enable(self, subject: Subject, model_id: UUID) -> Restarting:
+        trace = uuid4()
+        self.governance.require(subject, "registry", "update", model_id, "TEST", trace)
+        tools = self._tools()
+        if not self._lock.acquire(blocking=False):
+            raise SetupError("knowledge_setup_busy", 409)
+        try:
+            state = self.state()
+            if state.state == "enabled":
+                raise SetupError("knowledge_already_enabled", 409)
+            if state.state != "ready":
+                raise SetupError("knowledge_setup_unavailable", 409)
+            import psycopg
+
+            with psycopg.connect(self.dsn) as connection:
+                login, tenant = tools.admin_identity(connection, subject.id)
+            try:
+                (self._phase or tools.model_phase)(
+                    self.dsn,
+                    self.secrets_dir,
+                    admin=subject.id,
+                    tenant=tenant,
+                    login=login,
+                    model_key=str(model_id),
+                    reason=tools.UI_REASON.format(login=login),
+                )
+            except tools.InitError as error:
+                raise SetupError(error.code, 409, str(error)) from error
+        finally:
+            self._lock.release()
+        self.restart()
+        return Restarting()
+
+
+class SetupError(Exception):
+    def __init__(self, code: str, status: int, detail: str = "") -> None:
+        super().__init__(code)
+        self.code, self.status, self.detail = code, status, detail
+
+
+def get_setup(request: Request) -> KnowledgeSetup | None:
+    get_access(request)
+    setup = getattr(request.app.state, "knowledge_setup", None)
+    return setup if isinstance(setup, KnowledgeSetup) else None
+
+
+def get_subject(request: Request) -> Subject:
+    return get_access(request).current_subject()
+
+
+Setup = Annotated[KnowledgeSetup | None, Depends(get_setup)]
+Actor = Annotated[Subject, Depends(get_subject)]
+
+
+@router.get("/v1/knowledge-setup", response_model=SetupState)
+def read_setup(setup: Setup, actor: Actor, request: Request) -> SetupState:
+    if setup is None:
+        return SetupState(state="unavailable")
+    try:
+        return setup.read(actor)
+    except AccessDeniedError:
+        raise HTTPException(403, "denied") from None
+
+
+@router.post("/v1/knowledge-setup", response_model=Restarting, status_code=202)
+def enable_setup(body: EnableBody, setup: Setup, actor: Actor) -> Restarting:
+    if setup is None:
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=409, content={"code": "knowledge_setup_unavailable"}
+        )
+    try:
+        return setup.enable(actor, body.embedding_model_id)
+    except AccessDeniedError:
+        raise HTTPException(403, "denied") from None
+    except SetupError as error:
+        raise HTTPException(error.status, {"code": error.code, "detail": error.detail}) from None
+
+
+def install_knowledge_setup(application: Any, dsn: str, *, container: bool) -> None:
+    """Routes always (local: `unavailable`); the service only on a container installation."""
+    application.include_router(router)
+    governance = getattr(application.state, "model_governance", None)
+    if container and isinstance(governance, ModelGovernanceService):
+        application.state.knowledge_setup = KnowledgeSetup(dsn, governance)

@@ -14,6 +14,7 @@ services:
       timeout: 2s
       retries: 30
     networks: [internal]
+    restart: unless-stopped
   keycloak-db:
     image: ${ABP_POSTGRES_IMAGE:?}
     environment:
@@ -27,6 +28,7 @@ services:
       timeout: 2s
       retries: 30
     networks: [internal]
+    restart: unless-stopped
   keycloak:
     image: ${ABP_KEYCLOAK_IMAGE:?}
     command: ["start"]
@@ -48,6 +50,7 @@ services:
     volumes:
       - ${ABP_THEME_DIR:-./keycloak-theme}:/opt/keycloak/themes/agent-business-platform:ro
     networks: [internal]
+    restart: unless-stopped
   flowable-db:
     image: ${ABP_POSTGRES_IMAGE:?}
     environment:
@@ -61,6 +64,7 @@ services:
       timeout: 2s
       retries: 30
     networks: [internal]
+    restart: unless-stopped
   flowable:
     image: ${ABP_FLOWABLE_IMAGE:?}
     depends_on:
@@ -78,6 +82,7 @@ services:
       FLOWABLE_REST_APP_ADMIN_FIRST_NAME: Workflow
       FLOWABLE_REST_APP_ADMIN_LAST_NAME: Administrator
     networks: [internal]
+    restart: unless-stopped
   migrate:
     image: ${ABP_PLATFORM_IMAGE:?}
     command: ["python", "-m", "tools.deploy.migrate"]
@@ -141,6 +146,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     networks: [internal, browser]
+    restart: unless-stopped
   dsh-sandbox:
     image: ${ABP_PLATFORM_IMAGE:?}
     command: ["python", "-I", "-B", "/opt/abp/app/tools/deploy/sandbox_server.py"]
@@ -346,6 +352,7 @@ services:
       - run-tls:/etc/abp-internal:ro
       - ${ABP_TLS_DIR:-./tls}:/etc/abp/tls:ro
     networks: [internal]
+    restart: unless-stopped
 networks:
   internal: {}
   browser: {}

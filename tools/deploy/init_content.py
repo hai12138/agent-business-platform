@@ -1,6 +1,12 @@
-"""Enable the knowledge (content) wiring on a container installation. One-shot, run by `abp knowledge enable`.
+"""Knowledge (content) wiring on a container installation, in two phases.
 
+    python -m tools.deploy.init_content --engine-only
     python -m tools.deploy.init_content --admin <login> --embedding-model <name or id> [--rebuild]
+
+`engine_phase` (model independent, run by `abp install/upgrade`): RAGFlow service user, API token and
+provider id -> content/ragflow-service.json + content/engine-token. No approval, no egress record.
+`model_phase` (run by the platform when an administrator picks the embedding model on the model page, or by
+`abp knowledge enable`): the rest. The approving admin is recorded on every record it creates.
 
 The deployer running this command and naming the approving platform admin is the human action. Every
 record it creates (two egress destinations, one egress policy) is attributed to that admin with a fixed
@@ -23,6 +29,7 @@ import secrets
 import socket
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -47,6 +54,7 @@ RAGFLOW_API = "http://ragflow:9380"
 PROVIDER_NAME = "OpenAI-API-Compatible"
 SERVICE_EMAIL = "abp-service@abp.invalid"
 REASON = "知识库启用：由部署人员执行，经平台管理员 {login} 批准"
+UI_REASON = "知识库启用：平台管理员 {login} 在模型配置页面确认"
 CEILING = {
     "max_requests": 500,
     "max_input_bytes": 2731000,
@@ -58,7 +66,11 @@ MAX_TOKENS = 8192
 
 
 class InitError(Exception):
-    """A refusal with a message for the deployer (Chinese)."""
+    """A refusal with a message for the deployer (Chinese) and a stable code for the page."""
+
+    def __init__(self, message: str, code: str = "knowledge_setup_failed") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def dependency_digest(lock_images: dict[str, Any], arch: str) -> str:
@@ -474,16 +486,18 @@ def resolve_model(
         {"k": key},
     ).fetchone()
     if row is None:
-        raise InitError(f"找不到模型“{key}”。" + MODEL_PROBLEM)
+        raise InitError(f"找不到模型“{key}”。" + MODEL_PROBLEM, "model_not_found")
     registry_id, revision, disabled, environment, raw = row
     configuration = ModelConfiguration.model_validate(raw)
     if disabled or environment != "TEST" or configuration.type != "Embedding":
         raise InitError(
-            f"模型“{configuration.name}”不是已启用的嵌入模型。" + MODEL_PROBLEM
+            f"模型“{configuration.name}”不是已启用的嵌入模型。" + MODEL_PROBLEM,
+            "model_not_embedding",
         )
     if configuration.embedding_dimensions is None:
         raise InitError(
-            f"模型“{configuration.name}”没有设置向量维度。请在“模型”页补充后重新运行。"
+            f"模型“{configuration.name}”没有设置向量维度。请在“模型”页补充后重新运行。",
+            "model_no_dimensions",
         )
     owner = connection.execute(
         "SELECT owner_id, current_revision FROM platform_model_credentials.owner WHERE registry_id = %s",
@@ -498,11 +512,13 @@ def resolve_model(
         ).fetchone()
     if owner is None or binding is None:
         raise InitError(
-            f"模型“{configuration.name}”还没有保存 API 密钥。" + MODEL_PROBLEM
+            f"模型“{configuration.name}”还没有保存 API 密钥。" + MODEL_PROBLEM,
+            "model_no_credential",
         )
     if owner[1] != revision:
         raise InitError(
-            f"模型“{configuration.name}”在保存密钥之后又被修改。请在“模型”页重新保存 API 密钥后重新运行。"
+            f"模型“{configuration.name}”在保存密钥之后又被修改。请在“模型”页重新保存 API 密钥后重新运行。",
+            "model_credential_changed",
         )
     stored = connection.execute(
         "SELECT 1 FROM platform_model_credentials.encrypted_material WHERE generation = %s",
@@ -510,14 +526,20 @@ def resolve_model(
     ).fetchone()
     if stored is None:
         raise InitError(
-            f"模型“{configuration.name}”的 API 密钥不可用。" + MODEL_PROBLEM
+            f"模型“{configuration.name}”的 API 密钥不可用。" + MODEL_PROBLEM,
+            "model_no_credential",
         )
     target = urlsplit(configuration.endpoint)
     if target.scheme != "https" or not target.hostname:
-        raise InitError("嵌入模型的地址必须是 https 公网地址。")
+        raise InitError(
+            "嵌入模型的地址必须是 https 公网地址。", "model_address_invalid"
+        )
     addresses = (resolver or resolve_addresses)(target.hostname)
     if not addresses:
-        raise InitError(f"无法解析嵌入模型地址 {target.hostname}，或它不是公网地址。")
+        raise InitError(
+            f"无法解析嵌入模型地址 {target.hostname}，或它不是公网地址。",
+            "model_address_invalid",
+        )
     return ModelFacts(
         registry_id=registry_id,
         revision=revision,
@@ -545,7 +567,12 @@ def resolve_addresses(host: str) -> tuple[str, ...]:
 
 
 def create_destinations_and_policy(
-    dsn: str, admin: UUID, tenant: UUID, login: str, model_name: str, descriptor: Any
+    dsn: str,
+    admin: UUID,
+    tenant: UUID,
+    reason: str,
+    model_name: str,
+    descriptor: Any,
 ) -> tuple[Any, UUID, UUID, list[str]]:
     """Two destinations (data sources) and one egress policy; idempotent. Returns (policy, ids...)."""
     from agent_platform_api.authorization.tenancy import TenantView, tenant_view
@@ -597,9 +624,7 @@ def create_destinations_and_policy(
                 ),
                 expected=None, actor_id=admin, trace_id=trace,
             )  # fmt: skip
-            created.append(
-                f"egress_policy {policy_id} (reason: {REASON.format(login=login)})"
-            )
+            created.append(f"egress_policy {policy_id} (reason: {reason})")
     return current, engine_id, provider_id, created
 
 
@@ -631,41 +656,133 @@ def update_profile(profile_path: Path, content_dir: Path, pins: dict[str, str]) 
     write_private(profile_path, json.dumps(profile).encode())
 
 
-def run(arguments: argparse.Namespace, env: dict[str, str]) -> list[str]:
+def read_service(content_dir: Path) -> dict[str, str] | None:
+    path = content_dir / "ragflow-service.json"
+    if not path.exists():
+        return None
+    value: dict[str, str] = json.loads(path.read_text())
+    return value
+
+
+def engine_ready(secrets_dir: Path) -> bool:
+    content_dir = secrets_dir / CONTENT_DIRNAME
+    service = read_service(content_dir)
+    return bool(
+        service
+        and service.get("provider_id")
+        and service.get("tenant_id")
+        and (content_dir / "engine-token").exists()
+    )
+
+
+def model_enabled(secrets_dir: Path) -> bool:
+    return (secrets_dir / CONTENT_DIRNAME / "enabled.json").exists()
+
+
+def wait_for_api(
+    ragflow: Ragflow,
+    *,
+    seconds: float = 300,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """RAGFlow takes minutes to start on a fresh install: poll until its API answers."""
+    deadline = clock() + seconds
+    while True:
+        try:
+            ragflow.registration_enabled()
+            return
+        except (OSError, ValueError):
+            if clock() >= deadline:
+                raise InitError(
+                    "知识引擎在限定时间内没有就绪；请用 abp logs ragflow 查看。"
+                ) from None
+            sleep(5)
+
+
+def engine_phase(
+    secrets_dir: Path,
+    *,
+    ragflow: Ragflow | None = None,
+    wait_seconds: float = 300,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> list[str]:
+    """Idempotent and model independent: creates no approval, egress or registry record."""
+    content_dir = secrets_dir / CONTENT_DIRNAME
+    ragflow = ragflow or Ragflow()
+    wait_for_api(ragflow, seconds=wait_seconds, sleep=sleep, clock=clock)
+    service = read_service(content_dir) or {
+        "email": SERVICE_EMAIL,
+        "password": secrets.token_urlsafe(24),
+    }
+    session = ragflow.service_session(service["email"], service["password"])
+    write_private(content_dir / "ragflow-service.json", json.dumps(service).encode())
+    api_token, ragflow_tenant = ragflow.api_token(session)
+    write_private(content_dir / "engine-token", api_token.encode())
+    service = {
+        **service,
+        "tenant_id": ragflow_tenant,
+        "provider_id": ragflow.provider_id(session),
+    }
+    write_private(content_dir / "ragflow-service.json", json.dumps(service).encode())
+    return [f"ragflow_service_user {service['email']}"]
+
+
+def admin_identity(connection: Any, user: UUID) -> tuple[str, UUID]:
+    """(login name, tenant id) of the platform user who approves in the page."""
+    row = connection.execute(
+        """SELECT username FROM platform_identity.human_profiles WHERE platform_user_id = %s
+           UNION SELECT username FROM platform_access.default_admin_setup
+           WHERE platform_user_id = %s AND stage = 'complete'""",
+        (user, user),
+    ).fetchone()
+    tenants = connection.execute(
+        "SELECT id FROM platform_organization.organizations WHERE status = 'enabled'"
+    ).fetchall()
+    if len(tenants) != 1:
+        raise InitError("无法确定唯一的租户（组织）；当前只支持单租户安装。")
+    return (str(row[0]) if row and row[0] else str(user)), tenants[0][0]
+
+
+def model_phase(
+    dsn: str,
+    secrets_dir: Path,
+    *,
+    admin: UUID,
+    tenant: UUID,
+    login: str,
+    model_key: str,
+    reason: str,
+    rebuild: bool = False,
+    resolver: Callable[[str], tuple[str, ...]] | None = None,
+    ragflow: Ragflow | None = None,
+) -> list[str]:
+    """Everything that depends on the chosen embedding model; attributed to `admin`."""
     import psycopg
     from agent_platform_api.knowledge_engine import origins
 
     origins.configure_container(("platform", "ragflow"), ("ragflow", 9380))
-    content_dir = arguments.secrets_dir / CONTENT_DIRNAME
-    marker = content_dir / "enabled.json"
-    if marker.exists() and not arguments.rebuild:
-        raise InitError("知识库已经启用。如需重建请使用 --rebuild。")
+    content_dir = secrets_dir / CONTENT_DIRNAME
+    if model_enabled(secrets_dir) and not rebuild:
+        raise InitError(
+            "知识库已经启用。如需重建请使用 --rebuild。", "knowledge_already_enabled"
+        )
+    service = read_service(content_dir)
+    if not engine_ready(secrets_dir) or service is None:
+        raise InitError(
+            "知识引擎还没有就绪，请稍后再试（abp status 查看）。",
+            "knowledge_engine_unready",
+        )
+    api_token = (content_dir / "engine-token").read_text().strip()
+    ragflow = ragflow or Ragflow()
     lock_images, arch = load_lock(), host_arch()
-    with psycopg.connect(env["PLATFORM_ADMIN_DSN"]) as connection:
-        admin, tenant = resolve_admin(connection, arguments.admin)
-        model = resolve_model(connection, arguments.embedding_model)
+    with psycopg.connect(dsn) as connection:
+        model = resolve_model(connection, model_key, resolver)
     descriptor = build_descriptor(lock_images, arch)
     processing, qualification = fixed_references(descriptor)
-
-    ragflow = Ragflow()
-    password_file = content_dir / "ragflow-service.json"
-    if password_file.exists():
-        service = json.loads(password_file.read_text())
-    else:
-        service = {"email": SERVICE_EMAIL, "password": secrets.token_urlsafe(24)}
-    session = ragflow.service_session(service["email"], service["password"])
-    write_private(password_file, json.dumps(service).encode())
-    api_token, ragflow_tenant = ragflow.api_token(session)
-    write_private(content_dir / "engine-token", api_token.encode())
-    provider_id = ragflow.provider_id(session)
-
     policy, engine_dest, provider_dest, created = create_destinations_and_policy(
-        env["PLATFORM_ADMIN_DSN"],
-        admin,
-        tenant,
-        arguments.admin,
-        model.name,
-        descriptor,
+        dsn, admin, tenant, reason, model.name, descriptor
     )
     from agent_platform_api.content.configuration import ExactConfigurationReference
     from agent_platform_api.content.domain import digest
@@ -679,11 +796,10 @@ def run(arguments: argparse.Namespace, env: dict[str, str]) -> list[str]:
     placeholder = build_installed(
         model, descriptor, processing, egress, engine_dest, provider_dest, "pending"
     )
-    incarnation = uuid4()
     plan = ProvisioningPlan(
-        incarnation_id=incarnation,
-        tenant_id=ragflow_tenant,
-        provider_id=provider_id,
+        incarnation_id=uuid4(),
+        tenant_id=service["tenant_id"],
+        provider_id=service["provider_id"],
         wire_model=placeholder.wire_model,
         broker_endpoint=BROKER_ORIGIN + "/v1",
         max_tokens=MAX_TOKENS,
@@ -721,7 +837,7 @@ def run(arguments: argparse.Namespace, env: dict[str, str]) -> list[str]:
     write_private(content_dir / "rc2-current-facts.json", current)
     write_private(content_dir / "normal-knowledge-facts.json", normal_bytes)
     update_profile(
-        arguments.secrets_dir / "runtime-profile.json",
+        secrets_dir / "runtime-profile.json",
         content_dir,
         {
             "content.facts_file": current_sha,
@@ -734,11 +850,12 @@ def run(arguments: argparse.Namespace, env: dict[str, str]) -> list[str]:
         f"descriptor {descriptor.id} (dependency_digest {descriptor.dependency_digest[:12]}…)",
     ]
     write_private(
-        marker,
+        content_dir / "enabled.json",
         json.dumps(
             {
-                "admin": arguments.admin,
+                "admin": login,
                 "model": model.name,
+                "model_id": str(model.registry_id),
                 "created": created,
                 "at": datetime.now(UTC).isoformat(),
             }
@@ -747,13 +864,45 @@ def run(arguments: argparse.Namespace, env: dict[str, str]) -> list[str]:
     return created
 
 
+def run(arguments: argparse.Namespace, env: dict[str, str]) -> list[str]:
+    import psycopg
+
+    secrets_dir: Path = arguments.secrets_dir
+    created: list[str] = []
+    if getattr(arguments, "engine_only", False):
+        return engine_phase(secrets_dir)
+    if model_enabled(secrets_dir) and not arguments.rebuild:
+        raise InitError("知识库已经启用。如需重建请使用 --rebuild。")
+    with psycopg.connect(env["PLATFORM_ADMIN_DSN"]) as connection:
+        admin, tenant = resolve_admin(connection, arguments.admin)
+    if not engine_ready(secrets_dir):
+        created += engine_phase(secrets_dir)
+    return created + model_phase(
+        env["PLATFORM_ADMIN_DSN"],
+        secrets_dir,
+        admin=admin,
+        tenant=tenant,
+        login=arguments.admin,
+        model_key=arguments.embedding_model,
+        reason=REASON.format(login=arguments.admin),
+        rebuild=arguments.rebuild,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--admin", required=True)
-    parser.add_argument("--embedding-model", required=True)
+    parser.add_argument("--engine-only", action="store_true")
+    parser.add_argument("--admin")
+    parser.add_argument("--embedding-model")
     parser.add_argument("--rebuild", action="store_true")
     parser.add_argument("--secrets-dir", type=Path, default=SECRETS_DIR)
     arguments = parser.parse_args(argv)
+    if not arguments.engine_only and not (
+        arguments.admin and arguments.embedding_model
+    ):
+        parser.error(
+            "--admin 与 --embedding-model 必须同时给出（或使用 --engine-only）"
+        )
     sys.path[:0] = [str(APP), str(APP / "apps" / "api")]
     try:
         created = run(arguments, dict(os.environ))

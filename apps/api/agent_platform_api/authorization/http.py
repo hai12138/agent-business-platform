@@ -754,6 +754,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "PUT" and re.fullmatch(r"/v1/knowledge-assets/[^/]+/public", path):
         return _Route(None)
+    if method in ("GET", "POST") and path == "/v1/knowledge-setup":
+        return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/content-command-receipts/[^/]+", path):
         return _Route(None)
     # CR-S6-C5-001: authenticate closed Manifest routes; PluginService owns current

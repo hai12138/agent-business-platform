@@ -412,6 +412,7 @@ cmd_install() {
   say "starting (migration and identity initialisation run first)"
   compose_up || die "start failed (abp logs init / abp logs migrate)"
   if health "$HEALTH_WAIT"; then
+    ensure_engine
     say "完成：$public"
     say "首次登录使用内置管理员 admin（初始密码见部署说明），登录后请修改密码"
   else
@@ -470,6 +471,7 @@ cmd_upgrade() {
   say "starting $BUNDLE_VERSION (pending migrations run first)"
   if compose_up && health "$HEALTH_WAIT"; then
     rm -f "$ABP_HOME/backups/LAST_UPGRADE.prev"
+    ensure_engine
     say "升级完成：$previous -> $BUNDLE_VERSION"
     return 0
   fi
@@ -546,12 +548,28 @@ cmd_admin_password() {
   [ "$status" -eq 0 ] || die "密码未更改"
 }
 
-knowledge_state() {
+knowledge_state() {  # enabled | 等待在模型配置中设置向量模型 | not ready
   if volume_run "$(project)_run-secrets" test -f /v/content/enabled.json >/dev/null 2>&1; then
     echo enabled
+  elif volume_run "$(project)_run-secrets" test -f /v/content/engine-token >/dev/null 2>&1; then
+    echo "等待在模型配置中设置向量模型"
   else
-    echo "not enabled"
+    echo "not ready"
   fi
+}
+
+# The model-independent half of the knowledge setup (RAGFlow service user and token), then RAGFlow's public
+# registration is closed. Skipped when it is done (also on installs where the knowledge is already enabled).
+ensure_engine() {
+  [ "$(knowledge_state)" = "not ready" ] || return 0
+  say "准备知识引擎（首次需要几分钟）"
+  if ! compose run --rm --no-deps init-content python -m tools.deploy.init_content --engine-only >>"$LOG" 2>&1; then
+    say "WARNING: 知识引擎准备未完成（完整日志 ${LOG}）；稍后可再运行 abp upgrade，或 abp knowledge enable 重试"
+    return 0
+  fi
+  sed 's/^ABP_RAGFLOW_REGISTER=.*/ABP_RAGFLOW_REGISTER=0/' "$(cfg)/abp.env" > "$(cfg)/abp.env.new" && chmod 600 "$(cfg)/abp.env.new" \
+    && mv "$(cfg)/abp.env.new" "$(cfg)/abp.env"
+  compose_up >>"$LOG" 2>&1 || say "WARNING: 重建知识引擎失败（abp logs ragflow）"
 }
 
 # abp knowledge enable --admin <login> --embedding-model <name|id> [--rebuild]

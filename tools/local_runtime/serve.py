@@ -944,6 +944,11 @@ def install_composition(mode: str, build_info: dict) -> dict:
         from agent_platform_api.visitor.api import install_visitor_access
 
         install_visitor_access(app, os.environ["PLATFORM_DATABASE_URL"])
+        from agent_platform_api.knowledge_setup.api import install_knowledge_setup
+
+        install_knowledge_setup(
+            app, os.environ["PLATFORM_DATABASE_URL"], container=PROFILE.container_installation
+        )
         if content_catalog is not None:
             app.state.configured_generation_service.catalog = content_catalog
         probe = app.state.manual_connection_probe

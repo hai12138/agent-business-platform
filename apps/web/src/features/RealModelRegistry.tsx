@@ -12,6 +12,7 @@ import {ModelRegistryView} from './ModelRegistryView';
 import {ModelApprovalCard} from './ModelApprovalCard';
 import {ModelDefaultsCard} from './ModelDefaultsCard';
 import {ModelEnableAction} from './ModelEnableAction';
+import {KnowledgeSetupCard} from './KnowledgeSetupCard';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
@@ -107,6 +108,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const editorFooter=<><Button variant="secondary" disabled={busy} onClick={()=>setModal('')}>取消</Button><Button busy={busy} onClick={()=>void save()}>{modal==='disable'?'确认停用':'保存配置'}</Button></>;
   const unavailable=()=>setNotice('真实模型验证和网关接入尚未启用；本页只保存配置。');
   return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型与连接配置。" actions={<Button onClick={()=>open()}>新增模型</Button>}/>
+    <KnowledgeSetupCard selected={selected}/>
     {notice&&<Alert>{modelError(notice)}</Alert>}
     {!gateway&&!selected&&!state.loading&&selectedId&&<Alert>所选模型不可用或无权读取，请重新选择。</Alert>}
     {!gateway&&<ModelDefaultsCard models={state.data} connections={{...connections.data,...connectionOverrides}}/>}

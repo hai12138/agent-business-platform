@@ -242,3 +242,111 @@ def test_second_run_is_refused_without_rebuild(tmp_path: Path) -> None:
     )
     with pytest.raises(init_content.InitError, match="已经启用"):
         init_content.run(arguments, {"PLATFORM_ADMIN_DSN": "unused"})
+
+
+# ---- two phases -----------------------------------------------------------------------------------
+
+
+class FakeRagflow(init_content.Ragflow):
+    def __init__(self, failures: int = 0) -> None:
+        self.failures, self.logins = failures, 0
+
+    def registration_enabled(self) -> bool:
+        if self.failures:
+            self.failures -= 1
+            raise OSError("not up")
+        return True
+
+    def service_session(self, email: str, password: str) -> str:
+        self.logins += 1
+        return "session"
+
+    def api_token(self, session: str) -> tuple[str, str]:
+        return "ragflow-token", "tenant-1"
+
+    def provider_id(self, session: str) -> str:
+        return "provider-1"
+
+
+def test_engine_phase_is_model_independent_idempotent_and_waits_for_the_api(tmp_path: Path) -> None:
+    ragflow = FakeRagflow(failures=2)
+    slept: list[float] = []
+    assert not init_content.engine_ready(tmp_path)
+    init_content.engine_phase(tmp_path, ragflow=ragflow, sleep=slept.append)
+    assert slept == [5, 5] and init_content.engine_ready(tmp_path)
+    content = tmp_path / "content"
+    first = json.loads((content / "ragflow-service.json").read_text())
+    assert first["provider_id"] == "provider-1" and first["tenant_id"] == "tenant-1"
+    assert (content / "engine-token").read_text() == "ragflow-token"
+    assert not (content / "enabled.json").exists()
+    init_content.engine_phase(tmp_path, ragflow=FakeRagflow())
+    again = json.loads((content / "ragflow-service.json").read_text())
+    assert again == first  # same service account and password
+    with pytest.raises(init_content.InitError, match="没有就绪"):
+        init_content.engine_phase(
+            tmp_path,
+            ragflow=FakeRagflow(failures=99),
+            wait_seconds=0,
+            sleep=lambda _s: None,
+        )
+
+
+def test_model_phase_needs_the_engine_and_records_the_approver_and_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    admin, tenant = uuid4(), uuid4()
+    with pytest.raises(init_content.InitError) as unready:
+        init_content.model_phase(
+            "unused", tmp_path, admin=admin, tenant=tenant, login="a", model_key="m", reason="r"
+        )
+    assert unready.value.code == "knowledge_engine_unready"
+    init_content.engine_phase(tmp_path, ragflow=FakeRagflow())
+    (tmp_path / "runtime-profile.json").write_text("{}")
+    seen: dict[str, object] = {}
+
+    class Connection:
+        def __enter__(self) -> "Connection":
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    import psycopg
+
+    monkeypatch.setattr(psycopg, "connect", lambda dsn: Connection())
+    monkeypatch.setattr(
+        init_content,
+        "resolve_model",
+        lambda connection, key, resolver=None: SimpleNamespace(name="嵌入模型", registry_id=uuid4()),
+    )
+
+    def destinations(dsn: str, who: object, where: object, reason: str, name: str, descriptor: object):
+        seen.update(admin=who, tenant=where, reason=reason)
+        raise init_content.InitError("stop here", "stopped")
+
+    monkeypatch.setattr(init_content, "create_destinations_and_policy", destinations)
+    with pytest.raises(init_content.InitError, match="stop here"):
+        init_content.model_phase(
+            "unused",
+            tmp_path,
+            admin=admin,
+            tenant=tenant,
+            login="张三",
+            model_key="m",
+            reason=init_content.UI_REASON.format(login="张三"),
+        )
+    assert seen == {
+        "admin": admin,
+        "tenant": tenant,
+        "reason": "知识库启用：平台管理员 张三 在模型配置页面确认",
+    }
+    assert init_content.REASON.format(login="x") == "知识库启用：由部署人员执行，经平台管理员 x 批准"
+    (tmp_path / "content" / "enabled.json").write_text("{}")
+    with pytest.raises(init_content.InitError) as already:
+        init_content.model_phase(
+            "unused", tmp_path, admin=admin, tenant=tenant, login="a", model_key="m", reason="r"
+        )
+    assert already.value.code == "knowledge_already_enabled"
