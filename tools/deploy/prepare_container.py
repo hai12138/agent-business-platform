@@ -40,6 +40,19 @@ def _private_json(path: Path, value: dict[str, object]) -> None:
         json.dump(value, handle)
 
 
+def mark_container(path: Path) -> None:
+    """Profiles written before the flag existed learn it on the next preparation (idempotent)."""
+    value = json.loads(path.read_text())
+    if value.get("installation") == "container":
+        return
+    value["installation"] = "container"
+    temporary = path.with_suffix(".new")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump(value, handle)
+    os.replace(temporary, path)
+
+
 def profile(
     secrets_dir: Path, tls_dir: Path, state_dir: Path, workers: bool
 ) -> dict[str, object]:
@@ -47,6 +60,7 @@ def profile(
     arch = "aarch64" if platform.machine() in ("aarch64", "arm64") else "x86_64"
     return {
         "schema": "runtime-profile/1",
+        "installation": "container",
         "installation_root": "/var/lib/abp/install",
         "candidate_root": str(APP),
         "state_dir": str(state_dir),
@@ -149,6 +163,7 @@ def prepare(env: dict[str, str]) -> None:
         secrets_dir / "runtime-profile.json",
         profile(secrets_dir, tls_dir, state_dir, workers),
     )
+    mark_container(secrets_dir / "runtime-profile.json")
 
 
 def main() -> int:

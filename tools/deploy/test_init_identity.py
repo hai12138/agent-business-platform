@@ -103,3 +103,16 @@ def test_prepare_derives_the_dsh_manifests_and_the_calendar_section_from_the_loc
     ].endswith("host-runner.mjs")
     section = prepare_container.profile(tmp_path, tmp_path, tmp_path, True)["calendar"]
     assert section["pytz_wheel"].endswith("pytz-2026.5-py2.py3-none-any.whl")
+
+
+def test_mark_container_adds_the_flag_to_an_older_profile(tmp_path: Path) -> None:
+    import json
+
+    path = tmp_path / "runtime-profile.json"
+    path.write_text(json.dumps({"schema": "runtime-profile/1", "pins": {}}))
+    prepare_container.mark_container(path)
+    assert json.loads(path.read_text())["installation"] == "container"
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    before = path.read_text()
+    prepare_container.mark_container(path)
+    assert path.read_text() == before
