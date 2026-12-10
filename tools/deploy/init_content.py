@@ -532,7 +532,9 @@ def resolve_model(
     target = urlsplit(configuration.endpoint)
     from agent_platform_api.provider_boundary import model_scheme_allowed
 
-    if not target.hostname or not model_scheme_allowed(target.scheme, configuration.location):
+    if not target.hostname or not model_scheme_allowed(
+        target.scheme, configuration.location
+    ):
         raise InitError(
             "云端嵌入模型的地址必须是 https；本地模型可以是 http 或 https。",
             "model_address_invalid",
@@ -557,10 +559,24 @@ def resolve_model(
         owner_id=owner[0],
         provider=configuration.provider,
         upstream_model=configuration.model_id,
-        endpoint=configuration.endpoint,
+        endpoint=embeddings_endpoint(configuration.endpoint),
         dimensions=configuration.embedding_dimensions,
         addresses=addresses,
     )
+
+
+def embeddings_endpoint(endpoint: str) -> str:
+    """The operation URL: a model is saved as its root (`…/v1`); the embeddings call goes to `…/embeddings`."""
+    from agent_platform_api.provider_boundary import (
+        dashscope_compatible_endpoint,
+        dashscope_operation_endpoint,
+    )
+
+    if urlsplit(endpoint).path.rstrip("/").endswith("/embeddings"):
+        return endpoint
+    if dashscope_compatible_endpoint(endpoint):
+        return dashscope_operation_endpoint(endpoint, "Embedding")
+    return endpoint.rstrip("/") + "/embeddings"
 
 
 def resolve_addresses(
