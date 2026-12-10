@@ -11,7 +11,10 @@ from urllib.parse import urlsplit
 from pydantic import SecretStr
 
 from agent_platform_api.persistence.connection import require_standalone_dispatch
-from agent_platform_api.provider_boundary import model_destination_location
+from agent_platform_api.provider_boundary import (
+    embedding_operation_endpoint,
+    model_destination_location,
+)
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 from agent_platform_api.provider_execution.destination import (
     PinnedHTTPConnection,
@@ -50,7 +53,7 @@ class DirectEmbeddingTransport:
         deadline = NetworkDeadline(min(admission.deadline_seconds, remaining))
         connection: PinnedHTTPSConnection | PinnedHTTPConnection | None = None
         try:
-            destination = urlsplit(admission.endpoint)
+            destination = urlsplit(embedding_operation_endpoint(admission.endpoint))
             secure = destination.scheme == "https"
             host, port = destination.hostname, destination.port or (443 if secure else 80)
             if host is None or destination.scheme not in ("https", "http"):
