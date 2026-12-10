@@ -1,3 +1,4 @@
+import os
 from base64 import b64encode
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from json import loads
@@ -224,6 +225,9 @@ def _valid_issuer(issuer: str, allow_loopback_http: bool) -> bool:
     except ValueError:
         return False
     if parts.scheme == "https":
+        return True
+    # A plain-HTTP installation (abp install --http) names its own http address as the issuer.
+    if parts.scheme == "http" and os.environ.get("PLATFORM_INSECURE_HTTP") == "1":
         return True
     return allow_loopback_http and parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1")
 

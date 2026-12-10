@@ -319,7 +319,9 @@ def run(env: dict[str, str]) -> None:
 
     DefaultAdminInitializer(
         InstallationAdminRepository(env["PLATFORM_ADMIN_DSN"]), admin
-    ).initialize(issuer=issuer, realm=realm, environment="TEST")
+    ).initialize(
+        issuer=issuer, realm=realm, environment="TEST", allow_http=insecure_http
+    )
 
 
 def main() -> int:

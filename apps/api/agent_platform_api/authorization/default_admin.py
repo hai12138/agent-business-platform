@@ -30,10 +30,12 @@ class DefaultAdminInitializer:
     def __init__(self, repository: SetupRepository, keycloak: KeycloakPort) -> None:
         self.repository, self.keycloak = repository, keycloak
 
-    def initialize(self, *, issuer: str, realm: str, environment: str) -> AdminSetup:
+    def initialize(
+        self, *, issuer: str, realm: str, environment: str, allow_http: bool = False
+    ) -> AdminSetup:
         parsed = urlsplit(issuer)
         if (
-            parsed.scheme != "https"
+            parsed.scheme not in ("https", "http" if allow_http else "https")
             or not parsed.hostname
             or parsed.username
             or parsed.password

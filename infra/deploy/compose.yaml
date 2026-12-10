@@ -128,6 +128,7 @@ services:
       KEYCLOAK_AUDIENCE: abp-api
       KEYCLOAK_INTROSPECTION_CLIENT_ID: abp-api
       PLATFORM_PUBLIC_BASE_URL: ${ABP_PUBLIC_BASE_URL}
+      PLATFORM_INSECURE_HTTP: ${ABP_INSECURE_HTTP:-}
       PLATFORM_ACCOUNT_LABEL_READER_FILE: /run/abp/secrets/account-label-reader.json
       PLATFORM_IDENTITY_ADMIN_FILE: /run/abp/secrets/identity-admin.json
       SSL_CERT_FILE: /run/abp/tls/ca-bundle.pem
