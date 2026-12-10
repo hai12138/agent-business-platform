@@ -1,4 +1,4 @@
-"""A plain-HTTP installation names an http issuer only when it opts in (PLATFORM_INSECURE_HTTP=1)."""
+"""An http issuer is accepted only on an explicit plain-HTTP opt-in."""
 
 from __future__ import annotations
 
