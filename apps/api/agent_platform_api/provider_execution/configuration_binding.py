@@ -19,18 +19,27 @@ class ConfigurationBindings:
         with platform_connection(self.dsn) as connection:
             row = connection.execute(
                 "SELECT b.configuration,b.owner_id,b.trace_id,b.created_at,"
-                "(r.disabled OR r.revision<>b.registry_revision) "
+                "(r.disabled OR r.revision<>b.registry_revision),"
+                "(SELECT rr.configuration->>'location' "
+                "FROM platform_model_governance.registry_revision rr "
+                "WHERE rr.aggregate_id=b.registry_id AND rr.revision=b.registry_revision) "
                 "FROM platform_provider_execution.configuration_binding b "
                 "JOIN platform_model_governance.registry r ON r.id=b.registry_id WHERE b.id=%s",
                 (identity,),
             ).fetchone()
         if row is None:
             return None
+        stored = PolicyConfiguration.model_validate(row[0])
+        # The stored row is always `cloud` (table CHECK); the policy follows the saved model's
+        # location so a local model is not judged against a cloud data location.
+        configuration = (
+            stored.model_copy(update={"data_location": "local"}) if row[5] == "local" else stored
+        )
         return MetadataRecord(
             id=identity,
             revision=1,
             selected_revision=1,
-            configuration=PolicyConfiguration.model_validate(row[0]),
+            configuration=configuration,
             actor_id=row[1],
             trace_id=row[2],
             created_at=row[3],
