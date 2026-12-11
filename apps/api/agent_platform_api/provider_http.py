@@ -40,6 +40,7 @@ from agent_platform_api.provider_boundary import (
     require_provider_configuration,
 )
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
+from agent_platform_api.provider_execution.domain import PRE_SEND_FAILURE_CODES, ExecutionError
 from agent_platform_api.provider_execution.observer import (
     FailureClass,
     ProviderStage,
@@ -409,8 +410,15 @@ class ProviderHttpClient:
         except Exception as error:
             observe_failure(failure_stage, exception_class(failure_stage, error))
             # No exception chaining: URLs, credentials, payloads and server text stay private.
+            unsent_code = (
+                str(error)
+                if not attempted
+                and isinstance(error, ExecutionError)
+                and str(error) in PRE_SEND_FAILURE_CODES
+                else "provider_configuration_unavailable"
+            )
             raise ProviderBoundaryError(
-                "provider_response_unproven" if attempted else "provider_configuration_unavailable",
+                "provider_response_unproven" if attempted else unsent_code,
                 outcome_unknown=attempted,
             ) from None
         finally:

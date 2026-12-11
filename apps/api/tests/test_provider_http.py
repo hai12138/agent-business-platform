@@ -299,3 +299,24 @@ def test_invalid_synthetic_credential_is_refused_before_http(
             evidence=evidence(), context_kind="agent-context/1", context={}
         )
     assert not error.value.outcome_unknown and not wire.addresses and not wire.requests
+
+
+@pytest.mark.parametrize("code", ["provider_connect_failed", "provider_destination_denied"])
+def test_an_unsent_connect_failure_keeps_its_specific_code(wire: OfflineWire, code: str) -> None:
+    from agent_platform_api.provider_boundary import ProviderBoundaryError
+    from agent_platform_api.provider_execution.domain import ExecutionError
+
+    def refuse(host: str, port: int, timeout: int) -> Any:
+        raise ExecutionError(code)
+
+    selected = configured()
+    client = ProviderHttpClient(selected, wire.credential, connection_factory=refuse)
+    with pytest.raises(ProviderBoundaryError) as caught:
+        client.generate(
+            evidence=selected.evidence,
+            context_kind=selected.allowed_context,
+            context={"text": "synthetic only"},
+            cancelled=lambda: False,
+        )
+    assert caught.value.code == code and caught.value.outcome_unknown is False
+    assert wire.requests == []
