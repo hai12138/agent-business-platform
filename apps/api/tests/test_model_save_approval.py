@@ -183,3 +183,30 @@ def test_a_failing_attempt_does_not_poison_the_surrounding_transaction(
     with platform_connection(applied.dsn) as connection:
         assert ensure(applied, row.id) is None
         assert connection.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_migration_0154_rewrites_the_admission_guard_and_refuses_to_no_op(
+    scenario: ApprovalScenario,  # noqa: F811
+) -> None:
+    def guard(connection: psycopg.Connection) -> str:
+        row = connection.execute(
+            "SELECT pg_get_functiondef('platform_provider_execution.source_guard()'::regprocedure)"
+        ).fetchone()
+        assert row is not None
+        return str(row[0])
+
+    with psycopg.connect(scenario.dsn, autocommit=True) as connection:
+        before = guard(connection)
+        assert "BETWEEN 1 AND 1000000000" in before
+        connection.execute(UP)
+        after = guard(connection)
+        assert "BETWEEN 1 AND 1000000000" not in after.split("minor_units_per_million")[1]
+        assert after.count("::bigint BETWEEN 0 AND 1000000000") == before.count(
+            "::bigint BETWEEN 1 AND 1000000000"
+        )
+        with pytest.raises(psycopg.errors.RaiseException, match="price bounds not found"):
+            connection.execute(UP.split("-- The admission guard")[1].split("\n", 1)[1])
+        connection.execute(DOWN)
+        assert guard(connection) == before
+        with pytest.raises(psycopg.errors.RaiseException, match="price bounds not found"):
+            connection.execute(DOWN[DOWN.rindex("DO $migration$") :])

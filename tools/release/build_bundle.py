@@ -200,8 +200,8 @@ def patch_list(rows: list[dict[str, Any]]) -> str:
 
 def base_bundle_info(
     base: Path, arch: str, root: Path
-) -> tuple[str, dict[str, tuple[str, str]]]:
-    """(base version, third-party {variable: (ref, id)}) of a FULL bundle; refuses anything else."""
+) -> tuple[str, dict[str, tuple[str, str]], dict[str, str]]:
+    """(base version, third-party {variable: (ref, id)}, {variable: layer fingerprint}) of a FULL bundle."""
     with tarfile.open(base) as archive:
         try:
             env_text = archive.extractfile("images.env").read().decode()  # type: ignore[union-attr]
@@ -223,8 +223,16 @@ def base_bundle_info(
             f"--base-bundle is for {env.get('ABP_ARCH')}, expected {arch}"
         )
     third: dict[str, tuple[str, str]] = {}
+    layers: dict[str, str] = {}
     for item in third_party_refs(root, arch, ""):
         variable = item["variable"]
+        fingerprint = env.get(variable.removesuffix("_IMAGE") + "_LAYERS", "")
+        if not fingerprint:
+            raise BundleError(
+                "--base-bundle records no layer fingerprints for its third-party images "
+                "(built before patch support): use a newer full bundle as the base"
+            )
+        layers[variable] = fingerprint
         ref, identifier = (
             env.get(variable, ""),
             env.get(variable.removesuffix("_IMAGE") + "_ID", ""),
@@ -238,7 +246,21 @@ def base_bundle_info(
                 "the third-party images changed since the base bundle: build a full bundle instead"
             )
         third[variable] = (ref, identifier)
-    return env["ABP_VERSION"], third
+    return env["ABP_VERSION"], third, layers
+
+
+def layers_fingerprint(diff_ids: list[str]) -> str:
+    """sha256 of the comma-terminated rootfs layer list: the same text `abp` hashes from
+    `docker image inspect --format '{{range .RootFS.Layers}}{{.}},{{end}}'`. Independent of the image store."""
+    return hashlib.sha256("".join(d + "," for d in diff_ids).encode()).hexdigest()
+
+
+def daemon_layers_fingerprint(ref: str) -> str:
+    text = run(
+        "docker", "image", "inspect", "--format",
+        "{{range .RootFS.Layers}}{{.}},{{end}}", ref, capture=True,
+    ).strip()  # fmt: skip
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def image_id(ref: str) -> str:
@@ -271,6 +293,7 @@ def images_env(
     kind: str,
     third_party: dict[str, tuple[str, str]],
     base_version: str | None = None,
+    layers: dict[str, str] | None = None,
 ) -> str:
     lines = [
         f"ABP_VERSION={version}",
@@ -288,6 +311,8 @@ def images_env(
             f"{variable}={ref}",
             f"{variable.removesuffix('_IMAGE')}_ID={identifier}",
         ]
+        if layers and variable in layers:
+            lines.append(f"{variable.removesuffix('_IMAGE')}_LAYERS={layers[variable]}")
     return "\n".join(lines) + "\n"
 
 
@@ -333,10 +358,12 @@ def build(
         raise BundleError(
             "--commit must be the checked-out commit (run from a checkout of it)"
         )
-    base_version, base_third = "", {}
+    base_version, base_third, base_layers = "", {}, {}
     if kind == "patch":
         assert base_bundle is not None
-        base_version, base_third = base_bundle_info(base_bundle, arch, root)
+        base_version, base_third, base_layers = base_bundle_info(
+            base_bundle, arch, root
+        )
         if base_version == version:
             raise BundleError("the patch version equals the base version")
     work = out / f"work-{version}-{arch}"
@@ -403,6 +430,7 @@ def build(
             {"name": name, "ref": tag, "id": identifier, "arch": architecture}
         )
     third: dict[str, tuple[str, str]] = {}
+    layers: dict[str, str] = {}
     to_save: list[tuple[str, str, str]] = []
     if kind == "full":
         for item in third_party_refs(root, arch, version):
@@ -422,7 +450,11 @@ def build(
         ).strip()
         if architecture != arch:
             raise BundleError(f"{ref} is {architecture}, expected {arch}")
-        run("docker", "save", "-o", str(bundle / "images" / f"{name}.tar"), ref)
+        saved = bundle / "images" / f"{name}.tar"
+        run("docker", "save", "-o", str(saved), ref)
+        layers[THIRD_PARTY[name][1]] = layers_fingerprint(
+            assemble_patch.read_archive(saved).diff_ids
+        )
         image_rows.append(
             {
                 "name": name,
@@ -451,15 +483,22 @@ def build(
     if kind == "app":
         previous = _recorded_third_party_ids(root, arch)
         third = {v: (ref, previous.get(v, "")) for v, (ref, _) in third.items()}
+        layers = _recorded_third_party_layers(root, arch)
     if kind == "patch":
-        third = base_third
+        third, layers = base_third, base_layers
         shutil.copy2(
             root / "tools/deploy/assemble_patch.py", bundle / "assemble_patch.py"
         )
         (bundle / "patch" / "patch.list").write_text(patch_list(image_rows))
     (bundle / "images.env").write_text(
         images_env(
-            version, head, arch, kind, third, base_version if kind == "patch" else None
+            version,
+            head,
+            arch,
+            kind,
+            third,
+            base_version if kind == "patch" else None,
+            layers,
         )
     )
     files = {
@@ -501,6 +540,22 @@ def _recorded_third_party_ids(root: Path, arch: str) -> dict[str, str]:
         except BundleError:
             continue
     return ids
+
+
+def _recorded_third_party_layers(root: Path, arch: str) -> dict[str, str]:
+    """Layer fingerprints of the third-party images already loaded for this arch (an app bundle checks them)."""
+    result: dict[str, str] = {}
+    lock = json.loads((root / "infra/deploy/release-images.lock.json").read_text())[
+        "images"
+    ]
+    for key, (_, variable) in THIRD_PARTY.items():
+        try:
+            result[variable] = daemon_layers_fingerprint(
+                f"abp-ext/{key}:{lock[key]['version']}-{arch}"
+            )
+        except BundleError:
+            continue
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:

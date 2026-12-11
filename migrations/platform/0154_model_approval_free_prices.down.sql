@@ -24,8 +24,12 @@ ALTER TABLE platform_provider_execution.model_approval
 DO $migration$
 DECLARE
     definition text := pg_get_functiondef('platform_provider_execution.source_guard()'::regprocedure);
+    replaced text := replace(definition, '_minor_units_per_million'')::bigint BETWEEN 0 AND 1000000000',
+                                         '_minor_units_per_million'')::bigint BETWEEN 1 AND 1000000000');
 BEGIN
-    EXECUTE replace(definition, '_minor_units_per_million'')::bigint BETWEEN 0 AND 1000000000',
-                                '_minor_units_per_million'')::bigint BETWEEN 1 AND 1000000000');
+    IF replaced = definition THEN
+        RAISE EXCEPTION 'source_guard price bounds not found';
+    END IF;
+    EXECUTE replaced;
 END
 $migration$;

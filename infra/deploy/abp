@@ -213,13 +213,20 @@ patch_images_ready() {  # patch_images_ready <installed version>
   rm -rf "$patch_work"
 }
 
-third_party_images_present() {  # every ABP_*_IMAGE except platform/edge must already be loaded
+# sha256 of an image's rootfs layer list (comma terminated): the same value the bundle build records, whatever
+# image store (classic or containerd) this Docker uses; `.Id` differs between them and is never compared.
+layers_fingerprint() {  # layers_fingerprint <image ref>
+  text=$(docker image inspect --format '{{range .RootFS.Layers}}{{.}},{{end}}' "$1" 2>/dev/null) || return 1
+  printf '%s' "$text" | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1
+}
+
+third_party_images_present() {  # every ABP_*_IMAGE except platform/edge must already be loaded, layer for layer
   for key in ABP_POSTGRES_IMAGE ABP_KEYCLOAK_IMAGE ABP_FLOWABLE_IMAGE ABP_RAGFLOW_IMAGE ABP_ES_IMAGE \
       ABP_MYSQL_IMAGE ABP_MINIO_IMAGE ABP_NATS_IMAGE ABP_KVROCKS_IMAGE; do
     ref=$(env_get "$STAGE/images.env" "$key")
-    want=$(env_get "$STAGE/images.env" "${key%_IMAGE}_ID")
-    have=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)
-    [ -n "$have" ] && [ "$have" = "$want" ] || return 1
+    want=$(env_get "$STAGE/images.env" "${key%_IMAGE}_LAYERS")
+    have=$(layers_fingerprint "$ref" || true)
+    [ -n "$have" ] && [ -n "$want" ] && [ "$have" = "$want" ] || return 1
   done
 }
 

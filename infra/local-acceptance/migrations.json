@@ -588,7 +588,7 @@
     },
     {
       "path": "migrations/platform/0154_model_approval_free_prices.up.sql",
-      "sha256": "ae0000d40e964df5e54a8c1a83a4257130b9dffa41be7b0157e880f08fe0a963"
+      "sha256": "abe09486d8e847fc8330f00c4194e0a940dad1a28901e4dc56bae232c6ebcc23"
     },
     {
       "path": "migrations/platform/0155_model_registry_delete.up.sql",
@@ -1269,7 +1269,7 @@
     },
     {
       "path": "migrations/platform/0154_model_approval_free_prices.up.sql",
-      "sha256": "ae0000d40e964df5e54a8c1a83a4257130b9dffa41be7b0157e880f08fe0a963"
+      "sha256": "abe09486d8e847fc8330f00c4194e0a940dad1a28901e4dc56bae232c6ebcc23"
     },
     {
       "path": "migrations/platform/0155_model_registry_delete.up.sql",

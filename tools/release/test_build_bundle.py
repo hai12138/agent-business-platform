@@ -69,9 +69,11 @@ def test_third_party_refs_use_the_per_arch_digest_of_the_lock() -> None:
 
 
 def fake_image_tar(dest: Path, arch: str, name: str) -> None:
-    config = json.dumps({"architecture": arch}).encode()
+    config = json.dumps({"architecture": arch, "rootfs": {"diff_ids": []}}).encode()
     config_name = "blobs/sha256/" + hashlib.sha256(config).hexdigest()
-    manifest = json.dumps([{"Config": config_name, "RepoTags": [name]}]).encode()
+    manifest = json.dumps(
+        [{"Config": config_name, "RepoTags": [name], "Layers": []}]
+    ).encode()
     with tarfile.open(dest, "w") as tar:
         for member, data in (("manifest.json", manifest), (config_name, config)):
             info = tarfile.TarInfo(member)
@@ -103,7 +105,7 @@ def fake_run(calls: list[list[str]], arch: str):
             fake_image_tar(dest, arch, spec.split("name=")[1])
             return ""
         if list(command[:2]) == ["docker", "save"]:
-            Path(command[3]).write_bytes(b"image:" + command[4].encode())
+            fake_image_tar(Path(command[3]), arch, command[4])
         return ""
 
     return run
@@ -250,7 +252,7 @@ def test_an_unchanged_image_ships_nothing(tmp_path: Path) -> None:
 
 
 def full_bundle(
-    path: Path, arch: str, *, third_tag: str | None = None
+    path: Path, arch: str, *, third_tag: str | None = None, with_layers: bool = True
 ) -> dict[str, str]:
     """A minimal full bundle (images.env, manifest.json and three image archives)."""
     from tools.deploy import assemble_patch  # noqa: F401
@@ -262,6 +264,8 @@ def full_bundle(
             f"{item['variable']}={third_tag or item['local']}",
             f"{item['variable'].removesuffix('_IMAGE')}_ID=sha256:" + "a" * 64,
         ]
+        if with_layers:
+            env.append(f"{item['variable'].removesuffix('_IMAGE')}_LAYERS=" + "b" * 64)
         sources[item["name"]] = item["ref"]
     manifest = {"images": [{"name": n, "source": r} for n, r in sources.items()]}
     work = path.parent / "fb"
@@ -368,6 +372,41 @@ def test_a_patch_bundle_lists_changed_and_unchanged_images_and_copies_the_third_
         for c in calls
         if c[:3] == ["docker", "buildx", "build"]
     )
+
+
+def test_the_layer_fingerprint_is_the_text_abp_hashes(tmp_path: Path) -> None:
+    diffs = ["sha256:" + "1" * 64, "sha256:" + "2" * 64]
+    text = "".join(d + "," for d in diffs)
+    shell = subprocess.run(
+        ["sh", "-c", "printf '%s' \"$1\" | shasum -a 256 | cut -d' ' -f1", "x", text],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()  # fmt: skip
+    assert bb.layers_fingerprint(diffs) == shell
+    assert (
+        "{{range .RootFS.Layers}}{{.}},{{end}}"
+        in (bb.ROOT / "infra/deploy/abp").read_text()
+    )
+
+
+def test_a_full_bundle_records_layer_fingerprints_of_its_saved_third_party_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bb, "run", fake_run([], "arm64"))
+    monkeypatch.setattr(bb, "check_clean", lambda root: None)
+    target = bb.build(bb.ROOT, "arm64", "full", "0.1.0", tmp_path, "HEAD")
+    with tarfile.open(target) as archive:
+        env = archive.extractfile("images.env").read().decode()  # type: ignore[union-attr]
+    empty = bb.layers_fingerprint([])
+    assert f"ABP_POSTGRES_LAYERS={empty}" in env and "ABP_KVROCKS_LAYERS=" in env
+
+
+def test_a_base_bundle_without_fingerprints_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = tmp_path / "old.tar"
+    full_bundle(base, "arm64", with_layers=False)
+    with pytest.raises(bb.BundleError, match="layer fingerprints"):
+        bb.base_bundle_info(base, "arm64", bb.ROOT)
 
 
 def test_a_patch_is_refused_when_the_third_party_images_changed_or_the_base_is_not_full(
