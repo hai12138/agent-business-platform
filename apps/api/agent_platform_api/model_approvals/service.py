@@ -15,7 +15,13 @@ from agent_platform_api.authorization.domain import (
     Subject,
     SubjectKind,
 )
-from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.authorization.errors import AccessDeniedError, TenantSelectionRequiredError
+from agent_platform_api.authorization.tenancy import (
+    TenantView,
+    creation_tenant,
+    current_view,
+    tenant_view,
+)
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.capability.egress import EgressPolicy
 from agent_platform_api.capability.egress_application import EgressApplication
@@ -25,6 +31,7 @@ from agent_platform_api.model_governance.domain import (
     MetadataRecord,
     ModelConfiguration,
 )
+from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.persistence.model_approval_repository import (
     PostgresModelApprovalRepository,
@@ -245,7 +252,14 @@ class ModelApprovalService:
         row = self.repository.get(registry_id)
         endpoint = row["endpoint"] if row is not None else self._endpoint(record)
         resolved = self._resolved(endpoint, self._location(record)) if endpoint else ()
-        return self._item(registry_id, row, record, resolved, trace)
+        item = self._item(registry_id, row, record, resolved, trace)
+        if item.status == "active":
+            return item
+        try:
+            code, detail = self._preflight(registry_id, record, subject, trace)
+        except Exception:
+            return item
+        return item.model_copy(update={"blocked_reason": code, "blocked_detail": detail})
 
     def resolve(self, registry_id: UUID, subject: Subject, trace: UUID) -> tuple[str, ...]:
         record = self._registry(registry_id, subject, trace)
@@ -289,6 +303,35 @@ class ModelApprovalService:
 
         policy_id = ident("policy", "knowledge")
         self._require(subject, "data_egress_policy", "update", None, trace)
+        view = current_view()
+        with tenant_view(
+            TenantView(
+                allowed=view.allowed if view is not None else None,
+                selected=self._policy_tenant(),
+            )
+        ):
+            self._save_platform_allow(policy_id, destination, subject, trace)
+
+    def _policy_tenant(self) -> UUID:
+        """Owner of the platform egress policy.
+
+        Every tenant reads a platform-scope policy, so ownership is nominal: the creation tenant
+        when the request has one, else the oldest enabled organization."""
+        try:
+            return creation_tenant()
+        except TenantSelectionRequiredError:
+            with platform_connection(self.repository.dsn) as connection:
+                row = connection.execute(
+                    "SELECT id FROM platform_organization.organizations WHERE status='enabled' "
+                    "ORDER BY created_at, id LIMIT 1"
+                ).fetchone()
+            if row is None:
+                raise ApprovalError("approval_tenant_undetermined") from None
+            return UUID(str(row[0]))
+
+    def _save_platform_allow(
+        self, policy_id: UUID, destination: UUID, subject: Subject, trace: UUID
+    ) -> None:
         self.egress.save(
             EgressPolicy(
                 id=policy_id,
@@ -402,6 +445,43 @@ class ModelApprovalService:
             assert row is not None
         return self._item(registry_id, row, record, resolved, trace)
 
+    def _preflight(
+        self, registry_id: UUID, record: MetadataRecord, subject: Subject, trace: UUID
+    ) -> tuple[str | None, str | None]:
+        """(blocked reason code, detail) or (None, None). Writes nothing but access audit rows."""
+        config = record.configuration
+        if not isinstance(config, ModelConfiguration) or approval_protocol(config) is None:
+            return "approval_protocol_unsupported", None
+        if record.disabled:
+            return None, None
+        if not self._resolved(config.endpoint, config.location):
+            host = (urlsplit(config.endpoint).hostname or config.endpoint)[:120]
+            return "approval_address_unresolved", host
+        policies = [
+            policy
+            for policy in self.egress.policies()
+            if policy.scope == "platform" and policy.environment == "TEST"
+        ]
+        try:
+            self._require(subject, "model_registry", "update", registry_id, trace)
+            if not policies:
+                self._require(subject, "data_egress_policy", "update", None, trace)
+                with platform_connection(self.repository.dsn) as connection:
+                    row = connection.execute(
+                        "SELECT 1 FROM platform_organization.organizations "
+                        "WHERE status='enabled' LIMIT 1"
+                    ).fetchone()
+                if row is None:
+                    return "approval_tenant_undetermined", None
+                return None, None
+            allowed = [p for p in policies if p.effect == "allow" and p.enabled]
+            if len(allowed) != 1:
+                return "approval_egress_conflict", None
+            self._require(subject, "data_egress_policy", "update", allowed[0].id, trace)
+        except AccessDeniedError:
+            return "approval_permission_missing", None
+        return None, None
+
     def ensure_saved(
         self,
         registry_id: UUID,
@@ -420,8 +500,6 @@ class ModelApprovalService:
                 config = record.configuration
                 if record.disabled or not isinstance(config, ModelConfiguration):
                     return None
-                if approval_protocol(config) is None:
-                    return None
                 row = self.repository.get(registry_id)
                 revision = int(record.revision)
                 resolved = self._resolved(config.endpoint, config.location)
@@ -429,6 +507,10 @@ class ModelApprovalService:
                     current = self._item(registry_id, row, record, resolved, trace)
                     if current.status == "active":
                         return current
+                code, _detail = self._preflight(registry_id, record, subject, trace)
+                if code is not None:
+                    logger.warning("automatic model approval skipped: %s", code)
+                    return None
                 if not resolved:
                     return None
                 previous = ResourceReference.model_validate(row["price_reference"]) if row else None
@@ -470,7 +552,7 @@ class ModelApprovalService:
                 )
                 return self.save(registry_id, body, subject, trace)
         except Exception:
-            logger.exception("automatic model approval was not recorded")
+            logger.exception("automatic model approval was not recorded (approval_failed)")
             return None
 
     def revoke(

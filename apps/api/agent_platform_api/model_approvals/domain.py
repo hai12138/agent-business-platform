@@ -91,3 +91,5 @@ class ModelApprovalItem(Definition):
     approved_at: datetime | None = None
     reason: str | None = None
     revoked: bool = False
+    blocked_reason: str | None = None
+    blocked_detail: str | None = None

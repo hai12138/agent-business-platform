@@ -285,3 +285,126 @@ def test_the_first_approval_creates_the_platform_egress_policy_the_knowledge_set
     assert second is not None and second.status == "active"
     (policy,) = applied.egress.policies()
     assert set(policy.destinations) == {item.destination_id, second.destination_id}
+
+
+def clear_policies(applied: ApprovalScenario) -> None:
+    with psycopg.connect(applied.dsn, autocommit=True) as connection:
+        for table in ("outbox", "policies"):
+            connection.execute(f"ALTER TABLE platform_egress.{table} DISABLE TRIGGER USER")
+            connection.execute(f"DELETE FROM platform_egress.{table}")
+            connection.execute(f"ALTER TABLE platform_egress.{table} ENABLE TRIGGER USER")
+
+
+def policy_tenants(applied: ApprovalScenario) -> list[object]:
+    with psycopg.connect(applied.dsn) as connection:
+        return [
+            row[0]
+            for row in connection.execute(
+                "SELECT tenant_id FROM platform_egress.policies WHERE payload->>'scope'='platform'"
+            )
+        ]
+
+
+def second_organization(applied: ApprovalScenario) -> object:
+    older = uuid4()
+    with psycopg.connect(applied.dsn, autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO platform_organization.organizations (id,name,code,status,created_at,updated_at)"
+            " VALUES (%s,'Older tenant','older-tenant','enabled','2020-01-01','2020-01-01')",
+            (older,),
+        )
+    return older
+
+
+def test_with_two_tenants_and_the_all_tenant_view_the_oldest_organization_owns_the_policy(
+    applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextvars import ContextVar
+
+    from agent_platform_api.authorization import tenancy
+    from agent_platform_api.authorization.tenancy import TenantView
+
+    clear_policies(applied)
+    older = second_organization(applied)
+    monkeypatch.setattr(tenancy, "_view", ContextVar("tenant_view", default=TenantView(None)))
+    first = ensure(applied, registry(applied).id)
+    assert first is not None and first.status == "active"
+    assert policy_tenants(applied) == [older]
+    second = ensure(applied, registry(applied, name="second").id)
+    assert second is not None and second.status == "active"
+    assert policy_tenants(applied) == [older]
+    (policy,) = applied.egress.policies()
+    assert set(policy.destinations) == {first.destination_id, second.destination_id}
+
+
+def test_a_selected_tenant_owns_the_new_policy(
+    applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextvars import ContextVar
+
+    from agent_platform_api.authorization import tenancy
+    from agent_platform_api.authorization.tenancy import TenantView
+
+    clear_policies(applied)
+    second_organization(applied)
+    selected = uuid4()
+    with psycopg.connect(applied.dsn, autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO platform_organization.organizations (id,name,code,status,created_at,updated_at)"
+            " VALUES (%s,'Chosen','chosen','enabled',now(),now())",
+            (selected,),
+        )
+    monkeypatch.setattr(
+        tenancy, "_view", ContextVar("tenant_view", default=TenantView(None, selected=selected))
+    )
+    item = ensure(applied, registry(applied).id)
+    assert item is not None and item.status == "active"
+    assert policy_tenants(applied) == [selected]
+
+
+def test_blocked_reasons_name_the_cause_and_only_appear_when_not_active(
+    applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_platform_api.capability.egress import EgressPolicy
+
+    row = registry(applied)
+    with applied.secured.access.authenticated("reader-token"):
+        none = applied.approvals.get(row.id, applied.manager, uuid4())
+    assert none.status == "none" and none.blocked_reason is None
+    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ())
+    with applied.secured.access.authenticated("reader-token"):
+        blocked = applied.approvals.get(row.id, applied.manager, uuid4())
+    assert blocked.blocked_reason == "approval_address_unresolved"
+    assert blocked.blocked_detail == "api.deepseek.com"
+    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ADDRESS)
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    record = applied.governance.repository.get("registry", row.id)
+    assert applied.approvals._preflight(row.id, record, stranger, uuid4()) == (
+        "approval_permission_missing",
+        None,
+    )
+    with applied.secured.access.authenticated("reader-token"):
+        assert applied.approvals._preflight(row.id, record, applied.manager, uuid4()) == (
+            None,
+            None,
+        )
+        applied.egress.save(
+            EgressPolicy(
+                id=uuid4(),
+                revision=1,
+                scope="platform",
+                environment="TEST",
+                destinations=(uuid4(),),
+                classifications=("Public",),
+            ),
+            expected=None,
+            actor_id=applied.manager.id,
+            trace_id=uuid4(),
+        )
+        assert applied.approvals._preflight(row.id, record, applied.manager, uuid4()) == (
+            "approval_egress_conflict",
+            None,
+        )
+    with applied.secured.access.authenticated("reader-token"):
+        conflicted = applied.approvals.get(row.id, applied.manager, uuid4())
+    assert conflicted.blocked_reason == "approval_egress_conflict"
