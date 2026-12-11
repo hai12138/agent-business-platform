@@ -288,9 +288,8 @@ class ModelApprovalService:
         from tools.deploy.init_content import ident
 
         policy_id = ident("policy", "knowledge")
-        self._require(subject, "data_egress_policy", "update", policy_id, trace)
-        self.egress_app.save(
-            policy_id,
+        self._require(subject, "data_egress_policy", "update", None, trace)
+        self.egress.save(
             EgressPolicy(
                 id=policy_id,
                 revision=1,
@@ -299,7 +298,9 @@ class ModelApprovalService:
                 destinations=(destination,),
                 classifications=("Public", "Internal"),
             ),
-            None,
+            expected=None,
+            actor_id=subject.id,
+            trace_id=trace,
         )
 
     def _ensure_egress(
