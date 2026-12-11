@@ -832,7 +832,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         r"/v1/(?:model-registry|model-policies)/[^/]+/revisions(?:/[1-9][0-9]*)?", path
     ):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/model-registry/[^/]+/(?:disable|enable)", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/model-registry/[^/]+/(?:disable|enable|delete)", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/model-policies/[^/]+/constraint-projection", path):
         return _Route(None)

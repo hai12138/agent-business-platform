@@ -239,3 +239,38 @@ def test_migration_0155_down_refuses_deleted_models_and_reverses_on_an_unused_sc
     with psycopg.connect(scenario.dsn, autocommit=True) as connection:
         with pytest.raises(psycopg.errors.RaiseException, match="deleted models exist"):
             connection.execute(DOWN)
+
+
+def test_the_delete_route_is_registered_and_answers_through_http(
+    scenario: ApprovalScenario,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from test_access_http import access_request, bearer
+
+    scenario.secured.app.state.model_credentials = scenario.credentials
+    row = registry(scenario)
+    path = f"/v1/model-registry/{row.id}/delete"
+    status, payload = access_request(
+        scenario.secured.app,
+        "POST",
+        path,
+        {"expected_revision": row.revision + 3},
+        bearer("reader-token"),
+    )
+    assert (
+        status == 409
+        and isinstance(payload, dict)
+        and payload["code"] == "metadata_revision_conflict"
+    )
+    status, payload = access_request(
+        scenario.secured.app,
+        "POST",
+        path,
+        {"expected_revision": row.revision},
+        bearer("reader-token"),
+    )
+    assert status == 200 and isinstance(payload, dict) and payload["disabled"] is True
+    status, _ = access_request(
+        scenario.secured.app, "GET", f"/v1/model-registry/{row.id}", None, bearer("reader-token")
+    )
+    assert status == 404
