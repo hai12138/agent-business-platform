@@ -10,18 +10,18 @@
 - **证书**，二选一：
   - 有证书文件：准备好 `cert.pem`、`key.pem`；
   - 没有证书文件：服务器能访问公网，并同时开放 80 端口，安装时自动申请。
-- **安装包**：把 `abp-full-1.0.4-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
+- **安装包**：把 `abp-full-1.0.5-amd64.tar` 和 `SHA256SUMS` 上传到服务器的同一个目录。
 
 ## 1. 安装
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing        # 应显示 OK
-tar -xf abp-full-1.0.4-amd64.tar abp
+tar -xf abp-full-1.0.5-amd64.tar abp
 
 # 有证书文件
-sudo sh ./abp install abp-full-1.0.4-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
+sudo sh ./abp install abp-full-1.0.5-amd64.tar --domain ai.example.com --tls file --cert cert.pem --key key.pem
 # 或：自动申请证书
-sudo sh ./abp install abp-full-1.0.4-amd64.tar --domain ai.example.com --tls acme --email you@example.com
+sudo sh ./abp install abp-full-1.0.5-amd64.tar --domain ai.example.com --tls acme --email you@example.com
 ```
 
 几分钟后屏幕会打印访问地址。安装目录默认是 `/opt/abp`；要装到别的目录，在命令前加目录，例如 `sudo ABP_HOME=/data/abp sh ./abp install …`。安装会记住这个目录并创建 `abp` 命令，之后所有命令都是 `sudo abp …`，不用再写目录。如果提示 `sudo: abp: command not found`（部分 CentOS / RHEL 系统），改用 `sudo /usr/local/bin/abp …`。
@@ -42,6 +42,8 @@ sudo abp admin-password      # 输入两次新密码
 - 添加对话模型并填写 API 密钥，智能体才能回答；
 - 再添加一个 **文本向量** 模型并填写 API 密钥，第 4 步要用它。
 
+添加模型只需填写配置和 API 密钥，点 **测试连接** 通过即可使用：保存模型时平台自动记录使用批准（固定解析到的地址、对话/分析/智能体用途都可用、不设到期）。表单里的“费用统计（可选）”只用于统计费用，不填则按 0 记录、仍统计词元用量。模型列表中选中模型后可 **删除**：API 密钥被销毁，历史对话和用量记录保留；被智能体使用、作为默认模型或知识库向量模型的模型不能删除。
+
 ## 4. 启用知识库
 
 知识引擎随平台自动准备好。在 **系统设置 → 模型配置** 里选中第 3 步添加的文本向量模型，点 **设为知识库向量模型**，确认后平台会重启约 1 分钟，页面恢复后显示“知识库向量模型：<名称>（已启用）”。启用后不能在页面上更换。
@@ -59,7 +61,7 @@ sudo abp admin-password      # 输入两次新密码
 如果服务器上的 Nginx 已经占用 443 并管理多个域名，让平台只在本机监听，由 Nginx 转发：
 
 ```sh
-sudo sh ./abp install abp-full-1.0.4-amd64.tar --domain ai.example.com --behind-proxy
+sudo sh ./abp install abp-full-1.0.5-amd64.tar --domain ai.example.com --behind-proxy
 ```
 
 平台只监听 `127.0.0.1:8443`，访问地址是 `https://ai.example.com`（不带端口）。这个域名的证书在 Nginx 里配置，不用交给 abp。在 Nginx 里新增（域名、证书路径换成自己的）：
@@ -96,7 +98,7 @@ server {
 没有域名和证书、只在可信内网里用时，可以用 HTTP 方式安装：
 
 ```sh
-sudo sh ./abp install abp-full-1.0.4-amd64.tar --http --domain 192.168.1.10
+sudo sh ./abp install abp-full-1.0.5-amd64.tar --http --domain 192.168.1.10
 # 可选：--port-http 8080 指定端口（默认 80）
 ```
 
@@ -107,14 +109,16 @@ sudo sh ./abp install abp-full-1.0.4-amd64.tar --http --domain 192.168.1.10
 | 要做的事 | 命令 |
 |---|---|
 | 查看状态 | `sudo abp status` |
-| 升级到新版本 | `sudo abp upgrade <新安装包.tar>` |
+| 升级到新版本 | `sudo abp upgrade <新安装包.tar>`（完整包或补丁包） |
 | 回到上一个版本 | `sudo abp rollback` |
 | 备份 | `sudo abp backup --offline` |
 | 恢复备份 | `sudo abp restore <安装目录>/backups/<时间>` |
 | 更换证书 | `sudo abp cert 新cert.pem 新key.pem` |
 | 查看日志 | `sudo abp logs platform --tail 100` |
 
+- **从 1.0.4 升级到 1.0.5**：用 1.0.5 完整包（`sudo abp upgrade abp-full-1.0.5-<架构>.tar`）。1.0.5 之后的版本提供补丁包，基础版本为上一个完整包的版本。
 - **升级**：升级前会先停服务并自动备份，升级失败会自动回到旧版本。升级期间平台暂停几分钟。
+- **补丁包**（`abp-patch-<版本>-<架构>.tar`，通常只有几十到一百多 MB）：只包含相对上一个版本变化的镜像层，用法相同：`sudo abp upgrade abp-patch-<版本>-<架构>.tar`。前提是服务器当前安装的版本正是补丁的基础版本（补丁说明里写明）；否则（跨版本、第三方组件有变化、镜像被改动过）命令会提示“需要全量包”，并且不做任何改动，请改用完整包。组装镜像需要临时磁盘空间，约为平台镜像大小的 3 倍（在安装目录的 `tmp/` 下）。首次安装、跨版本升级仍使用完整包。
 - **回滚、恢复**：会丢失之后写入的数据，命令会要求再次确认。
 - **备份范围**：备份不包含知识库里上传的原文件，原文件的备份方法见 [部署参考](REFERENCE.md) 第 8 节。备份目录要另存到安全的地方。
 

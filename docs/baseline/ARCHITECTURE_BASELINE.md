@@ -410,6 +410,19 @@ This supersedes the prior S7 reference-only implementation hold. Current-databas
 and actual grants require their concrete review; actual PROD, external delivery and paid calls
 remain excluded. Approval is not implementation, dependency admission or real integration evidence.
 
+CR-MODEL-SIMPLIFY-PATCH-20261211 (Human-approved 2026-12-11) amends the model usage approval and the container
+upgrade clauses: (1) saving a model (create or revise) by an administrator who holds the approval permission
+records the usage approval in the same operation: resolved pinned addresses (address policy unchanged), all
+three purposes, no expiry, prices optional (absent = 0, metering only); a revised model's old approval goes
+`stale` and is re-recorded, an unresolved address or missing permission records nothing and the save still
+succeeds (the connection-test start retries). (2) A model can be deleted: the credential is revoked and its
+encrypted material destroyed, the registry row remains as a disabled tombstone (history, ledgers and audit
+keep resolving its name), and deletion is refused while an agent (current or released), a purpose default or
+the knowledge embedding setup references it. (3) Container upgrades may use patch bundles that carry only
+layers absent from the installed release; images are assembled inside the installed platform image and
+verified by their rootfs layer list, and third-party images are compared by layer fingerprint, never by
+`docker image inspect .Id`. Contract text: `docs/tasks/CR-MODEL-SIMPLIFY-PATCH-20261211.md`.
+
 CR-OFFLINE-DEPLOY-20261210 (Human-approved 2026-12-10) amends transport and model-egress clauses
 for container installations: (1) browser access is HTTPS by default; `abp install --http` is an
 opt-in plain-HTTP mode for trusted private networks (Keycloak `sslRequired=none`, visitor cookie
