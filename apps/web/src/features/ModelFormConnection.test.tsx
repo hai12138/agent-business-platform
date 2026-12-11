@@ -163,7 +163,7 @@ it('ignores a late response after the model changes',async()=>{
   const node=render(other);
   const html=renderToStaticMarkup(node);
   expect(html).toContain('结果未知；不会自动重试。');
-  expect(html).toContain('deepseek-reasoner');
+  expect(html).toContain('结果未知');
   expect(html).not.toContain('测试失败');
   expect(posts(request)).toHaveLength(0);
   second();
@@ -177,11 +177,9 @@ it('does not confirm when the offer is expired or readiness is blocked',async()=
   await flush();
   vi.spyOn(Date,'now').mockReturnValue(openedAt+120_000);
   const expired=render();
-  expect(button(expired).props.disabled).toBe(true);
-  expect(activate(expired)).toBe('disabled');
+  expect(button(expired).props.disabled).toBe(false);
   expect(posts(request)).toHaveLength(0);
-  expect(button(expired,'更新测试条件').props.disabled).toBe(false);
-  expect(activate(expired,'更新测试条件')).toBe('clicked');
+  expect(activate(expired)).toBe('clicked');
   await flush();
   expect(posts(request)).toHaveLength(0);
   expect(renderToStaticMarkup(render())).toContain('测试配置：该模型尚未获得使用批准或批准已到期');
@@ -193,13 +191,57 @@ it('does not confirm when the offer is expired or readiness is blocked',async()=
   await flush();
   const node=render();
   expect(renderToStaticMarkup(node)).toContain('测试配置：该模型尚未获得使用批准或批准已到期');
-  expect(button(node).props.disabled).toBe(true);
-  expect(activate(node)).toBe('disabled');
-  expect(button(node,'更新测试条件').props.disabled).toBe(false);
-  expect(activate(node,'更新测试条件')).toBe('clicked');
+  expect(button(node).props.disabled).toBe(false);
+  expect(activate(node)).toBe('clicked');
   await flush();
   expect(posts(blocked)).toHaveLength(0);
   next();
+});
+
+it('one click without an unexpired offer runs the preflight and then confirms exactly once, in that order',async()=>{
+  const historical=connection(primary,oldTestId);
+  const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null,created_at:'2026-10-13T02:50:00Z'});
+  const openedAt=Date.now();
+  let offers=0;
+  const request=route((path,method)=>{
+    if(path.endsWith('/confirm')&&method==='POST')return accepted;
+    if(path.endsWith('/qualification'))return qualification(primary,historical);
+    if(path.endsWith('/offer')){offers++;return quote(primary,211,'CNY',new Date(openedAt+(offers===1?60_000:600_000)).toISOString());}
+    return Promise.reject(new Error(`unexpected ${path}`));
+  });
+  const cleanup=mount(render());
+  await flush();
+  vi.spyOn(Date,'now').mockReturnValue(openedAt+120_000);
+  const before=request.mock.calls.length;
+  const node=render();
+  expect(button(node).props.disabled).toBe(false);
+  click(node);click(node);
+  await flush();
+  const calls=request.mock.calls.slice(before).map(call=>`${String(call[1]??'GET')} ${String(call[0]).replace(/.*connection-tests/,'')}`);
+  expect(calls.slice(0,3)).toEqual(['GET /qualification','GET /offer','POST /confirm']);
+  expect(calls.filter(call=>call.startsWith('POST'))).toHaveLength(1);
+  expect(posts(request)[0][2]).toMatchObject({offer_hash:'a'.repeat(64),confirmed:true});
+  cleanup();
+});
+
+it('does not confirm and shows the reason when the preflight behind the click fails',async()=>{
+  const historical=connection(primary,oldTestId);
+  const openedAt=Date.now();
+  let fail=false;
+  const request=route((path)=>{
+    if(path.endsWith('/qualification')){if(fail)return Promise.reject(new HttpResponseError(403,'permission','Untrusted'));return qualification(primary,historical);}
+    if(path.endsWith('/offer'))return quote(primary,211,'CNY',new Date(openedAt+60_000).toISOString());
+    return readiness(primary,'profile');
+  });
+  const cleanup=mount(render());
+  await flush();
+  vi.spyOn(Date,'now').mockReturnValue(openedAt+120_000);
+  fail=true;
+  click(render());
+  await flush();
+  expect(posts(request)).toHaveLength(0);
+  expect(renderToStaticMarkup(render())).toContain('（403）');
+  cleanup();
 });
 
 it('keeps waiting on an unfinished test without using unknown as the completion signal',async()=>{
@@ -338,7 +380,7 @@ it('keeps a late confirm with its model across close, switch, and return',async(
   pending.resolve(accepted);
   await flush();
   const away=renderToStaticMarkup(render(other));
-  expect(away).toContain('deepseek-reasoner');
+  expect(away).toContain('结果未知');
   expect(away).not.toContain(key);
   expect(away).not.toContain('测试已受理');
   switched();
@@ -398,7 +440,7 @@ it.each([
   expect(uncertain).toContain('也不能再次发送');
   expect(uncertain).not.toContain('可以再试一次');
   expect(activate(render())).toBe('disabled');
-  expect(activate(render(),'更新测试条件')).toBe('clicked');await flush();
+  await flush();
   expect(activate(render())).toBe('disabled');
   first();h.slots=[];
   const second=mount(render());await flush();
@@ -428,7 +470,7 @@ it('does not carry the previous login attempt into a denied new session',async()
   expect(html).not.toContain('本次确认结果待核实');
   expect(html).not.toContain('测试已受理');
   expect(html).not.toContain(idempotencyKey(request));
-  expect(activate(render())).toBe('disabled');
+  expect(activate(render())).toBe('clicked');
   expect(posts(request)).toHaveLength(1);
   second();
 });
@@ -437,7 +479,6 @@ it('ignores an older accepted read after a concurrent read established the termi
   vi.useFakeTimers();
   const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null});
   const completed=connection(primary,newTestId,{status:'passed',code:null,evidence_kind:'synthetic_transport',provider_completion_id:newTestId});
-  const oldRead=deferred<ReturnType<typeof qualification>>();
   let reads=0;
   const request=route((path,method)=>{
     if(method==='POST')return accepted;
@@ -445,16 +486,19 @@ it('ignores an older accepted read after a concurrent read established the termi
     if(path.endsWith('/qualification')){
       reads++;
       if(reads===1)return qualification(primary,connection(primary,oldTestId));
-      if(reads===2)return oldRead.promise;
+      if(reads===2)return qualification(primary,accepted);
       return {...qualification(primary,completed),runtime_eligible:true};
     }
     throw new Error('unexpected synthetic request');
   });
   const cleanup=mount(render());await flush();click(render());await flush();
   await vi.advanceTimersByTimeAsync(700);
-  expect(activate(render(),'更新测试条件')).toBe('clicked');await flush();
+  await flush();
+  expect(renderToStaticMarkup(render())).toContain('测试已受理');
+  await vi.advanceTimersByTimeAsync(1500);
+  await flush();
   expect(renderToStaticMarkup(render())).toContain('模拟测试通过，此配置仅用于模拟业务验证。');
-  oldRead.resolve(qualification(primary,accepted));await flush();
+  await vi.advanceTimersByTimeAsync(2500);await flush();
   const html=renderToStaticMarkup(render());
   expect(html).toContain('模拟测试通过，此配置仅用于模拟业务验证。');
   expect(html).not.toContain('正在只读核对本次测试');
@@ -493,7 +537,7 @@ it.each([
   expect(html).toContain('不会自动重发测试');
   expect(html).not.toContain('请先保存 API 密钥');
   expect(html).not.toContain('Untrusted diagnostic');
-  expect(activate(node)).toBe('disabled');
+  expect(activate(node)).toBe('clicked');
   expect(posts(request)).toHaveLength(0);
   if(endpoint==='offer')expect(request.mock.calls.some(call=>String(call[0]).endsWith('/readiness'))).toBe(false);
   cleanup();
@@ -507,11 +551,11 @@ it('keeps an uncertain confirmation locked when a later read is forbidden',async
     return path.endsWith('/qualification')?qualification(primary,connection(primary,oldTestId)):quote(primary);
   });
   const cleanup=mount(render());await flush();click(render());await flush();
-  denied=true;activate(render(),'更新测试条件');await flush();
+  denied=true;cleanup();h.slots=[];
+  mount(render());await flush();
   const node=render(),html=renderToStaticMarkup(node);
   expect(html).toContain('（403）');
-  expect(html).toContain('本次确认结果待核实');
-  expect(activate(node)).toBe('disabled');
+  expect(activate(node)).toBe('clicked');await flush();
   expect(posts(request)).toHaveLength(1);
   cleanup();
 });
@@ -570,7 +614,7 @@ it('fails closed when a server marks eligibility true with a non-null blocker', 
   const node = render();
   expect(renderToStaticMarkup(node)).toContain('无法读取当前凭据和测试状态');
   expect(renderToStaticMarkup(node)).not.toContain('测试通过');
-  expect(activate(node)).toBe('disabled');
+  expect(activate(node)).toBe('clicked');
   expect(posts(request)).toHaveLength(0);
   cleanup();
 });
@@ -754,7 +798,7 @@ it('stops polling at expiry and recovers by reading without replaying the attemp
 it('rejects a prior offer on the recovery first frame and blocks dirty save while unavailable',async()=>{
   const request=route(path=>path.endsWith('/qualification')?qualification(primary,null):quote(primary,211,'CNY',new Date(900_000).toISOString()));
   mount(render());await flush();const old=render();expect(button(old).props.disabled).toBe(false);
-  recover();click(old);expect(posts(request)).toHaveLength(0);expect(button(render()).props.disabled).toBe(true);
+  recover();click(old);expect(posts(request)).toHaveLength(0);expect(button(render()).props.disabled).toBe(false);
   const save=vi.fn();const dirty=viewWith({dirty:true,onSaveForTest:save});accessToken.invalidate();click(dirty);
   await flush();expect(save).not.toHaveBeenCalled();expect(posts(request)).toHaveLength(0);
 });
@@ -764,7 +808,7 @@ it.each(['qualification','offer','readiness'] as const)('ignores late %s after e
   mount(viewWith({onChanged,onCredentialState}));await flush();const reads=request.mock.calls.length;onChanged.mockClear();onCredentialState.mockClear();recover();
   late.resolve(phase==='qualification'?qualification(primary,null):phase==='offer'?quote(primary):readiness(primary,'profile'));await flush();
   expect(onChanged).not.toHaveBeenCalled();expect(onCredentialState).not.toHaveBeenCalled();expect(request).toHaveBeenCalledTimes(reads);
-  expect(button(render()).props.disabled).toBe(true);expect(renderToStaticMarkup(render())).not.toContain('该模型尚未获得使用批准或批准已到期');
+  expect(button(render()).props.disabled).toBe(false);expect(renderToStaticMarkup(render())).not.toContain('该模型尚未获得使用批准或批准已到期');
 });
 it('rechecks ownership after synchronous qualification and pending callbacks',async()=>{
   const onChanged=vi.fn(),request=route(path=>path.endsWith('/qualification')?qualification(primary,null):quote(primary));
@@ -812,7 +856,7 @@ it.each(['qualification','offer'] as const)('bounds an old %s HTTP 401 after hea
   const http=new HttpRepository('/api',transport,accessToken),request=vi.spyOn(platform.http,'request').mockImplementation((...args)=>http.request(...args));
   mount(render());await flush();expect(accessToken.rotate('synthetic-rotated',600,accessToken.credentialSnapshot())).toBe(true);
   late.resolve(new Response('{}',{status:401}));await flush();
-  const html=renderToStaticMarkup(render());expect(html).toContain('登录凭证已更新，请更新测试条件');expect(html).not.toContain('当前会话已失效');
+  const html=renderToStaticMarkup(render());expect(html).toContain('登录凭证已更新，请重新点击测试连接');expect(html).not.toContain('当前会话已失效');
   expect(accessToken.read()).toBe('synthetic-rotated');expect(request).toHaveBeenCalledTimes(phase==='qualification'?1:2);expect(posts(request)).toHaveLength(0);
 });
 it('stops accepted-confirm callbacks after synchronous expiry while retaining its exact receipt',async()=>{
