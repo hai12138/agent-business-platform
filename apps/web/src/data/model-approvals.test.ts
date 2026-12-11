@@ -22,6 +22,12 @@ describe('readModelApproval',()=>{
     expect(approval.price_reference?.version).toBe('2026-10-16-official');
     expect(approval.allowed_addresses).toEqual(['3.173.21.63']);
   });
+  it('reads the blocked reason, treats it as absent otherwise and rejects malformed values',()=>{
+    expect(readModelApproval(row).blocked_reason).toBeNull();
+    const blocked=readModelApproval({...row,status:'none',blocked_reason:'approval_address_unresolved',blocked_detail:'api.deepseek.com'});
+    expect([blocked.blocked_reason,blocked.blocked_detail]).toEqual(['approval_address_unresolved','api.deepseek.com']);
+    for(const bad of [{blocked_reason:5},{blocked_reason:'Bad Code!'},{blocked_detail:'x'.repeat(121)},{blocked_detail:7}])expect(()=>readModelApproval({...row,...bad})).toThrow();
+  });
   it.each(['none','active','expired','revoked','stale','reapproval_required'])('accepts status %s',(status)=>{
     expect(readModelApproval({...row,status,revision:0,purposes:[]}).status).toBe(status);
   });

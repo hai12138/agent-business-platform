@@ -10,6 +10,7 @@ export interface ModelApproval{
   currency:string|null;input_minor_units_per_million:number|null;output_minor_units_per_million:number|null;
   price_reference:ApprovalPriceReference|null;valid_until:string|null;purposes:ApprovalPurpose[];
   destination_id:string|null;approved_by:string|null;approved_at:string|null;reason:string|null;revoked:boolean;
+  blocked_reason?:string|null;blocked_detail?:string|null;
 }
 export interface ApprovalInput{
   expected_revision:number|null;allowed_addresses:string[];currency:string;
@@ -25,6 +26,9 @@ const purposes=new Set<string>(['connection_test','business_analysis','agent']);
 const strings=(v:unknown):string[]=>{if(!Array.isArray(v)||v.some(item=>typeof item!=='string'))throw invalid();return v as string[];};
 const nullableString=(v:unknown)=>v===null?null:typeof v==='string'?v:invalid();
 const nullableInt=(v:unknown)=>v===null?null:Number.isSafeInteger(v)?Number(v):invalid();
+
+const blockedReason=(v:unknown)=>v===undefined||v===null?null:typeof v==='string'&&/^[a-z_]{1,64}$/.test(v)?v:invalid();
+const blockedDetail=(v:unknown)=>v===undefined||v===null?null:typeof v==='string'&&v.length<=120?v:invalid();
 
 export function readModelApproval(value:unknown):ModelApproval{
   const row=object(value);
@@ -44,6 +48,7 @@ export function readModelApproval(value:unknown):ModelApproval{
     destination_id:row.destination_id===null?null:platformId(row.destination_id as string),
     approved_by:nullableString(row.approved_by),approved_at:nullableString(row.approved_at),
     reason:nullableString(row.reason),revoked:row.revoked,
+    blocked_reason:blockedReason(row.blocked_reason),blocked_detail:blockedDetail(row.blocked_detail),
   };
 }
 

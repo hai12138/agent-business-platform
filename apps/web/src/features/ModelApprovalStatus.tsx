@@ -10,7 +10,15 @@ const client=new ModelApprovalsClient(platform.http);
 export function approvalNotice(approval:ModelApproval|undefined):string|null{
   if(!approval||approval.status==='active')return null;
   if(approval.status==='revoked')return '该模型已停用批准；启用或重新保存模型后会自动批准。';
-  return '该模型暂时没有使用批准：地址暂时无法解析，或当前账号没有批准权限；测试连接时会自动重试。';
+  switch(approval.blocked_reason){
+    case 'approval_address_unresolved':return '无法解析模型地址'+(approval.blocked_detail?' '+approval.blocked_detail:'')+'，请检查服务器 DNS 或模型地址；测试连接时会自动重试。';
+    case 'approval_permission_missing':return '当前账号缺少模型批准权限，请联系管理员；保存或测试连接时会自动批准。';
+    case 'approval_egress_conflict':return '平台级数据外发策略异常（多条或未启用），请联系管理员处理。';
+    case 'approval_tenant_undetermined':return '平台没有可用的启用组织，无法记录批准，请联系管理员。';
+    case 'approval_protocol_unsupported':return '该模型协议暂不支持自动批准。';
+    case undefined:case null:return '该模型暂时没有使用批准；测试连接时会自动重试。';
+    default:return '自动批准失败，请查看平台日志（automatic model approval）。';
+  }
 }
 
 export function ModelApprovalStatus({registryId}:{registryId:string}){

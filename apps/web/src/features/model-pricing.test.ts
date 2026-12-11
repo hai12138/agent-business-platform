@@ -29,5 +29,13 @@ describe('approval notice',()=>{
     expect(approvalNotice(item('active'))).toBeNull();
     expect(approvalNotice(item('none'))).toContain('测试连接时会自动重试');
     expect(approvalNotice(item('stale'))).toContain('测试连接时会自动重试');
+    const blocked=(code:string|null,detail:string|null=null)=>({status:'none',blocked_reason:code,blocked_detail:detail}) as ModelApproval;
+    expect(approvalNotice(blocked('approval_address_unresolved','api.deepseek.com'))).toContain('无法解析模型地址 api.deepseek.com');
+    expect(approvalNotice(blocked('approval_permission_missing'))).toContain('缺少模型批准权限');
+    expect(approvalNotice(blocked('approval_egress_conflict'))).toContain('数据外发策略');
+    expect(approvalNotice(blocked('approval_tenant_undetermined'))).toContain('启用组织');
+    expect(approvalNotice(blocked('approval_protocol_unsupported'))).toContain('协议');
+    expect(approvalNotice(blocked('approval_failed'))).toContain('automatic model approval');
+    expect(approvalNotice(blocked(null))).toContain('暂时没有使用批准');
   });
 });
