@@ -37,17 +37,29 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
     return ready&&generation===accessToken.snapshot()&&availability===accessToken.availabilitySnapshot();
   },[generation,availability]);
   const read=useCallback(async()=>{if(!available())throw new DataError('permission','登录状态已失效');const rows=await client.models();if(!available())throw new DataError('permission','登录状态已失效');return rows;},[available]),state=useRuntimeRead(read);
+  const keptKey=generation+':'+availability;
+  const kept=useRef<{key:string;rows?:MetadataRecord<ModelConfiguration>[];conns?:Record<string,ModelConnectionStatus>}>({key:keptKey});
+  const [hiddenState,setHiddenState]=useState<{key:string;ids:string[]}>({key:keptKey,ids:[]});
+  if(kept.current.key!==keptKey)kept.current={key:keptKey};
+  if(state.data)kept.current.rows=state.data;
+  const hidden=hiddenState.key===keptKey?hiddenState.ids:[];
+  const baseRows=state.data??(state.loading?kept.current.rows:undefined);
+  const filtered=useRef<{base?:MetadataRecord<ModelConfiguration>[];hidden:string;rows?:MetadataRecord<ModelConfiguration>[]}>({hidden:''});
+  if(filtered.current.base!==baseRows||filtered.current.hidden!==hidden.join(','))filtered.current={base:baseRows,hidden:hidden.join(','),rows:baseRows&&hidden.length?baseRows.filter(row=>!hidden.includes(row.id)):baseRows};
+  const rows=filtered.current.rows;
   const selectedId=id??new URLSearchParams(location.split('?')[1]).get('model')??'';
   const [editing,setEditing]=useState<MetadataRecord<ModelConfiguration>>();
   const selectedRef=useRef(selectedId),lastSelection=useRef(selectedId),saveSelection=useRef<string|undefined>(undefined),active=useRef(true);selectedRef.current=selectedId;
   useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
-  const connectionRun=useRef(0),currentRows=useRef(state.data);currentRows.current=state.data;
+  const connectionRun=useRef(0),currentRows=useRef(rows);currentRows.current=rows;
   const [connectionOverrides,setConnectionOverrides]=useState<Record<string,ModelConnectionStatus>>({});
   const readConnections=useCallback(()=>{
-    const run=++connectionRun.current,rows=state.data;
+    const run=++connectionRun.current,rows=currentRows.current;
     return readModelConnectionStatuses(gateway?[]:rows??[],platform.http,()=>active.current&&run===connectionRun.current&&currentRows.current===rows&&available(),unresolvedModelConnection);
-  },[state.data,available,gateway]);
+  },[rows,available,gateway]);
   const connections=useRuntimeRead(readConnections);
+  if(connections.data)kept.current.conns=connections.data;
+  const conns=connections.data??(connections.loading?kept.current.conns:undefined);
   const reloadConnections=()=>{connectionRun.current++;connections.reload();};
   const reload=()=>{setConnectionOverrides({});state.reload();reloadConnections();};
   const [form,setForm]=useState(initialModelConfiguration),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|'delete'|''>('');
@@ -72,7 +84,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const [history,setHistory]=useState<MetadataRecord<ModelConfiguration>[]>([]);
   const [pricing,setPricing]=useState<PricingDraft>(emptyPricing);
   const feeIssues=pricingIssues(pricing,form.type);
-  const selected=state.data?.find(row=>row.id===selectedId);
+  const selected=rows?.find(row=>row.id===selectedId);
   useEffect(()=>{
     if(lastSelection.current===selectedId)return;
     lastSelection.current=selectedId;
@@ -97,7 +109,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
       if(modal==='delete'&&editing){
         await writer.delete(editing,reason);
         if(!current())return;
-        setBusy(false);setModal('');setEditing(undefined);setReason('');navigate('/settings/models');setNotice('模型已删除：API 密钥已销毁，历史对话与用量记录保留。');state.reload();return;
+        setHiddenState({key:keptKey,ids:[...hidden,editing.id]});setBusy(false);setModal('');setEditing(undefined);setReason('');navigate('/settings/models');setNotice('模型已删除：API 密钥已销毁，历史对话与用量记录保留。');state.reload();return;
       }
       const result=modal==='disable'&&editing?await writer.disable(editing,reason):await writer.saveConfiguration(form,secretInput.current?.value??'',editing,pricingFrom(pricing,form.type));
       if(!current())return;
@@ -119,9 +131,9 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型与连接配置。" actions={<Button onClick={()=>open()}>新增模型</Button>}/>
     <KnowledgeSetupCard selected={selected}/>
     {notice&&<Alert>{modelError(notice)}</Alert>}
-    {!gateway&&!selected&&!state.loading&&selectedId&&<Alert>所选模型不可用或无权读取，请重新选择。</Alert>}
-    {!gateway&&<ModelDefaultsCard models={state.data} connections={{...connections.data,...connectionOverrides}}/>}
-    {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...connections.data,...connectionOverrides}} records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??connections.error??(Object.values(connections.data??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(state.data?.find(item=>item.id===row.id))} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onDelete={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('delete');}} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
+    {!gateway&&!selected&&!(state.loading&&!rows)&&selectedId&&<Alert>所选模型不可用或无权读取，请重新选择。</Alert>}
+    {!gateway&&<ModelDefaultsCard models={rows} connections={{...conns,...connectionOverrides}}/>}
+    {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...conns,...connectionOverrides}} records={(rows??[]).map(adapt)} loading={state.loading&&!rows} error={state.error??connections.error??(Object.values(conns??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(rows?.find(item=>item.id===row.id))} onEdit={row=>open(rows?.find(item=>item.id===row.id))} onDelete={row=>{setEditing(rows?.find(item=>item.id===row.id));setReason('');setError('');setModal('delete');}} onImpact={row=>{setEditing(rows?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
     {!gateway&&selected&&<ModelApprovalStatus key={generation+':'+selected.id+':'+selected.revision} registryId={selected.id}/>}
     {!gateway&&selected&&<Card title="修订历史">{revisions.loading?<Skeleton/>:revisions.error?<ErrorState message={modelError(revisions.error)} onRetry={revisions.reload}/>:revisions.data?.map(row=><p key={row.selected_revision}>修订 {row.selected_revision} · {row.configuration.name} · {row.reason}</p>)}</Card>}
     <Modal key={editing?.id??'new'} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='delete'?'删除模型':modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>

@@ -196,3 +196,32 @@ it('has no 使用批准 step: an optional 费用统计 section sends prices with
   expect(save).toHaveBeenCalledExactlyOnceWith(initialModelConfiguration(),'',undefined,{currency:'CNY',input_minor_units_per_million:12,output_minor_units_per_million:36});
   expect(JSON.stringify(node)).not.toContain('使用批准');
 });
+
+const other='a8800000-0000-4000-8000-000000000002';
+const registryProps=(node:ReactNode)=>elements(node).find(e=>e.type===ModelRegistryView)!.props as {records:{id:string}[];loading:boolean};
+const gone=()=>{h.rows=undefined as never;h.loading=true;};
+
+it('keeps the model table rendered while a reload is in flight, so the page does not collapse and jump',()=>{
+  h.rows=[saved(),{...saved(),id:other}];expect(registryProps(view()).records.map(r=>r.id)).toEqual([id,other]);
+  gone();const during=registryProps(view());
+  expect(during.loading).toBe(false);expect(during.records.map(r=>r.id)).toEqual([id,other]);
+  h.rows=[saved()];h.loading=false;expect(registryProps(view()).records.map(r=>r.id)).toEqual([id]);
+});
+
+it('drops a deleted model at once, keeps the others and the notice while the reload is pending, then follows the server',async()=>{
+  h.rows=[saved(),{...saved(),id:other}];
+  const start=view(id);
+  vi.spyOn(ModelGovernanceClient.prototype,'delete').mockResolvedValue({...saved(),disabled:true});
+  (elements(start).find(e=>e.type===ModelRegistryView)!.props.onDelete as (row:{id:string})=>void)({id});
+  click(view(id),'确认删除');await flush();
+  gone();const during=view();
+  expect(registryProps(during).loading).toBe(false);expect(registryProps(during).records.map(r=>r.id)).toEqual([other]);
+  expect(elements(during).some(e=>String(e.props.children).includes('模型已删除'))).toBe(true);
+  h.rows=[{...saved(),id:other}];h.loading=false;expect(registryProps(view()).records.map(r=>r.id)).toEqual([other]);
+});
+
+it('clears the kept models when the access generation changes',()=>{
+  h.rows=[saved()];view();gone();expect(registryProps(view()).records).toHaveLength(1);
+  accessToken.accept('another-synthetic-session',600);
+  const after=registryProps(view());expect(after.records).toHaveLength(0);expect(after.loading).toBe(true);
+});
