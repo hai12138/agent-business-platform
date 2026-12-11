@@ -58,12 +58,12 @@ register_install() {  # the install record and the command link; a failure only 
      && printf '%s\n' "$ABP_HOME" > "$ABP_HOME_RECORD" 2>/dev/null && chmod 644 "$ABP_HOME_RECORD"; then
     say "安装目录已记录：$ABP_HOME_RECORD"
   else
-    say "WARNING: 无法写入 $ABP_HOME_RECORD；之后的命令需要设置 ABP_HOME=$ABP_HOME"
+    say "WARNING: 无法写入 ${ABP_HOME_RECORD}；之后的命令需要设置 ABP_HOME=$ABP_HOME"
   fi
   if mkdir -p "$(dirname "$ABP_BIN_LINK")" 2>/dev/null && ln -sfn "$ABP_HOME/current/abp" "$ABP_BIN_LINK" 2>/dev/null; then
     say "命令已链接：$ABP_BIN_LINK"
   else
-    say "WARNING: 无法创建命令链接 $ABP_BIN_LINK；请直接运行 $ABP_HOME/current/abp"
+    say "WARNING: 无法创建命令链接 ${ABP_BIN_LINK}；请直接运行 $ABP_HOME/current/abp"
   fi
 }
 
@@ -199,12 +199,12 @@ patch_images_ready() {  # patch_images_ready <installed version>
       docker tag "$installed" "$ref" || { rm -rf "$patch_work"; die "docker tag failed: $ref"; }
       continue
     fi
-    say "组装镜像 $name（只补充变化的层）"
+    say "组装镜像 ${name}（只补充变化的层）"
     docker save -o "$patch_work/base.tar" "$installed" || { rm -rf "$patch_work"; die "docker save failed: $installed"; }
     docker run --rm --network none --user "$(id -u):$(id -g)" \
       -v "$patch_work:/w" -v "$STAGE/patch:/p:ro" -v "$STAGE/assemble_patch.py:/assemble_patch.py:ro" \
       "$runner" python -I -B /assemble_patch.py /w/base.tar "/p/$name.patch.tar" /w/out.tar --base-version "$1" \
-      || { rm -rf "$patch_work"; die "补丁无法应用（$name）；未做任何改动"; }
+      || { rm -rf "$patch_work"; die "补丁无法应用（${name}）；未做任何改动"; }
     docker load -i "$patch_work/out.tar" >/dev/null || { rm -rf "$patch_work"; die "docker load failed: $name"; }
     got=$(docker image inspect --format '{{range .RootFS.Layers}}{{.}},{{end}}' "$ref" 2>/dev/null || true)
     [ "$got" = "$layers" ] || { rm -rf "$patch_work"; die "组装后的 $name 镜像校验失败；未做任何改动"; }
