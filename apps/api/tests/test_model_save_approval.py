@@ -476,3 +476,15 @@ def test_blocked_reasons_name_the_cause_and_only_appear_when_not_active(
     with applied.secured.access.authenticated("reader-token"):
         conflicted = applied.approvals.get(row.id, applied.manager, uuid4())
     assert conflicted.blocked_reason == "approval_egress_conflict"
+
+
+def test_migration_0156_targets_the_clause_of_the_current_admission_guard() -> None:
+    guard_source = (ROOT / "migrations/platform/0153_intranet_provider_endpoint.up.sql").read_text()
+    up = (ROOT / "migrations/platform/0156_embedding_probe_options.up.sql").read_text()
+    down = (ROOT / "migrations/platform/0156_embedding_probe_options.down.sql").read_text()
+    old = "AND price->'max_tokens'='null'::jsonb"
+    new = "AND (NOT price ? 'max_tokens' OR price->'max_tokens'='null'::jsonb)"
+    assert guard_source.count(old) == 1
+    assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
+    assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
+    assert "RAISE EXCEPTION 'source_guard max_tokens clause not found'" in up

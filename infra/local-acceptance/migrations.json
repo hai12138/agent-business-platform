@@ -593,6 +593,10 @@
     {
       "path": "migrations/platform/0155_model_registry_delete.up.sql",
       "sha256": "8806d52fa928d2ee45a52192cb8f6b3da8a286d384612934009c982426d8951f"
+    },
+    {
+      "path": "migrations/platform/0156_embedding_probe_options.up.sql",
+      "sha256": "1be61f689925e4bb23bd3ccfa0957f425c901f4dc4de2b6e3b1f37ca4c402da6"
     }
   ],
   "chain": [
@@ -1274,6 +1278,10 @@
     {
       "path": "migrations/platform/0155_model_registry_delete.up.sql",
       "sha256": "8806d52fa928d2ee45a52192cb8f6b3da8a286d384612934009c982426d8951f"
+    },
+    {
+      "path": "migrations/platform/0156_embedding_probe_options.up.sql",
+      "sha256": "1be61f689925e4bb23bd3ccfa0957f425c901f4dc4de2b6e3b1f37ca4c402da6"
     }
   ],
   "excluded": [
