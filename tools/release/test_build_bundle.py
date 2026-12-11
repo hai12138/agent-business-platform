@@ -154,3 +154,251 @@ def test_wrong_architecture_is_refused(
     monkeypatch.setattr(bb, "check_clean", lambda root: None)
     with pytest.raises(bb.BundleError, match="expected arm64"):
         bb.build(bb.ROOT, "arm64", "app", "0.1.0", tmp_path, "HEAD")
+
+
+# ---- patch bundles ------------------------------------------------------------------------------
+
+
+def layer_tar(label: str) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as tar:
+        data = label.encode()
+        info = tarfile.TarInfo(label)
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def image_archive(dest: Path, arch: str, tag: str, labels: list[str]) -> list[str]:
+    """A docker-save style archive (OCI blobs, gzip layers); returns its diff ids."""
+    layers = [layer_tar(label) for label in labels]
+    diffs = ["sha256:" + hashlib.sha256(x).hexdigest() for x in layers]
+    config = json.dumps(
+        {"architecture": arch, "rootfs": {"type": "layers", "diff_ids": diffs}}
+    ).encode()
+    config_name = "blobs/sha256/" + hashlib.sha256(config).hexdigest()
+    import gzip
+
+    names = []
+    with tarfile.open(dest, "w") as tar:
+        for data in layers:
+            blob = gzip.compress(data)
+            name = "blobs/sha256/" + hashlib.sha256(blob).hexdigest()
+            names.append(name)
+            info = tarfile.TarInfo(name)
+            info.size = len(blob)
+            tar.addfile(info, io.BytesIO(blob))
+        for member, data in (
+            (config_name, config),
+            (
+                "manifest.json",
+                json.dumps(
+                    [{"Config": config_name, "RepoTags": [tag], "Layers": names}]
+                ).encode(),
+            ),
+        ):
+            info = tarfile.TarInfo(member)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return diffs
+
+
+def test_a_patch_image_carries_only_the_layers_the_base_lacks(tmp_path: Path) -> None:
+    base = tmp_path / "base.tar"
+    new = tmp_path / "new.tar"
+    old_diffs = image_archive(base, "arm64", "abp-platform:1", ["os", "deps", "code-1"])
+    new_diffs = image_archive(new, "arm64", "abp-platform:2", ["os", "deps", "code-2"])
+    row = bb.make_patch(
+        base,
+        new,
+        tmp_path / "p.tar",
+        name="platform",
+        ref="abp-platform:2",
+        arch="arm64",
+    )
+    assert row["unchanged"] is False and row["diff_ids"] == new_diffs
+    assert row["included"] == [new_diffs[2]] and new_diffs[2] not in old_diffs
+    with tarfile.open(tmp_path / "p.tar") as tar:
+        names = tar.getnames()
+        manifest = json.loads(tar.extractfile("manifest.json").read())  # type: ignore[union-attr]
+    assert sorted(n for n in names if n.startswith("layers/")) == [
+        "layers/" + new_diffs[2].removeprefix("sha256:")
+    ]
+    assert (
+        manifest[0]["RepoTags"] == ["abp-platform:2"]
+        and len(manifest[0]["Layers"]) == 3
+    )
+    assert (
+        bb.patch_list([row])
+        == f"platform\tabp-platform:2\tpatched\t{''.join(d + ',' for d in new_diffs)}\n"
+    )
+
+
+def test_an_unchanged_image_ships_nothing(tmp_path: Path) -> None:
+    base, new = tmp_path / "base.tar", tmp_path / "new.tar"
+    image_archive(base, "arm64", "abp-edge:1", ["os", "web"])
+    diffs = image_archive(new, "arm64", "abp-edge:1", ["os", "web"])
+    destination = tmp_path / "p.tar"
+    row = bb.make_patch(
+        base, new, destination, name="edge", ref="abp-edge:2", arch="arm64"
+    )
+    assert (
+        row["unchanged"] is True and row["included"] == [] and row["diff_ids"] == diffs
+    )
+    assert not destination.exists()
+    assert "\tunchanged\t" in bb.patch_list([row])
+
+
+def full_bundle(
+    path: Path, arch: str, *, third_tag: str | None = None
+) -> dict[str, str]:
+    """A minimal full bundle (images.env, manifest.json and three image archives)."""
+    from tools.deploy import assemble_patch  # noqa: F401
+
+    env = ["ABP_VERSION=1.0.0", "ABP_KIND=full", f"ABP_ARCH={arch}"]
+    sources = {}
+    for item in bb.third_party_refs(bb.ROOT, arch, ""):
+        env += [
+            f"{item['variable']}={third_tag or item['local']}",
+            f"{item['variable'].removesuffix('_IMAGE')}_ID=sha256:" + "a" * 64,
+        ]
+        sources[item["name"]] = item["ref"]
+    manifest = {"images": [{"name": n, "source": r} for n, r in sources.items()]}
+    work = path.parent / "fb"
+    work.mkdir()
+    with tarfile.open(path, "w") as tar:
+        for member, data in (
+            ("images.env", "\n".join(env) + "\n"),
+            ("manifest.json", json.dumps(manifest)),
+        ):
+            info = tarfile.TarInfo(member)
+            info.size = len(data.encode())
+            tar.addfile(info, io.BytesIO(data.encode()))
+        for name in bb.PATCH_IMAGES:
+            archive = work / f"{name}.tar"
+            image_archive(
+                archive, arch, f"abp-{name}:1.0.0-{arch}", ["os", f"{name}-code-1"]
+            )
+            tar.add(archive, arcname=f"images/{name}.tar")
+    return sources
+
+
+def patch_fake_run(calls: list[list[str]], arch: str, changed: set[str]):
+    inner = fake_run(calls, arch)
+
+    def run(*command: str, cwd: Path | None = None, capture: bool = False) -> str:
+        if list(command[:3]) == ["docker", "buildx", "build"]:
+            calls.append(list(command))
+            spec = command[command.index("--output") + 1]
+            dest = Path(spec.split("dest=")[1].split(",")[0])
+            name = Path(command[-1]).name
+            kind = (
+                "platform"
+                if "platform.Dockerfile" in " ".join(command)
+                else "edge"
+                if "edge.Dockerfile" in " ".join(command)
+                else "browser-sandbox"
+            )
+            image_archive(
+                dest,
+                arch,
+                spec.split("name=")[1].split(",")[0],
+                ["os", f"{kind}-code-{2 if kind in changed else 1}"],
+            )
+            del name
+            return ""
+        return inner(*command, cwd=cwd, capture=capture)
+
+    return run
+
+
+def test_a_patch_bundle_lists_changed_and_unchanged_images_and_copies_the_third_party_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = tmp_path / "abp-full-1.0.0-arm64.tar"
+    full_bundle(base, "arm64")
+    calls: list[list[str]] = []
+    monkeypatch.setattr(bb, "run", patch_fake_run(calls, "arm64", {"platform"}))
+    monkeypatch.setattr(bb, "check_clean", lambda root: None)
+    out = tmp_path / "out"
+    out.mkdir()
+    target = bb.build(bb.ROOT, "arm64", "patch", "1.0.1", out, "HEAD", base)
+    assert target.name == "abp-patch-1.0.1-arm64.tar"
+    extracted = tmp_path / "x"
+    with tarfile.open(target) as archive:
+        names = set(archive.getnames())
+        archive.extractall(extracted, filter="data")
+    assert {
+        "patch/platform.patch.tar",
+        "patch/patch.list",
+        "assemble_patch.py",
+        "images.env",
+    } <= names
+    assert (
+        "patch/edge.patch.tar" not in names
+        and "patch/browser-sandbox.patch.tar" not in names
+    )
+    assert not any(n.startswith("images/") for n in names)
+    lines = {
+        line.split("\t")[0]: line.split("\t")[2]
+        for line in (extracted / "patch/patch.list").read_text().splitlines()
+    }
+    assert lines == {
+        "platform": "patched",
+        "edge": "unchanged",
+        "browser-sandbox": "unchanged",
+    }
+    env = (extracted / "images.env").read_text()
+    assert (
+        "ABP_KIND=patch" in env
+        and "ABP_BASE_VERSION=1.0.0" in env
+        and "ABP_POSTGRES_ID=sha256:" + "a" * 64 in env
+    )
+    for line in (extracted / "SHA256SUMS").read_text().splitlines():
+        digest, member = line.split("  ", 1)
+        assert hashlib.sha256((extracted / member).read_bytes()).hexdigest() == digest
+    manifest = json.loads((extracted / "manifest.json").read_text())
+    assert (
+        manifest["kind"] == "patch"
+        and {r["name"]: r["unchanged"] for r in manifest["images"]}["edge"] is True
+    )
+    assert all(
+        "SOURCE_DATE_EPOCH=" + bb.SOURCE_DATE_EPOCH in c
+        and any("rewrite-timestamp=true" in a for a in c)
+        for c in calls
+        if c[:3] == ["docker", "buildx", "build"]
+    )
+
+
+def test_a_patch_is_refused_when_the_third_party_images_changed_or_the_base_is_not_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bb, "run", patch_fake_run([], "arm64", set()))
+    monkeypatch.setattr(bb, "check_clean", lambda root: None)
+    changed = tmp_path / "changed.tar"
+    full_bundle(changed, "arm64", third_tag="abp-ext/postgres:0-arm64")
+    out = tmp_path / "out"
+    out.mkdir()
+    with pytest.raises(bb.BundleError, match="third-party images changed"):
+        bb.build(bb.ROOT, "arm64", "patch", "1.0.1", out, "HEAD", changed)
+    wrong_arch = tmp_path / "wrong" / "b.tar"
+    wrong_arch.parent.mkdir()
+    full_bundle(wrong_arch, "amd64")
+    with pytest.raises(bb.BundleError, match="expected arm64"):
+        bb.build(bb.ROOT, "arm64", "patch", "1.0.1", out, "HEAD", wrong_arch)
+    with pytest.raises(bb.BundleError, match="needs --base-bundle"):
+        bb.build(bb.ROOT, "arm64", "patch", "1.0.1", out, "HEAD", None)
+
+
+def test_third_party_ids_are_read_for_the_requested_architecture_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    def fake_id(ref: str) -> str:
+        asked.append(ref)
+        return "sha256:" + hashlib.sha256(ref.encode()).hexdigest()
+
+    monkeypatch.setattr(bb, "image_id", fake_id)
+    ids = bb._recorded_third_party_ids(bb.ROOT, "amd64")
+    assert ids and asked and all(ref.endswith("-amd64") for ref in asked)

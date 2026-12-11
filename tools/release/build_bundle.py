@@ -5,12 +5,18 @@
 Builds abp-platform and abp-edge for the architecture from the committed tree (tools/release/build_context.sh),
 exports them with `docker save`; `full` also pulls (by the per-arch digests of infra/deploy/release-images.lock.json)
 and saves postgres, keycloak and flowable under local tags. The tar holds images/*.tar, compose.yaml, abp,
-abp.env.example, keycloak-theme/, images.env (flat, read by the abp script), manifest.json and SHA256SUMS."""
+abp.env.example, keycloak-theme/, images.env (flat, read by the abp script), manifest.json and SHA256SUMS.
+
+`--kind patch --base-bundle <full bundle of the previous release>` ships, per image, only the layers the base image
+lacks (patch/<name>.patch.tar, patch/patch.list, assemble_patch.py); `abp upgrade` assembles the full images from
+the installed ones. Layer digests are reproducible (fixed SOURCE_DATE_EPOCH, rewrite-timestamp)."""
 
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -21,7 +27,14 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from tools.deploy import assemble_patch
+
 SCHEMA = "abp-bundle/1"
+# Fixed on purpose (not the commit time): layer digests must not change from build to build.
+SOURCE_DATE_EPOCH = "1767225600"
+PATCH_IMAGES = ("platform", "edge", "browser-sandbox")
 PACKAGED = (
     "apps/api/agent_platform_api",
     "apps/api/pyproject.toml",
@@ -121,6 +134,113 @@ def tar_image_info(archive: Path) -> tuple[str, str]:
     ], config["architecture"]
 
 
+def make_patch(
+    base_archive: Path, new_archive: Path, dest: Path, *, name: str, ref: str, arch: str
+) -> dict[str, Any]:
+    """One image of a patch bundle: only the layers the base image lacks (an unchanged image ships nothing).
+
+    `dest` is written only when something changed. The returned row goes into the bundle manifest."""
+    base = assemble_patch.read_archive(base_archive)
+    new = assemble_patch.read_archive(new_archive)
+    row: dict[str, Any] = {
+        "name": name,
+        "ref": ref,
+        "id": new.config_digest,
+        "arch": arch,
+        "diff_ids": new.diff_ids,
+        "included": [],
+        "unchanged": new.config_digest == base.config_digest,
+    }
+    if row["unchanged"]:
+        return row
+    known = set(base.diff_ids)
+    listed = [f"layers/{assemble_patch.hex_of(d)}" for d in new.diff_ids]
+    with tarfile.open(new_archive) as source, tarfile.open(dest, "w") as out:
+        for diff_id, member, entry in zip(
+            new.diff_ids, new.layer_names, listed, strict=True
+        ):
+            if diff_id in known or diff_id in row["included"]:
+                continue
+            info = copy.copy(source.getmember(member))
+            info.name = entry
+            handle = source.extractfile(member)
+            assert handle is not None
+            out.addfile(info, handle)
+            row["included"].append(diff_id)
+        for member_name, data in (
+            ("config.json", new.config),
+            (
+                "manifest.json",
+                json.dumps(
+                    [{"Config": "config.json", "RepoTags": [ref], "Layers": listed}]
+                ).encode(),
+            ),
+        ):
+            info = tarfile.TarInfo(member_name)
+            info.size = len(data)
+            out.addfile(info, io.BytesIO(data))
+    return row
+
+
+def patch_list(rows: list[dict[str, Any]]) -> str:
+    """`name TAB ref TAB unchanged|patched TAB expected rootfs layers (comma separated, trailing comma)`."""
+    return "".join(
+        "\t".join(
+            (
+                row["name"],
+                row["ref"],
+                "unchanged" if row["unchanged"] else "patched",
+                "".join(d + "," for d in row["diff_ids"]),
+            )
+        )
+        + "\n"
+        for row in rows
+    )
+
+
+def base_bundle_info(
+    base: Path, arch: str, root: Path
+) -> tuple[str, dict[str, tuple[str, str]]]:
+    """(base version, third-party {variable: (ref, id)}) of a FULL bundle; refuses anything else."""
+    with tarfile.open(base) as archive:
+        try:
+            env_text = archive.extractfile("images.env").read().decode()  # type: ignore[union-attr]
+            base_rows = json.loads(archive.extractfile("manifest.json").read())[
+                "images"
+            ]  # type: ignore[union-attr]
+        except KeyError as error:
+            raise BundleError("--base-bundle is not an abp bundle") from error
+    sources = {row["name"]: row["source"] for row in base_rows if "source" in row}
+    env = dict(
+        line.split("=", 1)
+        for line in env_text.splitlines()
+        if "=" in line and not line.startswith("#")
+    )
+    if env.get("ABP_KIND") != "full":
+        raise BundleError("--base-bundle must be a full bundle")
+    if env.get("ABP_ARCH") != arch:
+        raise BundleError(
+            f"--base-bundle is for {env.get('ABP_ARCH')}, expected {arch}"
+        )
+    third: dict[str, tuple[str, str]] = {}
+    for item in third_party_refs(root, arch, ""):
+        variable = item["variable"]
+        ref, identifier = (
+            env.get(variable, ""),
+            env.get(variable.removesuffix("_IMAGE") + "_ID", ""),
+        )
+        if (
+            ref != item["local"]
+            or not identifier
+            or sources.get(item["name"], item["ref"]) != item["ref"]
+        ):
+            raise BundleError(
+                "the third-party images changed since the base bundle: build a full bundle instead"
+            )
+        third[variable] = (ref, identifier)
+    return env["ABP_VERSION"], third
+
+
 def image_id(ref: str) -> str:
     return run(
         "docker", "image", "inspect", "--format", "{{.Id}}", ref, capture=True
@@ -150,6 +270,7 @@ def images_env(
     arch: str,
     kind: str,
     third_party: dict[str, tuple[str, str]],
+    base_version: str | None = None,
 ) -> str:
     lines = [
         f"ABP_VERSION={version}",
@@ -160,6 +281,8 @@ def images_env(
         f"ABP_EDGE_IMAGE={edge_tag(version, arch)}",
         f"ABP_BROWSER_SANDBOX_IMAGE={browser_tag(version, arch)}",
     ]
+    if base_version is not None:
+        lines.append(f"ABP_BASE_VERSION={base_version}")
     for variable, (ref, identifier) in third_party.items():
         lines += [
             f"{variable}={ref}",
@@ -191,9 +314,17 @@ def third_party_refs(root: Path, arch: str, version: str) -> list[dict[str, str]
 
 
 def build(
-    root: Path, arch: str, kind: str, version: str, out: Path, commit: str
+    root: Path,
+    arch: str,
+    kind: str,
+    version: str,
+    out: Path,
+    commit: str,
+    base_bundle: Path | None = None,
 ) -> Path:
     check_clean(root)
+    if (kind == "patch") != (base_bundle is not None):
+        raise BundleError("--kind patch needs --base-bundle (and only a patch uses it)")
     head = run("git", "rev-parse", "HEAD", cwd=root, capture=True).strip()
     if (
         commit != "HEAD"
@@ -202,6 +333,12 @@ def build(
         raise BundleError(
             "--commit must be the checked-out commit (run from a checkout of it)"
         )
+    base_version, base_third = "", {}
+    if kind == "patch":
+        assert base_bundle is not None
+        base_version, base_third = base_bundle_info(base_bundle, arch, root)
+        if base_version == version:
+            raise BundleError("the patch version equals the base version")
     work = out / f"work-{version}-{arch}"
     if work.exists():
         shutil.rmtree(work)
@@ -210,6 +347,15 @@ def build(
     run("sh", str(root / "tools/release/build_context.sh"), str(context), cwd=root)
     bundle = work / "bundle"
     (bundle / "images").mkdir(parents=True)
+    staging = work / "new-images"
+    staging.mkdir()
+    base_images = work / "base-images"
+    if kind == "patch":
+        assert base_bundle is not None
+        base_images.mkdir()
+        with tarfile.open(base_bundle) as base_archive:
+            for member in PATCH_IMAGES:
+                base_archive.extract(f"images/{member}.tar", base_images, filter="data")
     image_rows: list[dict[str, str]] = []
     # Per-arch tags and a tar output: the build never touches the daemon's tags of another architecture.
     for name, tag, dockerfile, build_context in (
@@ -232,24 +378,39 @@ def build(
             root / "infra/browser-sandbox",
         ),
     ):
-        archive = bundle / "images" / f"{name}.tar"
-        run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--output",
-            f"type=docker,dest={archive},name={tag}", "-f", str(root / dockerfile), str(build_context))  # fmt: skip
+        archive = (staging if kind == "patch" else bundle / "images") / f"{name}.tar"
+        run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--build-arg",
+            f"SOURCE_DATE_EPOCH={SOURCE_DATE_EPOCH}", "--output",
+            f"type=docker,dest={archive},name={tag},rewrite-timestamp=true",
+            "-f", str(root / dockerfile), str(build_context))  # fmt: skip
         identifier, architecture = tar_image_info(archive)
         if architecture != arch:
             raise BundleError(f"{tag} is {architecture}, expected {arch}")
+        if kind == "patch":
+            (bundle / "patch").mkdir(exist_ok=True)
+            image_rows.append(
+                make_patch(
+                    base_images / "images" / f"{name}.tar",
+                    archive,
+                    bundle / "patch" / f"{name}.patch.tar",
+                    name=name,
+                    ref=tag,
+                    arch=arch,
+                )
+            )
+            continue
         image_rows.append(
             {"name": name, "ref": tag, "id": identifier, "arch": architecture}
         )
     third: dict[str, tuple[str, str]] = {}
-    to_save: list[tuple[str, str]] = []
+    to_save: list[tuple[str, str, str]] = []
     if kind == "full":
         for item in third_party_refs(root, arch, version):
             run("docker", "pull", "--platform", f"linux/{arch}", item["ref"])
             run("docker", "tag", item["ref"], item["local"])
             third[item["variable"]] = (item["local"], image_id(item["local"]))
-            to_save.append((item["local"], item["name"]))
-    for ref, name in to_save:
+            to_save.append((item["local"], item["name"], item["ref"]))
+    for ref, name, source in to_save:
         architecture = run(
             "docker",
             "image",
@@ -263,7 +424,13 @@ def build(
             raise BundleError(f"{ref} is {architecture}, expected {arch}")
         run("docker", "save", "-o", str(bundle / "images" / f"{name}.tar"), ref)
         image_rows.append(
-            {"name": name, "ref": ref, "id": image_id(ref), "arch": architecture}
+            {
+                "name": name,
+                "ref": ref,
+                "id": image_id(ref),
+                "arch": architecture,
+                "source": source,
+            }
         )
     if (
         kind == "app"
@@ -282,9 +449,19 @@ def build(
     )
     shutil.copytree(root / "infra/deploy/ragflow", bundle / "ragflow")
     if kind == "app":
-        previous = _recorded_third_party_ids(root)
+        previous = _recorded_third_party_ids(root, arch)
         third = {v: (ref, previous.get(v, "")) for v, (ref, _) in third.items()}
-    (bundle / "images.env").write_text(images_env(version, head, arch, kind, third))
+    if kind == "patch":
+        third = base_third
+        shutil.copy2(
+            root / "tools/deploy/assemble_patch.py", bundle / "assemble_patch.py"
+        )
+        (bundle / "patch" / "patch.list").write_text(patch_list(image_rows))
+    (bundle / "images.env").write_text(
+        images_env(
+            version, head, arch, kind, third, base_version if kind == "patch" else None
+        )
+    )
     files = {
         path.relative_to(bundle).as_posix(): sha256(path)
         for path in sorted(bundle.rglob("*")) if path.is_file()
@@ -311,7 +488,7 @@ def build(
     return target
 
 
-def _recorded_third_party_ids(root: Path) -> dict[str, str]:
+def _recorded_third_party_ids(root: Path, arch: str) -> dict[str, str]:
     """An app bundle expects the third-party images of the installed full bundle: their ids are read from the
     local tags (built/loaded by an earlier full bundle) so `abp upgrade` can compare them."""
     ids: dict[str, str] = {}
@@ -319,19 +496,18 @@ def _recorded_third_party_ids(root: Path) -> dict[str, str]:
         lock = json.loads((root / "infra/deploy/release-images.lock.json").read_text())[
             "images"
         ][key]
-        for arch in ("arm64", "amd64"):
-            try:
-                ids[variable] = image_id(f"abp-ext/{key}:{lock['version']}-{arch}")
-                break
-            except BundleError:
-                continue
+        try:
+            ids[variable] = image_id(f"abp-ext/{key}:{lock['version']}-{arch}")
+        except BundleError:
+            continue
     return ids
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arch", choices=("amd64", "arm64"), required=True)
-    parser.add_argument("--kind", choices=("full", "app"), required=True)
+    parser.add_argument("--kind", choices=("full", "app", "patch"), required=True)
+    parser.add_argument("--base-bundle", type=Path, default=None)
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", default="HEAD")
     parser.add_argument("--out", type=Path, required=True)
@@ -345,6 +521,7 @@ def main(argv: list[str] | None = None) -> int:
             arguments.version,
             arguments.out.resolve(),
             arguments.commit,
+            arguments.base_bundle.resolve() if arguments.base_bundle else None,
         )
     except BundleError as error:
         print(f"build_bundle: {error}", file=sys.stderr)

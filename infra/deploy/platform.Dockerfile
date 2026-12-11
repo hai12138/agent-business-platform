@@ -9,19 +9,19 @@ RUN pip install --require-hashes --no-deps -r /tmp/requirements.txt && rm /tmp/r
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN groupadd --gid 10001 abp && useradd --uid 10001 --gid abp --home-dir /opt/abp --create-home abp
 WORKDIR /opt/abp
-COPY src/apps/api/agent_platform_api /opt/abp/app/agent_platform_api
-COPY src/services/workflow-adapter /opt/abp/app/services/workflow-adapter
-COPY src/services/dsh-gateway/model-validation /opt/abp/app/services/dsh-gateway/model-validation
-COPY src/tools /opt/abp/app/tools
-COPY src/migrations /opt/abp/app/migrations
-COPY src/infra /opt/abp/app/infra
-COPY src/contracts /opt/abp/app/contracts
+COPY --chown=abp:abp src/apps/api/agent_platform_api /opt/abp/app/agent_platform_api
+COPY --chown=abp:abp src/services/workflow-adapter /opt/abp/app/services/workflow-adapter
+COPY --chown=abp:abp src/services/dsh-gateway/model-validation /opt/abp/app/services/dsh-gateway/model-validation
+COPY --chown=abp:abp src/tools /opt/abp/app/tools
+COPY --chown=abp:abp src/migrations /opt/abp/app/migrations
+COPY --chown=abp:abp src/infra /opt/abp/app/infra
+COPY --chown=abp:abp src/contracts /opt/abp/app/contracts
 # DSH / gateway / calendar artifacts: verified against artifacts.lock.json by tools/release/build_context.sh
-COPY artifacts/gateway /opt/abp/artifacts/gateway
-COPY artifacts/agent-session /opt/abp/artifacts/agent-session
-COPY artifacts/model-host /opt/abp/artifacts/model-host
-COPY artifacts/calendar /opt/abp/calendar
-COPY artifacts.lock.json /opt/abp/artifacts.lock.json
+COPY --chown=abp:abp artifacts/gateway /opt/abp/artifacts/gateway
+COPY --chown=abp:abp artifacts/agent-session /opt/abp/artifacts/agent-session
+COPY --chown=abp:abp artifacts/model-host /opt/abp/artifacts/model-host
+COPY --chown=abp:abp artifacts/calendar /opt/abp/calendar
+COPY --chown=abp:abp artifacts.lock.json /opt/abp/artifacts.lock.json
 ARG TARGETARCH
 RUN python - <<'PY'
 import os, zipfile, pathlib
@@ -33,10 +33,14 @@ with zipfile.ZipFile(wheel) as archive:
             target = pathlib.Path("/opt/abp/calendar/site") / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(archive.read(name))
+            for part in (target, *target.parents):
+                if part == pathlib.Path("/opt/abp/calendar"):
+                    break
+                os.chown(part, 10001, 10001)
 PY
 RUN install -m 0755 /opt/abp/app/tools/deploy/sandbox_exec.py /usr/local/bin/abp-sandbox-exec
 RUN mkdir -p /var/lib/abp/state /var/lib/abp/install /var/lib/abp/work /run/abp/secrets /run/abp/tls /run/abp-sandbox \
- && chmod 700 /run/abp/secrets && chown -R abp:abp /var/lib/abp /run/abp /run/abp-sandbox /opt/abp
+ && chmod 700 /run/abp/secrets && chown -R abp:abp /var/lib/abp /run/abp /run/abp-sandbox
 ENV PYTHONPATH=/opt/abp/app:/opt/abp/app/services/workflow-adapter
 USER abp
 EXPOSE 19444

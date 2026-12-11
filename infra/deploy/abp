@@ -173,6 +173,46 @@ load_images() {
   done
 }
 
+# A patch bundle carries only the layers the installed images lack. Each image is rebuilt from the installed
+# one inside the installed platform image (no host python or jq) and must end up with exactly the layer list the
+# patch was built for; anything else aborts before the backup, the migrations or any stop.
+patch_images_ready() {  # patch_images_ready <installed version>
+  base_version=$(env_get "$STAGE/images.env" ABP_BASE_VERSION)
+  [ "$base_version" = "$1" ] || die "补丁的基础版本是 ${base_version}，当前是 $1：需要全量包，或先升级到 ${base_version}"
+  third_party_images_present || die "需要完整安装包：补丁所需的第三方镜像没有全部加载"
+  [ -f "$STAGE/patch/patch.list" ] && [ -f "$STAGE/assemble_patch.py" ] || die "补丁包缺少 patch.list 或 assemble_patch.py"
+  runner=$(env_get "$ABP_HOME/current/images.env" ABP_PLATFORM_IMAGE)
+  patch_work=$(mktemp -d "$ABP_HOME/tmp/patch.XXXXXX")
+  tab=$(printf '\t')
+  while IFS="$tab" read -r name ref mode layers; do
+    case "$name" in
+      platform) var=ABP_PLATFORM_IMAGE ;;
+      edge) var=ABP_EDGE_IMAGE ;;
+      browser-sandbox) var=ABP_BROWSER_SANDBOX_IMAGE ;;
+      *) continue ;;
+    esac
+    installed=$(env_get "$ABP_HOME/current/images.env" "$var")
+    have=$(docker image inspect --format '{{range .RootFS.Layers}}{{.}},{{end}}' "$installed" 2>/dev/null) \
+      || { rm -rf "$patch_work"; die "已安装的镜像 $installed 不存在：需要全量包"; }
+    if [ "$mode" = unchanged ]; then
+      [ "$have" = "$layers" ] || { rm -rf "$patch_work"; die "已安装的 $name 镜像与补丁的基础版本不一致：需要全量包"; }
+      docker tag "$installed" "$ref" || { rm -rf "$patch_work"; die "docker tag failed: $ref"; }
+      continue
+    fi
+    say "组装镜像 $name（只补充变化的层）"
+    docker save -o "$patch_work/base.tar" "$installed" || { rm -rf "$patch_work"; die "docker save failed: $installed"; }
+    docker run --rm --network none --user "$(id -u):$(id -g)" \
+      -v "$patch_work:/w" -v "$STAGE/patch:/p:ro" -v "$STAGE/assemble_patch.py:/assemble_patch.py:ro" \
+      "$runner" python -I -B /assemble_patch.py /w/base.tar "/p/$name.patch.tar" /w/out.tar --base-version "$1" \
+      || { rm -rf "$patch_work"; die "补丁无法应用（$name）；未做任何改动"; }
+    docker load -i "$patch_work/out.tar" >/dev/null || { rm -rf "$patch_work"; die "docker load failed: $name"; }
+    got=$(docker image inspect --format '{{range .RootFS.Layers}}{{.}},{{end}}' "$ref" 2>/dev/null || true)
+    [ "$got" = "$layers" ] || { rm -rf "$patch_work"; die "组装后的 $name 镜像校验失败；未做任何改动"; }
+    rm -f "$patch_work/base.tar" "$patch_work/out.tar"
+  done < "$STAGE/patch/patch.list"
+  rm -rf "$patch_work"
+}
+
 third_party_images_present() {  # every ABP_*_IMAGE except platform/edge must already be loaded
   for key in ABP_POSTGRES_IMAGE ABP_KEYCLOAK_IMAGE ABP_FLOWABLE_IMAGE ABP_RAGFLOW_IMAGE ABP_ES_IMAGE \
       ABP_MYSQL_IMAGE ABP_MINIO_IMAGE ABP_NATS_IMAGE ABP_KVROCKS_IMAGE; do
@@ -466,8 +506,12 @@ cmd_upgrade() {
   if [ "$BUNDLE_KIND" = app ] && ! third_party_images_present; then
     die "需要完整安装包：更新包所需的第三方镜像没有全部加载"
   fi
-  say "loading images"
-  load_images
+  if [ "$BUNDLE_KIND" = patch ]; then
+    patch_images_ready "$previous"
+  else
+    say "loading images"
+    load_images
+  fi
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   backup="$ABP_HOME/backups/$stamp"
   say "停止服务（备份期间不接受写入）"
