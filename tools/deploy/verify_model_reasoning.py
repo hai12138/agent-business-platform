@@ -88,6 +88,7 @@ def build(
     model: str,
     reasoning: str,
     addresses: tuple[str, ...],
+    context: dict[str, Any] | None = None,
 ) -> tuple[Any, Any, Any]:
     from agent_platform_api.business.domain import ResourceReference
     from agent_platform_api.business.version import snapshot_hash
@@ -163,7 +164,8 @@ def build(
         ).model_dump(mode="json")
     configuration = ProviderOperatorConfiguration.model_validate(raw)
     business = uuid4() if analyst else None
-    context_hash = snapshot_hash(CONTEXT)
+    context = CONTEXT if context is None else context
+    context_hash = snapshot_hash(context)
     admission = ProviderAdmission.model_validate(
         {
             "id": admission_id,
@@ -204,7 +206,7 @@ def build(
             "trace_id": admission.trace_id,
         }
     )
-    return admission, claim, CONTEXT
+    return admission, claim, context
 
 
 def default_transport(case: str, manifest: str) -> Any:
@@ -222,16 +224,36 @@ def default_transport(case: str, manifest: str) -> Any:
     return AdmittedHTTPStransport()
 
 
-def run_case(
+def repair_context(problems: list[dict[str, Any]], code: str) -> dict[str, Any]:
+    """The product's own repair turn: the platform's failure feedback (rule text and paths, never model
+    text) and the standard request to correct and regenerate."""
+    from agent_platform_api.analyst.domain import AnalystTurnFailure
+    from agent_platform_api.analyst.provider_service import failure_text
+
+    feedback = failure_text(
+        AnalystTurnFailure.model_validate(
+            {"code": "analyst_output_" + code, "problems": problems}
+        )
+    )
+    return {
+        "conversation": [
+            *CONTEXT["conversation"],
+            {"role": "assistant", "text": feedback},
+            {"role": "user", "text": "按以上问题修正后重新生成"},
+        ]
+    }
+
+
+def call_once(
     case: str,
     key: str,
+    chosen: Any,
     *,
     endpoint: str,
     model: str,
     reasoning: str,
-    manifest: str = MANIFEST,
-    transport: Any = None,
-    addresses: tuple[str, ...] | None = None,
+    addresses: tuple[str, ...],
+    context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from agent_platform_api.provider_boundary import ProviderBoundaryError
     from agent_platform_api.provider_execution.domain import (
@@ -240,11 +262,14 @@ def run_case(
     )
     from agent_platform_api.provider_execution.observer import ObservedCall, observing
 
-    found = addresses or public_addresses(urlsplit(endpoint).hostname or "")
-    admission, claim, context = build(
-        case, endpoint=endpoint, model=model, reasoning=reasoning, addresses=found
+    admission, claim, payload = build(
+        case,
+        endpoint=endpoint,
+        model=model,
+        reasoning=reasoning,
+        addresses=addresses,
+        context=context,
     )
-    chosen = transport or default_transport(case, manifest)
     recorder = Recorder()
     result: dict[str, Any] = {"case": case, "status": "unknown", "failure_code": "-"}
     started = time.monotonic()
@@ -255,22 +280,32 @@ def run_case(
         ):
             if hasattr(chosen, "run_claim"):
                 outcome = chosen.run_claim(
-                    claim, admission, context, lambda: secret, lambda: False
+                    claim, admission, payload, lambda: secret, lambda: False
                 )
             else:
-                outcome = chosen.run(admission, context, lambda: secret, lambda: False)
+                outcome = chosen.run(admission, payload, lambda: secret, lambda: False)
         output = outcome.output
+        kind = output.get("kind") if isinstance(output, dict) else None
         result.update(
             status="passed",
             input_tokens=outcome.input_tokens,
             output_tokens=outcome.output_tokens,
             output_validated=(
-                isinstance(output, dict)
-                and output.get("kind") in ("questions", "interview")
-                if case.endswith("analyst")
-                else True
+                kind in ("questions", "interview") if case.endswith("analyst") else True
             ),
         )
+        if case.endswith("analyst") and isinstance(output, dict):
+            result["outcome_kind"] = str(kind)
+            if kind == "content_rejected":
+                result["outcome_code"] = str(output.get("code"))
+                result["_problems"] = [
+                    p for p in output.get("problems", ()) if isinstance(p, dict)
+                ]
+                result["problem_paths"] = [
+                    str(p.get("path"))
+                    for p in output.get("problems", ())
+                    if isinstance(p, dict)
+                ]
     except (ProviderBoundaryError, ExecutionError) as error:
         result.update(
             status="blocked"
@@ -301,16 +336,60 @@ def run_case(
     return result
 
 
+def run_case(
+    case: str,
+    key: str,
+    *,
+    endpoint: str,
+    model: str,
+    reasoning: str,
+    manifest: str = MANIFEST,
+    transport: Any = None,
+    addresses: tuple[str, ...] | None = None,
+    repair: bool = False,
+) -> dict[str, Any]:
+    found = addresses or public_addresses(urlsplit(endpoint).hostname or "")
+    chosen = transport or default_transport(case, manifest)
+    common = {
+        "endpoint": endpoint,
+        "model": model,
+        "reasoning": reasoning,
+        "addresses": found,
+    }
+    first = call_once(case, key, chosen, **common)
+    if repair and case.endswith("analyst"):
+        # Exactly one more call, only for a schema / invalid_json rejection, like the product.
+        if first.get("outcome_code") in ("schema", "invalid_json"):
+            context = repair_context(
+                first.get("_problems", []), str(first["outcome_code"])
+            )
+            second = call_once(case, key, chosen, context=context, **common)
+            first["repair"] = "attempted"
+            first["repair_result"] = second
+        else:
+            first["repair"] = "not_needed"
+    return first
+
+
 def render(result: dict[str, Any]) -> str:
+    lines = _render(result)
+    second = result.get("repair_result")
+    if isinstance(second, dict):
+        lines += ["--- repair call ---", *_render(second)]
+    return "\n".join(lines)
+
+
+def _render(result: dict[str, Any]) -> list[str]:
     order = (
         "case", "status", "failure_code", "http_status", "input_tokens", "output_tokens",
-        "reasoning_tokens", "output_validated", "elapsed_seconds", "stages", "dsh",
+        "reasoning_tokens", "output_validated", "outcome_kind", "outcome_code", "problem_paths",
+        "repair", "elapsed_seconds", "stages", "dsh",
     )  # fmt: skip
-    return "\n".join(
-        f"{key}: {json.dumps(result[key]) if isinstance(result[key], dict) else result[key]}"
+    return [
+        f"{key}: {json.dumps(result[key]) if isinstance(result[key], (dict, list)) else result[key]}"
         for key in order
         if key in result
-    )
+    ]
 
 
 def main(
@@ -326,6 +405,9 @@ def main(
     parser.add_argument("--model")
     parser.add_argument("--reasoning", choices=REASONING_MODES)
     parser.add_argument("--manifest", default=MANIFEST)
+    parser.add_argument(
+        "--repair", action="store_true", help="analyst cases: one corrective call"
+    )
     arguments = parser.parse_args(argv)
     case = arguments.case
     if case.startswith("deepseek"):
@@ -356,6 +438,7 @@ def main(
         manifest=arguments.manifest,
         transport=transport,
         addresses=addresses,
+        repair=arguments.repair,
     )
     out(render(result))
     return 0 if result["status"] == "passed" else 1

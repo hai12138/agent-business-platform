@@ -241,3 +241,42 @@ def test_the_connection_test_also_sends_the_reasoning_switch(stream: type[FakeCo
     )
     body = stream.requests[0]["body"]
     assert body["reasoning_effort"] == "high" and "response_format" not in body
+
+
+def run_analyst_with(answer: str) -> Any:
+    FakeConnection.body = stream_events(answer)
+    return run_analyst()
+
+
+def test_a_schema_miss_is_a_structural_rejection_of_a_completed_metered_call(
+    stream: type[FakeConnection],
+) -> None:
+    broken = {"kind": "interview", "interview": {"statement": "s", "operations": [{"op": "nope"}]}}
+    result = run_analyst_with(json.dumps(broken))
+    assert result.output["kind"] == "content_rejected" and result.output["code"] == "schema"
+    problems = result.output["problems"]
+    assert 1 <= len(problems) <= 20 and all(set(p) == {"path", "type", "message"} for p in problems)
+    assert (result.input_tokens, result.output_tokens) == (100, 900)
+    assert "nope" not in json.dumps(result.output)
+
+
+def test_text_that_is_not_json_is_an_invalid_json_rejection(stream: type[FakeConnection]) -> None:
+    result = run_analyst_with("Here is my answer, no JSON at all")
+    assert result.output == {"kind": "content_rejected", "code": "invalid_json", "problems": []}
+    assert (result.input_tokens, result.output_tokens) == (100, 900)
+
+
+def test_a_valid_analyst_answer_is_returned_normalized(stream: type[FakeConnection]) -> None:
+    result = run_analyst_with(json.dumps(ANSWER))
+    assert result.output["kind"] == "questions" and result.output["questions"] == ["q"]
+
+
+def test_the_connection_test_still_fails_on_a_malformed_answer(
+    stream: type[FakeConnection],
+) -> None:
+    FakeConnection.body = stream_events("not json")
+    probe = config("openai_effort")
+    with pytest.raises(ProviderBoundaryError):
+        AdmittedHTTPStransport().run(
+            admission(probe), CONTEXT, lambda: SecretStr("sk-test"), lambda: False
+        )

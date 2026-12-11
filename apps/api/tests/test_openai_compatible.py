@@ -546,7 +546,7 @@ def test_resolve_destination_pins_only_listed_loopback(fake_openai: int) -> None
     try:
         host, port, address = resolve_destination(loopback, deadline)
         assert host == "127.0.0.1" and port == fake_openai
-        assert address in ("127.0.0.1", "::1")
+        assert address and set(address) <= {"127.0.0.1", "::1"}
     finally:
         deadline.close()
     denied = admission(

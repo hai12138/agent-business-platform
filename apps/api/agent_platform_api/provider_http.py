@@ -17,7 +17,7 @@ from agent_platform_api.agent.failure_diagnosis_domain import FailureDiagnosisOu
 from agent_platform_api.agent.instruction_repair_domain import InstructionRepairOutput
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
-from agent_platform_api.analyst.domain import AnalystResponse
+from agent_platform_api.analyst.domain import AnalystResponse, parse_provider_analyst_output
 from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.business.version import snapshot_hash
@@ -26,6 +26,7 @@ from agent_platform_api.datasets.model_output import DatasetAnalysisOutput
 from agent_platform_api.deepseek_protocol import parse_response_with_usage, prepare_request
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 from agent_platform_api.provider_boundary import (
+    ANALYST_EXECUTION_PROFILE,
     ANALYTICS_MODEL_EXECUTION_PROFILE,
     DATAQA_MODEL_EXECUTION_PROFILE,
     DATASET_ANALYSIS_EXECUTION_PROFILE,
@@ -161,6 +162,10 @@ class ProviderHttpClient:
             if options is None or options.model_type != "Chat":
                 raise ProviderBoundaryError("provider_protocol_unqualified")
             wire_request = openai_compatible_protocol.prepare_request(configuration, context)
+        analyst_answer = (
+            configuration.protocol == "openai-compatible/1"
+            and configuration.execution_profile == ANALYST_EXECUTION_PROFILE
+        )
         streaming = (
             configuration.protocol == "openai-compatible/1"
             and openai_compatible_protocol.reasoning_requested(configuration)
@@ -335,7 +340,7 @@ class ProviderHttpClient:
                 failure_stage = ProviderStage.VALIDATION_FAILED
                 output, cost, input_tokens, output_tokens = (
                     openai_compatible_protocol.parse_stream_with_usage(
-                        configuration, b"".join(parts)
+                        configuration, b"".join(parts), text_answer=analyst_answer
                     )
                 )
                 raw = None
@@ -355,7 +360,9 @@ class ProviderHttpClient:
                 )
             elif configuration.protocol == "openai-compatible/1":
                 output, cost, input_tokens, output_tokens = (
-                    openai_compatible_protocol.parse_response_with_usage(configuration, raw)
+                    openai_compatible_protocol.parse_response_with_usage(
+                        configuration, raw, text_answer=analyst_answer
+                    )
                 )
             else:
                 parsed = _ProviderResponse.model_validate(raw)
@@ -394,6 +401,11 @@ class ProviderHttpClient:
                     DataQaModelOutput.model_validate(output)
                 elif failure_diagnosis:
                     FailureDiagnosisOutput.model_validate(output)
+                elif analyst_answer:
+                    # Same verdict the isolated child gives: a malformed answer is a structural
+                    # rejection of a completed (metered) call, never model text.
+                    assert isinstance(output, str)
+                    output = parse_provider_analyst_output(output).model_dump(mode="json")
                 else:
                     TypeAdapter(AnalystResponse).validate_python(output)
             except ValidationError:

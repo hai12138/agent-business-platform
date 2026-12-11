@@ -175,8 +175,14 @@ def parse_response(configuration: ProviderOperatorConfiguration, raw: Any) -> Js
     return parse_response_with_usage(configuration, raw)[0]
 
 
+def _answer(text: str, text_answer: bool) -> JsonValue:
+    """The model's final answer: parsed JSON, or the raw text when the caller validates it itself
+    (the business analyst turns a malformed answer into a structural rejection)."""
+    return text if text_answer else _json_content(text)
+
+
 def parse_response_with_usage(
-    configuration: ProviderOperatorConfiguration, raw: Any
+    configuration: ProviderOperatorConfiguration, raw: Any, *, text_answer: bool = False
 ) -> tuple[JsonValue, int, int, int]:
     response = _Response.model_validate(raw)
     options, max_tokens = _chat_options(configuration)
@@ -184,13 +190,7 @@ def parse_response_with_usage(
     if response.model != options.model or options.price_valid_until <= datetime.now(UTC):
         raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
     if usage is None or usage.prompt_tokens is None or usage.completion_tokens is None:
-        output: JsonValue = TypeAdapter(JsonValue).validate_python(
-            json.loads(
-                response.choices[0].message.content,
-                object_pairs_hook=_unique_object,
-                parse_constant=_invalid_constant,
-            )
-        )
+        output: JsonValue = _answer(response.choices[0].message.content, text_answer)
         # A missing usage block proves no spend; record zero rather than a reserved bound.
         return (output, 0, 0, 0)
     prompt, completion = usage.prompt_tokens, usage.completion_tokens
@@ -200,13 +200,7 @@ def parse_response_with_usage(
         or (usage.total_tokens is not None and usage.total_tokens != prompt + completion)
     ):
         raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
-    output = TypeAdapter(JsonValue).validate_python(
-        json.loads(
-            response.choices[0].message.content,
-            object_pairs_hook=_unique_object,
-            parse_constant=_invalid_constant,
-        )
-    )
+    output = _answer(response.choices[0].message.content, text_answer)
     return output, _cost(options, prompt, completion), prompt, completion
 
 
@@ -222,7 +216,7 @@ def _json_content(text: str) -> JsonValue:
 
 
 def parse_stream_with_usage(
-    configuration: ProviderOperatorConfiguration, raw: bytes
+    configuration: ProviderOperatorConfiguration, raw: bytes, *, text_answer: bool = False
 ) -> tuple[JsonValue, int, int, int]:
     """Server-sent events of one streamed answer. Reasoning deltas (`reasoning_content`/`reasoning`)
     are dropped unread; only the final answer text, the finish reason and the usage chunk count."""
@@ -270,5 +264,5 @@ def parse_stream_with_usage(
     if parsed is None or parsed.prompt_tokens is None or parsed.completion_tokens is None:
         raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
     prompt, completion = parsed.prompt_tokens, parsed.completion_tokens
-    output = _json_content("".join(content))
+    output = _answer("".join(content), text_answer)
     return output, _cost(options, prompt, completion), prompt, completion

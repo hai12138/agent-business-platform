@@ -104,3 +104,32 @@ def test_a_repair_that_cannot_be_admitted_is_cancelled_and_the_conversation_stay
     assert repair.status == "cancelled"
     assert not analyst.repository.has_open_turn(conversation.id)
     assert runtime.wire.sent == 2  # the original generation only; no repair call
+
+
+def test_a_retried_run_asks_for_the_same_repair_key_so_there_are_at_most_two_calls(
+    allowed: None,
+) -> None:
+    value, analyst, sent = fake("analyst_output_schema")
+    turn = uuid4()
+    value._analyst_repair(analyst, uuid4(), turn, uuid4())
+    value._analyst_repair(analyst, uuid4(), turn, uuid4())
+    assert [r.idempotency_key for r in sent] == [f"analyst-repair:{turn}"] * 2
+
+
+def test_the_feedback_for_the_repair_carries_paths_and_rule_text_only() -> None:
+    from agent_platform_api.analyst.domain import AnalystTurnFailure
+    from agent_platform_api.analyst.provider_service import failure_text
+    from agent_platform_api.business.problems import ModelingProblem
+
+    text = failure_text(
+        AnalystTurnFailure(
+            code="analyst_output_schema",
+            problems=(
+                ModelingProblem(
+                    path="interview.operations[4]", type="missing", message="Field required"
+                ),
+            ),
+        )
+    )
+    assert "interview.operations[4]: Field required [missing]" in text
+    assert "按以上问题修正后重新生成" in text

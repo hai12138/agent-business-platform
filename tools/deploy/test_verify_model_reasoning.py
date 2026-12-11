@@ -71,7 +71,7 @@ def test_openai_analyst_builds_a_valid_streaming_admission_and_reports_counts() 
         and "input_tokens: 100" in text
         and "output_validated: True" in text
     )
-    assert KEY not in text and "questions" not in text
+    assert KEY not in text and "outcome_kind: questions" in text and '"x"' not in text
 
 
 def test_deepseek_cases_use_the_child_route_and_report_reasoning_tokens() -> None:
@@ -118,3 +118,76 @@ def test_the_key_must_come_from_stdin_and_be_printable(key: str) -> None:
 def test_openai_analyst_requires_its_inputs() -> None:
     code, text = run(["--case", "openai-analyst"], Direct())
     assert code == 2 and "--endpoint" in text
+
+
+def rejected(code: str = "schema") -> Any:
+    problems = [
+        {
+            "path": "interview.operations[4]",
+            "type": "missing",
+            "message": "Field required",
+        }
+    ]
+    return usage(
+        {
+            "kind": "content_rejected",
+            "code": code,
+            "problems": problems if code == "schema" else [],
+        }
+    )
+
+
+class Sequence(Direct):
+    def __init__(self, *outcomes: Any) -> None:
+        super().__init__()
+        self.outcomes = list(outcomes)
+        self.contexts: list[Any] = []
+
+    def run(self, admission: Any, context: Any, resolve: Any, cancelled: Any) -> Any:
+        self.contexts.append(context)
+        return self.outcomes.pop(0)
+
+
+OPENAI = [
+    "--case",
+    "openai-analyst",
+    "--endpoint",
+    "https://api.example.com/v1",
+    "--model",
+    "m",
+    "--reasoning",
+    "qwen",
+]
+
+
+def test_repair_makes_one_more_call_with_the_problems_and_prints_only_paths() -> None:
+    transport = Sequence(rejected(), usage({"kind": "questions", "questions": ["x"]}))
+    code, text = run([*OPENAI, "--repair"], transport)
+    assert code == 0 and len(transport.contexts) == 2
+    assert (
+        "outcome_code: schema" in text
+        and 'problem_paths: ["interview.operations[4]"]' in text
+    )
+    assert "repair: attempted" in text and "--- repair call ---" in text
+    assert "outcome_kind: questions" in text.split("--- repair call ---")[1]
+    sent = transport.contexts[1]["conversation"]
+    assert (
+        "interview.operations[4]" in sent[-2]["text"]
+        and sent[-1]["text"] == "按以上问题修正后重新生成"
+    )
+    assert "Field required" not in text
+
+
+def test_a_second_rejection_ends_the_run_and_a_valid_answer_needs_no_repair() -> None:
+    twice = Sequence(rejected(), rejected("invalid_json"))
+    _, text = run([*OPENAI, "--repair"], twice)
+    assert (
+        len(twice.contexts) == 2
+        and "outcome_code: invalid_json" in text.split("--- repair call ---")[1]
+    )
+    once = Sequence(usage({"kind": "questions", "questions": ["x"]}))
+    _, text = run([*OPENAI, "--repair"], once)
+    assert len(once.contexts) == 1 and "repair: not_needed" in text
+    plain = Sequence(rejected())
+    run(OPENAI, plain)
+    assert len(plain.contexts) == 1

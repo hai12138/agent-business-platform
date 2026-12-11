@@ -66,3 +66,14 @@
 - B：资格读取新增 `analyst_reasoning`；页面仅在推理确实开启时显示“最高推理配置”，`none` 显示“该模型不支持推理，业务分析的产出质量可能下降”。
 - 服务器验证助手：`python -m tools.deploy.verify_model_reasoning`（密钥只从标准输入读取，只输出状态、失败码、HTTP 状态、词元数、是否校验通过、耗时）。
 - 补丁包 1.0.11（基于 1.0.5，取代未部署的 1.0.10）。
+
+## 6. 补充（2026-12-11，用户决定）
+
+服务器验证（1.0.11，真实密钥，无密钥或内容写入文档）：
+- DeepSeek 官方接口经隔离子进程、最高推理：HTTP 200，约 55 秒，推理 7902 / 输出 10102 词元；结果为 `content_rejected`（`schema`，问题路径指向 `human_tasks[1].assignment`）。子进程把格式不符作为正常的内容拒绝结果返回。
+- 阿里百炼 `qwen-plus`（兼容模式，推理 `qwen`）经 OpenAI 兼容路径：HTTP 200，约 100 秒，返回合法 JSON，但个别操作缺字段、多出 `value`、规则 `conditions` 过短，原先整个调用被记为 `provider_output_schema_invalid`。
+
+处理：
+1. **格式不符与 DeepSeek 一致**：OpenAI 兼容路径的业务分析助手调用，在 JSON 可解析但不符合分析助手格式时，返回正常的 `content_rejected`（`code: schema`，最多 20 条 `problems`，只含路径、类型与平台规则文字，不含模型原文）；不是 JSON 时为 `invalid_json`；该调用已完成，用量照常计量。校验与子进程相同（`parse_provider_analyst_output`，含规范化）。连接测试仍要求合法回答；其他调用（意图、路由、诊断、问数、分析等）不变。
+2. **自动修正一次**：业务分析助手本来就有一轮自动修正（`ConfiguredModelRuntime._analyst_repair`）：回合因 `analyst_output_schema` / `analyst_output_invalid_json`（以及平台领域规则拒绝）失败时，平台以固定幂等键 `analyst-repair:<回合>` 追加一个修正回合（消息「按以上问题修正后重新生成」，上一回合的问题路径与规则文字已作为反馈写入对话），单独准入、单独流水与计量；截断与修正回合本身失败都不再重试；同一回合重试不会产生第二个修正回合，因此最多两次调用。修正回合使用同样的最高推理配置，页面显示“平台校验未通过，正在自动修正…”。该机制与传输方式无关，OpenAI 兼容路径在 1 之后才拿到问题明细，修正才真正生效。无需改动锁定的 DeepSeek 组件（修正信息走对话消息，不新增上下文字段）。
+3. 修正会多一次计费调用。
