@@ -259,3 +259,29 @@ def test_an_approval_whose_approver_lost_permission_is_renewed_by_the_next_save(
     renewed = ensure(applied, row.id)
     assert renewed is not None and renewed.status == "active" and renewed.revision == 2
     assert renewed.approved_by == applied.manager.id
+
+
+def test_the_first_approval_creates_the_platform_egress_policy_the_knowledge_setup_later_extends(
+    applied: ApprovalScenario,
+) -> None:
+    from tools.deploy.init_content import ident
+
+    with psycopg.connect(applied.dsn, autocommit=True) as connection:
+        for table in ("outbox", "policies"):
+            connection.execute(f"ALTER TABLE platform_egress.{table} DISABLE TRIGGER USER")
+            connection.execute(f"DELETE FROM platform_egress.{table}")
+            connection.execute(f"ALTER TABLE platform_egress.{table} ENABLE TRIGGER USER")
+    assert applied.egress.policies() == ()
+    row = registry(applied)
+    item = ensure(applied, row.id)
+    assert item is not None and item.status == "active"
+    (policy,) = applied.egress.policies()
+    assert policy.id == ident("policy", "knowledge") and policy.scope == "platform"
+    assert policy.effect == "allow" and policy.enabled
+    assert policy.destinations == (item.destination_id,)
+    assert set(policy.classifications) == {"Public", "Internal"}
+    other = registry(applied, name="second")
+    second = ensure(applied, other.id)
+    assert second is not None and second.status == "active"
+    (policy,) = applied.egress.policies()
+    assert set(policy.destinations) == {item.destination_id, second.destination_id}

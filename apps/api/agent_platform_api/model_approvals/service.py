@@ -280,12 +280,40 @@ class ModelApprovalService:
             raise ApprovalError("model_approval_egress_unavailable")
         return found[0]
 
+    def _create_platform_allow(self, destination: UUID, subject: Subject, trace: UUID) -> None:
+        """First approval on an installation without a platform egress policy.
+
+        Uses the id the knowledge setup uses for its policy, so there is only ever one platform
+        allow policy and the knowledge setup adds its own destinations to it."""
+        from tools.deploy.init_content import ident
+
+        policy_id = ident("policy", "knowledge")
+        self._require(subject, "data_egress_policy", "update", policy_id, trace)
+        self.egress_app.save(
+            policy_id,
+            EgressPolicy(
+                id=policy_id,
+                revision=1,
+                scope="platform",
+                environment="TEST",
+                destinations=(destination,),
+                classifications=("Public", "Internal"),
+            ),
+            None,
+        )
+
     def _ensure_egress(
         self,
         destination: UUID,
         subject: Subject,
         trace: UUID,
     ) -> None:
+        if not any(
+            policy.scope == "platform" and policy.environment == "TEST"
+            for policy in self.egress.policies()
+        ):
+            self._create_platform_allow(destination, subject, trace)
+            return
         policy = self._platform_allow()
         self._require(subject, "data_egress_policy", "update", policy.id, trace)
         if destination in policy.destinations:

@@ -639,6 +639,19 @@ def create_destinations_and_policy(
                 expected=None, actor_id=admin, trace_id=trace,
             )  # fmt: skip
             created.append(f"egress_policy {policy_id} (reason: {reason})")
+        else:  # a model approval may have created it first, with only the model destination
+            wanted = {engine_id, provider_id}
+            if not wanted <= set(current.destinations):
+                current = policies.save(
+                    current.model_copy(
+                        update={
+                            "destinations": tuple(sorted({*current.destinations, *wanted})),
+                            "revision": current.revision + 1,
+                        }
+                    ),
+                    expected=current.revision, actor_id=admin, trace_id=trace,
+                )  # fmt: skip
+                created.append(f"egress_policy {policy_id} (reason: {reason})")
     return current, engine_id, provider_id, created
 
 
