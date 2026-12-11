@@ -10,6 +10,19 @@ from pydantic import AwareDatetime, ConfigDict, Field, ValidationError, model_va
 from agent_platform_api.business.domain import Definition, ResourceReference
 
 ANALYST_EXECUTION_PROFILE = "business-analyst-max/1"
+ReasoningMode = Literal[
+    "deepseek", "qwen", "openai_effort", "glm", "vllm_template", "ollama_think", "none"
+]
+# The vendor's highest reasoning setting, sent only for the business analyst and connection tests.
+REASONING_WIRE_PARAMETERS: dict[str, dict[str, object]] = {
+    "deepseek": {"thinking": {"type": "enabled"}},
+    "qwen": {"enable_thinking": True},
+    "openai_effort": {"reasoning_effort": "high"},
+    "glm": {"thinking": {"type": "enabled"}},
+    "vllm_template": {"chat_template_kwargs": {"enable_thinking": True}},
+    "ollama_think": {"think": True},
+    "none": {},
+}
 # CR-DEMO-19-ANALYST-OUTPUT-001: new admissions use the raised bound; stored ones stay verifiable.
 ANALYST_MAX_TOKENS = 65536
 ANALYST_HISTORICAL_MAX_TOKENS = 32768
@@ -356,9 +369,13 @@ class OpenAICompatibleOptions(Definition):
     price_reference: ResourceReference
     price_valid_until: AwareDatetime
     json_mode: bool = True
+    # Part of the admitted configuration: a changed setting is a new registry revision.
+    reasoning: ReasoningMode | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def exact_fields(self) -> Self:
+        if self.reasoning is not None and self.model_type != "Chat":
+            raise ValueError("openai_compatible_options_invalid")
         if self.model_type == "Chat":
             if self.output_minor_units_per_million is None:
                 raise ValueError("openai_compatible_chat_options_incomplete")

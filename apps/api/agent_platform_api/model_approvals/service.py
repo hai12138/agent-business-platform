@@ -217,6 +217,13 @@ class ModelApprovalService:
             and not self._approver_current(registry_id, row["approved_by"], trace)
         ):
             status = "reapproval_required"
+        if (
+            status == "active"
+            and row is not None
+            and isinstance(record.configuration, ModelConfiguration)
+            and approval_protocol(record.configuration) != row["protocol"]
+        ):
+            status = "reapproval_required"
         if row is None:
             return ModelApprovalItem(
                 registry_id=registry_id,

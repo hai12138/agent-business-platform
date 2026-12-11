@@ -59,11 +59,18 @@ class ModelConfiguration(Definition):
     embedding_dimensions: int | None = Field(
         default=None, strict=True, ge=1, le=65536, exclude_if=lambda value: value is None
     )
+    # Chat only; absent means `none`. The business analyst uses the model's highest reasoning.
+    reasoning: (
+        Literal["deepseek", "qwen", "openai_effort", "glm", "vllm_template", "ollama_think", "none"]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def metadata_only(self) -> Self:
         if self.embedding_dimensions is not None and self.type != "Embedding":
             raise ValueError("embedding_dimensions_require_embedding_type")
+        if self.reasoning is not None and self.type != "Chat":
+            raise ValueError("reasoning_requires_chat_type")
         endpoint = urlsplit(self.endpoint)
         if (
             endpoint.scheme not in ("https", "http")

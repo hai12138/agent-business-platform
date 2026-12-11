@@ -1,5 +1,5 @@
 import {modelEndpointAllowed} from '../data/model-address';
-import {defaultModelCallSettings,type ModelConfiguration} from '../data/model-governance';
+import {defaultModelCallSettings,type ModelConfiguration,type ModelReasoning} from '../data/model-governance';
 
 /** Registry declarations only. Neither a preset nor a valid URL admits a transport. */
 export const modelProviderPresets=[
@@ -8,6 +8,8 @@ export const modelProviderPresets=[
   {value:'OpenAI-compatible',label:'OpenAI 兼容（通用）',endpointExample:'https://api.example.com/v1',modelExample:'my-chat-model',hint:'填写根地址，平台按模型类型调用 /chat/completions、/embeddings 或 /rerank。启用前需管理员批准。'},
   {value:'OpenAI-compatible-local',label:'本地模型（Ollama / vLLM）',endpointExample:'http://localhost:11434/v1',modelExample:'llama3.1',hint:'本地 OpenAI 兼容服务根地址，可以是本机或内网地址（如 http://192.168.1.20:8000/v1），不要用 127.0.0.1 指向其他机器，也不要用 Docker 内部地址；启用前需管理员批准。'},
 ] as const;
+/** Preset fill for the analyst's highest reasoning; the official DeepSeek route is fixed and needs none. */
+export function presetReasoning(provider:string):ModelReasoning|undefined{return provider==='阿里百炼'?'qwen':provider==='OpenAI-compatible'?'openai_effort':provider==='OpenAI-compatible-local'?'vllm_template':undefined;}
 export const customModelProvider='__custom_provider__';
 export function modelProviderChoice(provider:string){return modelProviderPresets.some(item=>item.value===provider)?provider:customModelProvider;}
 export function modelProviderHelp(provider:string){return modelProviderPresets.find(item=>item.value===provider)??{endpointExample:'https://api.example.com/v1',modelExample:'my-chat-model',hint:'填写该供应商的非秘密配置；未知供应商可保存草稿，但不代表平台已支持其协议。'};}
@@ -41,6 +43,11 @@ export function applyModelProviderPreset(form:ModelConfiguration,provider:string
     location:provider==='OpenAI-compatible-local'?'local':form.location,
     endpoint:!form.endpoint||form.endpoint===previous?.endpointExample?(presetFillsExample(provider)?next!.endpointExample:''):form.endpoint,
     model_id:!form.model_id||form.model_id===previous?.modelExample?(presetFillsExample(provider)?next!.modelExample:''):form.model_id};
+  if(provider==='DeepSeek')delete nextForm.reasoning;
+  else if(form.type==='Chat'&&(form.reasoning==null||form.reasoning===presetReasoning(form.provider))){
+    const reasoning=presetReasoning(provider);
+    if(reasoning)nextForm.reasoning=reasoning;else delete nextForm.reasoning;
+  }
   return nextForm;
 }
 export function modelConnectionFieldErrors(value:ModelConfiguration):Partial<Record<keyof ModelConfiguration,string>>{

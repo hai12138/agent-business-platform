@@ -3,7 +3,7 @@ import {accessToken} from '../data/access';
 import {modelDisplay,modelError} from '../data/model-display';
 import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
 import {modelDeleteRefusals} from '../data/model-display';
-import {PLAIN_HTTP_KEY_WARNING,plainHttpInstallation,secretEntryAllowed,ModelGovernanceClient,modelConfigurationIssues,defaultModelCallSettings,type MetadataRecord,type ModelConfiguration} from '../data/model-governance';
+import {PLAIN_HTTP_KEY_WARNING,plainHttpInstallation,secretEntryAllowed,ModelGovernanceClient,modelConfigurationIssues,defaultModelCallSettings,modelReasoningLabels,modelReasoningModes,type MetadataRecord,type ModelConfiguration,type ModelReasoning} from '../data/model-governance';
 import {platform} from '../data/service';
 import {credentialTargetAllows} from '../data/model-credentials';
 import {readModelConnectionStatuses,type ModelConnectionStatus} from '../data/model-connection-status';
@@ -18,7 +18,7 @@ import {KnowledgeSetupCard} from './KnowledgeSetupCard';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
-import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
+import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
 import {bailianConfigured,openaiCompatibleConfigured} from './ManualModelProbe';
 
 const client=new ModelGovernanceClient(platform.http);
@@ -27,7 +27,7 @@ export function RealModelRegistry({id}:{id?:string}){
   const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
   return <RegistrySession key={generation} id={id} generation={generation}/>;
 }
-function adapt(row:MetadataRecord<ModelConfiguration>):RecordModel{return {id:row.id,module:'models',name:row.configuration.name,status:row.disabled?'disabled':'Draft',description:'未验证模型草稿',revision:row.revision,updatedAt:row.updated_at,source:'api',fields:{...row.configuration,call_settings:row.configuration.call_settings?JSON.stringify(row.configuration.call_settings):'',embedding_dimensions:row.configuration.embedding_dimensions??'',credential_reference:row.configuration.credential_reference??'',credential_ref:row.configuration.credential_reference??'',health:'unverified',verified_capabilities:'[]',model_revision:row.revision},links:[]};}
+function adapt(row:MetadataRecord<ModelConfiguration>):RecordModel{return {id:row.id,module:'models',name:row.configuration.name,status:row.disabled?'disabled':'Draft',description:'未验证模型草稿',revision:row.revision,updatedAt:row.updated_at,source:'api',fields:{...row.configuration,call_settings:row.configuration.call_settings?JSON.stringify(row.configuration.call_settings):'',embedding_dimensions:row.configuration.embedding_dimensions??'',reasoning:row.configuration.reasoning??'',credential_reference:row.configuration.credential_reference??'',credential_ref:row.configuration.credential_reference??'',health:'unverified',verified_capabilities:'[]',model_revision:row.revision},links:[]};}
 export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const location=useLocation(),gateway=new URLSearchParams(location.split('?')[1]).get('view')==='gateway';
   const availability=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
@@ -152,7 +152,8 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
           <div className="grid-2">
             
             <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
-            <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next={...form,type:e.target.value as ModelConfiguration['type']};if(next.type!=='Embedding')delete next.embedding_dimensions;setForm(next);}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
+            <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next={...form,type:e.target.value as ModelConfiguration['type']};if(next.type!=='Embedding')delete next.embedding_dimensions;if(next.type!=='Chat')delete next.reasoning;else if(next.reasoning==null&&presetReasoning(next.provider))next.reasoning=presetReasoning(next.provider);setForm(next);}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
+            {form.type==='Chat'&&form.provider!=='DeepSeek'&&<Field label="推理参数（业务分析助手使用最高推理）" hint="业务分析助手调用时按此打开该模型的最高推理；选厂商预设会自动填写。未选择按“不支持推理”处理，业务分析的产出质量可能下降。"><Select value={form.reasoning??''} onChange={e=>{const next={...form};if(e.target.value==='')delete next.reasoning;else next.reasoning=e.target.value as ModelReasoning;setForm(next);}}><option value="">未选择（视为不支持推理）</option>{modelReasoningModes.map(mode=><option key={mode} value={mode}>{modelReasoningLabels[mode]}</option>)}</Select></Field>}
             {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="可留空；以供应商文档为准。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
           </div>
           <p className="muted">真实连接测试适配器支持 deepseek-chat/1、dashscope-compatible/1 与 openai-compatible/1；其他协议仅保存配置。</p>

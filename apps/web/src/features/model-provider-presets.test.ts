@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {applyModelProviderPreset,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
+import {applyModelProviderPreset,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
 
 const config:ModelConfiguration={name:'Example model',provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 describe('model connection form validation',()=>{
@@ -62,5 +62,20 @@ describe('model connection form validation',()=>{
     for(const endpoint of ['http://169.254.169.254/v1','http://8.8.8.8/v1','http://127.1:8000/v1'])expect(modelConnectionIssues({...config,provider:'OpenAI-compatible-local',location:'local',endpoint})).toHaveLength(1);
     expect(modelConnectionIssues({...config,location:'cloud',endpoint:'http://192.168.1.20:8000/v1'})).toHaveLength(1);
     expect(modelProviderHelp('Custom Provider').hint).toBe('填写该供应商的非秘密配置；未知供应商可保存草稿，但不代表平台已支持其协议。');
+  });
+});
+
+describe('reasoning presets (analyst highest reasoning)',()=>{
+  it('fills the vendor switch for Chat presets and leaves DeepSeek official to its fixed route',()=>{
+    expect(presetReasoning('阿里百炼')).toBe('qwen');
+    expect(presetReasoning('OpenAI-compatible')).toBe('openai_effort');
+    expect(presetReasoning('OpenAI-compatible-local')).toBe('vllm_template');
+    expect(presetReasoning('DeepSeek')).toBeUndefined();
+    expect(applyModelProviderPreset({...config,provider:'DeepSeek',type:'Chat'},'阿里百炼').reasoning).toBe('qwen');
+    expect(applyModelProviderPreset({...config,type:'Chat',reasoning:'qwen'},'DeepSeek').reasoning).toBeUndefined();
+  });
+  it('keeps an explicit choice and does not touch non-Chat models',()=>{
+    expect(applyModelProviderPreset({...config,type:'Chat',reasoning:'glm'},'阿里百炼').reasoning).toBe('glm');
+    expect(applyModelProviderPreset({...config,type:'Embedding'},'阿里百炼').reasoning).toBeUndefined();
   });
 });

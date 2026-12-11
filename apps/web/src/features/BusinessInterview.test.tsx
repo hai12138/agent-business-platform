@@ -108,8 +108,10 @@ it('offers explicit end only when the hook has verified a cancellable unknown re
  h.state.canEndTurn=false;expect(renderToStaticMarkup(<BusinessInterview/>)).not.toContain('结束本轮，保留记录');
 });
 it('advertises highest reasoning only with the server profile and retains synthetic qualification',()=>{
- h.state.modelQualification={analyst_execution_profile:'business-analyst-max/1'};
+ h.state.modelQualification={analyst_execution_profile:'business-analyst-max/1',analyst_reasoning:true};
  expect(renderToStaticMarkup(<BusinessInterview/>)).toContain('最高推理配置，不受智能体调用额度策略限制');
+ h.state.modelQualification={analyst_execution_profile:'business-analyst-max/1',analyst_reasoning:false};
+ const without=renderToStaticMarkup(<BusinessInterview/>);expect(without).toContain('该模型不支持推理，业务分析的产出质量可能下降');expect(without).not.toContain('最高推理配置');
  h.state.modelQualification={};expect(renderToStaticMarkup(<BusinessInterview/>)).not.toContain('最高推理配置');
 });
 it('distinguishes explicit historical unknown acknowledgement from cancelling a pending Turn',()=>{

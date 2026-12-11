@@ -597,6 +597,10 @@
     {
       "path": "migrations/platform/0156_embedding_probe_options.up.sql",
       "sha256": "1be61f689925e4bb23bd3ccfa0957f425c901f4dc4de2b6e3b1f37ca4c402da6"
+    },
+    {
+      "path": "migrations/platform/0157_admission_reasoning.up.sql",
+      "sha256": "f40f498e6e920446f5b43da95111bbdf28e2cf559613b7fec48999aca416fc02"
     }
   ],
   "chain": [
@@ -1282,6 +1286,10 @@
     {
       "path": "migrations/platform/0156_embedding_probe_options.up.sql",
       "sha256": "1be61f689925e4bb23bd3ccfa0957f425c901f4dc4de2b6e3b1f37ca4c402da6"
+    },
+    {
+      "path": "migrations/platform/0157_admission_reasoning.up.sql",
+      "sha256": "f40f498e6e920446f5b43da95111bbdf28e2cf559613b7fec48999aca416fc02"
     }
   ],
   "excluded": [

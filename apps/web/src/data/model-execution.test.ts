@@ -173,3 +173,8 @@ it('marks regular invoke only at POST, never for a qualification 403, and keeps 
  phase='post';await expect(client.invoke(row,conversation,turn,()=>true,marked)).rejects.toMatchObject({status:403});expect(marked).toHaveBeenCalledOnce();
  await expect(client.invoke(row,conversation,turn,()=>true,marked)).rejects.toThrow('已经提交');expect(request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
 });
+it('decodes the explicit analyst reasoning flag and rejects a non-boolean one',()=>{
+ for(const flag of [true,false,null])expect(readModelQualification({...qualified(),analyst_execution_profile:'business-analyst-max/1',analyst_reasoning:flag},row).analyst_reasoning).toBe(flag);
+ expect(readModelQualification(qualified(),row).analyst_reasoning).toBeUndefined();
+ for(const bad of ['yes',1,{}])expect(()=>readModelQualification({...qualified(),analyst_reasoning:bad},row)).toThrow();
+});

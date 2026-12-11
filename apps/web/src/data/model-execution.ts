@@ -11,6 +11,7 @@ export interface ModelQualification {
   evidence_kind: 'real_provider' | 'synthetic_transport' | null;
   runtime_blocker?: ModelRuntimeBlocker | null;
   analyst_execution_profile?: 'business-analyst-max/1' | null;
+  analyst_reasoning?: boolean | null;
   diagnostic_code?: 'invalid_key' | 'timeout' | 'provider_rejected' | 'unknown' | null;
 }
 const runtimeBlockers = ['not_tested', 'connection_unverified', 'credential_unavailable', 'business_disabled', 'runtime_unconfigured', 'configuration_changed', 'permission_denied', 'egress_denied', 'budget_exhausted'] as const;
@@ -22,11 +23,12 @@ export function readModelQualification(value: unknown, row: MetadataRecord<Model
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   const v = value as Record<string, unknown>;
   const required = ['registry_id', 'registry_revision', 'credential', 'test', 'runtime_eligible', 'evidence_kind'];
-  if (required.some(k => !Object.hasOwn(v, k)) || Object.keys(v).some(k => ![...required, 'diagnostic_code', 'runtime_blocker', 'analyst_execution_profile'].includes(k))
+  if (required.some(k => !Object.hasOwn(v, k)) || Object.keys(v).some(k => ![...required, 'diagnostic_code', 'runtime_blocker', 'analyst_execution_profile', 'analyst_reasoning'].includes(k))
     || v.registry_id !== row.id || v.registry_revision !== row.revision || typeof v.runtime_eligible !== 'boolean'
     || ![null, 'real_provider', 'synthetic_transport'].includes(v.evidence_kind as null)
     || Object.hasOwn(v, 'diagnostic_code') && ![null, 'invalid_key', 'timeout', 'provider_rejected', 'unknown'].includes(v.diagnostic_code as null)) throw invalid();
   if (Object.hasOwn(v, 'analyst_execution_profile') && v.analyst_execution_profile !== null && v.analyst_execution_profile !== 'business-analyst-max/1') throw invalid();
+  if (Object.hasOwn(v, 'analyst_reasoning') && v.analyst_reasoning !== null && typeof v.analyst_reasoning !== 'boolean') throw invalid();
   if (Object.hasOwn(v, 'runtime_blocker') && (v.runtime_eligible
     ? v.runtime_blocker !== null
     : !runtimeBlockers.some(code => code === v.runtime_blocker))) throw invalid();

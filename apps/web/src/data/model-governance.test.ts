@@ -124,3 +124,17 @@ describe('model deletion',()=>{
     await expect(new ModelGovernanceClient({request:vi.fn().mockResolvedValue({...record,selected_revision:1})}).delete(live(),'')).rejects.toBeInstanceOf(DataError);
   });
 });
+
+describe('model reasoning field',()=>{
+  const chat:ModelConfiguration={...config,type:'Chat'};
+  it('accepts a known mode on a Chat model and rejects it elsewhere or when unknown',()=>{
+    expect(modelConfigurationIssues({...chat,reasoning:'qwen'})).toEqual([]);
+    expect(modelConfigurationIssues({...chat,reasoning:'none'})).toEqual([]);
+    expect(modelConfigurationIssues({...chat,type:'Embedding',reasoning:'qwen'})).toHaveLength(1);
+    expect(modelConfigurationIssues({...chat,reasoning:'max' as never})).toHaveLength(1);
+  });
+  it('is part of the closed registry configuration shape',()=>{
+    const saved={...record,configuration:{...chat,reasoning:'glm'}};
+    expect((readMetadata(saved,'model-registry').configuration as ModelConfiguration).reasoning).toBe('glm');
+  });
+});

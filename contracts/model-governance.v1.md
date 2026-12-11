@@ -42,7 +42,13 @@ technical authority): optional nullable `embedding_dimensions`, strict integer
 1..65536, non-null only for Embedding. This is a user-declared dimension, not observed
 provider capability. Null/absent serializes as absent; legacy payloads/digests remain
 unchanged. The exact processing descriptor must match a supplied declared dimension.
-Reference replacement uses the existing PUT/revision/reason/current authorization and
+CR-ANALYST-MAX-REASONING (approved 2026-12-11): optional `reasoning` on a Chat model, one of
+`deepseek|qwen|openai_effort|glm|vllm_template|ollama_think|none`; absent means `none`. It names the
+vendor's highest-reasoning wire switch, which only the business analyst and the connection test send
+(`thinking:{type:enabled}`, `enable_thinking:true`, `reasoning_effort:"high"`, `thinking:{type:enabled}`,
+`chat_template_kwargs:{enable_thinking:true}`, `think:true`, nothing). Non-Chat models reject it; absent
+serializes as absent. A change is a new configuration revision (usage approval follows the revision).
+The official DeepSeek route ignores it. Reference replacement uses the existing PUT/revision/reason/current authorization and
 retains old revisions; no secret rotation, credential resolution or consumer rebinding.
 Endpoints/references are metadata only: no DNS, network, lookup or secret read.
 Cloud requires HTTPS; HTTP is limited to a local loopback draft. Embedded userinfo,

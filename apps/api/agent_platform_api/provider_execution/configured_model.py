@@ -162,6 +162,8 @@ class ModelQualification(Definition):
     analyst_execution_profile: Literal["business-analyst-max/1"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # True only when the business analyst really runs this model with reasoning on.
+    analyst_reasoning: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ConfiguredModelRuntime(ManualConnectionProbe):
@@ -502,8 +504,17 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                     "runtime_eligible": True,
                     "runtime_blocker": None,
                     "analyst_execution_profile": ANALYST_EXECUTION_PROFILE,
+                    "analyst_reasoning": self._reasoning_on(candidate),
                 }
             )
+
+    @staticmethod
+    def _reasoning_on(admission: ProviderAdmission) -> bool:
+        configuration = admission.configuration
+        if configuration.protocol == "deepseek-chat/1":
+            return True
+        options = configuration.openai_compatible
+        return options is not None and options.reasoning not in (None, "none")
 
     def _analyst_candidate(
         self,

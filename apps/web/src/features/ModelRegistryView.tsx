@@ -7,6 +7,7 @@ import { modelDisplay,modelError } from '../data/model-display';
 import type { ModelConnectionStatus } from '../data/model-connection-status';
 import { Alert,Badge,Button,Card,Empty,ErrorState,Input,Pagination,Select,Skeleton,Table,type Tone } from '../ui/components';
 import { Link } from '../ui/router';
+import {modelReasoningLabels,type ModelReasoning} from '../data/model-governance';
 import './model-registry.css';
 
 const typeLabels:Record<string,string>={Chat:'大语言模型',Embedding:modelDisplay('Embedding'),Vision:'多模态',Reranker:modelDisplay('Reranker')};
@@ -20,6 +21,7 @@ function modelStatus(row:RecordModel):{value:string;tone:Tone}{
 function capabilityText(row:RecordModel){const verified=stringList(row.fields.verified_capabilities),claimed=stringList(row.fields.claimed_capabilities);return verified.length?verified.map(modelDisplay).join(' / '):claimed.length?'声明：'+claimed.map(modelDisplay).join(' / '):'未验证';}
 function referenceHref(row:RecordModel){return row.module==='agents'?'/agents/'+encodeURIComponent(row.id)+'/model-policy':row.module==='knowledge'?'/resources/knowledge/'+encodeURIComponent(row.id):'/settings/model-policy';}
 
+const reasoningText=(value:unknown)=>typeof value==='string'&&Object.hasOwn(modelReasoningLabels,value)?modelReasoningLabels[value as ModelReasoning]:'未选择（视为不支持推理）';
 export function ModelRegistryView({records,loading,error,onReload,selected,onSelect,onTest,onEdit,onImpact,onDelete,onSynchronize,busy,metadataOnly=false,enableAction,connectionStates={}}:{records:RecordModel[];loading:boolean;error:string;onReload:()=>void;selected?:RecordModel;onSelect:(id:string)=>void;onTest:(model:RecordModel)=>void;onEdit:(model:RecordModel)=>void;onImpact:(model:RecordModel)=>void;onDelete?:(model:RecordModel)=>void;onSynchronize:()=>void;busy:boolean;metadataOnly?:boolean;enableAction?:ReactNode;connectionStates?:Record<string,ModelConnectionStatus>}){
  const [query,setQuery]=useState(''),[type,setType]=useState(''),[status,setStatus]=useState(''),[page,setPage]=useState(1);
  const [references,setReferences]=useState<Record<string,RecordModel[]>>({}),[referenceLoading,setReferenceLoading]=useState(true),[referenceError,setReferenceError]=useState('');
@@ -53,11 +55,13 @@ export function ModelRegistryView({records,loading,error,onReload,selected,onSel
     <div><dt>凭据引用</dt><dd>{String(selected.fields.credential_ref??'未选择')}</dd></div>
     <div><dt>凭据标识（掩码）</dt><dd aria-label="密钥不可读取">{selected.fields.credential_ref?'••••••••••••••••':'未选择'}</dd></div>
     {metadataOnly&&selected.fields.type==='Embedding'&&<div><dt>文本向量声明维度</dt><dd>{selected.fields.embedding_dimensions||'未配置'} · 尚未真实验证</dd></div>}
+    {selected.fields.type==='Chat'&&selected.fields.provider!=='DeepSeek'&&<div><dt>推理参数</dt><dd>{reasoningText(selected.fields.reasoning)}</dd></div>}
     <div><dt>部署位置</dt><dd>{modelDisplay(selected.fields.location??'未指定')}</dd></div>
     <div><dt>声明上下文</dt><dd>{Number(selected.fields.context)>0?Number(selected.fields.context).toLocaleString()+' 词元':'未声明'}</dd></div>
     <div><dt>最近检测</dt><dd>{selectedConnection?(selectedConnection.checkedAt?formatDateTime(selectedConnection.checkedAt):selectedConnection.status==='not_tested'?'未检测':'—'):selected.fields.verified_at?formatDateTime(String(selected.fields.verified_at)):selected.fields.health==='healthy'&&selected.source==='mock'?'合成数据（无检测时间）':'未检测'}</dd></div>
    </dl>
    {selectedConnection?.message&&<p className="muted">{selectedConnection.message}</p>}
+   {selected.fields.type==='Chat'&&selected.fields.provider!=='DeepSeek'&&(!selected.fields.reasoning||selected.fields.reasoning==='none')&&<p className="muted">该模型不支持推理，业务分析的产出质量可能下降。</p>}
    {selected.status==='Draft'&&<p className="muted">r{String(selected.fields.model_revision??selected.revision)} 修订草稿 · 既有生产引用不变</p>}
    <section className="model-inline-evidence"><h3>能力验证</h3>{verified.length?<div className="model-verified-capabilities">{verified.map(key=><span key={key}>✓ <span>{modelDisplay(key)}</span></span>)}</div>:<p className="muted">没有已验证能力</p>}<small className="muted">推理与长上下文：按测试用例验证，不凭接口名称推断。{selected.source==='mock'?' 当前为合成预览证据。':''}</small></section>
    <h3>被以下策略使用</h3><div className="model-reference-list">{referenceLoading?<p className="muted">正在读取模型引用…</p>:referenceError?<Alert tone="red">{modelError(referenceError)}</Alert>:selectedReferences.length?selectedReferences.map(row=><Link key={row.id} href={referenceHref(row)}>{row.module==='policies'?row.name:row.name+(row.module==='agents'?' / 模型策略':' / 知识索引')}<small>{row.fields.version?'v'+String(row.fields.version)+' · ':''}{modelDisplay(row.status)}</small></Link>):<p className="muted">暂无模型引用</p>}</div>

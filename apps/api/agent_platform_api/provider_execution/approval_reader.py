@@ -120,6 +120,7 @@ class ModelApprovalReader:
                 price_reference=price_reference,
                 price_valid_until=row["valid_until"],
                 json_mode=True,
+                reasoning=config.reasoning if config.type == "Chat" else None,
             )
         elif row["protocol"] == "dashscope-compatible/1":
             if config.type not in ("Embedding", "Reranker"):

@@ -488,3 +488,15 @@ def test_migration_0156_targets_the_clause_of_the_current_admission_guard() -> N
     assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
     assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
     assert "RAISE EXCEPTION 'source_guard max_tokens clause not found'" in up
+
+
+def test_migration_0157_allows_reasoning_in_the_admitted_openai_options() -> None:
+    guard_source = (ROOT / "migrations/platform/0153_intranet_provider_endpoint.up.sql").read_text()
+    up = (ROOT / "migrations/platform/0157_admission_reasoning.up.sql").read_text()
+    down = (ROOT / "migrations/platform/0157_admission_reasoning.down.sql").read_text()
+    old = "price-ARRAY['model_type','model','max_tokens',"
+    new = "price-ARRAY['model_type','model','max_tokens','reasoning',"
+    assert guard_source.count(old) == 1
+    assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
+    assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
+    assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down

@@ -56,3 +56,13 @@
   （说明子进程在 Linux 上正常启动、组装请求并交由平台发出），不产生费用；最高推理的实际效果由用户用真实密钥在业务分析助手中确认。
 - 其他厂商的真实接口只能按文档实现并用模拟服务测试；接入哪家，需用户用真实密钥测一次。
 - 出补丁包 1.0.11（基于 1.0.5，取代未部署的 1.0.10）。
+
+## 5. 结果（实现）
+
+- A：`os-proof.mjs` 在 Linux 上改为只读检查 `/sys/class/net`、`/proc/net/route`、`/proc/net/if_inet6`（不创建套接字，不做 DNS），macOS 检查不变；Node 单元测试用可注入的读取函数覆盖（只有 lo 通过；多网卡、有路由、非回环 IPv6、读取失败都不通过）。该文件不在 `artifacts.lock.json` 中（锁定的是 `host-runner.mjs`，未改动）。
+- A：撤销 1.0.10 的直连。`dsh_model_sandbox_available()` = macOS，或 Linux 且设置了容器启动器（`PLATFORM_SANDBOX_EXEC`）；否则 `provider_sandbox_unavailable`，不降级。子进程在 `ready` 之前返回 `failure` 帧同样记为 `provider_sandbox_unavailable`。
+- B：模型配置新增可选 `reasoning`（对话模型）；经使用批准读取器进入准入配置 `openai_compatible.reasoning`（迁移 0157 允许该键），修改即新修订，按“保存即批准”重新批准。仅业务分析助手与连接测试发送推理参数（开启推理时流式、不发 `response_format`、忽略推理增量、要求用量块、校验最终 JSON）。
+- B：阿里百炼对话模型改走 `openai-compatible/1`（兼容模式根地址）；向量、重排、视觉保持 `dashscope-compatible/1`。已有的百炼对话批准因协议变化显示“需要重新批准”，下次保存或测试连接时自动重新批准。
+- B：资格读取新增 `analyst_reasoning`；页面仅在推理确实开启时显示“最高推理配置”，`none` 显示“该模型不支持推理，业务分析的产出质量可能下降”。
+- 服务器验证助手：`python -m tools.deploy.verify_model_reasoning`（密钥只从标准输入读取，只输出状态、失败码、HTTP 状态、词元数、是否校验通过、耗时）。
+- 补丁包 1.0.11（基于 1.0.5，取代未部署的 1.0.10）。

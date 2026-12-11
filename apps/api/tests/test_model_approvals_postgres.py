@@ -379,3 +379,53 @@ def test_unauthorized_denied(scenario: ApprovalScenario) -> None:
     outsider = Subject(uuid4(), SubjectKind.SERVICE)
     with pytest.raises(AccessDeniedError):
         scenario.approvals.get(row.id, outsider, uuid4())
+
+
+def test_reasoning_reaches_the_admitted_options_and_a_change_is_a_new_revision(
+    scenario: ApprovalScenario,
+) -> None:
+    endpoint = "https://api.deepseek.com/v1"
+    row = registry(scenario, provider="OpenAI-compatible", endpoint=endpoint, reasoning="qwen")
+    credential(scenario, row)
+    approve(scenario, row.id, body(allowed_addresses=addresses(scenario, endpoint)))
+    policy = ModelApprovalReader(scenario.dsn).read(row.id)
+    assert policy is not None and policy.protocol == "openai-compatible/1"
+    assert policy.openai_compatible is not None and policy.openai_compatible.reasoning == "qwen"
+    live = scenario.approvals.get(row.id, scenario.manager, uuid4())
+    scenario.governance.save(
+        model().model_copy(
+            update={
+                "provider": "OpenAI-compatible",
+                "endpoint": endpoint,
+                "reasoning": "openai_effort",
+            }
+        ),
+        "change reasoning",
+        scenario.manager,
+        uuid4(),
+        identity=row.id,
+        expected=live.registry_revision,
+    )
+    assert scenario.approvals.get(row.id, scenario.manager, uuid4()).status == "stale"
+    assert ModelApprovalReader(scenario.dsn).read(row.id) is None
+
+
+def test_bailian_chat_uses_the_openai_compatible_path_and_the_rest_stay_dashscope() -> None:
+    from agent_platform_api.model_governance.domain import ModelConfiguration
+    from agent_platform_api.provider_execution.readiness import approval_protocol
+
+    def config(kind: str, **extra: object) -> ModelConfiguration:
+        return ModelConfiguration.model_validate(
+            {
+                "name": "百炼", "provider": "阿里百炼", "model_id": "qwen-plus",
+                "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "type": kind, "location": "cloud", "environment": "TEST",
+                "credential_reference": None, **extra,
+            }
+        )  # fmt: skip
+
+    assert approval_protocol(config("Chat", reasoning="qwen")) == "openai-compatible/1"
+    for kind in ("Embedding", "Reranker", "Vision"):
+        assert approval_protocol(config(kind)) == "dashscope-compatible/1"
+    with pytest.raises(ValueError):
+        config("Embedding", reasoning="qwen")

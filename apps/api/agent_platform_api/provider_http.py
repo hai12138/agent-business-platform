@@ -161,6 +161,15 @@ class ProviderHttpClient:
             if options is None or options.model_type != "Chat":
                 raise ProviderBoundaryError("provider_protocol_unqualified")
             wire_request = openai_compatible_protocol.prepare_request(configuration, context)
+        streaming = (
+            configuration.protocol == "openai-compatible/1"
+            and openai_compatible_protocol.reasoning_requested(configuration)
+        )
+        wire_limit = (
+            openai_compatible_protocol.STREAM_WIRE_LIMIT
+            if streaming
+            else configuration.max_output_bytes
+        )
         connection: http.client.HTTPConnection | None = None
         attempted = False
         failure_stage = ProviderStage.DISPATCH_FAILED
@@ -275,7 +284,7 @@ class ProviderHttpClient:
                 body=request,
                 headers={
                     "Content-Type": "application/json",
-                    "Accept": "application/json",
+                    "Accept": "text/event-stream" if streaming else "application/json",
                     "Authorization": "Bearer " + secret,
                 },
             )
@@ -288,7 +297,7 @@ class ProviderHttpClient:
                 )
                 raise ProviderBoundaryError("provider_invalid_key", outcome_unknown=True)
             if response.status != 200 or response.getheader("Content-Type", "").split(";")[0] != (
-                "application/json"
+                "text/event-stream" if streaming else "application/json"
             ):
                 observe_failure(
                     ProviderStage.HTTP_REJECTED, FailureClass.HTTP_REJECTED, response.status
@@ -306,7 +315,7 @@ class ProviderHttpClient:
                     raise TimeoutError
                 if connection.sock is not None:
                     connection.sock.settimeout(remaining)
-                chunk = response.read1(min(65536, configuration.max_output_bytes + 1 - size))
+                chunk = response.read1(min(65536, wire_limit + 1 - size))
                 if cancelled():
                     raise ProviderBoundaryError("provider_cancelled", outcome_unknown=True)
                 if time.monotonic() >= deadline:
@@ -315,20 +324,32 @@ class ProviderHttpClient:
                     break
                 parts.append(chunk)
                 size += len(chunk)
-                if size > configuration.max_output_bytes:
+                if size > wire_limit:
                     observe_failure(ProviderStage.RESPONSE_READ_FAILED, FailureClass.OUTPUT_LIMIT)
                     raise ProviderBoundaryError(
                         "provider_output_limit_exceeded", outcome_unknown=True
                     )
             failure_stage = ProviderStage.DECODE_FAILED
-            raw = json.loads(
-                b"".join(parts).decode("utf-8"),
-                object_pairs_hook=_unique_object,
-                parse_constant=_invalid_constant,
-            )
-            observe(ProviderStage.RESPONSE_DECODED)
-            failure_stage = ProviderStage.VALIDATION_FAILED
-            if configuration.protocol == "deepseek-chat/1":
+            if streaming:
+                observe(ProviderStage.RESPONSE_DECODED)
+                failure_stage = ProviderStage.VALIDATION_FAILED
+                output, cost, input_tokens, output_tokens = (
+                    openai_compatible_protocol.parse_stream_with_usage(
+                        configuration, b"".join(parts)
+                    )
+                )
+                raw = None
+            else:
+                raw = json.loads(
+                    b"".join(parts).decode("utf-8"),
+                    object_pairs_hook=_unique_object,
+                    parse_constant=_invalid_constant,
+                )
+                observe(ProviderStage.RESPONSE_DECODED)
+                failure_stage = ProviderStage.VALIDATION_FAILED
+            if streaming:
+                pass
+            elif configuration.protocol == "deepseek-chat/1":
                 output, cost, input_tokens, output_tokens = parse_response_with_usage(
                     configuration, raw
                 )

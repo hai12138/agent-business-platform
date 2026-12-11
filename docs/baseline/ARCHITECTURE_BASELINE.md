@@ -426,6 +426,15 @@ is pinned to the dispatch-time resolution, which must be entirely public (https)
 does not block calls; connections try IPv4 before IPv6 and fall back only before any request byte, and a
 pre-send refusal is reported as `provider_destination_denied` or `provider_connect_failed`. Contract text: `docs/tasks/CR-MODEL-SIMPLIFY-PATCH-20261211.md`.
 
+CR-ANALYST-MAX-REASONING-20261211 (Human-approved 2026-12-11): the official DeepSeek route always runs in the
+isolated DSH child, on Linux inside the network-less `dsh-sandbox` container; the child's start-up proof
+there is read-only (only `lo`, no routes, no non-loopback IPv6) and a failed proof is
+`provider_sandbox_unavailable`, never a direct fallback. The business analyst and the connection test use the
+model's highest reasoning: an optional Chat `reasoning` mode in the model configuration is carried into the
+admitted configuration (a change is a new revision), sent as the vendor's switch over a streamed call, and
+reasoning output is neither stored nor shown. Other workloads send no reasoning parameters. Contract text:
+`docs/tasks/CR-ANALYST-MAX-REASONING-20261211.md`.
+
 CR-OFFLINE-DEPLOY-20261210 (Human-approved 2026-12-10) amends transport and model-egress clauses
 for container installations: (1) browser access is HTTPS by default; `abp install --http` is an
 opt-in plain-HTTP mode for trusted private networks (Keycloak `sslRequired=none`, visitor cookie
