@@ -459,12 +459,20 @@ def resolve_admin(connection: Any, login: str) -> tuple[UUID, UUID]:
     ).fetchone()
     if admin is None:
         raise InitError(f"账号“{login}”不是平台安装管理员，不能批准启用知识库。")
-    tenants = connection.execute(
-        "SELECT id FROM platform_organization.organizations WHERE status = 'enabled'"
-    ).fetchall()
-    if len(tenants) != 1:
-        raise InitError("无法确定唯一的租户（组织）；当前只支持单租户安装。")
-    return user, tenants[0][0]
+    return user, owner_tenant(connection)
+
+
+def owner_tenant(connection: Any) -> UUID:
+    """One knowledge engine serves the whole platform: its resources belong to the platform owner tenant."""
+    from agent_platform_api.persistence.platform_owner import (
+        OwnerTenantError,
+        platform_owner_tenant,
+    )
+
+    try:
+        return platform_owner_tenant(connection)
+    except OwnerTenantError:
+        raise InitError("没有已启用的组织，无法启用知识库。") from None
 
 
 MODEL_PROBLEM = (
@@ -764,12 +772,7 @@ def admin_identity(connection: Any, user: UUID) -> tuple[str, UUID]:
            WHERE platform_user_id = %s AND stage = 'complete'""",
         (user, user),
     ).fetchone()
-    tenants = connection.execute(
-        "SELECT id FROM platform_organization.organizations WHERE status = 'enabled'"
-    ).fetchall()
-    if len(tenants) != 1:
-        raise InitError("无法确定唯一的租户（组织）；当前只支持单租户安装。")
-    return (str(row[0]) if row and row[0] else str(user)), tenants[0][0]
+    return (str(row[0]) if row and row[0] else str(user)), owner_tenant(connection)
 
 
 def model_phase(

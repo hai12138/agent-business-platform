@@ -77,26 +77,66 @@ class FakeConnection:
         return Result([])
 
 
-def test_admin_must_be_an_enabled_human_installation_admin_in_a_single_tenant() -> None:
-    user, tenant = uuid4(), uuid4()
+def test_admin_must_be_an_enabled_human_installation_admin_and_the_owner_tenant_is_shared() -> None:
+    user, oldest, newer = uuid4(), uuid4(), uuid4()
     ok = {
         "human_profiles": [(user,)],
         "installation_admin_activation": [(1,)],
-        "organizations": [(tenant,)],
+        "organizations": [(oldest,), (newer,)],
     }
-    assert init_content.resolve_admin(FakeConnection(ok), "admin") == (user, tenant)
+    assert init_content.resolve_admin(FakeConnection(ok), "admin") == (user, oldest)
+    assert init_content.admin_identity(FakeConnection({**ok, "human_profiles": [("admin",)]}), user) == ("admin", oldest)
+    owned = {**ok, "platform_egress.policies": [(newer,)]}
+    assert init_content.resolve_admin(FakeConnection(owned), "admin") == (user, newer)
     with pytest.raises(init_content.InitError, match="找不到已启用"):
-        init_content.resolve_admin(
-            FakeConnection({**ok, "human_profiles": []}), "nobody"
-        )
+        init_content.resolve_admin(FakeConnection({**ok, "human_profiles": []}), "nobody")
     with pytest.raises(init_content.InitError, match="不是平台安装管理员"):
         init_content.resolve_admin(
             FakeConnection({**ok, "installation_admin_activation": []}), "admin"
         )
-    with pytest.raises(init_content.InitError, match="唯一的租户"):
-        init_content.resolve_admin(
-            FakeConnection({**ok, "organizations": [(uuid4(),), (uuid4(),)]}), "admin"
-        )
+    with pytest.raises(init_content.InitError, match="没有已启用的组织"):
+        init_content.resolve_admin(FakeConnection({**ok, "organizations": []}), "admin")
+
+
+def test_knowledge_destinations_are_added_to_a_policy_an_approval_created_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.capability.egress import EgressPolicy
+    from agent_platform_api.persistence import egress_repository, integration_repository
+
+    tenant, model_destination = uuid4(), uuid4()
+    existing = EgressPolicy(
+        id=init_content.ident("policy", "knowledge"), revision=1, scope="platform",
+        environment="TEST", destinations=(model_destination,), classifications=("Public", "Internal"),
+    )  # fmt: skip
+    saved: list[tuple[EgressPolicy, int | None]] = []
+    created: list[object] = []
+
+    class Policies:
+        def __init__(self, dsn: str) -> None: ...
+        def policies(self) -> tuple[EgressPolicy, ...]:
+            return (existing,)
+        def save(self, policy: EgressPolicy, *, expected: int | None, **_: object) -> EgressPolicy:
+            saved.append((policy, expected))
+            return policy
+
+    class Sources:
+        def __init__(self, dsn: str) -> None: ...
+        def sources(self) -> tuple[object, ...]:
+            return ()
+        def save_source(self, source: object, event: object, expected: object) -> None:
+            created.append(source)
+
+    monkeypatch.setattr(egress_repository, "PostgresEgressRepository", Policies)
+    monkeypatch.setattr(integration_repository, "PostgresIntegrationRepository", Sources)
+    policy, engine, provider, lines = init_content.create_destinations_and_policy(
+        "dsn", uuid4(), tenant, "reason", "emb", None
+    )
+    assert len(created) == 2
+    (merged, expected), = saved
+    assert expected == 1 and merged.revision == 2
+    assert set(merged.destinations) == {model_destination, engine, provider}
+    assert any("egress_policy" in line for line in lines)
 
 
 def model_answers(**override: Any) -> dict[str, list[tuple[Any, ...]]]:

@@ -178,7 +178,12 @@ load_images() {
 # patch was built for; anything else aborts before the backup, the migrations or any stop.
 patch_images_ready() {  # patch_images_ready <installed version>
   base_version=$(env_get "$STAGE/images.env" ABP_BASE_VERSION)
-  [ "$base_version" = "$1" ] || die "补丁的基础版本是 ${base_version}，当前是 $1：需要全量包，或先升级到 ${base_version}"
+  # a full release is its own base; a patch release keeps the base it was built on, so patches that share a
+  # base can follow each other (the layer checks below remain the real guard)
+  installed_base=$(env_get "$ABP_HOME/current/images.env" ABP_BASE_VERSION)
+  [ -n "$installed_base" ] || installed_base="$1"
+  [ "$base_version" = "$installed_base" ] \
+    || die "补丁的基础版本是 ${base_version}，当前是 $1（基础版本 ${installed_base}）：需要全量包，或先升级到 ${base_version}"
   third_party_images_present || die "需要完整安装包：补丁所需的第三方镜像没有全部加载"
   [ -f "$STAGE/patch/patch.list" ] && [ -f "$STAGE/assemble_patch.py" ] || die "补丁包缺少 patch.list 或 assemble_patch.py"
   runner=$(env_get "$ABP_HOME/current/images.env" ABP_PLATFORM_IMAGE)

@@ -337,7 +337,7 @@ def test_with_two_tenants_and_the_all_tenant_view_the_oldest_organization_owns_t
     assert set(policy.destinations) == {first.destination_id, second.destination_id}
 
 
-def test_a_selected_tenant_owns_the_new_policy(
+def test_the_selected_tenant_does_not_decide_who_owns_the_platform_policy(
     applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from contextvars import ContextVar
@@ -346,7 +346,7 @@ def test_a_selected_tenant_owns_the_new_policy(
     from agent_platform_api.authorization.tenancy import TenantView
 
     clear_policies(applied)
-    second_organization(applied)
+    older = second_organization(applied)
     selected = uuid4()
     with psycopg.connect(applied.dsn, autocommit=True) as connection:
         connection.execute(
@@ -359,7 +359,74 @@ def test_a_selected_tenant_owns_the_new_policy(
     )
     item = ensure(applied, registry(applied).id)
     assert item is not None and item.status == "active"
-    assert policy_tenants(applied) == [selected]
+    assert policy_tenants(applied) == [older]
+
+
+def test_an_existing_platform_policy_keeps_its_owner_and_later_approvals_extend_it(
+    applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextvars import ContextVar
+
+    from tools.deploy.init_content import ident
+
+    from agent_platform_api.authorization import tenancy
+    from agent_platform_api.authorization.tenancy import TenantView
+    from agent_platform_api.capability.egress import EgressPolicy
+
+    clear_policies(applied)
+    second_organization(applied)
+    owner = uuid4()
+    with psycopg.connect(applied.dsn, autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO platform_organization.organizations (id,name,code,status,created_at,updated_at)"
+            " VALUES (%s,'Owner B','owner-b',  'enabled',now(),now())",
+            (owner,),
+        )
+    with tenancy.tenant_view(TenantView(None, selected=owner)):
+        applied.egress.save(
+            EgressPolicy(
+                id=ident("policy", "knowledge"), revision=1, scope="platform", environment="TEST",
+                destinations=(uuid4(),), classifications=("Public", "Internal"),
+            ),
+            expected=None, actor_id=applied.manager.id, trace_id=uuid4(),
+        )  # fmt: skip
+    monkeypatch.setattr(tenancy, "_view", ContextVar("tenant_view", default=TenantView(None)))
+    item = ensure(applied, registry(applied).id)
+    assert item is not None and item.status == "active"
+    assert policy_tenants(applied) == [owner]
+    (policy,) = applied.egress.policies()
+    assert item.destination_id in policy.destinations and len(policy.destinations) == 2
+
+
+def test_the_platform_owner_tenant_rule(applied: ApprovalScenario) -> None:
+    from agent_platform_api.persistence.platform_owner import (
+        OwnerTenantError,
+        platform_owner_tenant,
+    )
+
+    clear_policies(applied)
+    with psycopg.connect(applied.dsn) as connection:
+        enabled = connection.execute(
+            "SELECT id FROM platform_organization.organizations WHERE status='enabled' "
+            "ORDER BY created_at, id LIMIT 1"
+        ).fetchone()
+        assert enabled is not None
+        connection.execute(
+            "INSERT INTO platform_organization.organizations (id,name,code,status,created_at,updated_at)"
+            " VALUES (%s,'Old disabled','old-disabled','disabled','2019-01-01','2019-01-01')",
+            (uuid4(),),
+        )
+        assert platform_owner_tenant(connection) == enabled[0]
+        connection.execute("UPDATE platform_organization.organizations SET status='disabled'")
+        with pytest.raises(OwnerTenantError):
+            platform_owner_tenant(connection)
+        connection.rollback()
+    owner = second_organization(applied)
+    item = ensure(applied, registry(applied).id)
+    assert item is not None
+    with psycopg.connect(applied.dsn) as connection:
+        assert platform_owner_tenant(connection) == policy_tenants(applied)[0]
+    assert owner is not None
 
 
 def test_blocked_reasons_name_the_cause_and_only_appear_when_not_active(

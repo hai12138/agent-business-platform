@@ -15,10 +15,9 @@ from agent_platform_api.authorization.domain import (
     Subject,
     SubjectKind,
 )
-from agent_platform_api.authorization.errors import AccessDeniedError, TenantSelectionRequiredError
+from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.authorization.tenancy import (
     TenantView,
-    creation_tenant,
     current_view,
     tenant_view,
 )
@@ -39,6 +38,7 @@ from agent_platform_api.persistence.model_approval_repository import (
 from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
+from agent_platform_api.persistence.platform_owner import OwnerTenantError, platform_owner_tenant
 from agent_platform_api.provider_boundary import model_address_allowed, model_scheme_allowed
 from agent_platform_api.provider_execution.readiness import approval_protocol
 
@@ -313,21 +313,12 @@ class ModelApprovalService:
             self._save_platform_allow(policy_id, destination, subject, trace)
 
     def _policy_tenant(self) -> UUID:
-        """Owner of the platform egress policy.
-
-        Every tenant reads a platform-scope policy, so ownership is nominal: the creation tenant
-        when the request has one, else the oldest enabled organization."""
+        """Owner of the platform egress policy: the platform-wide owner tenant, not the caller's."""
         try:
-            return creation_tenant()
-        except TenantSelectionRequiredError:
             with platform_connection(self.repository.dsn) as connection:
-                row = connection.execute(
-                    "SELECT id FROM platform_organization.organizations WHERE status='enabled' "
-                    "ORDER BY created_at, id LIMIT 1"
-                ).fetchone()
-            if row is None:
-                raise ApprovalError("approval_tenant_undetermined") from None
-            return UUID(str(row[0]))
+                return platform_owner_tenant(connection)
+        except OwnerTenantError:
+            raise ApprovalError("approval_tenant_undetermined") from None
 
     def _save_platform_allow(
         self, policy_id: UUID, destination: UUID, subject: Subject, trace: UUID
