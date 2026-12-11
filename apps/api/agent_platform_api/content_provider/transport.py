@@ -11,14 +11,12 @@ from urllib.parse import urlsplit
 from pydantic import SecretStr
 
 from agent_platform_api.persistence.connection import require_standalone_dispatch
-from agent_platform_api.provider_boundary import (
-    embedding_operation_endpoint,
-    model_destination_location,
-)
+from agent_platform_api.provider_boundary import embedding_operation_endpoint
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 from agent_platform_api.provider_execution.destination import (
     PinnedHTTPConnection,
     PinnedHTTPSConnection,
+    permitted_destination,
 )
 
 from .domain import BrokerError
@@ -62,16 +60,16 @@ class DirectEmbeddingTransport:
                 lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
             )
             addresses = {str(ipaddress.ip_address(row[4][0])) for row in answers}
-            if (
-                not addresses
-                or not addresses <= set(admission.allowed_addresses)
-                or model_destination_location(destination.scheme, addresses) is None
-            ):
-                raise BrokerError("content_provider_denied")
+            try:
+                ordered = permitted_destination(
+                    destination.scheme, addresses, admission.allowed_addresses
+                )
+            except ValueError:
+                raise BrokerError("content_provider_denied") from None
             connection = (
-                PinnedHTTPSConnection(host, port, sorted(addresses)[0], deadline)
+                PinnedHTTPSConnection(host, port, ordered, deadline)
                 if secure
-                else PinnedHTTPConnection(host, port, sorted(addresses)[0], deadline)
+                else PinnedHTTPConnection(host, port, ordered, deadline)
             )
             key = secret.get_secret_value()
             if not key or len(key) > 8192 or any(not 33 <= ord(c) <= 126 for c in key):

@@ -191,3 +191,134 @@ def test_the_step_goes_to_the_registered_endpoint_over_http_or_https(
         )
     used = FakeConnection.instances[-1]
     assert (used.kind, used.path) == (kind, path)
+
+
+def _unsent_exchange(
+    monkeypatch: pytest.MonkeyPatch, *, resolve_error: str | None, connect_error: str | None
+):
+    from agent_platform_api.provider_execution.domain import ExecutionError
+
+    from datetime import UTC, datetime, timedelta
+
+    adm = admission()
+    adm.configuration.openai_compatible.price_valid_until = datetime.now(UTC) + timedelta(days=1)
+    adm.configuration.timeout_seconds = 5
+    monkeypatch.setattr(dsh_transport, "require_standalone_dispatch", lambda: None)
+
+    def resolve(a: Any, d: Any) -> tuple[str, int, tuple[str, ...]]:
+        if resolve_error:
+            raise ExecutionError(resolve_error)
+        return ("host", 8000, ("10.0.0.5",))
+
+    class Refusing:
+        def __init__(self, *args: Any) -> None: ...
+        def connect(self) -> None:
+            raise ExecutionError(connect_error or "provider_connect_failed")
+
+        def close(self) -> None: ...
+
+    monkeypatch.setattr(dsh_transport, "resolve_destination", resolve)
+    monkeypatch.setattr(dsh_transport, "PinnedHTTPConnection", Refusing)
+    monkeypatch.setattr(
+        dsh_transport,
+        "NetworkDeadline",
+        lambda seconds: SimpleNamespace(
+            limit=lambda *_: None, remaining=lambda: 5.0, close=lambda: None, track=lambda *_: None
+        ),
+    )
+    with pytest.raises(ProviderBoundaryError) as caught:
+        dsh_transport._https_exchange(
+            adm,
+            frame(),
+            lambda: SimpleNamespace(get_secret_value=lambda: "dummy-key-123"),
+            lambda: False,
+            1e18,
+            validate=step_validator(TOOLS),
+        )
+    return caught.value
+
+
+def test_a_destination_refusal_and_a_connect_failure_keep_their_own_unsent_codes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    denied = _unsent_exchange(
+        monkeypatch, resolve_error="provider_destination_denied", connect_error=None
+    )
+    assert denied.code == "provider_destination_denied" and denied.outcome_unknown is False
+    failed = _unsent_exchange(
+        monkeypatch, resolve_error=None, connect_error="provider_connect_failed"
+    )
+    assert failed.code == "provider_connect_failed" and failed.outcome_unknown is False
+
+
+def test_a_child_receipt_without_a_send_reports_the_platform_recorded_unsent_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from agent_platform_api.business.version import snapshot_hash
+    from agent_platform_api.provider_execution.dsh_transport import DshExecutionTransport
+
+    def run(recorded: str | None, error_code: str) -> ProviderBoundaryError:
+        transport = DshExecutionTransport.__new__(DshExecutionTransport)
+        transport.sent = 0
+        transport.pre_send_code = None
+        transport.last_observation = None
+        transport.cleanup_status = "not_started"
+        owner, admission_id, source = uuid4(), uuid4(), uuid4()
+        options = SimpleNamespace(
+            max_tokens=None, price_valid_until=datetime.now(UTC) + timedelta(days=1)
+        )
+        config = SimpleNamespace(
+            protocol="deepseek-chat/1",
+            deepseek=options,
+            endpoint="https://api.deepseek.com/chat/completions",
+            timeout_seconds=30,
+        )
+        adm = SimpleNamespace(
+            id=admission_id,
+            owner_id=owner,
+            business_id=None,
+            configuration=config,
+            model_name="deepseek-chat",
+            registry_id=uuid4(),
+            credential_generation=uuid4(),
+            policy_id=uuid4(),
+            registry_revision=1,
+            policy_revision=1,
+        )
+        context: dict[str, Any] = {"a": 1}
+        claim = SimpleNamespace(
+            admission_id=admission_id,
+            owner_id=owner,
+            source="connection_test",
+            source_id=source,
+            context_hash=snapshot_hash(context),
+        )
+
+        def exchange(request: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
+            transport.pre_send_code = recorded
+            return {
+                "contract": request["contract"],
+                "execution_id": request["execution_id"],
+                "source_id": request["source_id"],
+                "purpose": request["purpose"],
+                "snapshot_hash": snapshot_hash(request["snapshot"]),
+                "evidence_kind": "real_provider",
+                "dispatch_count": 0,
+                "transport_state": "unknown",
+                "error": {"stage": "transport", "code": error_code, "http_status": None},
+            }
+
+        monkeypatch.setattr(transport, "_exchange", exchange)
+        monkeypatch.setattr(transport, "_http_handler", lambda *a: None)
+        with pytest.raises(ProviderBoundaryError) as caught:
+            transport._run_claim(claim, adm, context, lambda: None, lambda: False)  # type: ignore[arg-type]
+        return caught.value
+
+    for code in ("provider_destination_denied", "provider_connect_failed"):
+        failure = run(code, "transport_error")
+        assert failure.code == code and failure.outcome_unknown is False
+    unproven = run(None, "transport_error")
+    assert unproven.code == "provider_response_unproven" and unproven.outcome_unknown is False

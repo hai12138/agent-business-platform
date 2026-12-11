@@ -19,6 +19,10 @@ from agent_platform_api.model_governance.domain import (
 
 from .connection import platform_connection
 
+# `to_jsonb(row)` keeps these queries valid on schemas that predate the delete marker.
+_LIVE_ROW = " AND to_jsonb(a)->>'deleted_at' IS NULL"
+_LIVE_REGISTRY = "WHERE to_jsonb(registry)->>'deleted_at' IS NULL"
+
 
 def table(kind: Kind, suffix: str = "") -> sql.Identifier:
     if kind not in ("registry", "policy") or suffix not in ("", "_revision"):
@@ -52,9 +56,7 @@ class PostgresModelGovernanceRepository:
                     "FROM {} a JOIN {} r ON r.aggregate_id=a.id "
                     "AND r.revision=COALESCE(%s,a.revision) WHERE a.id=%s"
                 ).format(table(kind), table(kind, "_revision"))
-                + sql.SQL(
-                    "" if kind != "registry" or include_deleted else " AND a.deleted_at IS NULL"
-                ),
+                + sql.SQL(_LIVE_ROW if kind == "registry" and not include_deleted else ""),
                 (revision, identity),
             ).fetchone()
         if row is None:
@@ -67,7 +69,7 @@ class PostgresModelGovernanceRepository:
             rows = connection.execute(
                 sql.SQL("SELECT id FROM {} {} ORDER BY id LIMIT %s OFFSET %s").format(
                     table(kind),
-                    sql.SQL("WHERE deleted_at IS NULL" if kind == "registry" else ""),
+                    sql.SQL(_LIVE_REGISTRY if kind == "registry" else ""),
                 ),
                 (limit, offset),
             ).fetchall()

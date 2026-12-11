@@ -87,6 +87,7 @@ class _DshExecutionTransport:
     evidence_kind: Literal["real_provider", "synthetic_transport"] = "synthetic_transport"
     contract = "platform-dsh-model-offline/0"
     child_receives_secret = True
+    pre_send_code: str | None = None
 
     def __init__(
         self,
@@ -139,6 +140,7 @@ class _DshExecutionTransport:
     ) -> ProviderUsageResult:
         entered = time.monotonic()
         self.last_observation = None
+        self.pre_send_code = None
         self.cleanup_status = "not_started"
         config, options = admission.configuration, admission.configuration.deepseek
         analyst_max = getattr(config, "execution_profile", None) == "business-analyst-max/1"
@@ -231,7 +233,14 @@ class _DshExecutionTransport:
                 else "provider_rejected"
                 if code
                 in {"quota_exceeded", "rate_limited", "invalid_request", "provider_server_error"}
-                else ("provider_timeout" if code == "timeout" else "provider_response_unproven")
+                else (
+                    "provider_timeout"
+                    if code == "timeout"
+                    # Only a platform-side pre-send refusal recorded by our own handler is used.
+                    else self.pre_send_code
+                    if receipt["dispatch_count"] == 0 and self.pre_send_code
+                    else "provider_response_unproven"
+                )
             )
             raise ProviderBoundaryError(mapped, outcome_unknown=receipt["dispatch_count"] == 1)
         expected = "probe_ok" if purpose == "connection_probe" else "analyst_valid"

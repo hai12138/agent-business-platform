@@ -60,7 +60,7 @@ from .configuration_binding import ConfigurationBindings
 from .domain import (
     CONNECTION_PROBE,
     OUTPUT_FAILURE_CODES,
-    PRE_SEND_FAILURE_CODE,
+    PRE_SEND_FAILURE_CODES,
     ExecutionError,
     ProviderAdmission,
     ProviderClaim,
@@ -653,7 +653,7 @@ class ProviderExecutionService:
             code = failure_code_of(error)
             raise ExecutionError(
                 code
-                if code in OUTPUT_FAILURE_CODES or code == PRE_SEND_FAILURE_CODE
+                if code in OUTPUT_FAILURE_CODES or code in PRE_SEND_FAILURE_CODES
                 else "provider_call_" + status
             ) from None
         self._complete_observed(receipt, observation)

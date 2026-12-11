@@ -22,7 +22,9 @@ from agent_platform_api.provider_execution.domain import ExecutionError
 from agent_platform_api.provider_http import ProviderHttpClient
 
 
-@pytest.mark.parametrize("addresses", [[], ["127.0.0.1"], ["1.1.1.1", "8.8.8.8"], ["169.254.1.1"]])
+@pytest.mark.parametrize(
+    "addresses", [[], ["127.0.0.1"], ["1.1.1.1", "10.0.0.5"], ["169.254.1.1"], ["8.8.8.8", "::1"]]
+)
 def test_dns_must_be_entirely_admitted(
     monkeypatch: pytest.MonkeyPatch, addresses: list[str]
 ) -> None:
@@ -93,8 +95,9 @@ def test_price_expiry_between_checks_never_sends(
     try:
         with pytest.raises(ProviderBoundaryError, match="provider_price_unavailable") as error:
             ProviderHttpClient(
-                config, resolve,
-                connection_factory=lambda *args: cast(http.client.HTTPSConnection, DelayedTLS())
+                config,
+                resolve,
+                connection_factory=lambda *args: cast(http.client.HTTPSConnection, DelayedTLS()),
             ).generate_with_usage(
                 evidence=config.evidence,
                 context_kind=config.allowed_context,
@@ -136,8 +139,9 @@ def test_price_cutoff_shortens_io_watchdog_before_handshake() -> None:
     try:
         with pytest.raises(ProviderBoundaryError) as error:
             ProviderHttpClient(
-                config, wire.credential,
-                connection_factory=lambda *args: cast(http.client.HTTPSConnection, InspectTLS())
+                config,
+                wire.credential,
+                connection_factory=lambda *args: cast(http.client.HTTPSConnection, InspectTLS()),
             ).generate_with_usage(
                 evidence=config.evidence,
                 context_kind=config.allowed_context,
@@ -193,8 +197,13 @@ class BlockedSocket(socket.socket):
         self.closed += 1
 
     def makefile(
-        self, mode: str = "r", buffering: int | None = None, *,
-        encoding: str | None = None, errors: str | None = None, newline: str | None = None,
+        self,
+        mode: str = "r",
+        buffering: int | None = None,
+        *,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
     ) -> Any:
         source = self
 
@@ -303,8 +312,9 @@ def test_revoke_during_tls_sends_no_request_and_resolves_no_secret() -> None:
     try:
         config = configured()
         client = ProviderHttpClient(
-            config, wire.credential,
-            connection_factory=lambda *a: cast(http.client.HTTPSConnection, DelayedTLS())
+            config,
+            wire.credential,
+            connection_factory=lambda *a: cast(http.client.HTTPSConnection, DelayedTLS()),
         )
         with pytest.raises(ProviderBoundaryError, match="provider_cancelled") as error:
             client.generate_with_usage(
@@ -316,5 +326,164 @@ def test_revoke_during_tls_sends_no_request_and_resolves_no_secret() -> None:
             )
         assert not error.value.outcome_unknown
         assert not wire.credentials and not wire.requests and wire.closed == 1
+    finally:
+        deadline.close()
+
+
+def _admission(endpoint: str, allowed: tuple[str, ...], protocol: str = "deepseek-chat/1") -> Any:
+    return SimpleNamespace(
+        configuration=SimpleNamespace(endpoint=endpoint, protocol=protocol),
+        allowed_addresses=allowed,
+    )
+
+
+def _resolves(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *a, **k: [
+            (
+                socket.AF_INET6 if ":" in item else socket.AF_INET,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                (item, 443),
+            )
+            for item in addresses
+        ],
+    )
+
+
+def test_an_approved_cloud_host_may_rotate_to_other_public_addresses_ipv4_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _resolves(monkeypatch, "2408:8720::1", "123.54.208.173", "8.8.8.8", "2408:8720::2")
+    deadline = NetworkDeadline(1)
+    try:
+        host, port, addresses = resolve_destination(
+            _admission("https://api.deepseek.com/chat/completions", ("1.71.87.129", "240e:946::1")),
+            deadline,
+        )
+    finally:
+        deadline.close()
+    assert (host, port) == ("api.deepseek.com", 443)
+    assert addresses == ("8.8.8.8", "123.54.208.173", "2408:8720::1", "2408:8720::2")
+
+
+def test_an_approved_local_host_must_still_resolve_to_the_approved_addresses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admission = _admission("http://llm.intranet:8000/v1", ("192.168.1.5",), "openai-compatible/1")
+    deadline = NetworkDeadline(1)
+    try:
+        _resolves(monkeypatch, "192.168.1.5")
+        assert resolve_destination(admission, deadline)[2] == ("192.168.1.5",)
+        _resolves(monkeypatch, "192.168.1.6")
+        with pytest.raises(ExecutionError, match="provider_destination_denied"):
+            resolve_destination(admission, deadline)
+        _resolves(monkeypatch, "192.168.1.5", "8.8.8.8")
+        with pytest.raises(ExecutionError, match="provider_destination_denied"):
+            resolve_destination(admission, deadline)
+    finally:
+        deadline.close()
+
+
+def test_an_approved_cloud_host_that_resolves_to_a_private_address_is_denied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _resolves(monkeypatch, "10.1.2.3")
+    deadline = NetworkDeadline(1)
+    try:
+        with pytest.raises(ExecutionError, match="provider_destination_denied"):
+            resolve_destination(_admission("https://api.deepseek.com/x", ("8.8.8.8",)), deadline)
+    finally:
+        deadline.close()
+
+
+class _FakeSocket:
+    def __init__(self, address: str) -> None:
+        self.address = address
+        self.closed = False
+
+    def settimeout(self, value: float) -> None: ...
+    def getpeername(self) -> tuple[str, int]:
+        return (self.address, 443)
+
+    def close(self) -> None:
+        self.closed = True
+
+    def shutdown(self, how: int) -> None: ...
+
+
+def test_connect_falls_back_to_the_next_address_only_before_any_byte(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.provider_execution.destination import PinnedHTTPConnection
+
+    tried: list[str] = []
+
+    def create(target: tuple[str, int], timeout: float) -> _FakeSocket:
+        tried.append(target[0])
+        if target[0] == "::1":
+            raise OSError("Network is unreachable")
+        return _FakeSocket(target[0])
+
+    monkeypatch.setattr(socket, "create_connection", create)
+    deadline = NetworkDeadline(5)
+    try:
+        connection = PinnedHTTPConnection("llm.intranet", 8000, ("127.0.0.1", "::1"), deadline)
+        connection.connect()
+        assert tried == ["127.0.0.1"]
+        connection.close()
+        tried.clear()
+        reordered = PinnedHTTPConnection("llm.intranet", 8000, ("::1", "127.0.0.1"), deadline)
+        reordered.connect()
+        assert tried == ["::1", "127.0.0.1"] and isinstance(reordered.sock, _FakeSocket)
+        assert reordered.sock.address == "127.0.0.1"
+    finally:
+        deadline.close()
+
+
+def test_when_every_address_fails_to_connect_the_error_is_provider_connect_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.provider_execution.destination import PinnedHTTPConnection
+
+    def refuse(target: tuple[str, int], timeout: float) -> None:
+        raise ConnectionRefusedError("closed")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    deadline = NetworkDeadline(5)
+    try:
+        connection = PinnedHTTPConnection("llm.intranet", 8000, ("127.0.0.1", "::1"), deadline)
+        with pytest.raises(ExecutionError, match="provider_connect_failed"):
+            connection.connect()
+    finally:
+        deadline.close()
+
+
+def test_a_connection_is_not_retried_after_the_request_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_platform_api.provider_execution.destination import PinnedHTTPConnection
+
+    opened: list[str] = []
+
+    class Sock(_FakeSocket):
+        def sendall(self, data: bytes) -> None:
+            raise BrokenPipeError("peer reset")
+
+    def create(target: tuple[str, int], timeout: float) -> Sock:
+        opened.append(target[0])
+        return Sock(target[0])
+
+    monkeypatch.setattr(socket, "create_connection", create)
+    deadline = NetworkDeadline(5)
+    try:
+        connection = PinnedHTTPConnection("llm.intranet", 8000, ("127.0.0.1", "::1"), deadline)
+        connection.connect()
+        with pytest.raises(BrokenPipeError):
+            connection.request("POST", "/v1/x", body=b"{}")
+        assert opened == ["127.0.0.1"]
     finally:
         deadline.close()

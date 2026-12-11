@@ -39,7 +39,11 @@ from agent_platform_api.persistence.model_governance_repository import (
     PostgresModelGovernanceRepository,
 )
 from agent_platform_api.persistence.platform_owner import OwnerTenantError, platform_owner_tenant
-from agent_platform_api.provider_boundary import model_address_allowed, model_scheme_allowed
+from agent_platform_api.provider_boundary import (
+    model_address_allowed,
+    model_destination_location,
+    model_scheme_allowed,
+)
 from agent_platform_api.provider_execution.readiness import approval_protocol
 
 from .domain import (
@@ -397,7 +401,12 @@ class ModelApprovalService:
             if not is_chat and body.output_minor_units_per_million is not None:
                 raise ApprovalError("model_approval_invalid")
             resolved = self._resolved(config.endpoint, config.location)
-            if not resolved or not set(body.allowed_addresses) <= set(resolved):
+            if not resolved:
+                raise ApprovalError("model_approval_addresses_changed")
+            # A cloud destination rotates (CDN); only a local one must resolve to what is approved.
+            if model_destination_location(
+                urlsplit(config.endpoint).scheme, body.allowed_addresses
+            ) != "cloud" and not set(body.allowed_addresses) <= set(resolved):
                 raise ApprovalError("model_approval_addresses_changed")
             parts = _endpoint_parts(config.endpoint)
             assert parts is not None

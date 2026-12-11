@@ -197,3 +197,13 @@ describe('Provider receipt bridge preserves old wire shape',()=>{
     expect(request.mock.calls).toEqual([['/model-registry/'+id+'/connection-tests','POST',{expected_revision:2,credential_generation:generation,idempotency_key:key}]]);
   });
 });
+
+describe('connection test failure_code',()=>{
+  const blocked={...passed,status:'blocked',evidence_kind:null,code:'connection_test_denied',attempt_count:0};
+  it('is accepted only for a blocked, failed or unknown test and only as a finite code',()=>{
+    expect(readConnectionTest({...blocked,failure_code:'provider_destination_denied'},id,2,generation).failure_code).toBe('provider_destination_denied');
+    expect(readConnectionTest(blocked,id,2,generation).failure_code).toBeUndefined();
+    for(const bad of [{failure_code:7},{failure_code:'Bad Code'},{failure_code:'x'.repeat(90)}])expect(()=>readConnectionTest({...blocked,...bad},id,2,generation)).toThrow();
+    expect(()=>readConnectionTest({...passed,failure_code:'provider_connect_failed'},id,2,generation)).toThrow();
+  });
+});

@@ -108,6 +108,10 @@ class ConnectionTest(Definition):
     provider_completion_id: UUID | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # Why a blocked/failed/unknown test ended, from the provider completion of this claim.
+    failure_code: str | None = Field(
+        default=None, pattern=r"^[a-z][a-z0-9_]{2,79}$", exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def provider_receipt_shape(self) -> "ConnectionTest":

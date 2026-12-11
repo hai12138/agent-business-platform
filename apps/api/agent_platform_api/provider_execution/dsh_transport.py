@@ -37,7 +37,13 @@ from agent_platform_api.provider_http import ProviderUsageResult
 
 from .deadline import NetworkDeadline
 from .destination import PinnedHTTPConnection, PinnedHTTPSConnection, resolve_destination
-from .domain import PRE_SEND_FAILURE_CODE, ProviderAdmission, ProviderClaim
+from .domain import (
+    PRE_SEND_FAILURE_CODE,
+    PRE_SEND_FAILURE_CODES,
+    ExecutionError,
+    ProviderAdmission,
+    ProviderClaim,
+)
 from .dsh_offline import _DshExecutionTransport
 from .observer import ProviderStage, observe
 from .snapshot import _unique
@@ -300,7 +306,12 @@ class DshExecutionTransport(_DshExecutionTransport):
             if consumed:
                 raise ProviderBoundaryError("provider_duplicate_dispatch", outcome_unknown=True)
             consumed = True
-            return _https_exchange(admission, payload, resolve, cancelled, deadline)
+            try:
+                return _https_exchange(admission, payload, resolve, cancelled, deadline)
+            except ProviderBoundaryError as error:
+                if not error.outcome_unknown:
+                    self.pre_send_code = error.code
+                raise
 
         return exchange
 
@@ -528,10 +539,14 @@ def _https_exchange(
         raise ProviderBoundaryError(
             PRE_SEND_FAILURE_CODE if unsent else "provider_timeout", outcome_unknown=attempted
         ) from None
-    except Exception:
+    except Exception as error:
         unsent = not attempted and not connected
+        # An unsent destination refusal or connect failure keeps its own code for the ledger.
+        specific = str(error) if isinstance(error, ExecutionError) else ""
         raise ProviderBoundaryError(
-            PRE_SEND_FAILURE_CODE if unsent else "provider_response_unproven",
+            (specific if specific in PRE_SEND_FAILURE_CODES else PRE_SEND_FAILURE_CODE)
+            if unsent
+            else "provider_response_unproven",
             outcome_unknown=attempted,
         ) from None
     finally:

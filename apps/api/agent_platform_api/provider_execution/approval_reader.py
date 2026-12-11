@@ -51,7 +51,7 @@ class ModelApprovalReader:
                 " JOIN platform_model_credentials.generation g"
                 " ON g.registry_id=b.registry_id AND g.generation=b.generation"
                 " WHERE a.registry_id=%s AND b.registry_revision=r.revision"
-                " AND r.deleted_at IS NULL"
+                " AND to_jsonb(r)->>'deleted_at' IS NULL"
                 " AND NOT b.revoked",
                 (registry_id,),
             ).fetchone()

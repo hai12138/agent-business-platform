@@ -4,6 +4,7 @@ Requires the separately reviewed model_credentials_storage SQL draft to be integ
 Construction never migrates, opens a connection, grants authority or enables a provider.
 """
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -385,6 +386,8 @@ class PostgresCredentialRepository:
         )
         admission = row.pop("provider_admission_id")
         requested_by = row.pop("requested_by")
+        if row["status"] in ("blocked", "failed", "unknown"):
+            row["failure_code"] = self._failure_code(test_id)
         return ConnectionTestRecord(
             ConnectionTest.model_validate(row),
             binding.owner_id,
@@ -392,6 +395,21 @@ class PostgresCredentialRepository:
             None if admission is None else UUID(admission),
             requested_by=requested_by,
         )
+
+    def _failure_code(self, test_id: UUID) -> str | None:
+        with platform_connection(self.dsn) as connection:
+            if connection.execute(
+                "SELECT to_regclass('platform_provider_execution.completion')"
+            ).fetchone() == (None,):
+                return None
+            found = connection.execute(
+                "SELECT payload->>'failure_code' FROM platform_provider_execution.completion "
+                "WHERE claim_id=%s AND status<>'passed' ORDER BY completed_at DESC LIMIT 1",
+                (test_id,),
+            ).fetchone()
+        code = None if found is None else found[0]
+        valid = isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{2,79}", code)
+        return code if valid else None
 
     def pending_provider(self, admissions: tuple[UUID, ...], limit: int = 1) -> tuple[UUID, ...]:
         if type(limit) is not int or not 1 <= limit <= 100 or len(admissions) > 100:

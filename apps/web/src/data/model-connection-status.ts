@@ -4,6 +4,19 @@ import type {MetadataRecord,ModelConfiguration} from './model-governance';
 
 export type ModelConnectionStatus={status:'loading'|'unavailable'|'unsupported'|'disabled'|'not_tested'|'pending'|'passed'|'synthetic_passed'|'failed'|'blocked'|'unknown';checkedAt?:string;message?:string};
 
+const failureLines:Readonly<Record<string,string>>={
+  provider_destination_denied:'模型地址的解析结果不符合安全规则（云端模型只能解析到公网地址）。',
+  provider_connect_failed:'无法连接到模型服务，请检查服务器网络。',
+  provider_invalid_key:'API 密钥无效。',
+  provider_rejected:'模型服务拒绝了请求（额度、频率或参数）。',
+  provider_timeout:'连接模型服务超时。',
+};
+/** One Chinese line for why a test did not pass; unknown codes keep the generic text and show the code. */
+export function failureLine(code:string|undefined,generic:string):string{
+  if(!code)return generic;
+  return Object.hasOwn(failureLines,code)?failureLines[code]:generic+'（'+code+'）';
+}
+
 /** Accept only qualification already checked against its exact current configuration. */
 export function connectionStatus(q:ModelQualification):ModelConnectionStatus{
   const test=q.test;
@@ -12,7 +25,7 @@ export function connectionStatus(q:ModelQualification):ModelConnectionStatus{
   if(test.status==='accepted'||!checkedAt)return {status:'pending',message:'测试尚未完成；请读取已有结果，不会自动重试。'};
   if(test.status==='passed')return {status:test.evidence_kind==='real_provider'?'passed':'synthetic_passed',checkedAt,message:modelExecutionMessage(q)};
   const messages={failed:'测试失败，请核对配置和 API 密钥。',blocked:'本次测试被当前权限或安全条件阻止。',unknown:'结果未知；请读取并核对已有结果，不会自动重试。'};
-  return {status:test.status,checkedAt,message:messages[test.status]};
+  return {status:test.status,checkedAt,message:failureLine(test.failure_code,messages[test.status])};
 }
 
 /** Read only, bounded, session-scoped; failures never become an untested or old passed result. */

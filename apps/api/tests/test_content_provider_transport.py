@@ -30,8 +30,8 @@ class Connection:
     after_tls: Callable[[], None] | None = None
     reply: Reply = Reply()
 
-    def __init__(self, host: str, port: int, address: str, deadline: object) -> None:
-        assert (host, port, address) == ("provider.example.test", 443, "8.8.8.8")
+    def __init__(self, host: str, port: int, address: object, deadline: object) -> None:
+        assert (host, port, address) == ("provider.example.test", 443, ("8.8.8.8",))
 
     def connect(self) -> None:
         type(self).connections += 1

@@ -1,0 +1,61 @@
+"""The connection-test read carries the provider completion's failure code, only when finite."""
+
+from contextlib import contextmanager
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from agent_platform_api.model_credentials import repository as module
+from agent_platform_api.model_credentials.domain import ConnectionTest
+
+
+class Result:
+    def __init__(self, row: tuple[Any, ...] | None) -> None:
+        self.row = row
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self.row
+
+
+def repository(monkeypatch: pytest.MonkeyPatch, rows: dict[str, tuple[Any, ...] | None]):
+    class Connection:
+        def execute(self, sql: str, params: object = None) -> Result:
+            for needle, row in rows.items():
+                if needle in sql:
+                    return Result(row)
+            return Result(None)
+
+    @contextmanager
+    def fake(dsn: str, **_: object):
+        yield Connection()
+
+    monkeypatch.setattr(module, "platform_connection", fake)
+    return module.PostgresCredentialRepository("dsn")
+
+
+def test_failure_code_comes_from_the_non_passed_completion_of_that_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    present = {"to_regclass": ("platform_provider_execution.completion",)}
+    found = repository(monkeypatch, {**present, "failure_code": ("provider_destination_denied",)})
+    assert found._failure_code(uuid4()) == "provider_destination_denied"
+    assert repository(monkeypatch, {**present, "failure_code": None})._failure_code(uuid4()) is None
+    assert (
+        repository(monkeypatch, {**present, "failure_code": ("Not A Code",)})._failure_code(uuid4())
+        is None
+    )
+    assert repository(monkeypatch, {"to_regclass": (None,)})._failure_code(uuid4()) is None
+
+
+def test_the_public_test_shape_includes_failure_code_only_when_present() -> None:
+    base = {
+        "id": uuid4(), "registry_id": uuid4(), "registry_revision": 2, "credential_generation": uuid4(),
+        "status": "blocked", "code": "connection_test_denied", "attempt_count": 0,
+        "created_at": "2026-12-11T00:00:00Z", "completed_at": "2026-12-11T00:00:01Z",
+    }  # fmt: skip
+    assert "failure_code" not in ConnectionTest.model_validate(base).model_dump(mode="json")
+    shown = ConnectionTest.model_validate({**base, "failure_code": "provider_connect_failed"})
+    assert shown.model_dump(mode="json")["failure_code"] == "provider_connect_failed"
+    with pytest.raises(ValueError):
+        ConnectionTest.model_validate({**base, "failure_code": "Bad Code"})

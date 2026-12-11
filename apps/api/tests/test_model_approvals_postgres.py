@@ -161,9 +161,7 @@ def scenario(agent_database: str, secured: SecuredHttp) -> Iterator[ApprovalScen
         actor_id=secured.admin_id,
     )
     try:
-        yield ApprovalScenario(
-            agent_database, secured, service, governance, credentials, egress
-        )
+        yield ApprovalScenario(agent_database, secured, service, governance, credentials, egress)
     finally:
         provider_runner.down()
         credential_runner.down()
@@ -174,9 +172,7 @@ def scenario(agent_database: str, secured: SecuredHttp) -> Iterator[ApprovalScen
 
 def registry(scenario: ApprovalScenario, **changes: object):
     configuration = model().model_copy(update={**DEEPSEEK, **changes})
-    return scenario.governance.save(
-        configuration, "synthetic registry", scenario.manager, uuid4()
-    )
+    return scenario.governance.save(configuration, "synthetic registry", scenario.manager, uuid4())
 
 
 def body(**changes: object) -> SaveModelApproval:
@@ -205,12 +201,9 @@ def addresses(scenario: ApprovalScenario, endpoint: str = DEEPSEEK["endpoint"]) 
         {
             str(ip_address(row[4][0]))
             for row in answers
-            if ip_address(row[4][0]).is_global
-            and not ip_address(row[4][0]).is_multicast
+            if ip_address(row[4][0]).is_global and not ip_address(row[4][0]).is_multicast
         }
     )
-
-
 
 
 class _Transport:
@@ -241,6 +234,7 @@ def approve(
 ) -> ModelApprovalItem:
     with scenario.secured.access.authenticated("reader-token"):
         return scenario.approvals.save(registry_id, command, scenario.manager, uuid4())
+
 
 def test_get_reports_none_without_approval(scenario: ApprovalScenario) -> None:
     row = registry(scenario)
@@ -307,10 +301,18 @@ def test_revision_conflict_and_update(scenario: ApprovalScenario) -> None:
     assert count == 2
 
 
-def test_addresses_must_be_subset_of_resolution(scenario: ApprovalScenario) -> None:
-    row = registry(scenario)
+def test_addresses_must_be_subset_of_resolution_only_for_a_local_model(
+    scenario: ApprovalScenario,
+) -> None:
+    # A cloud host rotates addresses: a recorded public address that is not in the current
+    # resolution is accepted (the dispatch-time resolution is what must be public).
+    cloud = registry(scenario)
+    assert approve(scenario, cloud.id, body()).status == "active"
+    local = registry(
+        scenario, location="local", endpoint="http://127.0.0.1:9/v1", provider="OpenAI-compatible"
+    )
     with pytest.raises(ApprovalError, match="model_approval_addresses_changed"):
-        approve(scenario, row.id, body())
+        approve(scenario, local.id, body(allowed_addresses=["127.0.0.2"]))
 
 
 def test_unsupported_protocol_rejected(scenario: ApprovalScenario) -> None:
