@@ -7,9 +7,7 @@ from pydantic import AwareDatetime, Field, field_validator, model_validator
 from agent_platform_api.business.domain import Definition, ResourceReference
 
 ApprovalPurpose = Literal["connection_test", "business_analysis", "agent"]
-ApprovalStatus = Literal[
-    "none", "active", "expired", "revoked", "stale", "reapproval_required"
-]
+ApprovalStatus = Literal["none", "active", "expired", "revoked", "stale", "reapproval_required"]
 APPROVAL_PURPOSES: tuple[ApprovalPurpose, ...] = (
     "connection_test",
     "business_analysis",
@@ -23,13 +21,24 @@ class ApprovalError(Exception):
         super().__init__(code)
 
 
+class ModelPricing(Definition):
+    """Optional metering prices sent with a model save; absent means 0 (token usage only)."""
+
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    input_minor_units_per_million: int = Field(ge=0, le=1000000000, strict=True)
+    output_minor_units_per_million: int | None = Field(
+        default=None, ge=0, le=1000000000, strict=True
+    )
+    price_reference: ResourceReference | None = None
+
+
 class SaveModelApproval(Definition):
     expected_revision: int | None = Field(default=None, strict=True, ge=0)
     allowed_addresses: tuple[str, ...] = Field(min_length=1, max_length=16)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    input_minor_units_per_million: int = Field(ge=0, le=1000000000, strict=True)
     output_minor_units_per_million: int | None = Field(
-        default=None, gt=0, le=1000000000, strict=True
+        default=None, ge=0, le=1000000000, strict=True
     )
     price_reference: ResourceReference
     valid_until: AwareDatetime
@@ -40,16 +49,12 @@ class SaveModelApproval(Definition):
     def bounded(self) -> "SaveModelApproval":
         if len(set(self.allowed_addresses)) != len(self.allowed_addresses):
             raise ValueError("model_approval_invalid")
-        if "connection_test" not in self.purposes or len(set(self.purposes)) != len(
-            self.purposes
-        ):
+        if "connection_test" not in self.purposes or len(set(self.purposes)) != len(self.purposes):
             raise ValueError("model_approval_invalid")
         if not self.reason.strip():
             raise ValueError("model_approval_invalid")
         version = self.price_reference.version
-        if version.lower() in ("latest", "current") or any(
-            mark in version for mark in ("*", "?")
-        ):
+        if version.lower() in ("latest", "current") or any(mark in version for mark in ("*", "?")):
             raise ValueError("model_approval_invalid")
         return self
 

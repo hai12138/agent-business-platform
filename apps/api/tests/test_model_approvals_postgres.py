@@ -319,7 +319,7 @@ def test_unsupported_protocol_rejected(scenario: ApprovalScenario) -> None:
         approve(scenario, row.id, body())
 
 
-def test_valid_until_bounded_and_type_prices(scenario: ApprovalScenario) -> None:
+def test_valid_until_must_be_future_and_type_prices(scenario: ApprovalScenario) -> None:
     row = registry(scenario)
     resolved = addresses(scenario)
     with pytest.raises(ApprovalError, match="model_approval_invalid"):
@@ -328,7 +328,7 @@ def test_valid_until_bounded_and_type_prices(scenario: ApprovalScenario) -> None
             row.id,
             body(
                 allowed_addresses=resolved,
-                valid_until=datetime.now(UTC) + timedelta(days=400),
+                valid_until=datetime.now(UTC) - timedelta(days=1),
             ),
         )
     embedding = registry(scenario, type="Embedding", endpoint="https://api.example.test/v1")

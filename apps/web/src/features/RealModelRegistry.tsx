@@ -9,7 +9,8 @@ import {readModelConnectionStatuses,type ModelConnectionStatus} from '../data/mo
 import {Alert,Button,Card,Disclosure,ErrorState,Field,Input,Modal,PageHeader,Select,Skeleton,Textarea} from '../ui/components';
 import {navigate,useLocation} from '../ui/router';
 import {ModelRegistryView} from './ModelRegistryView';
-import {ModelApprovalCard} from './ModelApprovalCard';
+import {ModelApprovalStatus} from './ModelApprovalStatus';
+import {emptyPricing,pricingFrom,pricingIssues,type PricingDraft} from './model-pricing';
 import {ModelDefaultsCard} from './ModelDefaultsCard';
 import {ModelEnableAction} from './ModelEnableAction';
 import {KnowledgeSetupCard} from './KnowledgeSetupCard';
@@ -68,6 +69,8 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const dimensionError=advancedIssues.find(issue=>issue.includes('维度'));
   const issues=[...modelConfigurationIssues(form),...modelConnectionIssues(form)];
   const [history,setHistory]=useState<MetadataRecord<ModelConfiguration>[]>([]);
+  const [pricing,setPricing]=useState<PricingDraft>(emptyPricing);
+  const feeIssues=pricingIssues(pricing,form.type);
   const selected=state.data?.find(row=>row.id===selectedId);
   useEffect(()=>{
     if(lastSelection.current===selectedId)return;
@@ -78,11 +81,11 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const select=(identity:string)=>{setModal('');setEditing(undefined);setError('');setHistory([]);setNotice('');navigate('/settings/models?model='+encodeURIComponent(identity));};
   const historyRead=useCallback(async()=>{if(!selected||!available())return [];const rows=await client.history<ModelConfiguration>('model-registry',selected.id);return available()?rows:[];},[selected,available]);
   const revisions=useRuntimeRead(historyRead);
-  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setModal('edit');};
+  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setPricing(emptyPricing());setModal('edit');};
   const current=()=>active.current&&selectedRef.current===selectedId&&available()&&active.current&&selectedRef.current===selectedId;
   async function save(checkConnection=false){
     if(saveLock.current||!current())return;setSubmitted(true);
-    if(modal==='disable'&&!reason.trim()||modal==='edit'&&issues.length>0)return;
+    if(modal==='disable'&&!reason.trim()||modal==='edit'&&(issues.length>0||feeIssues.length>0))return;
     const operation=Symbol(),credential=accessToken.credentialSnapshot();saveLock.current=operation;setBusy(true);setError('');
     let unauthorized=false;
     // Keep only the refusal kind before credentialError redacts its transport status.
@@ -90,7 +93,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
       try{return await platform.http.request(path,method,body);}catch(error){unauthorized=error instanceof HttpResponseError&&error.status===401;throw error;}
     }});
     try{
-      const result=modal==='disable'&&editing?await writer.disable(editing,reason):await writer.saveConfiguration(form,secretInput.current?.value??'',editing);
+      const result=modal==='disable'&&editing?await writer.disable(editing,reason):await writer.saveConfiguration(form,secretInput.current?.value??'',editing,pricingFrom(pricing,form.type));
       if(!current())return;
       if(secretInput.current)secretInput.current.value='';setSecretDirty(false);setBusy(false);
       saveSelection.current=result.id;navigate('/settings/models?model='+encodeURIComponent(result.id));if(!available()||!active.current)return;setNotice('配置已保存；修订 '+result.revision+'。'+(checkConnection?'正在同页检查测试条件；请核对条件后确认一次连接测试。':'保存没有调用模型。'));
@@ -113,7 +116,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
     {!gateway&&!selected&&!state.loading&&selectedId&&<Alert>所选模型不可用或无权读取，请重新选择。</Alert>}
     {!gateway&&<ModelDefaultsCard models={state.data} connections={{...connections.data,...connectionOverrides}}/>}
     {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...connections.data,...connectionOverrides}} records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??connections.error??(Object.values(connections.data??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(state.data?.find(item=>item.id===row.id))} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
-    {!gateway&&selected&&<ModelApprovalCard key={generation+':'+selected.id} registryId={selected.id} config={selected.configuration}/>}
+    {!gateway&&selected&&<ModelApprovalStatus key={generation+':'+selected.id+':'+selected.revision} registryId={selected.id}/>}
     {!gateway&&selected&&<Card title="修订历史">{revisions.loading?<Skeleton/>:revisions.error?<ErrorState message={modelError(revisions.error)} onRetry={revisions.reload}/>:revisions.data?.map(row=><p key={row.selected_revision}>修订 {row.selected_revision} · {row.configuration.name} · {row.reason}</p>)}</Card>}
     <Modal key={editing?.id??'new'} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>
       <div className="model-config-form stack">
@@ -141,6 +144,14 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
           <Field label="调用超时（秒）"><Input type="number" min={1} max={600} value={(form.call_settings??defaultModelCallSettings).timeout_seconds} onChange={e=>setForm({...form,call_settings:{...(form.call_settings??defaultModelCallSettings),timeout_seconds:Number(e.target.value)}})}/></Field>
           <p>非流式输出，不自动重试；修改后需重新测试。</p>
         </Disclosure>
+        <Disclosure title="费用统计（可选）">
+          <p className="muted">只用于统计费用；不填则按 0 记录，仍统计词元用量。单价单位：分 / 百万词元。</p>
+          <Field label="币种"><Select value={pricing.currency} onChange={e=>setPricing({...pricing,currency:e.target.value as PricingDraft['currency']})}><option value="CNY">CNY 人民币</option><option value="USD">USD 美元</option></Select></Field>
+          <Field label="输入单价"><Input type="number" min={0} max={1000000000} value={pricing.input} onChange={e=>setPricing({...pricing,input:e.target.value})}/></Field>
+          {form.type==='Chat'&&<Field label="输出单价"><Input type="number" min={0} max={1000000000} value={pricing.output} onChange={e=>setPricing({...pricing,output:e.target.value})}/></Field>}
+          <Field label="价格依据（可选）" hint="例如官方价目版本或合同条款"><Input value={pricing.basis} maxLength={200} onChange={e=>setPricing({...pricing,basis:e.target.value})}/></Field>
+        </Disclosure>
+        {submitted&&feeIssues.length>0&&<Alert tone="red">{feeIssues.join('；')}</Alert>}
         {submitted&&advancedIssues.length>0&&<Alert tone="red">{advancedIssues.join('；')}</Alert>}
       </>}
       {modal==='disable'&&<Field label="变更说明" required error={(submitted||touched.reason)&&!reason.trim()?'请填写本次修改的原因':undefined}><Textarea maxLength={500} value={reason} onBlur={()=>touch('reason')} onChange={e=>setReason(e.target.value)}/></Field>}

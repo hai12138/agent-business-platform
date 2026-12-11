@@ -1,0 +1,185 @@
+"""CR-MODEL-SIMPLIFY-PATCH A: saving a model is its approval (fresh isolated PG)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import psycopg
+import pytest
+from test_access_http import secured as secured  # noqa: F401
+from test_access_postgres import database as database  # noqa: F401
+from test_agent_assembly import agent_database as agent_database  # noqa: F401
+from test_business_postgres import modeling_database as modeling_database  # noqa: F401
+from test_business_publication import publication_database as publication_database  # noqa: F401
+from test_model_approvals_postgres import (
+    ApprovalScenario,
+    credential,
+    registry,
+    scenario,  # noqa: F401
+)
+from test_runtime_postgres import runtime_database as runtime_database  # noqa: F401
+
+from agent_platform_api.authorization.domain import Subject, SubjectKind
+from agent_platform_api.business.domain import ResourceReference
+from agent_platform_api.model_approvals.domain import ModelPricing
+from agent_platform_api.provider_execution.approval_reader import ModelApprovalReader
+
+ROOT = Path(__file__).resolve().parents[3]
+UP = (ROOT / "migrations/platform/0154_model_approval_free_prices.up.sql").read_text()
+DOWN = (ROOT / "migrations/platform/0154_model_approval_free_prices.down.sql").read_text()
+ADDRESS = ("93.184.216.34",)
+
+
+def ensure(
+    scenario: ApprovalScenario,  # noqa: F811
+    registry_id: object,
+    pricing: ModelPricing | None = None,
+    who: Subject | None = None,
+):
+    with scenario.secured.access.authenticated("reader-token"):
+        return scenario.approvals.ensure_saved(
+            registry_id, who or scenario.manager, uuid4(), pricing
+        )  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def applied(scenario: ApprovalScenario, monkeypatch: pytest.MonkeyPatch) -> ApprovalScenario:  # noqa: F811
+    with psycopg.connect(scenario.dsn, autocommit=True) as connection:
+        connection.execute(UP)
+    monkeypatch.setattr(scenario.approvals, "_resolved", lambda endpoint, location=None: ADDRESS)
+    return scenario
+
+
+def test_a_saved_model_is_approved_with_zero_prices_all_purposes_and_no_expiry(
+    applied: ApprovalScenario,
+) -> None:
+    row = registry(applied)
+    credential(applied, row)
+    item = ensure(applied, row.id)
+    assert item is not None and item.status == "active" and item.revision == 1
+    assert item.purposes == ("connection_test", "business_analysis", "agent")
+    assert (item.currency, item.input_minor_units_per_million) == ("CNY", 0)
+    assert item.output_minor_units_per_million == 0
+    assert item.reason == "保存模型配置时自动批准" and item.approved_by == applied.manager.id
+    assert item.allowed_addresses == ADDRESS
+    assert item.valid_until is not None and item.valid_until > datetime.now(UTC) + timedelta(
+        days=36000
+    )
+    assert (
+        item.price_reference is not None
+        and item.price_reference.version == f"r{item.registry_revision}"
+    )
+    policy = ModelApprovalReader(applied.dsn).read(row.id)
+    assert policy is not None and policy.allow_agent and policy.allow_analyst
+    assert policy.deepseek is not None and policy.deepseek.input_minor_units_per_million == 0
+    assert policy.max_cost_minor_units == 500
+
+
+def test_an_active_approval_is_not_repeated_and_a_modified_model_is_reapproved_with_the_same_prices(
+    applied: ApprovalScenario,
+) -> None:
+    row = registry(applied)
+    first = ensure(
+        applied,
+        row.id,
+        ModelPricing(
+            currency="USD", input_minor_units_per_million=30, output_minor_units_per_million=90
+        ),
+    )
+    assert first is not None and first.revision == 1 and first.currency == "USD"
+    again = ensure(applied, row.id)
+    assert again is not None and again.revision == 1
+    changed = applied.governance.save(
+        row.configuration.model_copy(update={"model_id": "deepseek-other"}),
+        "edit",
+        applied.manager,
+        uuid4(),
+        row.id,
+        row.revision,
+    )
+    stale = applied.approvals.get(row.id, applied.manager, uuid4())
+    assert stale.status == "stale"
+    renewed = ensure(applied, row.id)
+    assert renewed is not None and renewed.status == "active" and renewed.revision == 2
+    assert renewed.registry_revision == changed.revision
+    assert (renewed.currency, renewed.input_minor_units_per_million) == ("USD", 30)
+    assert renewed.output_minor_units_per_million == 90
+    reference = ResourceReference(resource_id=uuid4(), version="2026-12")
+    priced = ensure(
+        applied,
+        row.id,
+        ModelPricing(currency="CNY", input_minor_units_per_million=0, price_reference=reference),
+    )
+    assert priced is not None and priced.revision == 3 and priced.price_reference == reference
+    assert priced.output_minor_units_per_million == 0
+
+
+def test_an_embedding_model_has_no_output_price(applied: ApprovalScenario) -> None:
+    row = registry(
+        applied,
+        type="Embedding",
+        endpoint="https://api.example.test/v1",
+        provider="OpenAI-compatible",
+    )
+    item = ensure(applied, row.id)
+    assert item is not None and item.output_minor_units_per_million is None
+
+
+def test_nothing_is_recorded_without_an_address_or_permission_and_nothing_raises(
+    applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = registry(applied)
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    assert ensure(applied, row.id, who=stranger) is None
+    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ())
+    assert ensure(applied, row.id) is None
+    assert applied.approvals.get(row.id, applied.manager, uuid4()).status == "none"
+    # a later retry (the connection test start) succeeds once the address resolves
+    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ADDRESS)
+    retried = ensure(applied, row.id)
+    assert retried is not None and retried.status == "active"
+
+
+def test_migration_0154_down_refuses_free_approvals(applied: ApprovalScenario) -> None:
+    row = registry(applied)
+    assert ensure(applied, row.id) is not None
+    with psycopg.connect(applied.dsn, autocommit=True) as connection:
+        with pytest.raises(psycopg.errors.RaiseException, match="free or unexpiring"):
+            connection.execute(DOWN)
+
+
+def test_migration_0154_reverses_and_reapplies_on_an_unused_schema(
+    scenario: ApprovalScenario,  # noqa: F811
+) -> None:
+    with psycopg.connect(scenario.dsn, autocommit=True) as connection:
+        connection.execute(UP)
+        connection.execute(DOWN)
+        definition = connection.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname="
+            "'model_approval_input_minor_units_per_million_check'"
+        ).fetchone()
+        assert (
+            definition is not None
+            and "1" in definition[0]
+            and "0" not in definition[0].split("AND")[0]
+        )
+        connection.execute(UP)
+
+
+def test_a_failing_attempt_does_not_poison_the_surrounding_transaction(
+    applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_platform_api.persistence.connection import platform_connection
+
+    row = registry(applied)
+
+    def broken(registry_id: object) -> None:
+        with platform_connection(applied.dsn) as connection:
+            connection.execute("SELECT * FROM platform_provider_execution.no_such_table")
+
+    monkeypatch.setattr(applied.approvals.repository, "get", broken)
+    with platform_connection(applied.dsn) as connection:
+        assert ensure(applied, row.id) is None
+        assert connection.execute("SELECT 1").fetchone() == (1,)

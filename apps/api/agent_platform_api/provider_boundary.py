@@ -309,7 +309,7 @@ class DashScopeEmbeddingOptions(Definition):
     dimensions: int | None = Field(
         default=None, ge=1, le=65536, strict=True, exclude_if=lambda value: value is None
     )
-    input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    input_minor_units_per_million: int = Field(ge=0, le=1000000000, strict=True)
     price_reference: ResourceReference
     price_valid_until: AwareDatetime
 
@@ -328,8 +328,8 @@ class DeepSeekChatOptions(Definition):
     max_tokens: int | None = Field(
         default=None, gt=0, le=393216, strict=True, exclude_if=lambda value: value is None
     )
-    input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
-    output_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    input_minor_units_per_million: int = Field(ge=0, le=1000000000, strict=True)
+    output_minor_units_per_million: int = Field(ge=0, le=1000000000, strict=True)
     price_reference: ResourceReference
     price_valid_until: AwareDatetime
 
@@ -349,9 +349,9 @@ class OpenAICompatibleOptions(Definition):
     max_tokens: int | None = Field(
         default=None, gt=0, le=393216, strict=True, exclude_if=lambda value: value is None
     )
-    input_minor_units_per_million: int = Field(gt=0, le=1000000000, strict=True)
+    input_minor_units_per_million: int = Field(ge=0, le=1000000000, strict=True)
     output_minor_units_per_million: int | None = Field(
-        default=None, gt=0, le=1000000000, strict=True
+        default=None, ge=0, le=1000000000, strict=True
     )
     price_reference: ResourceReference
     price_valid_until: AwareDatetime

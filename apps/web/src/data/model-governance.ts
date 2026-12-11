@@ -18,6 +18,7 @@ export interface ModelConfiguration {
 }
 export interface ModelCallSettings {timeout_seconds:number;max_output_tokens:number|null;stream:false;retry_limit:0}
 export const defaultModelCallSettings:ModelCallSettings={timeout_seconds:120,max_output_tokens:null,stream:false,retry_limit:0};
+export interface ModelPricing {currency:'CNY'|'USD';input_minor_units_per_million:number;output_minor_units_per_million:number|null;price_reference?:{resource_id:string;version:string}}
 export interface Money {amount:string;currency:string}
 export interface PolicyLimits {
   concurrency?:number|null;modeling_concurrency?:number|null;evaluation_concurrency?:number|null;
@@ -114,10 +115,10 @@ export class ModelGovernanceClient {
     throw new DataError('validation','结果超出读取范围，请缩小筛选范围');
   }
   models(){return this.list<ModelConfiguration>('model-registry');}
-  async saveConfiguration(configuration:ModelConfiguration,secret:string,current?:MetadataRecord<ModelConfiguration>){
+  async saveConfiguration(configuration:ModelConfiguration,secret:string,current?:MetadataRecord<ModelConfiguration>,pricing?:ModelPricing){
     if(secret&&typeof window!=='undefined'&&!secretEntryAllowed())throw new DataError('validation','API 密钥只能通过可信 HTTPS 页面提交');
     if(secret&&(secret.length>4096||/[^!-~]/.test(secret)||JSON.stringify(configuration).includes(secret)))throw new DataError('validation','API 密钥格式无效，或被填入配置字段；请检查输入');
-    const body={configuration,idempotency_key:randomId(),...(current?{expected_revision:current.revision}:{}),...(secret?{secret}:{})};
+    const body={configuration,idempotency_key:randomId(),...(current?{expected_revision:current.revision}:{}),...(secret?{secret}:{}),...(pricing?{pricing}:{})};
     try{
       const result=readMetadata(await this.transport.request('/model-registry'+(current?'/'+platformId(current.id):'')+'/configuration','POST',body),'model-registry') as MetadataRecord<ModelConfiguration>;
       if(current&&(result.id!==current.id||result.revision<current.revision||result.revision>current.revision+2))throw invalid();

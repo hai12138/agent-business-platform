@@ -23,6 +23,7 @@ from agent_platform_api.authorization.errors import AccessConflictError, AccessD
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.errors import RevisionConflict
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.model_approvals.service import ModelApprovalService
 from agent_platform_api.model_governance.domain import MetadataRecord
 from agent_platform_api.model_governance.service import ModelGovernanceService
 from agent_platform_api.provider_execution.configured_model import (
@@ -247,6 +248,27 @@ def configuration_service(
     return ModelConfigurationService(metadata, credentials)
 
 
+def _approve(
+    request: Request, registry_id: UUID, actor: Subject, command: SaveConfiguration | None
+) -> None:
+    """Saving a model is its approval; a failure never fails the save (never raises)."""
+    approvals = getattr(request.app.state, "model_approvals", None)
+    if isinstance(approvals, ModelApprovalService):
+        approvals.ensure_saved(registry_id, actor, uuid4(), command.pricing if command else None)
+
+
+def _save_and_approve(
+    request: Request,
+    service: ModelCredentialService,
+    identity: UUID | None,
+    command: SaveConfiguration,
+    actor: Subject,
+) -> MetadataRecord:
+    result = configuration_service(request, service).save(identity, command, actor, uuid4())
+    _approve(request, result.id, actor, command)
+    return result
+
+
 @router.post(
     "/configuration",
     response_model=MetadataRecord,
@@ -260,9 +282,7 @@ def configuration_service(
 )
 async def create_configuration(request: Request, actor: Actor, service: Service) -> MetadataRecord:
     command = await _command(request, SaveConfiguration)
-    return await run_in_threadpool(
-        configuration_service(request, service).save, None, command, actor, uuid4()
-    )
+    return await run_in_threadpool(_save_and_approve, request, service, None, command, actor)
 
 
 @router.post(
@@ -279,9 +299,7 @@ async def update_configuration(
     identity: UUID, request: Request, actor: Actor, service: Service
 ) -> MetadataRecord:
     command = await _command(request, SaveConfiguration)
-    return await run_in_threadpool(
-        configuration_service(request, service).save, identity, command, actor, uuid4()
-    )
+    return await run_in_threadpool(_save_and_approve, request, service, identity, command, actor)
 
 
 def get_probe_diagnostics(request: Request, service: Service) -> ProbeDiagnostics:
@@ -385,6 +403,7 @@ async def connection_probe_offer(
     probe = getattr(request.app.state, "manual_connection_probe", None)
     if not isinstance(probe, ManualConnectionProbe):
         raise CredentialError("connection_test_unconfigured")
+    await run_in_threadpool(_approve, request, identity, actor, None)
     offer = await run_in_threadpool(probe.offer, identity, actor, uuid4())
     return ConnectionProbeQuote(
         offer=offer, offer_hash=snapshot_hash(offer.model_dump(mode="json"))
@@ -494,6 +513,7 @@ async def confirm_connection_probe(
 ) -> ConnectionTest:
     await run_in_threadpool(service.state, identity, actor, uuid4())
     command = await _command(request, ConfirmConnectionProbe)
+    await run_in_threadpool(_approve, request, identity, actor, None)
     probe = getattr(request.app.state, "manual_connection_probe", None)
     if not isinstance(probe, ManualConnectionProbe):
         raise CredentialError("connection_test_unconfigured")

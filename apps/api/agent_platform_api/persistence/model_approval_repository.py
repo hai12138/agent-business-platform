@@ -21,11 +21,16 @@ class PostgresModelApprovalRepository:
         with platform_connection(self.dsn):
             yield
 
+    @contextmanager
+    def attempt(self) -> Iterator[None]:
+        """A savepoint: a failure inside rolls back only this attempt."""
+        with platform_connection(self.dsn) as connection, connection.transaction():
+            yield
+
     def get(self, registry_id: UUID) -> dict[str, Any] | None:
         with platform_connection(self.dsn, row_factory=dict_row) as connection:
             row = connection.execute(
-                "SELECT * FROM platform_provider_execution.model_approval "
-                "WHERE registry_id=%s",
+                "SELECT * FROM platform_provider_execution.model_approval WHERE registry_id=%s",
                 (registry_id,),
             ).fetchone()
         return dict(row) if row is not None else None

@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
 from typing import Any
@@ -35,14 +36,18 @@ from agent_platform_api.provider_boundary import model_address_allowed, model_sc
 from agent_platform_api.provider_execution.readiness import approval_protocol
 
 from .domain import (
+    APPROVAL_PURPOSES,
     ApprovalError,
     ApprovalStatus,
     ModelApprovalItem,
+    ModelPricing,
     RevokeModelApproval,
     SaveModelApproval,
 )
 
-MAX_APPROVAL_DAYS = 365
+logger = logging.getLogger(__name__)
+AUTO_APPROVAL_DAYS = 36500
+AUTO_APPROVAL_REASON = "保存模型配置时自动批准"
 
 
 def _resolve_addresses(host: str, port: int, *, local: bool) -> tuple[str, ...]:
@@ -110,9 +115,7 @@ class ModelApprovalService:
             AuthorizationContext(
                 self.access.directory.principal(subject),
                 action,
-                ResourceFacts(
-                    resource, PermissionDomain.PLATFORM, identity, environment="TEST"
-                ),
+                ResourceFacts(resource, PermissionDomain.PLATFORM, identity, environment="TEST"),
             ),
             snapshot.policies,
             policy_version=snapshot.version,
@@ -122,9 +125,7 @@ class ModelApprovalService:
         if not decision.allowed:
             raise AccessDeniedError(decision)
 
-    def _registry(
-        self, registry_id: UUID, subject: Subject, trace: UUID
-    ) -> MetadataRecord:
+    def _registry(self, registry_id: UUID, subject: Subject, trace: UUID) -> MetadataRecord:
         self._require(subject, "model_registry", "read", registry_id, trace)
         try:
             return self.governance.get("registry", registry_id)
@@ -157,9 +158,7 @@ class ModelApprovalService:
             return "expired"
         return "active"
 
-    def _approver_current(
-        self, registry_id: UUID, approved_by: Any, trace: UUID
-    ) -> bool:
+    def _approver_current(self, registry_id: UUID, approved_by: Any, trace: UUID) -> bool:
         """True while the approval approver may still use the credential (3b-3b).
 
         The approval stays immutable history; this derives the current
@@ -200,11 +199,7 @@ class ModelApprovalService:
         trace: UUID,
     ) -> ModelApprovalItem:
         revision = int(record.revision)
-        status = (
-            self._status(row, revision, bool(record.disabled))
-            if row is not None
-            else "none"
-        )
+        status = self._status(row, revision, bool(record.disabled)) if row is not None else "none"
         if (
             status == "active"
             and row is not None
@@ -324,9 +319,7 @@ class ModelApprovalService:
             if protocol is None:
                 raise ApprovalError("model_approval_protocol_unsupported")
             now = datetime.now(UTC)
-            if body.valid_until <= now or body.valid_until > now + timedelta(
-                days=MAX_APPROVAL_DAYS
-            ):
+            if body.valid_until <= now:
                 raise ApprovalError("model_approval_invalid")
             for address in body.allowed_addresses:
                 try:
@@ -348,9 +341,10 @@ class ModelApprovalService:
             scheme, host, port = parts
             destination_key = f"model-destination:{scheme}://{host}:{port}"
             existing = self.repository.get(registry_id)
-            if (
-                existing is not None
-                and _endpoint_parts(existing["endpoint"]) == (scheme, host, port)
+            if existing is not None and _endpoint_parts(existing["endpoint"]) == (
+                scheme,
+                host,
+                port,
             ):
                 destination_id = UUID(str(existing["destination_id"]))
             else:
@@ -378,6 +372,79 @@ class ModelApprovalService:
             row = self.repository.get(registry_id)
             assert row is not None
         return self._item(registry_id, row, record, resolved, trace)
+
+    def ensure_saved(
+        self,
+        registry_id: UUID,
+        subject: Subject,
+        trace: UUID,
+        pricing: ModelPricing | None = None,
+    ) -> ModelApprovalItem | None:
+        """Saving a model is its approval: record one for the current revision unless one is active.
+
+        Returns None (never raises) when nothing could be approved: no resolvable address, a
+        protocol without approval support, or an actor without approval permission. The model
+        itself stays saved."""
+        try:
+            with self.repository.attempt():
+                record = self._registry(registry_id, subject, trace)
+                config = record.configuration
+                if record.disabled or not isinstance(config, ModelConfiguration):
+                    return None
+                if approval_protocol(config) is None:
+                    return None
+                row = self.repository.get(registry_id)
+                revision = int(record.revision)
+                resolved = self._resolved(config.endpoint, config.location)
+                if (
+                    pricing is None
+                    and row is not None
+                    and self._status(row, revision, False) == "active"
+                ):
+                    return self._item(registry_id, row, record, resolved, trace)
+                if not resolved:
+                    return None
+                previous = ResourceReference.model_validate(row["price_reference"]) if row else None
+                if pricing is not None:
+                    currency = pricing.currency
+                    input_price = pricing.input_minor_units_per_million
+                    output_price = pricing.output_minor_units_per_million
+                    reference = pricing.price_reference or previous
+                elif row is not None:
+                    currency = str(row["currency"])
+                    input_price = int(row["input_minor_units_per_million"])
+                    output_price = (
+                        int(row["output_minor_units_per_million"])
+                        if row["output_minor_units_per_million"] is not None
+                        else None
+                    )
+                    reference = previous
+                else:
+                    currency, input_price, output_price, reference = "CNY", 0, None, None
+                if config.type == "Chat":
+                    output_price = output_price if output_price is not None else 0
+                else:
+                    output_price = None
+                if reference is None:
+                    reference = ResourceReference(
+                        resource_id=uuid5(NAMESPACE_URL, f"model-price/{registry_id}"),
+                        version=f"r{revision}",
+                    )
+                body = SaveModelApproval(
+                    expected_revision=int(row["revision"]) if row is not None else 0,
+                    allowed_addresses=resolved,
+                    currency=currency,
+                    input_minor_units_per_million=input_price,
+                    output_minor_units_per_million=output_price,
+                    price_reference=reference,
+                    valid_until=datetime.now(UTC) + timedelta(days=AUTO_APPROVAL_DAYS),
+                    purposes=APPROVAL_PURPOSES,
+                    reason=AUTO_APPROVAL_REASON,
+                )
+                return self.save(registry_id, body, subject, trace)
+        except Exception:
+            logger.exception("automatic model approval was not recorded")
+            return None
 
     def revoke(
         self,
@@ -425,6 +492,9 @@ class ModelApprovalService:
             updated = self.repository.get(registry_id)
             assert updated is not None
         return self._item(
-            registry_id, updated, record,
-            self._resolved(updated["endpoint"], self._location(record)), trace
+            registry_id,
+            updated,
+            record,
+            self._resolved(updated["endpoint"], self._location(record)),
+            trace,
         )

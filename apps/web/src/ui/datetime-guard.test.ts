@@ -4,7 +4,7 @@ const sources = import.meta.glob(['../features/*.tsx', '../features/*.ts', '../d
 
 /** Date/time display must go through ui/datetime; these are the only non-display uses. */
 const ALLOWED_TO_ISO = [
-  'ModelApprovalCard', 'RealOperations', 'CalendarWorkspace', 'ManualModelProbe', 'ModelFormConnection',
+  'RealOperations', 'CalendarWorkspace', 'ManualModelProbe', 'ModelFormConnection',
   'TriggerBindingEditor', 'RuntimeCallback', 'ModelProbeReadiness',
 ];
 

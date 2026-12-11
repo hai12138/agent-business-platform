@@ -585,6 +585,10 @@
     {
       "path": "migrations/platform/0153_intranet_provider_endpoint.up.sql",
       "sha256": "171a75ba1e6e9b0b44a651684dc33373e2240f3b7d2d972fcc21d70e52d8be79"
+    },
+    {
+      "path": "migrations/platform/0154_model_approval_free_prices.up.sql",
+      "sha256": "ae0000d40e964df5e54a8c1a83a4257130b9dffa41be7b0157e880f08fe0a963"
     }
   ],
   "chain": [
@@ -1258,6 +1262,10 @@
     {
       "path": "migrations/platform/0153_intranet_provider_endpoint.up.sql",
       "sha256": "171a75ba1e6e9b0b44a651684dc33373e2240f3b7d2d972fcc21d70e52d8be79"
+    },
+    {
+      "path": "migrations/platform/0154_model_approval_free_prices.up.sql",
+      "sha256": "ae0000d40e964df5e54a8c1a83a4257130b9dffa41be7b0157e880f08fe0a963"
     }
   ],
   "excluded": [

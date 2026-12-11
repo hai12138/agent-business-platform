@@ -7,6 +7,7 @@ from pydantic import ConfigDict, Field, SecretStr, field_validator, model_valida
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.model_approvals.domain import ModelPricing
 from agent_platform_api.model_governance.domain import (
     MetadataRecord,
     ModelCallSettings,
@@ -25,6 +26,7 @@ class SaveConfiguration(Definition):
     idempotency_key: UUID = Field(default_factory=uuid4)
     expected_revision: int | None = Field(default=None, strict=True, ge=1)
     secret: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    pricing: ModelPricing | None = None
 
     @field_validator("secret")
     @classmethod
@@ -83,9 +85,7 @@ class ModelConfigurationService:
                     raise CredentialError("credential_revision_conflict")
                 if command.secret is not None:
                     prior_binding = credentials.repository.credential(saved.id)
-                    custodian = (
-                        prior_binding.owner_id if prior_binding else actor.id
-                    )
+                    custodian = prior_binding.owner_id if prior_binding else actor.id
                     old = credentials.repository.command(custodian, command.idempotency_key)
                     if old is None:
                         raise CredentialError("credential_commit_unknown")

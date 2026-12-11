@@ -11,6 +11,7 @@ from pydantic import Field, field_validator
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition, ResourceReference
+from agent_platform_api.model_approvals.domain import ModelPricing
 
 from .domain import (
     ConstraintProjection,
@@ -63,6 +64,7 @@ class Reason(Definition):
 
 class CreateModel(Reason):
     configuration: ModelConfiguration
+    pricing: ModelPricing | None = None
 
 
 class UpdateModel(CreateModel):
@@ -97,6 +99,17 @@ class UpdatePurposeDefault(Definition):
     expected_revision: int | None = Field(ge=0, strict=True)
 
 
+def _approve(
+    request: Request, registry_id: UUID, actor: Subject, pricing: ModelPricing | None
+) -> None:
+    """Saving a model is its approval; a failure never fails the save (never raises)."""
+    from agent_platform_api.model_approvals.service import ModelApprovalService
+
+    approvals = getattr(request.app.state, "model_approvals", None)
+    if isinstance(approvals, ModelApprovalService):
+        approvals.ensure_saved(registry_id, actor, uuid4(), pricing)
+
+
 def get_service(request: Request) -> ModelGovernanceService:
     get_access(request)
     service = getattr(request.app.state, "model_governance", None)
@@ -127,8 +140,12 @@ def models(
 
 
 @router.post("/v1/model-registry", response_model=MetadataRecord, status_code=201)
-def create_model(body: CreateModel, service: Service, actor: Actor) -> MetadataRecord:
-    return service.save(body.configuration, body.reason, actor, uuid4())
+def create_model(
+    body: CreateModel, request: Request, service: Service, actor: Actor
+) -> MetadataRecord:
+    result = service.save(body.configuration, body.reason, actor, uuid4())
+    _approve(request, result.id, actor, body.pricing)
+    return result
 
 
 @router.get("/v1/model-registry/{identity}", response_model=MetadataRecord)
@@ -138,11 +155,13 @@ def model(identity: UUID, service: Service, actor: Actor) -> MetadataRecord:
 
 @router.put("/v1/model-registry/{identity}", response_model=MetadataRecord)
 def update_model(
-    identity: UUID, body: UpdateModel, service: Service, actor: Actor
+    identity: UUID, body: UpdateModel, request: Request, service: Service, actor: Actor
 ) -> MetadataRecord:
-    return service.save(
+    result = service.save(
         body.configuration, body.reason, actor, uuid4(), identity, body.expected_revision
     )
+    _approve(request, result.id, actor, body.pricing)
+    return result
 
 
 @router.get("/v1/model-registry/{identity}/revisions", response_model=MetadataPage)
@@ -254,9 +273,7 @@ def purpose_defaults(service: Service, actor: Actor) -> PurposeDefaults:
 def update_purpose_default(
     purpose: Purpose, body: UpdatePurposeDefault, service: Service, actor: Actor
 ) -> PurposeDefaultItem:
-    return service.save_default(
-        purpose, body.registry_id, body.expected_revision, actor, uuid4()
-    )
+    return service.save_default(purpose, body.registry_id, body.expected_revision, actor, uuid4())
 
 
 async def metadata_error(_request: Request, error: Exception) -> JSONResponse:

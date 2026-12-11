@@ -41,7 +41,7 @@ it('shows field feedback on blur or explicit submit and does not write an invali
 });
 it('single-flights the unified save and retains exactly the returned registry and revision',async()=>{
   const late=deferred<MetadataRecord<ModelConfiguration>>(),save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockReturnValue(late.promise),node=open();
-  click(node,'保存配置');click(node,'保存配置');expect(save).toHaveBeenCalledExactlyOnceWith(initialModelConfiguration(),'',undefined);
+  click(node,'保存配置');click(node,'保存配置');expect(save).toHaveBeenCalledExactlyOnceWith(initialModelConfiguration(),'',undefined,undefined);
   expect(elements(view()).find(e=>e.type===Modal)!.props.dismissible).toBe(false);
   const result={...saved(),revision:3,selected_revision:3};late.resolve(result);await flush();
   expect(elements(view()).find(e=>e.type===ModelFormConnection)!.props.row).toEqual(result);expect(elements(view()).find(e=>e.type===SavedModelKey)!.props.row).toEqual(result);expect(h.reload).toHaveBeenCalledOnce();
@@ -106,7 +106,7 @@ it('keeps original environment and type values in translated options and the exa
   expect(elements(view()).some(element=>element.type===Field&&element.props.label==='最大输出词元数')).toBe(false);
   const configuration={...initial,type:'Embedding' as const,embedding_dimensions:1024};
   const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue({...saved(),configuration});click(view(),'保存配置');await flush();
-  expect(save).toHaveBeenCalledExactlyOnceWith(configuration,'',undefined);expect(initialModelConfiguration()).toEqual(initial);
+  expect(save).toHaveBeenCalledExactlyOnceWith(configuration,'',undefined,undefined);expect(initialModelConfiguration()).toEqual(initial);
 });
 
 const cleanups:Array<()=>void>=[];
@@ -183,4 +183,16 @@ it.each([401,403,200])('handles a real late HTTP %s after healthy rotation witho
   if(status===401){expect(elements(after).find(e=>e.type===Modal)!.props.open).toBe(true);expect((fields(after).props.form as ModelConfiguration).name).toBe('ordinary pending draft');expect(h.navigate).not.toHaveBeenCalled();expect(h.reload).not.toHaveBeenCalled();expect(JSON.stringify(after)).toContain('普通输入已保留');}
   else if(status===403){expect(elements(after).find(e=>e.type===Modal)!.props.open).toBe(false);expect(fields(after).props.form).toEqual(initialModelConfiguration());}
   else{expect(elements(after).find(e=>e.type===ModelFormConnection)!.props.row).toEqual(saved());expect(h.reload).toHaveBeenCalledOnce();expect(h.navigate).toHaveBeenCalledOnce();}
+});
+
+it('has no 使用批准 step: an optional 费用统计 section sends prices with the save, and Embedding has no output price',async()=>{
+  const node=open();
+  const label=(text:string)=>elements(view()).find(element=>element.type===Field&&element.props.label===text);
+  expect(label('输入单价')).toBeDefined();expect(label('输出单价')).toBeDefined();expect(label('价格依据（可选）')).toBeDefined();
+  const type=(text:string,value:string)=>{const input=elements(label(text)).find(element=>element.type===Input) as ReactElement<Parameters<typeof Input>[0]>;input.props.onChange?.({target:{value}} as ChangeEvent<HTMLInputElement>);};
+  type('输入单价','12');type('输出单价','36');
+  const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(saved());
+  click(view(),'保存配置');await flush();
+  expect(save).toHaveBeenCalledExactlyOnceWith(initialModelConfiguration(),'',undefined,{currency:'CNY',input_minor_units_per_million:12,output_minor_units_per_million:36});
+  expect(JSON.stringify(node)).not.toContain('使用批准');
 });
