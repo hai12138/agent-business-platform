@@ -206,3 +206,14 @@ describe('normal web source capture',()=>{
   expect(await new ContentClient({request}).sourceText(source)).toMatchObject({text,derived:true,origin});expect(request).toHaveBeenLastCalledWith('/files/'+id+'/web-origin','GET',undefined);
  });
 });
+
+describe('content capabilities decoder',()=>{
+  const base={media_types:['text/plain'],file_max_bytes:1024,request_max_bytes:2048,stored_bytes_limit:4096,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:[] as string[]};
+  const read=(row:unknown)=>new ContentClient({request:vi.fn().mockResolvedValue(row)},new MemoryAccessToken(),{getItem:()=>null,setItem:vi.fn()}).capabilities();
+  it('accepts a real boolean for processing and keeps retrieval and publication closed',async()=>{
+    expect((await read({...base,processing_available:true})).processing_available).toBe(true);
+    expect((await read(base)).processing_available).toBe(false);
+    await expect(read({...base,processing_available:'yes'})).rejects.toThrow();
+    await expect(read({...base,retrieval_available:true})).rejects.toThrow();
+  });
+});

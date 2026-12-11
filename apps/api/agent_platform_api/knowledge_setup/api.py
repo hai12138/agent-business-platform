@@ -52,6 +52,11 @@ class Restarting(BaseModel):
     state: Literal["restarting"] = "restarting"
 
 
+def knowledge_enabled(secrets_dir: Path | None = None) -> bool:
+    """The marker `KnowledgeSetup.state` reports as 已启用 (written when the model half is done)."""
+    return ((secrets_dir or SECRETS_DIR) / "content" / "enabled.json").exists()
+
+
 def graceful_exit() -> None:
     """SIGTERM to this process once the response has flushed; a hard exit if it does not stop."""
 

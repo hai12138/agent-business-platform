@@ -138,7 +138,10 @@ class ContentService:
                     break
             if not permitted:
                 raise AccessDeniedError()
+            from agent_platform_api.knowledge_setup.api import knowledge_enabled
+
             return Capabilities(
+                processing_available=knowledge_enabled(),
                 file_max_bytes=self.settings.file_max_bytes,
                 request_max_bytes=self.settings.request_max_bytes,
                 stored_bytes_limit=self.settings.stored_bytes_limit,

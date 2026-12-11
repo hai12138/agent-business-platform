@@ -421,7 +421,10 @@ keep resolving its name), and deletion is refused while an agent (current or rel
 the knowledge embedding setup references it. (3) Container upgrades may use patch bundles that carry only
 layers absent from the installed release; images are assembled inside the installed platform image and
 verified by their rootfs layer list, and third-party images are compared by layer fingerprint, never by
-`docker image inspect .Id`. Contract text: `docs/tasks/CR-MODEL-SIMPLIFY-PATCH-20261211.md`.
+`docker image inspect .Id`. Model destinations: a local (private/loopback) model stays pinned to its approved addresses; a cloud model
+is pinned to the dispatch-time resolution, which must be entirely public (https), so CDN address rotation
+does not block calls; connections try IPv4 before IPv6 and fall back only before any request byte, and a
+pre-send refusal is reported as `provider_destination_denied` or `provider_connect_failed`. Contract text: `docs/tasks/CR-MODEL-SIMPLIFY-PATCH-20261211.md`.
 
 CR-OFFLINE-DEPLOY-20261210 (Human-approved 2026-12-10) amends transport and model-egress clauses
 for container installations: (1) browser access is HTTPS by default; `abp install --http` is an

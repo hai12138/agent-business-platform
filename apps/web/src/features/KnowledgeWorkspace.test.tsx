@@ -190,3 +190,14 @@ it.each([
  expect(find<Parameters<typeof Select>[0]>(field(dialog,'向量模型'),Select).props.value).toBe('');
  expect(find<Parameters<typeof Select>[0]>(field(dialog,'重排模型'),Select).props.value).toBe('');
 });
+
+it('shows the 向量模型 banner only while knowledge processing is not available',async()=>{
+ const banner='请先在 系统设置 → 模型配置 中设置知识库向量模型';
+ vi.mocked(platform.modeFor).mockReturnValue('api');
+ const page=async(available:boolean)=>{
+  h.states=[];h.effects=[];vi.mocked(ContentClient.prototype.capabilities).mockResolvedValue({...caps,processing_available:available});
+  const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);return renderToStaticMarkup(view());
+ };
+ expect(await page(false)).toContain(banner);
+ expect(await page(true)).not.toContain(banner);
+});

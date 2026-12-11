@@ -252,7 +252,7 @@ class Capabilities(Definition):
     request_max_bytes: int
     stored_bytes_limit: int
     max_sources: int = MAX_SOURCES
-    processing_available: Literal[False] = False
+    processing_available: bool = False
     retrieval_available: Literal[False] = False
     publication_available: Literal[False] = False
     blockers: tuple[str, ...] = (
