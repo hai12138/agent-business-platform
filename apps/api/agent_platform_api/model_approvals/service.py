@@ -396,12 +396,10 @@ class ModelApprovalService:
                 row = self.repository.get(registry_id)
                 revision = int(record.revision)
                 resolved = self._resolved(config.endpoint, config.location)
-                if (
-                    pricing is None
-                    and row is not None
-                    and self._status(row, revision, False) == "active"
-                ):
-                    return self._item(registry_id, row, record, resolved, trace)
+                if pricing is None and row is not None:
+                    current = self._item(registry_id, row, record, resolved, trace)
+                    if current.status == "active":
+                        return current
                 if not resolved:
                     return None
                 previous = ResourceReference.model_validate(row["price_reference"]) if row else None

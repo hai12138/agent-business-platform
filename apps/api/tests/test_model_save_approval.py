@@ -37,8 +37,9 @@ def ensure(
     registry_id: object,
     pricing: ModelPricing | None = None,
     who: Subject | None = None,
+    token: str = "reader-token",
 ):
-    with scenario.secured.access.authenticated("reader-token"):
+    with scenario.secured.access.authenticated(token):
         return scenario.approvals.ensure_saved(
             registry_id, who or scenario.manager, uuid4(), pricing
         )  # type: ignore[arg-type]
@@ -210,3 +211,51 @@ def test_migration_0154_rewrites_the_admission_guard_and_refuses_to_no_op(
         assert guard(connection) == before
         with pytest.raises(psycopg.errors.RaiseException, match="price bounds not found"):
             connection.execute(DOWN[DOWN.rindex("DO $migration$") :])
+
+
+def test_an_approval_whose_approver_lost_permission_is_renewed_by_the_next_save(
+    applied: ApprovalScenario,
+) -> None:
+    from agent_platform_api.authorization.domain import (
+        DecisionEffect,
+        PermissionDomain,
+        PermissionPolicy,
+    )
+
+    role = applied.secured.roles.create_role(code="first-approver", name="First approver")
+    applied.secured.roles.assign_user(role.id, applied.secured.admin_id)
+
+    def grant(with_use: bool) -> None:
+        rules = tuple(
+            PermissionPolicy(
+                uuid4(), role.id, PermissionDomain.PLATFORM, action, resource,
+                DecisionEffect.ALLOW, environment="TEST",
+            )
+            for resource, actions in (
+                ("model_registry", ("read", "update")),
+                ("data_egress_policy", ("read", "update")),
+                ("model_credential", ("read", "use") if with_use else ("read",)),
+            )
+            for action in actions
+        )  # fmt: skip
+        applied.secured.store.replace_role_policies(
+            PermissionDomain.PLATFORM,
+            role.id,
+            rules,
+            expected_version=applied.secured.store.policy_snapshot().version,
+            actor_id=applied.secured.admin_id,
+        )
+
+    row = registry(applied)
+    grant(True)
+    admin = Subject(applied.secured.admin_id, SubjectKind.HUMAN)
+    first = ensure(applied, row.id, who=admin, token="admin-token")
+    assert first is not None and first.status == "active" and first.approved_by == admin.id
+    grant(False)
+    with applied.secured.access.authenticated("reader-token"):
+        assert (
+            applied.approvals.get(row.id, applied.manager, uuid4()).status == "reapproval_required"
+        )
+    renewed = ensure(applied, row.id)
+    assert renewed is not None and renewed.status == "active" and renewed.revision == 2
+    assert renewed.approved_by == applied.manager.id
