@@ -29,7 +29,6 @@ from agent_platform_api.persistence.connection import (
     require_standalone_dispatch,
 )
 from agent_platform_api.provider_boundary import (
-    ANALYST_EXECUTION_PROFILE,
     ProviderBoundaryError,
     chat_operation_endpoint,
     chat_options,
@@ -266,10 +265,8 @@ class DshExecutionTransport(_DshExecutionTransport):
             "openai-compatible/1",
         )
         if not direct and not dsh_model_sandbox_available():
-            if admission.configuration.execution_profile == ANALYST_EXECUTION_PROFILE:
-                # Reasoning-max streaming needs the DSH child; never silently downgrade it.
-                raise ProviderBoundaryError(SANDBOX_UNAVAILABLE_CODE)
-            direct = True
+            # No direct fallback: the official DeepSeek route runs in the isolated child only.
+            raise ProviderBoundaryError(SANDBOX_UNAVAILABLE_CODE)
         if direct:
             from .transport import AdmittedHTTPStransport
 

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 
@@ -96,9 +97,37 @@ export function policyProofPasses(proof, targetPid) {
 
 // FILTER_NONE (0) reads OS policy without creating a socket, resolving a name,
 // sending a packet, or opening a listener. Unknown results fail closed.
-// This Mac-only check supports the exact deny-network profile; it does not
-// claim Linux coverage or count actual network connections.
+// The macOS check supports the exact deny-network profile; Linux uses the read-only
+// namespace facts above and does not count actual network connections.
+const LOOPBACK_V6 = '0'.repeat(31) + '1'
+const FILE_READERS = {
+  interfaces: () => readdirSync('/sys/class/net'),
+  routes: () => readFileSync('/proc/net/route', 'utf8'),
+  inet6: () => { try { return readFileSync('/proc/net/if_inet6', 'utf8') } catch (error) { if (error?.code === 'ENOENT') return ''; throw error } },
+}
+
+// Linux: the child runs in a network namespace with only loopback. Reads three kernel files; creates no
+// socket and does no DNS. Any unreadable or unexpected fact fails closed.
+export function verifyLinuxNetworkIsolation(readers = FILE_READERS) {
+  try {
+    const interfaces = [...readers.interfaces()].map(String).sort()
+    const routes = String(readers.routes()).split('\n').slice(1).filter(line => line.trim() !== '')
+    const addresses = String(readers.inet6()).split('\n').map(line => line.trim().split(/\s+/)[0]).filter(Boolean)
+    const proof = {
+      interfaces,
+      route_count: routes.length,
+      inet6_addresses: addresses.length,
+      non_loopback_inet6: addresses.filter(address => address !== LOOPBACK_V6).length,
+    }
+    const pass = interfaces.length === 1 && interfaces[0] === 'lo' && routes.length === 0 && proof.non_loopback_inet6 === 0
+    return { method: 'linux-network-isolation', pass, proof }
+  } catch {
+    return { method: 'linux-network-isolation', pass: false, error: 'proof_unreadable' }
+  }
+}
+
 export async function verifySandbox(python, options = {}) {
+  if (process.platform === 'linux') return verifyLinuxNetworkIsolation(options.linuxReaders)
   if (process.platform !== 'darwin' || typeof python !== 'string' || !python) {
     return { method: 'sandbox-policy-query', pass: false, error: 'unsupported_query' }
   }

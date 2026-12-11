@@ -83,8 +83,11 @@ DSH_MAX_REASONING_OUTPUT_TOKENS = 65536
 
 
 def dsh_model_sandbox_available() -> bool:
-    """The model-validation child proves its sandbox with macOS libsandbox only (os-proof.mjs)."""
-    return sys.platform == "darwin"
+    """macOS (libsandbox proof) or a Linux container whose launcher runs the child in the
+    network-less `dsh-sandbox` container (os-proof.mjs checks that namespace)."""
+    return sys.platform == "darwin" or (
+        sys.platform.startswith("linux") and bool(os.environ.get("PLATFORM_SANDBOX_EXEC"))
+    )
 
 
 class _DshExecutionTransport:
@@ -566,6 +569,10 @@ class _DshExecutionTransport:
                                 key: value for key, value in parsed.items() if key != "output"
                             }
                             return parsed
+                        elif kind == "failure" and not ready:
+                            # No `ready` means the child's own sandbox proof or start-up failed:
+                            # nothing was dispatched.
+                            raise ProviderBoundaryError(SANDBOX_UNAVAILABLE_CODE)
                         elif kind == "refusal" and ready:
                             terminal_received = True
                             code = (
