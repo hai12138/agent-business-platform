@@ -13,6 +13,7 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition, ResourceReference
 from agent_platform_api.model_approvals.domain import ModelPricing
 
+from .deletion import DeleteModel, ModelDeletionService
 from .domain import (
     ConstraintProjection,
     Environment,
@@ -174,6 +175,25 @@ def model_history(
 @router.get("/v1/model-registry/{identity}/revisions/{revision}", response_model=MetadataRecord)
 def model_revision(identity: UUID, revision: int, service: Service, actor: Actor) -> MetadataRecord:
     return service.get("registry", identity, actor, uuid4(), revision)
+
+
+@router.post("/v1/model-registry/{identity}/delete", response_model=MetadataRecord)
+def delete_model(
+    identity: UUID, body: DeleteModel, request: Request, actor: Actor
+) -> MetadataRecord:
+    from agent_platform_api.model_credentials.domain import CredentialError
+    from agent_platform_api.model_credentials.service import ModelCredentialService
+
+    metadata = getattr(request.app.state, "model_governance", None)
+    credentials = getattr(request.app.state, "model_credentials", None)
+    if not isinstance(metadata, ModelGovernanceService) or not isinstance(
+        credentials, ModelCredentialService
+    ):
+        raise HTTPException(503)
+    try:
+        return ModelDeletionService(metadata, credentials).delete(identity, body, actor, uuid4())
+    except CredentialError as error:
+        raise MetadataError(error.code) from error
 
 
 @router.post("/v1/model-registry/{identity}/disable", response_model=MetadataRecord)

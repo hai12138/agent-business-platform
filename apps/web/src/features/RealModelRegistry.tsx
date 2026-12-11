@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {accessToken} from '../data/access';
 import {modelDisplay,modelError} from '../data/model-display';
 import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
+import {modelDeleteRefusals} from '../data/model-display';
 import {PLAIN_HTTP_KEY_WARNING,plainHttpInstallation,secretEntryAllowed,ModelGovernanceClient,modelConfigurationIssues,defaultModelCallSettings,type MetadataRecord,type ModelConfiguration} from '../data/model-governance';
 import {platform} from '../data/service';
 import {credentialTargetAllows} from '../data/model-credentials';
@@ -49,7 +50,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const connections=useRuntimeRead(readConnections);
   const reloadConnections=()=>{connectionRun.current++;connections.reload();};
   const reload=()=>{setConnectionOverrides({});state.reload();reloadConnections();};
-  const [form,setForm]=useState(initialModelConfiguration),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|''>('');
+  const [form,setForm]=useState(initialModelConfiguration),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|'delete'|''>('');
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [touched,setTouched]=useState<Partial<Record<keyof ModelConfiguration|'reason',boolean>>>({}),[submitted,setSubmitted]=useState(false);
   const saveLock=useRef<symbol|undefined>(undefined),secretInput=useRef<HTMLInputElement>(null);
@@ -93,13 +94,18 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
       try{return await platform.http.request(path,method,body);}catch(error){unauthorized=error instanceof HttpResponseError&&error.status===401;throw error;}
     }});
     try{
+      if(modal==='delete'&&editing){
+        await writer.delete(editing,reason);
+        if(!current())return;
+        setBusy(false);setModal('');setEditing(undefined);setReason('');navigate('/settings/models');setNotice('模型已删除：API 密钥已销毁，历史对话与用量记录保留。');state.reload();return;
+      }
       const result=modal==='disable'&&editing?await writer.disable(editing,reason):await writer.saveConfiguration(form,secretInput.current?.value??'',editing,pricingFrom(pricing,form.type));
       if(!current())return;
       if(secretInput.current)secretInput.current.value='';setSecretDirty(false);setBusy(false);
       saveSelection.current=result.id;navigate('/settings/models?model='+encodeURIComponent(result.id));if(!available()||!active.current)return;setNotice('配置已保存；修订 '+result.revision+'。'+(checkConnection?'正在同页检查测试条件；请核对条件后确认一次连接测试。':'保存没有调用模型。'));
       if(modal==='edit'){setEditing(result);setForm(structuredClone(result.configuration));setSecretDirty(false);setModal('edit');}else setModal('');
       state.reload();
-    }catch(e){if(current()){if(unauthorized&&credential!==accessToken.credentialSnapshot())setError('本次保存的登录凭证已更新；普通输入已保留，请核对当前配置后再操作。');else if(e instanceof DataError&&e.code==='permission'){setModal('');setEditing(undefined);setForm(initialModelConfiguration());setHistory([]);setNotice(e.message);state.reload();}else setError(e instanceof Error?e.message:'保存失败；输入已保留');}}
+    }catch(e){if(current()){if(unauthorized&&credential!==accessToken.credentialSnapshot())setError('本次保存的登录凭证已更新；普通输入已保留，请核对当前配置后再操作。');else if(e instanceof DataError&&e.code==='permission'){setModal('');setEditing(undefined);setForm(initialModelConfiguration());setHistory([]);setNotice(e.message);state.reload();}else if(e instanceof HttpResponseError&&e.reasonCode&&e.reasonCode in modelDeleteRefusals)setError(modelDeleteRefusals[e.reasonCode as keyof typeof modelDeleteRefusals]);else setError(e instanceof Error?e.message:'保存失败；输入已保留');}}
     finally{if(saveLock.current===operation){saveLock.current=undefined;if(current()){if(secretInput.current)secretInput.current.value='';setSecretDirty(false);setBusy(false);}}}
   }
   const connectionChanged=(status?:'pending'|'unknown'|'unavailable')=>{
@@ -108,19 +114,19 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
     setConnectionOverrides(previous=>{const next={...previous};if(status)next[key]={status,message:status==='pending'?'正在核对本次测试结果。':status==='unknown'?'本次确认结果待核实；旧测试结果不能代替本次确认，不会自动重发。':'无法读取当前连接状态，请重新加载；不会自动发起测试。'};else delete next[key];return next;});
     if(!status)reloadConnections();
   };
-  const editorFooter=<><Button variant="secondary" disabled={busy} onClick={()=>setModal('')}>取消</Button><Button busy={busy} onClick={()=>void save()}>{modal==='disable'?'确认停用':'保存配置'}</Button></>;
+  const editorFooter=<><Button variant="secondary" disabled={busy} onClick={()=>setModal('')}>取消</Button><Button busy={busy} onClick={()=>void save()}>{modal==='disable'?'确认停用':modal==='delete'?'确认删除':'保存配置'}</Button></>;
   const unavailable=()=>setNotice('真实模型验证和网关接入尚未启用；本页只保存配置。');
   return <div className="model-registry-page"><PageHeader title="模型配置" description="管理模型与连接配置。" actions={<Button onClick={()=>open()}>新增模型</Button>}/>
     <KnowledgeSetupCard selected={selected}/>
     {notice&&<Alert>{modelError(notice)}</Alert>}
     {!gateway&&!selected&&!state.loading&&selectedId&&<Alert>所选模型不可用或无权读取，请重新选择。</Alert>}
     {!gateway&&<ModelDefaultsCard models={state.data} connections={{...connections.data,...connectionOverrides}}/>}
-    {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...connections.data,...connectionOverrides}} records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??connections.error??(Object.values(connections.data??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(state.data?.find(item=>item.id===row.id))} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
+    {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...connections.data,...connectionOverrides}} records={(state.data??[]).map(adapt)} loading={state.loading} error={state.error??connections.error??(Object.values(connections.data??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(state.data?.find(item=>item.id===row.id))} onEdit={row=>open(state.data?.find(item=>item.id===row.id))} onDelete={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('delete');}} onImpact={row=>{setEditing(state.data?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
     {!gateway&&selected&&<ModelApprovalStatus key={generation+':'+selected.id+':'+selected.revision} registryId={selected.id}/>}
     {!gateway&&selected&&<Card title="修订历史">{revisions.loading?<Skeleton/>:revisions.error?<ErrorState message={modelError(revisions.error)} onRetry={revisions.reload}/>:revisions.data?.map(row=><p key={row.selected_revision}>修订 {row.selected_revision} · {row.configuration.name} · {row.reason}</p>)}</Card>}
-    <Modal key={editing?.id??'new'} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>
+    <Modal key={editing?.id??'new'} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='delete'?'删除模型':modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>
       <div className="model-config-form stack">
-      {modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。依赖统计尚未接入。</Alert>:<>
+      {modal==='delete'?<Alert tone="red">删除后该模型的 API 密钥将被销毁，模型不再出现在列表和选择器中，也无法恢复。历史对话、用量与审计记录保留，仍显示原模型名称。被智能体使用、作为默认模型或知识库向量模型的模型不能删除。</Alert>:modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。依赖统计尚未接入。</Alert>:<>
 
         <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch}/></div>
         <Field label="协议" hint="型号须与已配置的适配器匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':bailianConfigured(form)?'dashscope-compatible/1':openaiCompatibleConfigured(form)?'openai-compatible/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="dashscope-compatible/1">阿里百炼兼容模式 · dashscope-compatible/1</option><option value="openai-compatible/1">OpenAI 兼容 · openai-compatible/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
@@ -154,6 +160,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         {submitted&&feeIssues.length>0&&<Alert tone="red">{feeIssues.join('；')}</Alert>}
         {submitted&&advancedIssues.length>0&&<Alert tone="red">{advancedIssues.join('；')}</Alert>}
       </>}
+      {modal==='delete'&&<Field label="删除原因（可选）"><Textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field>}
       {modal==='disable'&&<Field label="变更说明" required error={(submitted||touched.reason)&&!reason.trim()?'请填写本次修改的原因':undefined}><Textarea maxLength={500} value={reason} onBlur={()=>touch('reason')} onChange={e=>setReason(e.target.value)}/></Field>}
       {error&&<Alert tone="red">{modelError(error)}</Alert>}
       {!!history.length&&<Alert>服务器当前修订 {history.at(-1)?.selected_revision}；原输入保留，请关闭后重新选择当前配置并核对。</Alert>}

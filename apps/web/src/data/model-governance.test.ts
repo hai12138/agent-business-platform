@@ -1,4 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
+import {DataError} from './contracts';
 import {ModelGovernanceClient,defaultModelCallSettings,readMetadata,policyLimitIssues,modelConfigurationIssues,constraintReasonLabels,type ModelConfiguration} from './model-governance';
 const id='a6600000-0000-4000-8000-000000000001';
 const config:ModelConfiguration={name:'Draft',provider:'metadata',model_id:'example',endpoint:'https://model.example.test',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
@@ -106,5 +107,20 @@ describe('explicit TEST re-enable boundary',()=>{
     const saved=await new ModelGovernanceClient({request}).saveConfiguration(config,'dummy-key-123',undefined);
     expect(saved.configuration.call_settings?.max_output_tokens).toBeNull();
     expect(request).toHaveBeenCalledWith('/model-registry/configuration','POST',expect.objectContaining({configuration:config}));
+  });
+});
+
+describe('model deletion',()=>{
+  const live=()=>readMetadata(record,'model-registry') as import('./model-governance').MetadataRecord<ModelConfiguration>;
+  it('targets the exact revision, sends the reason only when given and checks the tombstone',async()=>{
+    const request=vi.fn().mockResolvedValue({...record,revision:3,selected_revision:3,disabled:true});
+    const result=await new ModelGovernanceClient({request}).delete(live(),'  no longer used ');
+    expect(result.disabled).toBe(true);
+    expect(request).toHaveBeenCalledExactlyOnceWith('/model-registry/'+id+'/delete','POST',{expected_revision:1,reason:'no longer used'});
+    await new ModelGovernanceClient({request}).delete(live(),'');
+    expect(request).toHaveBeenLastCalledWith('/model-registry/'+id+'/delete','POST',{expected_revision:1});
+  });
+  it('refuses a response that is not the same disabled model',async()=>{
+    await expect(new ModelGovernanceClient({request:vi.fn().mockResolvedValue({...record,selected_revision:1})}).delete(live(),'')).rejects.toBeInstanceOf(DataError);
   });
 });

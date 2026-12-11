@@ -138,6 +138,11 @@ export class ModelGovernanceClient {
   async disable(row:MetadataRecord<ModelConfiguration>,reason:string){
     return readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/disable','POST',{expected_revision:row.revision,reason}),'model-registry') as MetadataRecord<ModelConfiguration>;
   }
+  async delete(row:MetadataRecord<ModelConfiguration>,reason:string){
+    const result=readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/delete','POST',{expected_revision:row.revision,...(reason.trim()?{reason:reason.trim()}:{})}),'model-registry') as MetadataRecord<ModelConfiguration>;
+    if(result.id!==row.id||!result.disabled)throw invalid();
+    return result;
+  }
   async enable(row:MetadataRecord<ModelConfiguration>,reason:string,confirmed:boolean){
     if(!row.disabled||row.configuration.environment!=='TEST'||!reason.trim()||confirmed!==true)throw new DataError('validation','请核对已停用模型并明确确认启用');
     const result=readMetadata(await this.transport.request('/model-registry/'+platformId(row.id)+'/enable','POST',{expected_revision:row.revision,reason,confirmed:true}),'model-registry') as MetadataRecord<ModelConfiguration>;

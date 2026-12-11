@@ -45,7 +45,7 @@ SELECT 'model',a.id,r.revision::text,r.configuration->>'name',
  CASE WHEN a.disabled THEN 'Disabled' ELSE 'Configured' END,r.revision=a.revision,a.created_by,NULL,
  '{}'::jsonb FROM platform_model_governance.registry a
  JOIN platform_model_governance.registry_revision r ON r.aggregate_id=a.id
- WHERE a.environment=%(environment)s
+ WHERE a.environment=%(environment)s AND a.deleted_at IS NULL
 UNION ALL
 SELECT 'model_policy',a.id,r.revision::text,r.configuration->>'name',
  CASE WHEN a.disabled THEN 'Disabled' ELSE 'Configured' END,r.revision=a.revision,

@@ -35,7 +35,14 @@ class PostgresModelGovernanceRepository:
         with platform_connection(self.dsn):
             yield
 
-    def get(self, kind: Kind, identity: UUID, revision: int | None = None) -> MetadataRecord:
+    def get(
+        self,
+        kind: Kind,
+        identity: UUID,
+        revision: int | None = None,
+        *,
+        include_deleted: bool = False,
+    ) -> MetadataRecord:
         with platform_connection(self.dsn, row_factory=dict_row) as connection:
             row = connection.execute(
                 sql.SQL(
@@ -44,7 +51,10 @@ class PostgresModelGovernanceRepository:
                     "r.actor_id,r.trace_id,r.reason "
                     "FROM {} a JOIN {} r ON r.aggregate_id=a.id "
                     "AND r.revision=COALESCE(%s,a.revision) WHERE a.id=%s"
-                ).format(table(kind), table(kind, "_revision")),
+                ).format(table(kind), table(kind, "_revision"))
+                + sql.SQL(
+                    "" if kind != "registry" or include_deleted else " AND a.deleted_at IS NULL"
+                ),
                 (revision, identity),
             ).fetchone()
         if row is None:
@@ -55,7 +65,10 @@ class PostgresModelGovernanceRepository:
     def ids(self, kind: Kind, limit: int, offset: int) -> tuple[UUID, ...]:
         with platform_connection(self.dsn) as connection:
             rows = connection.execute(
-                sql.SQL("SELECT id FROM {} ORDER BY id LIMIT %s OFFSET %s").format(table(kind)),
+                sql.SQL("SELECT id FROM {} {} ORDER BY id LIMIT %s OFFSET %s").format(
+                    table(kind),
+                    sql.SQL("WHERE deleted_at IS NULL" if kind == "registry" else ""),
+                ),
                 (limit, offset),
             ).fetchall()
         return tuple(row[0] for row in rows)
@@ -68,7 +81,8 @@ class PostgresModelGovernanceRepository:
                 "ON r.aggregate_id=a.id AND r.revision=a.revision "
                 "WHERE a.environment='TEST' AND NOT a.disabled "
                 "AND strpos(lower(r.configuration->>'name'),lower(%s))>0 "
-                "ORDER BY a.id LIMIT 100", (query,),
+                "ORDER BY a.id LIMIT 100",
+                (query,),
             ).fetchall()
         return tuple(row[0] for row in rows)
 
@@ -103,7 +117,10 @@ class PostgresModelGovernanceRepository:
         expected: int | None = None,
         disable: bool = False,
         enable: bool = False,
+        delete: bool = False,
     ) -> MetadataRecord:
+        if delete and (kind != "registry" or identity is None or enable):
+            raise MetadataError("model_delete_invalid_transition")
         if enable and (kind != "registry" or identity is None or disable):
             raise MetadataError("model_enable_invalid_transition")
         now = datetime.now(UTC)
@@ -147,13 +164,17 @@ class PostgresModelGovernanceRepository:
                 revision = current.revision + 1
                 changed = connection.execute(
                     sql.SQL(
-                        "UPDATE {} SET revision=%s,disabled=%s,updated_at=%s "
+                        "UPDATE {} SET revision=%s,disabled=%s,updated_at=%s{} "
                         "WHERE id=%s AND revision=%s"
-                    ).format(table(kind)),
+                    ).format(
+                        table(kind),
+                        sql.SQL(",deleted_at=%s,deleted_by=%s" if delete else ""),
+                    ),
                     (
                         revision,
-                        False if enable else current.disabled or disable,
+                        False if enable else current.disabled or disable or delete,
                         now,
+                        *((now, actor) if delete else ()),
                         identity,
                         expected,
                     ),
@@ -188,7 +209,9 @@ class PostgresModelGovernanceRepository:
                         ),
                     )
             operation = kind + (
-                ".enabled"
+                ".deleted"
+                if delete
+                else ".enabled"
                 if enable
                 else ".disabled"
                 if disable
@@ -213,7 +236,7 @@ class PostgresModelGovernanceRepository:
                 "payload) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (event_id, kind, identity, revision, operation, actor, trace, now, Jsonb(event)),
             )
-            return self.get(kind, identity)
+            return self.get(kind, identity, include_deleted=delete)
 
     def purpose_defaults(self) -> tuple[dict[str, Any], ...]:
         with platform_connection(self.dsn, row_factory=dict_row) as connection:
@@ -268,8 +291,7 @@ class PostgresModelGovernanceRepository:
             )
             if registry_id is None:
                 connection.execute(
-                    "DELETE FROM platform_model_governance.purpose_default "
-                    "WHERE purpose=%s",
+                    "DELETE FROM platform_model_governance.purpose_default WHERE purpose=%s",
                     (purpose,),
                 )
                 operation = "purpose_default.cleared"

@@ -13,6 +13,12 @@ export function modelDisplay(value:unknown):string {
  return Object.prototype.hasOwnProperty.call(labels,key)?labels[key]:key;
 }
 
+export const modelDeleteRefusals={
+ model_delete_in_use_agent:'有智能体正在使用这个模型（当前版本或已发布版本），请先更换智能体的模型后再删除。',
+ model_delete_knowledge_embedding:'这个模型是知识库向量模型，不能删除。',
+ model_delete_purpose_default:'这个模型是某个用途的默认模型，请先在默认模型中改选其他模型后再删除。',
+} as const;
+
 /** Add context to an opaque code without changing retained errors or existing recovery guidance. */
 export function modelError(value:string):string {
  return /^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(value)

@@ -120,3 +120,10 @@ it('reads a runtime reason code from detail only when code is present but not a 
  const missing = await noCode.request(path,'POST',{}).catch(reason=>reason);
  checkedFailure(missing);expect(missing.reasonCode).toBeUndefined();
 });
+it('retains the model deletion refusal codes of the delete route only',async()=>{
+ const refuse=(code:string)=>new HttpRepository('/api',async()=>Response.json({code,detail:'x'},{status:409}));
+ await expect(refuse('model_delete_in_use_agent').request('/model-registry/synthetic/delete','POST',{})).rejects.toMatchObject({status:409,reasonCode:'model_delete_in_use_agent'});
+ await expect(refuse('model_delete_purpose_default').request('/model-registry/synthetic/delete','POST',{})).rejects.toMatchObject({reasonCode:'model_delete_purpose_default'});
+ const other=await refuse('model_delete_in_use_agent').request('/model-registry/synthetic/disable','POST',{}).catch(reason=>reason);
+ expect((other as {reasonCode?:string}).reasonCode).toBeUndefined();
+});
