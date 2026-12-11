@@ -1,3 +1,4 @@
+# ruff: noqa: E501, B039
 """CR-MODEL-SIMPLIFY-PATCH A: saving a model is its approval (fresh isolated PG)."""
 
 from __future__ import annotations
