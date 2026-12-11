@@ -10,6 +10,7 @@ const failureLines:Readonly<Record<string,string>>={
   provider_invalid_key:'API 密钥无效。',
   provider_rejected:'模型服务拒绝了请求（额度、频率或参数）。',
   provider_timeout:'连接模型服务超时。',
+  provider_sandbox_unavailable:'当前服务器不支持该模型的隔离校验，请升级到最新补丁。',
 };
 /** One Chinese line for why a test did not pass; unknown codes keep the generic text and show the code. */
 export function failureLine(code:string|undefined,generic:string):string{

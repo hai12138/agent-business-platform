@@ -8,6 +8,7 @@ describe('failure reasons',()=>{
     expect(failureLine('provider_invalid_key','x')).toBe('API 密钥无效。');
     expect(failureLine('provider_rejected','x')).toContain('额度、频率或参数');
     expect(failureLine('provider_timeout','x')).toBe('连接模型服务超时。');
+    expect(failureLine('provider_sandbox_unavailable','x')).toContain('升级到最新补丁');
     expect(failureLine('provider_response_unproven','测试被阻止。')).toBe('测试被阻止。（provider_response_unproven）');
     expect(failureLine(undefined,'测试被阻止。')).toBe('测试被阻止。');
     expect(failureLine('constructor','g')).toBe('g（constructor）');

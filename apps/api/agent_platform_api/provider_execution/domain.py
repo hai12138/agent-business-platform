@@ -135,9 +135,10 @@ class ProviderAdmission(Definition):
         )
         for value in self.allowed_addresses:
             address = ip_address(value)
-            if str(address) != value or model_destination_location(
-                "http" if local else "https", (value,)
-            ) is None:
+            if (
+                str(address) != value
+                or model_destination_location("http" if local else "https", (value,)) is None
+            ):
                 raise ValueError("provider_destination_invalid")
         return self
 
@@ -218,8 +219,11 @@ class ProviderCompletion(Definition):
 _FAILURE_CODE = re.compile(r"^[a-z][a-z0-9_]{2,79}$")
 PRE_SEND_FAILURE_CODE = "provider_connect_failed"
 DESTINATION_DENIED_CODE = "provider_destination_denied"
+SANDBOX_UNAVAILABLE_CODE = "provider_sandbox_unavailable"
 # Failures proven to occur before any request byte; the code says why nothing was sent.
-PRE_SEND_FAILURE_CODES = frozenset({PRE_SEND_FAILURE_CODE, DESTINATION_DENIED_CODE})
+PRE_SEND_FAILURE_CODES = frozenset(
+    {PRE_SEND_FAILURE_CODE, DESTINATION_DENIED_CODE, SANDBOX_UNAVAILABLE_CODE}
+)
 OUTPUT_FAILURE_CODES = frozenset(
     {"provider_output_truncated", "provider_output_not_json", "provider_output_schema_invalid"}
 )

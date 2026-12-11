@@ -14,6 +14,7 @@ import re
 import selectors
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -29,7 +30,7 @@ from agent_platform_api.deepseek_protocol import _cost
 from agent_platform_api.provider_boundary import ProviderBoundaryError
 from agent_platform_api.provider_http import ProviderUsageResult
 
-from .domain import ProviderAdmission, ProviderClaim
+from .domain import SANDBOX_UNAVAILABLE_CODE, ProviderAdmission, ProviderClaim
 from .observer import observe_dsh_boundary, observe_dsh_receipt
 
 _LIMIT = 524288
@@ -79,6 +80,11 @@ def _finish_process(
 # general, 65536 in maximum-reasoning mode (it refuses 65537). These are the model maxima.
 DSH_MAX_OUTPUT_TOKENS = 393216
 DSH_MAX_REASONING_OUTPUT_TOKENS = 65536
+
+
+def dsh_model_sandbox_available() -> bool:
+    """The model-validation child proves its sandbox with macOS libsandbox only (os-proof.mjs)."""
+    return sys.platform == "darwin"
 
 
 class _DshExecutionTransport:
@@ -138,6 +144,9 @@ class _DshExecutionTransport:
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
+        if not dsh_model_sandbox_available():
+            # The child would fail its sandbox proof and report only `runner_failed`.
+            raise ProviderBoundaryError(SANDBOX_UNAVAILABLE_CODE)
         entered = time.monotonic()
         self.last_observation = None
         self.pre_send_code = None

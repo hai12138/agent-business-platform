@@ -258,6 +258,7 @@ def test_a_child_receipt_without_a_send_reports_the_platform_recorded_unsent_cod
     from uuid import uuid4
 
     from agent_platform_api.business.version import snapshot_hash
+    from agent_platform_api.provider_execution import dsh_offline as dsh_offline_module
     from agent_platform_api.provider_execution.dsh_transport import DshExecutionTransport
 
     def run(recorded: str | None, error_code: str) -> ProviderBoundaryError:
@@ -311,6 +312,7 @@ def test_a_child_receipt_without_a_send_reports_the_platform_recorded_unsent_cod
                 "error": {"stage": "transport", "code": error_code, "http_status": None},
             }
 
+        monkeypatch.setattr(dsh_offline_module, "dsh_model_sandbox_available", lambda: True)
         monkeypatch.setattr(transport, "_exchange", exchange)
         monkeypatch.setattr(transport, "_http_handler", lambda *a: None)
         with pytest.raises(ProviderBoundaryError) as caught:

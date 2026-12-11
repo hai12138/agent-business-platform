@@ -29,6 +29,7 @@ from agent_platform_api.persistence.connection import (
     require_standalone_dispatch,
 )
 from agent_platform_api.provider_boundary import (
+    ANALYST_EXECUTION_PROFILE,
     ProviderBoundaryError,
     chat_operation_endpoint,
     chat_options,
@@ -40,11 +41,12 @@ from .destination import PinnedHTTPConnection, PinnedHTTPSConnection, resolve_de
 from .domain import (
     PRE_SEND_FAILURE_CODE,
     PRE_SEND_FAILURE_CODES,
+    SANDBOX_UNAVAILABLE_CODE,
     ExecutionError,
     ProviderAdmission,
     ProviderClaim,
 )
-from .dsh_offline import _DshExecutionTransport
+from .dsh_offline import _DshExecutionTransport, dsh_model_sandbox_available
 from .observer import ProviderStage, observe
 from .snapshot import _unique
 
@@ -259,10 +261,16 @@ class DshExecutionTransport(_DshExecutionTransport):
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
-        if admission.configuration.protocol in (
+        direct = admission.configuration.protocol in (
             "dashscope-compatible/1",
             "openai-compatible/1",
-        ):
+        )
+        if not direct and not dsh_model_sandbox_available():
+            if admission.configuration.execution_profile == ANALYST_EXECUTION_PROFILE:
+                # Reasoning-max streaming needs the DSH child; never silently downgrade it.
+                raise ProviderBoundaryError(SANDBOX_UNAVAILABLE_CODE)
+            direct = True
+        if direct:
             from .transport import AdmittedHTTPStransport
 
             return AdmittedHTTPStransport().run(admission, context, resolve, cancelled)
