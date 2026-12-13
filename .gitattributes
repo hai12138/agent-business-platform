@@ -5,3 +5,5 @@
 
 # Retained upstream license/NOTICE evidence must keep its exact bytes (SHA256SUMS).
 third_party/evidence/** -text
+# abp.ps1 is shipped byte-exact: UTF-8 with BOM (Windows PowerShell 5.1 needs it) and CRLF.
+infra/deploy/abp.ps1 -text

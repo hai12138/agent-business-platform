@@ -99,9 +99,11 @@ cfg() { echo "$ABP_HOME/config"; }
 project() { env_get "$(cfg)/abp.env" ABP_PROJECT; }
 
 compose() {
+  # The real release directory, not the `current` link: Docker Desktop (Windows) does not follow it.
+  release="$ABP_HOME/releases/$(current_release)"
   docker compose --project-name "$(project)" \
     --env-file "$(cfg)/abp.env" --env-file "$(cfg)/secrets/secrets.env" \
-    --env-file "$ABP_HOME/current/images.env" -f "$ABP_HOME/current/compose.yaml" "$@"
+    --env-file "$release/images.env" -f "$release/compose.yaml" "$@"
 }
 
 current_release() {
@@ -239,7 +241,7 @@ install_release() {  # copy the staged release into releases/<version>
   dest="$ABP_HOME/releases/$BUNDLE_VERSION"
   rm -rf "$dest"
   mkdir -p "$dest"
-  for f in compose.yaml abp images.env manifest.json SHA256SUMS abp.env.example; do
+  for f in compose.yaml abp abp.ps1 images.env manifest.json SHA256SUMS abp.env.example; do
     [ -f "$STAGE/$f" ] && cp "$STAGE/$f" "$dest/$f"
   done
   [ -d "$STAGE/keycloak-theme" ] && cp -R "$STAGE/keycloak-theme" "$dest/keycloak-theme"

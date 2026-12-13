@@ -4,7 +4,7 @@
 
 Builds abp-platform and abp-edge for the architecture from the committed tree (tools/release/build_context.sh),
 exports them with `docker save`; `full` also pulls (by the per-arch digests of infra/deploy/release-images.lock.json)
-and saves postgres, keycloak and flowable under local tags. The tar holds images/*.tar, compose.yaml, abp,
+and saves postgres, keycloak and flowable under local tags. The tar holds images/*.tar, compose.yaml, abp, abp.ps1 (Windows entry),
 abp.env.example, keycloak-theme/, images.env (flat, read by the abp script), manifest.json and SHA256SUMS.
 
 `--kind patch --base-bundle <full bundle of the previous release>` ships, per image, only the layers the base image
@@ -472,6 +472,7 @@ def build(
     for source, name in (
         ("infra/deploy/compose.yaml", "compose.yaml"),
         ("infra/deploy/abp", "abp"),
+        ("infra/deploy/abp.ps1", "abp.ps1"),
         ("infra/deploy/abp.env.example", "abp.env.example"),
     ):
         shutil.copy2(root / source, bundle / name)

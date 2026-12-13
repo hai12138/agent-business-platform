@@ -1,5 +1,9 @@
 # Project Status
 
+## CR-DEPLOY-WINDOWS 已实现（待 Windows 实机验证）— 2026-12-11
+
+Windows 10/11 离线部署入口 `abp.ps1`（在专用 WSL 发行版 `abp` 里运行同一个 `abp`，默认安装到 `D:\abp`）、`abp` 的 compose 发布目录修正、`docs/deploy/WINDOWS.md` 已落地；本机只做了 PowerShell 语法和逻辑测试，实机安装待用户在 Windows 上完成并反馈。详见 `docs/tasks/CR-DEPLOY-WINDOWS-20261211.md` 结果一节。
+
 ## CR-MODEL-SIMPLIFY-PATCH 已实现 — 2026-12-11
 
 保存模型即自动批准（价格可选、0 = 只统计用量、批准不设到期）、模型删除（撤销并销毁密钥，保留历史标记）、增量补丁包（只含新增镜像层，按层列表校验，第三方镜像按层指纹校验）已落地，并在本机 `--http` 演练（补丁升级 / 回滚 / 缺层与基础版本不符被拒绝；添加模型不再有批准步骤；删除被默认模型拒绝与成功）。详见 `docs/tasks/CR-MODEL-SIMPLIFY-PATCH-20261211.md` 结果一节。x86 补丁升级与真实服务器尚未验证。

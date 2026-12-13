@@ -1,6 +1,6 @@
 # 部署步骤
 
-一台服务器、一个安装包、一条命令。更多细节见 [部署参考](REFERENCE.md)。
+一台服务器、一个安装包、一条命令。更多细节见 [部署参考](REFERENCE.md)。Windows 10/11 上用 Docker Desktop 部署，见 [Windows 部署步骤](WINDOWS.md)。
 
 ## 0. 准备
 

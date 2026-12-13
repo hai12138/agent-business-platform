@@ -130,6 +130,7 @@ def test_build_writes_a_verifiable_bundle(
         "images.env",
         "compose.yaml",
         "abp",
+        "abp.ps1",
         "images/platform.tar",
         "images/edge.tar",
     } <= names
