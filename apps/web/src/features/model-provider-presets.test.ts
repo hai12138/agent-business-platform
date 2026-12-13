@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {applyModelProviderPreset,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
+import {applyModelProviderPreset,applyModelType,autoModelName,followAutoName,initialModelConfiguration,modelProtocolLabel,presetPrefill,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
 
 const config:ModelConfiguration={name:'Example model',provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 describe('model connection form validation',()=>{
@@ -28,29 +28,43 @@ describe('model connection form validation',()=>{
   it('preserves custom metadata provider names rather than inventing protocol support',()=>{
     expect(modelProviderChoice('Existing enterprise gateway')).toBe(customModelProvider);
     expect(modelConnectionIssues({...config,provider:'Existing enterprise gateway'})).toEqual([]);
-    expect(modelProviderHelp('Existing enterprise gateway').hint).toContain('不代表平台已支持其协议');
+    expect(modelProviderHelp('Existing enterprise gateway').hint).toContain('只能保存配置');
     expect(modelProviderChoice('DeepSeek')).toBe('DeepSeek');
     expect(modelProviderChoice('阿里百炼')).toBe('阿里百炼');
   });
-  it('fills the Bailian embedding preset without storing a key or claiming a live call',()=>{
-    const next=applyModelProviderPreset(config,'阿里百炼');
-    expect(next).toMatchObject({provider:'阿里百炼',model_id:'text-embedding-v4',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1',type:'Chat',credential_reference:null});
-    expect(modelProviderHelp('阿里百炼').hint).toContain('对话、向量、视觉和重排模型都可以');
+  it('fills the Bailian preset with the root endpoint and a Chat model, without storing a key',()=>{
+    const next=applyModelProviderPreset({...config,model_id:'',endpoint:''},'阿里百炼');
+    expect(next).toMatchObject({provider:'阿里百炼',model_id:'qwen3.8-max',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1',type:'Chat',credential_reference:null});
+    expect(modelProviderHelp('阿里百炼').hint).toContain('以百炼控制台中当前账号可用的为准');
     expect(modelConnectionIssues(next)).toEqual([]);
   });
-  it('fills the generic OpenAI-compatible preset with a root endpoint and approval hint',()=>{
+  it('prefills a Bailian model ID only for Chat and swaps it with the type while it is still the preset value',()=>{
+    const bailian=applyModelProviderPreset({...config,model_id:'',endpoint:''},'阿里百炼');
+    const embedding=applyModelType(bailian,'Embedding');
+    expect(embedding).toMatchObject({type:'Embedding',model_id:''});
+    expect(modelProviderHelp('阿里百炼','Embedding').modelExample).toBe('qwen3.7-text-embedding');
+    expect(modelProviderHelp('阿里百炼','Vision').modelExample).toBe('qwen3-vl-plus');
+    expect(modelProviderHelp('阿里百炼','Reranker').modelExample).toBe('qwen3.7-text-rerank');
+    expect(applyModelType(embedding,'Chat').model_id).toBe('qwen3.8-max');
+    expect(applyModelType({...bailian,model_id:'qwen-plus'},'Embedding').model_id).toBe('qwen-plus');
+  });
+  it('does not prefill the generic OpenAI-compatible preset; it only shows placeholders',()=>{
     const next=applyModelProviderPreset({...config,provider:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model_id:'deepseek-flash'},'OpenAI-compatible');
-    expect(next).toMatchObject({provider:'OpenAI-compatible',endpoint:'https://api.example.com/v1',model_id:'my-chat-model',location:'cloud'});
+    expect(next).toMatchObject({provider:'OpenAI-compatible',endpoint:'',model_id:'',location:'cloud'});
+    expect(modelProviderHelp('OpenAI-compatible')).toMatchObject({endpointExample:'https://api.example.com/v1',modelExample:'模型 ID，按服务商文档填写'});
     const help=modelProviderHelp('OpenAI-compatible');
     expect(modelProviderPresets.find(item=>item.value==='OpenAI-compatible')?.label).toBe('OpenAI 兼容（通用）');
     expect(help.hint).toContain('/chat/completions');
-    expect(help.hint).toContain('管理员批准');
+    expect(help.hint).not.toContain('批准');
     expect(help.hint).not.toContain('仅配置');
-    expect(modelConnectionIssues(next)).toEqual([]);
+    expect(modelConnectionIssues(next)).toHaveLength(2);
   });
   it('fills the local model preset with a loopback HTTP endpoint and local location',()=>{
-    const next=applyModelProviderPreset(config,'OpenAI-compatible-local');
-    expect(next).toMatchObject({provider:'OpenAI-compatible-local',endpoint:'http://localhost:11434/v1',model_id:'llama3.1',location:'local'});
+    const next=applyModelProviderPreset({...config,model_id:'qwen3:8b',endpoint:'http://192.168.1.20:11434/v1'},'OpenAI-compatible-local');
+    expect(next).toMatchObject({provider:'OpenAI-compatible-local',endpoint:'http://192.168.1.20:11434/v1',model_id:'qwen3:8b',location:'local'});
+    expect(applyModelProviderPreset({...config,provider:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model_id:'deepseek-flash'},'OpenAI-compatible-local')).toMatchObject({endpoint:'',model_id:'',location:'local'});
+    expect(modelProviderHelp('OpenAI-compatible-local')).toMatchObject({endpointExample:'http://192.168.1.20:11434/v1',modelExample:'qwen3:8b'});
+    expect(modelProviderHelp('OpenAI-compatible-local').hint).not.toContain('批准');
     expect(modelConnectionIssues(next)).toEqual([]);
     expect(modelProviderChoice('OpenAI-compatible-local')).toBe('OpenAI-compatible-local');
   });
@@ -61,7 +75,7 @@ describe('model connection form validation',()=>{
     for(const endpoint of ['http://host.docker.internal:18099/v1','http://192.168.1.20:8000/v1','http://10.0.0.5/v1'])expect(modelConnectionIssues({...config,provider:'OpenAI-compatible-local',location:'local',endpoint})).toEqual([]);
     for(const endpoint of ['http://169.254.169.254/v1','http://8.8.8.8/v1','http://127.1:8000/v1'])expect(modelConnectionIssues({...config,provider:'OpenAI-compatible-local',location:'local',endpoint})).toHaveLength(1);
     expect(modelConnectionIssues({...config,location:'cloud',endpoint:'http://192.168.1.20:8000/v1'})).toHaveLength(1);
-    expect(modelProviderHelp('Custom Provider').hint).toBe('填写该供应商的非秘密配置；未知供应商可保存草稿，但不代表平台已支持其协议。');
+    expect(modelProviderHelp('Custom Provider').hint).toBe('填写该供应商的接口地址和模型 ID；平台未内置的协议只能保存配置，不能测试连接。');
   });
 });
 
@@ -77,5 +91,47 @@ describe('reasoning presets (analyst highest reasoning)',()=>{
   it('keeps an explicit choice and does not touch non-Chat models',()=>{
     expect(applyModelProviderPreset({...config,type:'Chat',reasoning:'glm'},'阿里百炼').reasoning).toBe('glm');
     expect(applyModelProviderPreset({...config,type:'Embedding'},'阿里百炼').reasoning).toBeUndefined();
+  });
+});
+
+
+describe('display name and protocol line',()=>{
+  it('starts with a production display name and derives provider · model',()=>{
+    expect(initialModelConfiguration().name).toBe('DeepSeek · deepseek-flash');
+    expect(autoModelName({provider:'阿里百炼',model_id:'qwen3.8-max'})).toBe('阿里百炼 · qwen3.8-max');
+    expect(autoModelName({provider:'OpenAI-compatible',model_id:'gpt-x'})).toBe('OpenAI 兼容 · gpt-x');
+    expect(autoModelName({provider:'OpenAI-compatible-local',model_id:'qwen3:8b'})).toBe('本地模型 · qwen3:8b');
+    expect(autoModelName({provider:'My Gateway',model_id:'m1'})).toBe('My Gateway · m1');
+    expect(autoModelName({provider:'DeepSeek',model_id:'  '})).toBe('');
+  });
+  it('follows provider and model ID changes until the name is edited by hand',()=>{
+    const start=initialModelConfiguration();
+    const switched=followAutoName(start,applyModelProviderPreset(start,'阿里百炼'));
+    expect(switched).toMatchObject({provider:'阿里百炼',model_id:'qwen3.8-max',name:'阿里百炼 · qwen3.8-max'});
+    const typed=followAutoName(switched,{...switched,model_id:'qwen-plus'});
+    expect(typed.name).toBe('阿里百炼 · qwen-plus');
+    const manual=followAutoName(typed,{...typed,name:'财务助手'});
+    expect(manual.name).toBe('财务助手');
+    expect(followAutoName(manual,{...manual,model_id:'qwen4-max'}).name).toBe('财务助手');
+    expect(followAutoName({...start,name:'',model_id:''},{...start,name:'',model_id:'deepseek-v4-pro'}).name).toBe('DeepSeek · deepseek-v4-pro');
+    expect(followAutoName(start,{...start,model_id:''}).name).toBe('');
+  });
+  it('prefills only what can be used as is',()=>{
+    expect(presetPrefill('DeepSeek')).toEqual({endpoint:'https://api.deepseek.com/chat/completions',model:'deepseek-flash'});
+    expect(presetPrefill('阿里百炼','Chat').model).toBe('qwen3.8-max');
+    expect(presetPrefill('阿里百炼','Vision').model).toBe('');
+    expect(presetPrefill('OpenAI-compatible')).toEqual({endpoint:'',model:''});
+    expect(presetPrefill('OpenAI-compatible-local')).toEqual({endpoint:'',model:''});
+    expect(modelProviderHelp('DeepSeek').hint).toContain('deepseek-v4-pro');
+  });
+  it('names the protocol the server will use per provider and type',()=>{
+    const bailian={...config,provider:'阿里百炼',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1',location:'cloud' as const};
+    expect(modelProtocolLabel({...bailian,type:'Chat'})).toBe('OpenAI 兼容');
+    for(const type of ['Embedding','Reranker','Vision'] as const)expect(modelProtocolLabel({...bailian,type})).toBe('百炼兼容模式');
+    expect(modelProtocolLabel(initialModelConfiguration())).toBe('DeepSeek 官方');
+    expect(modelProtocolLabel({...initialModelConfiguration(),type:'Embedding'})).toBe('平台未内置（仅保存配置）');
+    expect(modelProtocolLabel({...config,provider:'OpenAI-compatible',endpoint:'https://api.example.com/v1',type:'Chat'})).toBe('OpenAI 兼容');
+    expect(modelProtocolLabel({...config,type:'Vision'})).toBe('平台未内置（仅保存配置）');
+    expect(modelProtocolLabel({...config,provider:'OpenAI-compatible-local',location:'local',endpoint:'http://192.168.1.20:11434/v1'})).toBe('OpenAI 兼容');
   });
 });

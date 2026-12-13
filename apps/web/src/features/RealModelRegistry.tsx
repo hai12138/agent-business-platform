@@ -18,8 +18,7 @@ import {KnowledgeSetupCard} from './KnowledgeSetupCard';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
-import {applyModelProviderPreset,customModelProvider,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
-import {bailianConfigured,openaiCompatibleConfigured} from './ManualModelProbe';
+import {applyModelProviderPreset,applyModelType,customModelProvider,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
@@ -138,30 +137,29 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
     {!gateway&&selected&&<Card title="修订历史">{revisions.loading?<Skeleton/>:revisions.error?<ErrorState message={modelError(revisions.error)} onRetry={revisions.reload}/>:revisions.data?.map(row=><p key={row.selected_revision}>修订 {row.selected_revision} · {row.configuration.name} · {row.reason}</p>)}</Card>}
     <Modal key={editing?.id??'new'} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='delete'?'删除模型':modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>
       <div className="model-config-form stack">
-      {modal==='delete'?<Alert tone="red">删除后该模型的 API 密钥将被销毁，模型不再出现在列表和选择器中，也无法恢复。历史对话、用量与审计记录保留，仍显示原模型名称。被智能体使用、作为默认模型或知识库向量模型的模型不能删除。</Alert>:modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。依赖统计尚未接入。</Alert>:<>
+      {modal==='delete'?<Alert tone="red">删除后该模型的 API 密钥将被销毁，模型不再出现在列表和选择器中，也无法恢复。历史对话、用量与审计记录保留，仍显示原模型名称。被智能体使用、作为默认模型或知识库向量模型的模型不能删除。</Alert>:modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。</Alert>:<>
 
-        <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch}/></div>
-        <Field label="协议" hint="型号须与已配置的适配器匹配。"><Select disabled value={form.provider==='DeepSeek'?'deepseek-chat/1':bailianConfigured(form)?'dashscope-compatible/1':openaiCompatibleConfigured(form)?'openai-compatible/1':'unsupported'}><option value="deepseek-chat/1">DeepSeek Chat · deepseek-chat/1</option><option value="dashscope-compatible/1">阿里百炼兼容模式 · dashscope-compatible/1</option><option value="openai-compatible/1">OpenAI 兼容 · openai-compatible/1</option><option value="unsupported">尚未支持此协议（仅保存配置）</option></Select></Field>
+        <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch} followName={!editing}/></div>
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
         {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} saving={busy} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
-        {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">保存后将展示测试目标与费用，确认后发送一次测试。</p></>}
-        <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>配置草稿 · 连接结果见测试状态</span></div>
-        <Disclosure title="高级设置（模型类型）">
+        {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击后先保存配置，再发送一次测试请求。</p></>}
+        <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>连接状态见测试结果</span></div>
+        <Disclosure title="高级设置">
           <div className="grid-2">
             
             <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
-            <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next={...form,type:e.target.value as ModelConfiguration['type']};if(next.type!=='Embedding')delete next.embedding_dimensions;if(next.type!=='Chat')delete next.reasoning;else if(next.reasoning==null&&presetReasoning(next.provider))next.reasoning=presetReasoning(next.provider);setForm(next);}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
+            <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next=applyModelType(form,e.target.value as ModelConfiguration['type']);setForm(editing?next:followAutoName(form,next));}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
             {form.type==='Chat'&&form.provider!=='DeepSeek'&&<Field label="推理参数（业务分析助手使用最高推理）" hint="业务分析助手调用时按此打开该模型的最高推理；选厂商预设会自动填写。未选择按“不支持推理”处理，业务分析的产出质量可能下降。"><Select value={form.reasoning??''} onChange={e=>{const next={...form};if(e.target.value==='')delete next.reasoning;else next.reasoning=e.target.value as ModelReasoning;setForm(next);}}><option value="">未选择（视为不支持推理）</option>{modelReasoningModes.map(mode=><option key={mode} value={mode}>{modelReasoningLabels[mode]}</option>)}</Select></Field>}
             {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="可留空；以供应商文档为准。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
           </div>
-          <p className="muted">真实连接测试适配器支持 deepseek-chat/1、dashscope-compatible/1 与 openai-compatible/1；其他协议仅保存配置。</p>
+          <p className="muted">接口协议：{modelProtocolLabel(form)}</p>
         </Disclosure>
         <Disclosure title="调用参数（可选，已有默认值）">
           <p className="muted">只影响这个模型的连接超时；输出长度由模型自身的上限决定。</p>
           <Field label="调用超时（秒）"><Input type="number" min={1} max={600} value={(form.call_settings??defaultModelCallSettings).timeout_seconds} onChange={e=>setForm({...form,call_settings:{...(form.call_settings??defaultModelCallSettings),timeout_seconds:Number(e.target.value)}})}/></Field>
-          <p>非流式输出，不自动重试；修改后需重新测试。</p>
+          <p>修改后需重新测试连接。</p>
         </Disclosure>
         <Disclosure title="费用统计（可选）">
           <p className="muted">只用于统计费用；不填则按 0 记录，仍统计词元用量。单价单位：分 / 百万词元。</p>
@@ -184,8 +182,9 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   </div>;
 }
 
-export function ModelConnectionFields({form,onChange,errors={},onBlur=()=>{}}:{form:ModelConfiguration;onChange:(form:ModelConfiguration)=>void;errors?:Partial<Record<keyof ModelConfiguration,string>>;onBlur?:(field:keyof ModelConfiguration)=>void}){
-  const choice=modelProviderChoice(form.provider),help=modelProviderHelp(form.provider);
+export function ModelConnectionFields({form,onChange:apply,errors={},onBlur=()=>{},followName=false}:{form:ModelConfiguration;onChange:(form:ModelConfiguration)=>void;errors?:Partial<Record<keyof ModelConfiguration,string>>;onBlur?:(field:keyof ModelConfiguration)=>void;followName?:boolean}){
+  const choice=modelProviderChoice(form.provider),help=modelProviderHelp(form.provider,form.type);
+  const onChange=(next:ModelConfiguration)=>apply(followName?followAutoName(form,next):next);
   return <>
     <Field label="模型供应商" required><Select value={choice} onChange={event=>onChange(applyModelProviderPreset(form,event.target.value))}>{modelProviderPresets.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}<option value={customModelProvider}>自定义 / 保留既有供应商</option></Select></Field>
     {choice===customModelProvider&&<Field label="自定义供应商 / 兼容协议" required hint="保留既有标识。" error={errors.provider}><Input maxLength={80} autoComplete="off" value={form.provider} onBlur={()=>onBlur('provider')} onChange={event=>onChange({...form,provider:event.target.value})}/></Field>}

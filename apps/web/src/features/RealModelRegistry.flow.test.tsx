@@ -84,7 +84,7 @@ it('offers no environment choice and no PROD-only notice in the model form',()=>
   
 });
 it('applies declared defaults without overwriting custom existing endpoints or models',()=>{
-  const original=initialModelConfiguration();expect(applyModelProviderPreset(original,'OpenAI-compatible')).toMatchObject({provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1'});
+  const original=initialModelConfiguration();expect(applyModelProviderPreset(original,'OpenAI-compatible')).toMatchObject({provider:'OpenAI-compatible',model_id:'',endpoint:''});
   expect(applyModelProviderPreset({...original,model_id:'custom-model',endpoint:'https://custom.invalid/approved'},'OpenAI-compatible')).toMatchObject({model_id:'custom-model',endpoint:'https://custom.invalid/approved'});
   expect(applyModelProviderPreset({...original,provider:'OpenAI-compatible',model_id:'',endpoint:''},'DeepSeek')).toMatchObject({model_id:'deepseek-flash',endpoint:'https://api.deepseek.com/chat/completions'});
   expect(modelConnectionFieldErrors({...original,endpoint:'https://user:secret@api.invalid'}).endpoint).not.toContain('user:secret');
