@@ -41,7 +41,7 @@ PY
 RUN install -m 0755 /opt/abp/app/tools/deploy/sandbox_exec.py /usr/local/bin/abp-sandbox-exec
 RUN mkdir -p /var/lib/abp/state /var/lib/abp/install /var/lib/abp/work /run/abp/secrets /run/abp/tls /run/abp-sandbox \
  && chmod 700 /run/abp/secrets && chown -R abp:abp /var/lib/abp /run/abp /run/abp-sandbox
-ENV PYTHONPATH=/opt/abp/app:/opt/abp/app/services/workflow-adapter
+ENV PYTHONPATH=/opt/abp/app:/opt/abp/app/services/workflow-adapter LITELLM_LOCAL_MODEL_COST_MAP=True
 USER abp
 EXPOSE 19444
 CMD ["python", "-I", "-B", "/opt/abp/app/tools/deploy/serve_container.py", "candidate", "--profile", "/run/abp/secrets/runtime-profile.json"]

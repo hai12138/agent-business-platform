@@ -133,6 +133,7 @@ services:
       PLATFORM_IDENTITY_ADMIN_FILE: /run/abp/secrets/identity-admin.json
       SSL_CERT_FILE: /run/abp/tls/ca-bundle.pem
       PLATFORM_BIND_HOST: 0.0.0.0
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
       PLATFORM_SANDBOX_EXEC: /usr/local/bin/abp-sandbox-exec
       PLATFORM_VISITOR_KEY_FILE: /run/abp/secrets/visitor-cookie.key
       TMPDIR: /var/lib/abp/work

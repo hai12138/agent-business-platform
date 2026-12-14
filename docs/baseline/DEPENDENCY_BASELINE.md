@@ -42,19 +42,24 @@ their full resolved dependency trees.
 
 ## Candidate dependencies
 
-LiteLLM remains `candidate_pin` with its version, commit, artifact hash and license conclusion
-unset. RAGFlow remains `candidate_pin`. Its selected qualification target is official `v1.0.0-rc2`,
+LiteLLM is adopted: `litellm==1.112.2` (MIT), exact pin and wheel/sdist hashes in `apps/api/uv.lock`
+(wheel `sha256:8e5ec5f4e5904551bcd1406b8f1ca81c5693b8a3e19411389708aa2535469e57`, sdist
+`sha256:7b2d7f68e0b4f3f64b0b4a9e8a4b4b022dffec385e6aaa83930fdde1a1b260fe`). It runs only as an
+in-process library and is used offline. Its new transitive packages were each published on or before
+2026-12-07 (seven-day cutoff; `exclude-newer-package` in `apps/api/pyproject.toml` pins the younger
+ones to older releases); the list with versions, licenses and upload dates is in
+`docs/tasks/CR-MODEL-GATEWAY-LITELLM-20261214.md`. RAGFlow remains `candidate_pin`. Its selected qualification target is official `v1.0.0-rc2`,
 commit `ac29b4b29928ca65d3efca19b6cfae3f86069b81`, tag index digest
 `sha256:2fc19b4c8bbb589e6ea2debd641e1e83a92ad5f9b398c121d46c9f56f296ba6e`, recorded in
 `THIRD_PARTY_MANIFEST.yaml`. The source LICENSE file at that commit is Apache-2.0. Transitive
 license, security, adapter and operations evidence are not closed. Production code, release images
-and formal integration work cannot consume either candidate until `GATE-DEP-01` passes.
+and formal integration work cannot consume RAGFlow until `GATE-DEP-01` passes for it.
 
 ## Promotion gates
 
 - `GATE-WF-01`: pinned Flowable REST Compose smoke before S3 integration.
 - `GATE-DSH-01`: reproducible DSH Gateway artifact SHA before S5 integration.
-- `GATE-DEP-01`: LiteLLM/RAGFlow exact pin and integration validation before consumption.
+- `GATE-DEP-01`: RAGFlow exact pin and integration validation before consumption (passed for LiteLLM 1.112.2 by CR-MODEL-GATEWAY-LITELLM).
 - Internal mirror gate: immutable organization-controlled artifact retention before first private
   delivery.
 

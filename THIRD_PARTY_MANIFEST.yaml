@@ -209,14 +209,16 @@ components:
       - No private Keycloak/Flowable tables, arbitrary SQL, runtime DDL, or direct Business database connections.
 
   - name: LiteLLM
-    status: candidate_pin
-    version: null
+    status: adopted
+    version: 1.112.2
     commit: null
-    artifact_hash: null
-    license: unverified_in_s0
-    evidence: none
+    artifact_hash: sha256:8e5ec5f4e5904551bcd1406b8f1ca81c5693b8a3e19411389708aa2535469e57
+    license: MIT
+    evidence: docs/tasks/CR-MODEL-GATEWAY-LITELLM-20261214.md
     constraints:
-      - Not approved for consumption until an exact pin and validation evidence exist.
+      - In-process library only (provider_execution/gateway.py); no proxy container.
+      - Offline - LITELLM_LOCAL_MODEL_COST_MAP=True, telemetry and callbacks off, no retries, drop_params false.
+      - Locked with uv.lock hashes; transitive packages published on or before 2026-12-07.
 
   - name: RAGFlow
     status: candidate_pin

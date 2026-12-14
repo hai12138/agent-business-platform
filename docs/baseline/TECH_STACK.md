@@ -17,7 +17,7 @@ digests are authoritative in `THIRD_PARTY_MANIFEST.yaml`, lockfiles and `infra/i
 | Platform data | PostgreSQL | Platform-owned schemas; isolated from Flowable/Keycloak private schemas |
 | Workflow | Flowable + bpmn-js | `WorkflowEngineAdapter`; public interfaces only; visible bpmn.io attribution |
 | Agent runtime | DSH behind DSH Gateway | Structured platform wire contract; no DSH Core modification/private type leakage |
-| Model gateway | LiteLLM candidate | Non-consumable until exact pin and integration validation |
+| Model gateway | LiteLLM 1.112.2 (adopted) | In-process Python library (`provider_execution/gateway.py`), MIT, hash-locked in `apps/api/uv.lock`; offline (`LITELLM_LOCAL_MODEL_COST_MAP=True`, no telemetry or callbacks), single dispatch (no retries); GATE-DEP-01 passed for LiteLLM by CR-MODEL-GATEWAY-LITELLM |
 | Knowledge/RAG | RAGFlow v1.0.0-rc2 candidate | Selected qualification target; non-consumable until GATE-DEP-01 |
 | Authentication/federation | Keycloak | OIDC/Admin interfaces; Platform User remains platform-owned |
 | Authorization | Casbin/PyCasbin | Behind platform `AuthorizationService`; policy is not domain ownership |
@@ -53,9 +53,11 @@ not pass.
 
 ### GATE-DEP-01 — before LiteLLM or RAGFlow consumption
 
-Keep LiteLLM and RAGFlow as `candidate_pin` with no invented version. Approve consumption only after
-exact version/commit/artifact hash, license and dependency inventory, adapter contract, security,
-operations and integration evidence are validated.
+LiteLLM passed this gate for exact pin `litellm==1.112.2` (CR-MODEL-GATEWAY-LITELLM-20261214: exact
+version, lock hashes, license and the transitive inventory with upload dates, offline proof, gateway
+and transport tests). RAGFlow remains `candidate_pin` with no invented version: approve consumption
+only after exact version/commit/artifact hash, license and dependency inventory, adapter contract,
+security, operations and integration evidence are validated.
 
 ### Internal mirror gate — before first private delivery
 

@@ -57,8 +57,9 @@ This file inventories the S0 direct dependency surface. Exact transitive package
 | pytest | 9.1.1 | MIT | Python tests |
 | Ruff | 0.16.8 | MIT | Python linting |
 | mypy | 2.3.1 | MIT | Python type checking |
+| LiteLLM (Python) | 1.112.2 | MIT | Model gateway library; transitive packages and licenses listed in docs/tasks/CR-MODEL-GATEWAY-LITELLM-20261214.md |
 
-LiteLLM and RAGFlow are absent because S0 does not approve an artifact. Their licenses and complete dependency trees must be verified when a candidate is proposed.
+RAGFlow is absent because S0 does not approve an artifact. Its license and complete dependency tree must be verified when a candidate is proposed.
 
 ## GATE-DSH-01 artifact closure
 
