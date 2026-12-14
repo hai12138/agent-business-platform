@@ -72,6 +72,13 @@ def test_third_party_refs_use_the_per_arch_digest_of_the_lock() -> None:
 def smoked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     monkeypatch.setattr(bb, "smoke_platform", lambda archive, tag, arch: seen.append(tag))
+
+    def fake_context(root: Path, out: Path, **_: object) -> Path:
+        (out / "x").mkdir(parents=True)
+        (out.parent / "webctx").mkdir(exist_ok=True)
+        return out
+
+    monkeypatch.setattr(bb.build_context, "make_context", fake_context)
     return seen
 
 
@@ -108,10 +115,6 @@ def fake_run(calls: list[list[str]], arch: str):
             return subprocess.run(
                 command, cwd=cwd, check=True, text=True, capture_output=True
             ).stdout
-        if list(command[:2]) == ["sh", str(bb.ROOT / "tools/release/build_context.sh")]:
-            (Path(command[2]) / "x").mkdir(parents=True)
-            (Path(command[2]).parent / "webctx").mkdir()
-            return ""
         if list(command[:3]) == ["docker", "image", "inspect"]:
             return (
                 arch + "\n"

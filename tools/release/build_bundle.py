@@ -2,7 +2,7 @@
 
     python tools/release/build_bundle.py --arch arm64 --kind full --version 0.1.0 --out DIR
 
-Builds abp-platform and abp-edge for the architecture from the committed tree (tools/release/build_context.sh),
+Builds abp-platform and abp-edge for the architecture from the committed tree (tools/release/build_context.py),
 exports them with `docker save`; `full` also pulls (by the per-arch digests of infra/deploy/release-images.lock.json)
 and saves postgres, keycloak and flowable under local tags. The tar holds images/*.tar, compose.yaml, abp, abp.ps1 (Windows entry),
 abp.env.example, keycloak-theme/, images.env (flat, read by the abp script), manifest.json and SHA256SUMS.
@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.deploy import assemble_patch
+from tools.release import build_context
 
 SCHEMA = "abp-bundle/1"
 # Fixed on purpose (not the commit time): layer digests must not change from build to build.
@@ -137,6 +138,10 @@ def tar_image_info(archive: Path) -> tuple[str, str]:
 def smoke_platform(archive: Path, tag: str, arch: str) -> None:
     """Start-up smoke test of the built platform image (offline); a failure stops the build."""
     run("docker", "load", "-i", str(archive))
+    smoke_image(tag, arch)
+
+
+def smoke_image(tag: str, arch: str) -> None:
     result = subprocess.run(
         ["docker", "run", "--rm", "--network", "none", "--platform", f"linux/{arch}",
          "--entrypoint", "python", tag, "/opt/abp/app/tools/deploy/smoke_image.py"],
@@ -145,7 +150,9 @@ def smoke_platform(archive: Path, tag: str, arch: str) -> None:
     print(result.stdout, end="")
     if result.returncode != 0:
         tail = (result.stderr or result.stdout).strip().splitlines()[-3:]
-        raise BundleError(f"platform image smoke test failed for {tag}: {' | '.join(tail)}")
+        raise BundleError(
+            f"platform image smoke test failed for {tag}: {' | '.join(tail)}"
+        )
 
 
 def make_patch(
@@ -385,7 +392,7 @@ def build(
         shutil.rmtree(work)
     work.mkdir(parents=True)
     context = work / "ctx"
-    run("sh", str(root / "tools/release/build_context.sh"), str(context), cwd=root)
+    build_context.make_context(root, context, ref="HEAD", clean_check=True)
     bundle = work / "bundle"
     (bundle / "images").mkdir(parents=True)
     staging = work / "new-images"
@@ -399,7 +406,7 @@ def build(
                 base_archive.extract(f"images/{member}.tar", base_images, filter="data")
     image_rows: list[dict[str, str]] = []
     # Per-arch tags and a tar output: the build never touches the daemon's tags of another architecture.
-    for name, tag, dockerfile, build_context in (
+    for name, tag, dockerfile, context_dir in (
         (
             "platform",
             platform_tag(version, arch),
@@ -423,7 +430,7 @@ def build(
         run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--build-arg",
             f"SOURCE_DATE_EPOCH={SOURCE_DATE_EPOCH}", "--output",
             f"type=docker,dest={archive},name={tag},rewrite-timestamp=true",
-            "-f", str(root / dockerfile), str(build_context))  # fmt: skip
+            "-f", str(root / dockerfile), str(context_dir))  # fmt: skip
         identifier, architecture = tar_image_info(archive)
         if architecture != arch:
             raise BundleError(f"{tag} is {architecture}, expected {arch}")
@@ -575,15 +582,182 @@ def _recorded_third_party_layers(root: Path, arch: str) -> dict[str, str]:
     return result
 
 
+LOCAL_PREFIX = "0.0.0-local."
+LOCAL_KEEP = 2
+
+
+def host_arch() -> str:
+    import platform
+
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        return "amd64"
+    if machine in ("aarch64", "arm64"):
+        return "arm64"
+    raise BundleError(f"unsupported host architecture {machine}")
+
+
+def local_source(root: Path) -> tuple[str, bool]:
+    """The revision to build from: a `git stash create` commit when tracked files are modified (the stash
+    list is not touched), else HEAD. Untracked files are not part of either."""
+    status = run(
+        "git", "status", "--porcelain", "--untracked-files=no", cwd=root, capture=True
+    )
+    if status.strip():
+        created = run("git", "stash", "create", cwd=root, capture=True).strip()
+        if created:
+            return created, True
+    return "HEAD", False
+
+
+def prune_local_images(keep_version: str) -> list[str]:
+    """Removes the local image tags of older local builds, keeping the newest LOCAL_KEEP versions
+    (the current one included); other images are never touched."""
+    listing = run(
+        "docker", "images", "--format", "{{.Repository}}:{{.Tag}}", capture=True
+    )
+    found: dict[str, list[str]] = {}
+    for line in listing.splitlines():
+        repository, _, tag = line.strip().partition(":")
+        if repository in (
+            "abp-platform",
+            "abp-edge",
+            "abp-browser-sandbox",
+        ) and tag.startswith(LOCAL_PREFIX):
+            version = tag.rsplit("-", 1)[0]
+            found.setdefault(version, []).append(line.strip())
+    keep = set(sorted(found | {keep_version: []})[-LOCAL_KEEP:]) | {keep_version}
+    removed: list[str] = []
+    for version, refs in found.items():
+        if version in keep:
+            continue
+        for ref in refs:
+            subprocess.run(
+                ["docker", "image", "rm", ref], capture_output=True, check=False
+            )
+            removed.append(ref)
+    return removed
+
+
+def build_local(root: Path, out: Path) -> Path:
+    """Builds the images of the working tree for this host and writes an unpacked release directory
+    (no image tars): `abp install|upgrade <dir>` accepts it."""
+    arch = host_arch()
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    version = f"{LOCAL_PREFIX}{stamp}"
+    ref, modified = local_source(root)
+    if modified:
+        print(
+            "build_bundle: building from the modified tracked files (git stash create); new files need `git add`"
+        )
+    head = run("git", "rev-parse", ref, cwd=root, capture=True).strip()
+    work = out.parent / f"local-work-{stamp}"
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    try:
+        context = work / "ctx"
+        build_context.make_context(root, context, ref=ref, clean_check=False)
+        rows: list[dict[str, str]] = []
+        for name, tag, dockerfile, context_dir in (
+            ("platform", platform_tag(version, arch), "infra/deploy/platform.Dockerfile", context),
+            ("edge", edge_tag(version, arch), "infra/deploy/edge.Dockerfile", work / "webctx"),
+            ("browser-sandbox", browser_tag(version, arch), "infra/browser-sandbox/Dockerfile",
+             root / "infra/browser-sandbox"),
+        ):  # fmt: skip
+            run("docker", "buildx", "build", "--platform", f"linux/{arch}", "--load", "-t", tag,
+                "--build-arg", f"SOURCE_DATE_EPOCH={SOURCE_DATE_EPOCH}",
+                "-f", str(root / dockerfile), str(context_dir))  # fmt: skip
+            if name == "platform":
+                smoke_image(tag, arch)
+            rows.append({"name": name, "ref": tag, "id": image_id(tag), "arch": arch})
+        third: dict[str, tuple[str, str]] = {}
+        layers: dict[str, str] = {}
+        for item in third_party_refs(root, arch, version):
+            try:
+                image_id(item["local"])
+            except BundleError:
+                run("docker", "pull", "--platform", f"linux/{arch}", item["ref"])
+                run("docker", "tag", item["ref"], item["local"])
+            found = run(
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                "{{.Architecture}}",
+                item["local"],
+                capture=True,
+            ).strip()
+            if found != arch:
+                raise BundleError(f"{item['local']} is {found}, expected {arch}")
+            third[item["variable"]] = (item["local"], image_id(item["local"]))
+            layers[item["variable"]] = daemon_layers_fingerprint(item["local"])
+            rows.append({"name": item["name"], "ref": item["local"], "id": third[item["variable"]][1],
+                         "arch": arch, "source": item["ref"]})  # fmt: skip
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    for source, name in (
+        ("infra/deploy/compose.yaml", "compose.yaml"),
+        ("infra/deploy/abp", "abp"),
+        ("infra/deploy/abp.ps1", "abp.ps1"),
+        ("infra/deploy/abp.env.example", "abp.env.example"),
+    ):
+        shutil.copy2(root / source, out / name)
+    shutil.copytree(
+        root / "infra/keycloak/themes/agent-business-platform", out / "keycloak-theme"
+    )
+    shutil.copytree(root / "infra/deploy/ragflow", out / "ragflow")
+    (out / "images.env").write_text(
+        images_env(version, head, arch, "local", third, None, layers)
+    )
+    files = {
+        path.relative_to(out).as_posix(): sha256(path)
+        for path in sorted(out.rglob("*")) if path.is_file()
+    }  # fmt: skip
+    manifest = build_manifest(
+        version=version, commit=head, arch=arch, kind="local", images=rows, files=files,
+        chain=migrations(root),
+    )  # fmt: skip
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    sums = {
+        path.relative_to(out).as_posix(): sha256(path)
+        for path in sorted(out.rglob("*")) if path.is_file() and path.name != "SHA256SUMS"
+    }  # fmt: skip
+    (out / "SHA256SUMS").write_text(
+        "".join(f"{digest}  {name}\n" for name, digest in sums.items())
+    )
+    removed = prune_local_images(version)
+    if removed:
+        print(f"build_bundle: removed {len(removed)} images of older local builds")
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arch", choices=("amd64", "arm64"), required=True)
-    parser.add_argument("--kind", choices=("full", "app", "patch"), required=True)
+    parser.add_argument("--arch", choices=("amd64", "arm64"))
+    parser.add_argument(
+        "--kind", choices=("full", "app", "patch", "local"), required=True
+    )
     parser.add_argument("--base-bundle", type=Path, default=None)
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version")
     parser.add_argument("--commit", default="HEAD")
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, default=None)
     arguments = parser.parse_args(argv)
+    if arguments.kind == "local":
+        out = (arguments.out or ROOT / ".local/release/local").resolve()
+        try:
+            print(build_local(ROOT, out))
+        except (BundleError, build_context.ContextError) as error:
+            print(f"build_bundle: {error}", file=sys.stderr)
+            return 1
+        return 0
+    if arguments.arch is None or arguments.version is None:
+        parser.error("--arch and --version are required for this kind")
+    if arguments.out is None:
+        parser.error("--out is required for this kind")
     arguments.out.mkdir(parents=True, exist_ok=True)
     try:
         target = build(

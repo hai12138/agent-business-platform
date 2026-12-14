@@ -1,4 +1,4 @@
-# Logic tests for tools/release/build.ps1 (pwsh -NoProfile -File tools/release/test_build_ps1.ps1); wsl is mocked.
+# Logic tests for tools/release/build.ps1 (pwsh -NoProfile -File tools/release/test_build_ps1.ps1).
 param([string]$Script = (Join-Path $PSScriptRoot 'build.ps1'))
 $ErrorActionPreference = 'Stop'
 $failures = 0
@@ -17,15 +17,10 @@ $newer = @('PipelineChainAst', 'TernaryExpressionAst', 'NullConditionalMemberAcc
 Assert-Equal ($ast.FindAll({ param($n) $newer -contains $n.GetType().Name }, $true)).Count 0 'no PowerShell 7-only syntax'
 . $Script
 
-$o = Split-BuildArguments @('full', '1.0.15', '--arch', 'all')
-Assert-Equal @($o.Distro, $o.RepoPath) @('Ubuntu', '~/agent-business-platform') 'defaults'
-Assert-Equal $o.Forward @('full', '1.0.15', '--arch', 'all') 'forwarded verbatim'
-$o = Split-BuildArguments @('-Distro', 'Ubuntu-22.04', '-RepoPath', '/home/me/repo', 'patch', '1.0.15', '--base', '/home/me/a b.tar', '--arch', 'amd64')
-Assert-Equal @($o.Distro, $o.RepoPath) @('Ubuntu-22.04', '/home/me/repo') 'options'
-Assert-Equal $o.Forward @('patch', '1.0.15', '--base', '/home/me/a b.tar', '--arch', 'amd64') 'argv keeps spaces as one element'
-Assert-Equal (Get-BuildExecArguments 'Ubuntu' '~/agent-business-platform' @('full', '1.0.15', '--out', 'x; rm -rf /')) @('-d', 'Ubuntu', '--cd', '~/agent-business-platform', '--exec', 'sh', 'tools/release/build.sh', 'full', '1.0.15', '--out', 'x; rm -rf /') 'exec argv (no shell string)'
-Assert-Equal (ConvertTo-CommandLine @('--base', '/home/me/a b.tar', '')) '--base "/home/me/a b.tar" ""' 'command line quoting'
-Assert-Equal (Get-OutputHint 'Ubuntu' @('full', '1.0.15')) '.local/release/1.0.15' 'default output hint'
-Assert-Equal (Get-OutputHint 'Ubuntu' @('full', '1.0.15', '--out', '/data/out')) '/data/out' 'explicit output hint'
+$call = Get-BuildArguments @('py', '-3') 'D:\project\abp' @('full', '1.0.15', '--arch', 'all')
+Assert-Equal $call.Exe 'py' 'interpreter'
+Assert-Equal $call.Arguments @('-3', 'D:\project\abp\tools\release\build.py', 'full', '1.0.15', '--arch', 'all') 'py launcher arguments'
+$call = Get-BuildArguments @('python') '/r' @('patch', '1.0.15', '--base', 'D:\a b\base.tar', 'x; rm -rf /')
+Assert-Equal $call.Arguments @('/r\tools\release\build.py', 'patch', '1.0.15', '--base', 'D:\a b\base.tar', 'x; rm -rf /') 'argv elements stay separate'
 if ($failures -gt 0) { Write-Host "$failures failure(s)"; exit 1 }
 Write-Host 'all passed'

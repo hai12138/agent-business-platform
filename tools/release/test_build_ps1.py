@@ -13,13 +13,14 @@ PWSH = shutil.which("pwsh") or next(
 
 
 @pytest.mark.skipif(PWSH is None, reason="pwsh is not installed")
-def test_build_ps1_logic() -> None:
+@pytest.mark.parametrize("script", ["test_build_ps1.ps1", "test_local_ps1.ps1"])
+def test_powershell_logic(script: str) -> None:
     result = subprocess.run(
         [
             str(PWSH),
             "-NoProfile",
             "-File",
-            str(ROOT / "tools/release/test_build_ps1.ps1"),
+            str(ROOT / "tools/release" / script),
         ],
         capture_output=True,
         text=True,
