@@ -95,11 +95,12 @@ it('keeps original environment and type values in translated options and the exa
     const field=elements(tree).find(element=>element.type===Field&&element.props.label===label)!;
     expect(field).toBeDefined();return elements(field).find(element=>element.type===Select) as ReactElement<Parameters<typeof Select>[0]>;
   };
+  const expanded=(tree:ReactNode)=>{const el=elements(tree).find(element=>element.type===ModelConnectionFields)!;expect(el).toBeDefined();return ModelConnectionFields(el.props as Parameters<typeof ModelConnectionFields>[0]);};
   const choices=(tree:ReactNode,label:string)=>Children.toArray(select(tree,label).props.children).filter(isValidElement<{value:string;children:ReactNode}>).map(option=>[option.props.value,option.props.children]);
   expect(elements(node).some(element=>element.type===Field&&element.props.label==='运行环境')).toBe(false);
-  expect(choices(node,'模型类型')).toEqual([['Chat','对话生成'],['Embedding','文本向量'],['Vision','视觉理解'],['Reranker','检索重排']]);
+  expect(choices(expanded(node),'模型类型')).toEqual([['Chat','对话生成'],['Embedding','文本向量'],['Vision','视觉理解'],['Reranker','检索重排']]);
   expect(choices(node,'部署位置')).toEqual([['cloud','云端'],['local','本地']]);
-  select(node,'模型类型').props.onChange?.({target:{value:'Embedding'}} as ChangeEvent<HTMLSelectElement>);
+  select(expanded(node),'模型类型').props.onChange?.({target:{value:'Embedding'}} as ChangeEvent<HTMLSelectElement>);
   const dimension=elements(view()).find(element=>element.type===Field&&element.props.label==='文本向量声明维度')!;expect(dimension).toBeDefined();
   const input=elements(dimension).find(element=>element.type===Input) as ReactElement<Parameters<typeof Input>[0]>;input.props.onChange?.({target:{value:'1024'}} as ChangeEvent<HTMLInputElement>);
   expect(elements(view()).some(element=>element.type===Field&&element.props.label==='调用超时（秒）')).toBe(true);

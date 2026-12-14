@@ -50,7 +50,17 @@ export function modelProtocolLabel(config:ModelConfiguration):string{
 }
 
 /** Preset fill for the analyst's highest reasoning; the official DeepSeek route is fixed and needs none. */
-export function presetReasoning(provider:string):ModelReasoning|undefined{return provider==='阿里百炼'?'qwen':provider==='OpenAI-compatible'?'openai_effort':provider==='OpenAI-compatible-local'?'vllm_template':undefined;}
+/** The model type a new form starts with, from the model ID (the admin can still change it). */
+export function detectModelType(modelId:string):ModelType{
+  const id=modelId.toLowerCase();
+  if(id.includes('rerank'))return 'Reranker';
+  if(id.includes('embed'))return 'Embedding';
+  if(/(^|[-_.])vl([-_.]|$)|vision|ocr/.test(id))return 'Vision';
+  return 'Chat';
+}
+/** DeepSeek and 阿里百炼 reasoning is handled by the model gateway; only other backends need the setting. */
+export function reasoningConfigurable(form:Pick<ModelConfiguration,'type'|'provider'>):boolean{return form.type==='Chat'&&form.provider!=='DeepSeek'&&form.provider!=='阿里百炼';}
+export function presetReasoning(provider:string):ModelReasoning|undefined{return provider==='OpenAI-compatible'?'openai_effort':provider==='OpenAI-compatible-local'?'vllm_template':undefined;}
 
 /** Early form feedback mirrors existing metadata constraints; Backend remains authoritative. */
 export function modelConnectionIssues(value:ModelConfiguration):string[]{

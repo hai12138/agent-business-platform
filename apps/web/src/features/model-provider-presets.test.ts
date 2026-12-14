@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {applyModelProviderPreset,applyModelType,autoModelName,followAutoName,initialModelConfiguration,modelProtocolLabel,presetPrefill,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
+import {applyModelProviderPreset,applyModelType,autoModelName,detectModelType,reasoningConfigurable,followAutoName,initialModelConfiguration,modelProtocolLabel,presetPrefill,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
 
 const config:ModelConfiguration={name:'Example model',provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 describe('model connection form validation',()=>{
@@ -81,11 +81,11 @@ describe('model connection form validation',()=>{
 
 describe('reasoning presets (analyst highest reasoning)',()=>{
   it('fills the vendor switch for Chat presets and leaves DeepSeek official to its fixed route',()=>{
-    expect(presetReasoning('阿里百炼')).toBe('qwen');
+    expect(presetReasoning('阿里百炼')).toBeUndefined();
     expect(presetReasoning('OpenAI-compatible')).toBe('openai_effort');
     expect(presetReasoning('OpenAI-compatible-local')).toBe('vllm_template');
     expect(presetReasoning('DeepSeek')).toBeUndefined();
-    expect(applyModelProviderPreset({...config,provider:'DeepSeek',type:'Chat'},'阿里百炼').reasoning).toBe('qwen');
+    expect(applyModelProviderPreset({...config,provider:'DeepSeek',type:'Chat'},'阿里百炼').reasoning).toBeUndefined();
     expect(applyModelProviderPreset({...config,type:'Chat',reasoning:'qwen'},'DeepSeek').reasoning).toBeUndefined();
   });
   it('keeps an explicit choice and does not touch non-Chat models',()=>{
@@ -133,5 +133,19 @@ describe('display name and protocol line',()=>{
     expect(modelProtocolLabel({...config,provider:'OpenAI-compatible',endpoint:'https://api.example.com/v1',type:'Chat'})).toBe('OpenAI 兼容');
     expect(modelProtocolLabel({...config,type:'Vision'})).toBe('平台未内置（仅保存配置）');
     expect(modelProtocolLabel({...config,provider:'OpenAI-compatible-local',location:'local',endpoint:'http://192.168.1.20:11434/v1'})).toBe('OpenAI 兼容');
+  });
+});
+
+describe('model type detection and reasoning visibility',()=>{
+  it('detects the type from the model ID',()=>{
+    for(const [id,type] of [['qwen3.7-text-rerank','Reranker'],['gte-rerank-v2','Reranker'],['text-embedding-v4','Embedding'],['qwen3.7-text-embedding','Embedding'],['bge-m3-embed','Embedding'],['qwen3-vl-plus','Vision'],['vl-max','Vision'],['gpt-4-vision','Vision'],['paddle-ocr','Vision'],['qwen3.8-max','Chat'],['deepseek-flash','Chat'],['','Chat']] as const)expect(detectModelType(id),id).toBe(type);
+  });
+  it('shows the reasoning setting only for backends the gateway cannot infer',()=>{
+    expect(reasoningConfigurable({type:'Chat',provider:'OpenAI-compatible'})).toBe(true);
+    expect(reasoningConfigurable({type:'Chat',provider:'OpenAI-compatible-local'})).toBe(true);
+    expect(reasoningConfigurable({type:'Chat',provider:'My gateway'})).toBe(true);
+    expect(reasoningConfigurable({type:'Chat',provider:'DeepSeek'})).toBe(false);
+    expect(reasoningConfigurable({type:'Chat',provider:'阿里百炼'})).toBe(false);
+    expect(reasoningConfigurable({type:'Embedding',provider:'OpenAI-compatible'})).toBe(false);
   });
 });

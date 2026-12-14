@@ -37,6 +37,14 @@ describe('TEST model credential closed response boundary',()=>{
     expect(()=>readCredentialState(partial,id,2)).toThrow();
     expect(()=>readCredentialState({...missing,credential_reference:state.credential_reference},id,2)).toThrow();
   });
+  it('accepts a bounded vendor detail next to a failure code and nothing else',()=>{
+    const failed={...passed,status:'failed',evidence_kind:null,completed_at:'2026-12-14T00:00:00Z',code:'connection_test_failed',failure_code:'provider_model_unsupported'};
+    expect(readConnectionTest({...failed,failure_detail:'Unsupported model'},id,2,generation,testId).failure_detail).toBe('Unsupported model');
+    expect(()=>readConnectionTest({...failed,failure_detail:'x'.repeat(301)},id,2,generation,testId)).toThrow();
+    expect(()=>readConnectionTest({...failed,failure_detail:5},id,2,generation,testId)).toThrow();
+    const {failure_code,...withoutCode}=failed;void failure_code;
+    expect(()=>readConnectionTest({...withoutCode,failure_detail:'orphan'},id,2,generation,testId)).toThrow();
+  });
   it.each([
     {id:owner},{registry_id:owner},{registry_revision:3},{credential_generation:owner},{secret},{raw_response:secret},
     {evidence_kind:'real_provider'},{status:'verified'},{attempt_count:2},{attempt_count:0},{created_at:'yesterday'},

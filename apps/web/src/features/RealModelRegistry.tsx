@@ -18,7 +18,7 @@ import {KnowledgeSetupCard} from './KnowledgeSetupCard';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
-import {applyModelProviderPreset,applyModelType,customModelProvider,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
+import {applyModelProviderPreset,applyModelType,customModelProvider,detectModelType,reasoningConfigurable,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
@@ -61,7 +61,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const conns=connections.data??(connections.loading?kept.current.conns:undefined);
   const reloadConnections=()=>{connectionRun.current++;connections.reload();};
   const reload=()=>{setConnectionOverrides({});state.reload();reloadConnections();};
-  const [form,setForm]=useState(initialModelConfiguration),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|'delete'|''>('');
+  const [form,setForm]=useState(initialModelConfiguration),[typeManual,setTypeManual]=useState(false),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|'delete'|''>('');
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [touched,setTouched]=useState<Partial<Record<keyof ModelConfiguration|'reason',boolean>>>({}),[submitted,setSubmitted]=useState(false);
   const saveLock=useRef<symbol|undefined>(undefined),secretInput=useRef<HTMLInputElement>(null);
@@ -93,7 +93,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const select=(identity:string)=>{setModal('');setEditing(undefined);setError('');setHistory([]);setNotice('');navigate('/settings/models?model='+encodeURIComponent(identity));};
   const historyRead=useCallback(async()=>{if(!selected||!available())return [];const rows=await client.history<ModelConfiguration>('model-registry',selected.id);return available()?rows:[];},[selected,available]);
   const revisions=useRuntimeRead(historyRead);
-  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setPricing(emptyPricing());setModal('edit');};
+  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setTypeManual(false);setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setPricing(emptyPricing());setModal('edit');};
   const current=()=>active.current&&selectedRef.current===selectedId&&available()&&active.current&&selectedRef.current===selectedId;
   async function save(checkConnection=false){
     if(saveLock.current||!current())return;setSubmitted(true);
@@ -139,7 +139,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
       <div className="model-config-form stack">
       {modal==='delete'?<Alert tone="red">删除后该模型的 API 密钥将被销毁，模型不再出现在列表和选择器中，也无法恢复。历史对话、用量与审计记录保留，仍显示原模型名称。被智能体使用、作为默认模型或知识库向量模型的模型不能删除。</Alert>:modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。</Alert>:<>
 
-        <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch} followName={!editing}/></div>
+        <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch} followName={!editing} detectType={!editing&&!typeManual} onTypeManual={()=>setTypeManual(true)}/></div>
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
@@ -150,8 +150,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
           <div className="grid-2">
             
             <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
-            <Field label="模型类型" ><Select value={form.type} onChange={e=>{const next=applyModelType(form,e.target.value as ModelConfiguration['type']);setForm(editing?next:followAutoName(form,next));}}>{['Chat','Embedding','Vision','Reranker'].map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
-            {form.type==='Chat'&&form.provider!=='DeepSeek'&&<Field label="推理参数（业务分析助手使用最高推理）" hint="业务分析助手调用时按此打开该模型的最高推理；选厂商预设会自动填写。未选择按“不支持推理”处理，业务分析的产出质量可能下降。"><Select value={form.reasoning??''} onChange={e=>{const next={...form};if(e.target.value==='')delete next.reasoning;else next.reasoning=e.target.value as ModelReasoning;setForm(next);}}><option value="">未选择（视为不支持推理）</option>{modelReasoningModes.map(mode=><option key={mode} value={mode}>{modelReasoningLabels[mode]}</option>)}</Select></Field>}
+            {reasoningConfigurable(form)&&<Field label="推理参数（业务分析助手使用最高推理）" hint="业务分析助手调用时按此打开该模型的最高推理；选厂商预设会自动填写。未选择按“不支持推理”处理，业务分析的产出质量可能下降。"><Select value={form.reasoning??''} onChange={e=>{const next={...form};if(e.target.value==='')delete next.reasoning;else next.reasoning=e.target.value as ModelReasoning;setForm(next);}}><option value="">未选择（视为不支持推理）</option>{modelReasoningModes.map(mode=><option key={mode} value={mode}>{modelReasoningLabels[mode]}</option>)}</Select></Field>}
             {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="可留空；以供应商文档为准。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
           </div>
           <p className="muted">接口协议：{modelProtocolLabel(form)}</p>
@@ -182,13 +181,18 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   </div>;
 }
 
-export function ModelConnectionFields({form,onChange:apply,errors={},onBlur=()=>{},followName=false}:{form:ModelConfiguration;onChange:(form:ModelConfiguration)=>void;errors?:Partial<Record<keyof ModelConfiguration,string>>;onBlur?:(field:keyof ModelConfiguration)=>void;followName?:boolean}){
+export function ModelConnectionFields({form,onChange:apply,errors={},onBlur=()=>{},followName=false,detectType=false,onTypeManual=()=>{}}:{form:ModelConfiguration;onChange:(form:ModelConfiguration)=>void;errors?:Partial<Record<keyof ModelConfiguration,string>>;onBlur?:(field:keyof ModelConfiguration)=>void;followName?:boolean;detectType?:boolean;onTypeManual?:()=>void}){
   const choice=modelProviderChoice(form.provider),help=modelProviderHelp(form.provider,form.type);
-  const onChange=(next:ModelConfiguration)=>apply(followName?followAutoName(form,next):next);
+  const onChange=(next:ModelConfiguration)=>{
+    // A new form follows the model ID for the type until the admin picks a type by hand.
+    const typed=detectType&&next.model_id!==form.model_id?applyModelType(next,detectModelType(next.model_id)):next;
+    apply(followName?followAutoName(form,typed):typed);
+  };
   return <>
     <Field label="模型供应商" required><Select value={choice} onChange={event=>onChange(applyModelProviderPreset(form,event.target.value))}>{modelProviderPresets.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}<option value={customModelProvider}>自定义 / 保留既有供应商</option></Select></Field>
     {choice===customModelProvider&&<Field label="自定义供应商 / 兼容协议" required hint="保留既有标识。" error={errors.provider}><Input maxLength={80} autoComplete="off" value={form.provider} onBlur={()=>onBlur('provider')} onChange={event=>onChange({...form,provider:event.target.value})}/></Field>}
     <Field label="模型 ID" required error={errors.model_id}><Input maxLength={200} autoComplete="off" placeholder={help.modelExample} value={form.model_id} onBlur={()=>onBlur('model_id')} onChange={event=>onChange({...form,model_id:event.target.value})}/></Field>
+    <Field label="模型类型" hint="新建时按模型 ID 自动识别，可手动修改。"><Select value={form.type} onChange={event=>{onTypeManual();const next=applyModelType(form,event.target.value as ModelConfiguration['type']);apply(followName?followAutoName(form,next):next);}}>{(['Chat','Embedding','Vision','Reranker'] as const).map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
     <Field label="显示名称" required error={errors.name}><Input maxLength={160} value={form.name} onBlur={()=>onBlur('name')} onChange={event=>onChange({...form,name:event.target.value})}/></Field>
     <Field label="API 地址" required hint={help.hint} error={errors.endpoint}><Input type="url" maxLength={2048} autoComplete="off" placeholder={help.endpointExample} value={form.endpoint} onBlur={()=>onBlur('endpoint')} onChange={event=>onChange({...form,endpoint:event.target.value})}/></Field>
     <details className="model-config-help"><summary>如何确认型号和地址？</summary><p>型号以供应商文档为准；地址请勿包含凭据或查询参数。</p></details>

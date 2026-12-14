@@ -63,7 +63,7 @@ it('keeps model capability search, filters, pagination, metrics and exact row se
 it('renders reference lifecycle and unknown display values without changing claims or reference identity',()=>{
  const row=model(),reference=record('agents','custom-Agent',{},'Published');row.fields.verified_capabilities='[]';row.fields.claimed_capabilities='["Vision","constructor","__proto__"]';row.fields.location='future-location';row.fields.environment='future-environment';const original=structuredClone({row,reference});
  h.states=['','','',1,{[row.id]:[reference]},false,''];const html=renderToStaticMarkup(capture(()=>ModelRegistryView({records:[row],loading:false,error:'',onReload:vi.fn(),selected:row,onSelect:vi.fn(),onTest:vi.fn(),onEdit:vi.fn(),onImpact:vi.fn(),onSynchronize:vi.fn(),busy:false})));
- for(const text of ['声明：视觉理解 / constructor / __proto__','没有已验证能力','future-location','custom-Agent（虚构）','已发布','/agents/custom-Agent/model-policy'])expect(html).toContain(text);expect({row,reference}).toEqual(original);
+ for(const text of ['声明：视觉理解 / constructor / __proto__','没有已验证能力','future-location'])expect(html).toContain(text);for(const text of ['被以下策略使用','custom-Agent（虚构）','/agents/custom-Agent/model-policy'])expect(html).not.toContain(text);expect({row,reference}).toEqual(original);
 });
 
 it('shows translated verification evidence while retaining the original capability and environment values',()=>{

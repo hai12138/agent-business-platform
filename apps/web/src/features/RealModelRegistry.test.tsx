@@ -45,3 +45,23 @@ it('renames a new model along with its model ID until the name is typed, and nev
   expect(typeId(true,{...fresh,name:'财务助手'}).name).toBe('财务助手');
   expect(typeId(false,fresh).name).toBe('DeepSeek · deepseek-flash');
 });
+it('follows the model ID for the type on a new model until the type is picked by hand, and never on an existing one',()=>{
+  const fresh:ModelConfiguration={...form,type:'Chat',name:'',provider:'阿里百炼',model_id:'',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1'};
+  const typeId=(start:ModelConfiguration,id:string,detect:boolean,manual=vi.fn())=>{
+    const onChange=vi.fn(),element=ModelConnectionFields({form:start,onChange,detectType:detect,onTypeManual:manual});
+    const input=elements(element).find(child=>child.type===Input&&child.props.value===start.model_id)!;
+    (input.props.onChange as (event:ChangeEvent<HTMLInputElement>)=>void)({target:{value:id}} as ChangeEvent<HTMLInputElement>);
+    return onChange.mock.calls[0][0] as ModelConfiguration;
+  };
+  expect(typeId(fresh,'text-embedding-v4',true).type).toBe('Embedding');
+  expect(typeId(fresh,'qwen3.7-text-rerank',true).type).toBe('Reranker');
+  expect(typeId(fresh,'qwen3-vl-plus',true).type).toBe('Vision');
+  expect(typeId({...fresh,type:'Embedding'},'qwen3.8-max',true).type).toBe('Chat');
+  expect(typeId({...fresh,type:'Embedding'},'text-embedding-v4',false).type).toBe('Embedding');
+  expect(typeId({...fresh,type:'Chat',model_id:'old'},'text-embedding-v4',false).type).toBe('Chat');
+  const onChange=vi.fn(),manual=vi.fn(),element=ModelConnectionFields({form:fresh,onChange,detectType:true,onTypeManual:manual});
+  const select=elements(element).find(child=>child.type===Select&&child.props.value==='Chat')!;
+  (select.props.onChange as (event:ChangeEvent<HTMLSelectElement>)=>void)({target:{value:'Reranker'}} as ChangeEvent<HTMLSelectElement>);
+  expect(manual).toHaveBeenCalledOnce();expect(onChange.mock.calls[0][0].type).toBe('Reranker');
+  expect(renderToStaticMarkup(element)).toContain('模型类型');
+});

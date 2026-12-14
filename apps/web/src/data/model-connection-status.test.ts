@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
-import {failureLine} from './model-connection-status';
+import type {ModelQualification} from './model-execution';
+import {connectionStatus,failureDetailSuffix,failureLine} from './model-connection-status';
 
 describe('failure reasons',()=>{
   it('gives one Chinese line per known code and keeps the generic text plus the code otherwise',()=>{
@@ -12,5 +13,18 @@ describe('failure reasons',()=>{
     expect(failureLine('provider_response_unproven','测试被阻止。')).toBe('测试被阻止。（provider_response_unproven）');
     expect(failureLine(undefined,'测试被阻止。')).toBe('测试被阻止。');
     expect(failureLine('constructor','g')).toBe('g（constructor）');
+  });
+  it('has Chinese lines for the gateway codes and shows the vendor text after them',()=>{
+    expect(failureLine('provider_model_unsupported','x')).toBe('模型不存在，或该模型不支持此类型的调用（请检查模型 ID 和模型类型）。');
+    expect(failureLine('provider_request_rejected','x')).toBe('请求参数被模型服务拒绝。');
+    expect(failureLine('provider_rate_limited','x')).toBe('模型服务限流，请稍后再试。');
+    expect(failureLine('provider_service_error','x')).toBe('模型服务内部错误。');
+    expect(failureLine('provider_dimension_mismatch','x')).toContain('向量维度');
+    expect(failureDetailSuffix('Unsupported model')).toBe(' 厂商返回：Unsupported model');
+    expect(failureDetailSuffix(undefined)).toBe('');
+  });
+  it('puts the vendor text after the Chinese reason in the status message',()=>{
+    const q={test:{status:'failed',completed_at:'2026-12-14T00:00:00Z',failure_code:'provider_model_unsupported',failure_detail:'Unsupported model text-embedding-v4'}} as unknown as ModelQualification;
+    expect(connectionStatus(q).message).toBe('模型不存在，或该模型不支持此类型的调用（请检查模型 ID 和模型类型）。 厂商返回：Unsupported model text-embedding-v4');
   });
 });
