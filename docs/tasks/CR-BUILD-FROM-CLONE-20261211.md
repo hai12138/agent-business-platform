@@ -34,3 +34,11 @@
 
 从一个全新克隆（不含 `.local/`）用 `build.sh` 打一个 arm64 补丁包（基础为 1.0.5 全量包），磁盘允许时再打一个 arm64 全量包；
 核对镜像中的预编译文件与锁定哈希一致。Windows/WSL 上的实际构建需用户执行一次。
+
+## 5. 结果（实现）
+
+- 预编译文件提交在 `infra/deploy/artifacts/`（`gateway/` 含许可证与来源说明、`agent-session/`、`model-host/`），`.gitattributes` 标为 `-text`（字节原样）；已检查来源说明和许可证中没有本机绝对路径或密钥。`build_context.sh` 只用 `git archive` 取已提交内容，不再读取 `.local/`（除 wheel 缓存）；打包前仍按 `artifacts.lock.json` 校验，打包路径有未提交修改会拒绝。
+- wheel：`tools/release/fetch_wheels.py`（标准库）按 PyPI JSON 接口取精确文件，缓存 `.local/build-cache/wheels/`，按锁定的 SHA-256 校验（不一致即失败）；离线用 `ABP_WHEEL_DIR`。
+- `tools/release/build.sh full|patch`（检查 git 工作区、python3 ≥ 3.10、uv、docker/buildx、磁盘；调用 `build_bundle.py`；`bundle_notes.py` 生成 `SHA256SUMS` 与由 `deploy-steps.template.md` 生成的 `部署步骤.md`）；`tools/release/build.ps1`（UTF-8 BOM + CRLF，`-text`）经 `wsl.exe --cd <仓库> --exec sh tools/release/build.sh …` 转发参数。
+- 文档：Windows 部署并入 `docs/deploy/README.md`，打包（含 Windows WSL 构建）并入 `docs/deploy/BUILD.md`，`WINDOWS.md` 已删除并更新引用；Windows 首次安装需要 1.0.14 或更高的全量包。
+- 验证：见 `.local/build-from-clone-evidence/`（本机全新克隆打补丁包的结果）；Windows/WSL 上的实际构建需用户执行一次。

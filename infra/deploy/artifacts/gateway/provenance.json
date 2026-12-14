@@ -1,0 +1,164 @@
+{
+  "build_command": "python services/dsh-gateway/forwarding/build.py --source SOURCE --tools TOOLS --output FRESH_OUTPUT",
+  "build_inputs": {
+    "dsh/packages/core/scope/src/index.ts": "ef64440ac4c4aa579cc95898a467a91ff76bc4c3",
+    "dsh/packages/core/scope/src/store.ts": "3b40693c8282782cbd847a4556aef9affe64a6ae",
+    "dsh/packages/core/system-prompt/src/index.ts": "0003ae7a8d8a82b230187cf161e2c4aa25296d31",
+    "dsh/packages/core/tools/src/index.ts": "6be7be61e257cd9e38c8a3122298316bf3df9892",
+    "dsh/packages/core/tools/src/json-schema.ts": "c064fb294c7bb6349befc825699e3dc841766d30",
+    "dsh/packages/core/tools/src/ptc.ts": "7c7a80c6fe92bee82147c9f3c5a922695e6d7012",
+    "dsh/packages/core/tools/src/py-types.ts": "850a78e596fc408688d02c86d6a8da012f025df0",
+    "dsh/packages/core/tools/src/schema.ts": "35b4106cd25df794d40dfead49bafd999d44db9d",
+    "dsh/packages/core/tools/src/testing.ts": "366f8ce92ef8cb79eb99e87c1751835b90b77828",
+    "dsh/packages/core/tools/src/ts-types.ts": "d92c98781727f8bf1bc6f5788700a92a3e25c407",
+    "dsh/packages/llm/llm/src/adapter-failure.ts": "98dba446d1f4a5080ad17d6d8d3e995e9b37ef3e",
+    "dsh/packages/llm/llm/src/api-key.ts": "85d0b1ed604c62b5836a086514da5a0db060e528",
+    "dsh/packages/llm/llm/src/assembler.ts": "88ae77d80b63b5860367f51bc066f533e6a821b3",
+    "dsh/packages/llm/llm/src/assistant-stream.ts": "5d878020e8a2eab1a1a84d1867bf2923a409527a",
+    "dsh/packages/llm/llm/src/attribution.ts": "42980939cc2f877df3e73661474b051ea071cda2",
+    "dsh/packages/llm/llm/src/brand.ts": "c919603da4fd02391b670517ba0669cd2e9094ec",
+    "dsh/packages/llm/llm/src/call-config.ts": "9d012cd5c1b056c52444c6be4c9aedae8b9b9ce3",
+    "dsh/packages/llm/llm/src/content.ts": "b5c3e59f3df064aaffb5bf120fdebf636e5065ba",
+    "dsh/packages/llm/llm/src/error.ts": "477735d17867bf3266f4e9fd4f7c5c90d45775f9",
+    "dsh/packages/llm/llm/src/index.ts": "e17e2011e7e167fa13991419428157de8909e508",
+    "dsh/packages/llm/llm/src/message.ts": "05af6bae3e4ccb81328b8f2a929e008dbe86b046",
+    "dsh/packages/llm/llm/src/retry-policy.ts": "f6e6175cb9f47d6f11ad2b8ff56283b34540099a",
+    "dsh/packages/llm/llm/src/types.ts": "d77aa7f04224f5d29e04110eaff01cd6d0bd7bab",
+    "dsh/packages/sandbox/sandbox/src/diagnostics.ts": "d515ab20f739fa30b2dc5d2bd70dcd2f2f5e855c",
+    "dsh/packages/sandbox/sandbox/src/escalation.ts": "f1cd91b58c7d5add26cc5ab537a30b6083f463ce",
+    "dsh/packages/sandbox/sandbox/src/index.ts": "4f026c8e7202485f9ac3b26e4339c97a846be93b",
+    "dsh/packages/sandbox/sandbox/src/roots.ts": "1215f3dac1650adf7f295a54ce7cd80cf2a011a3",
+    "dsh/packages/typert/protocol/src/index.ts": "7c3d902b19f818a71cbf987999c22097cbd23ef6",
+    "dsh/packages/typert/protocol/src/owned-value.ts": "50bee09566db0a022556e3705c91dc314d5cd57c",
+    "dsh/packages/typert/protocol/src/remote-error.ts": "8805d0e9d465ff758cd838eccdfb1863d4d3458c",
+    "dsh/packages/util/brand/src/index.ts": "7f89f3eddc5e78208da31eb0a6a40b09aa3f71fd",
+    "dsh/packages/util/crypto/src/index.ts": "cfb55b57a5d868974b17a478902d98813eea5906",
+    "dsh/packages/util/timeout/src/index.ts": "3fc4d2387bd93a7deaff3da4d6506515e17d6ff2",
+    "dsh/packages/util/values/src/index.ts": "908f4f8f0f4e223e84de1201382971cc6465034a",
+    "dsh/vendor/cordis/src/context.ts": "0488423088e4da284d28c2d2cef887a5c69ed0f5",
+    "dsh/vendor/cordis/src/events.ts": "c7bf42632e5468b19c4a846bfdda5daaa2d3c27a",
+    "dsh/vendor/cordis/src/fiber.ts": "6bb1caa7a5c66c0129cbd88b94e6d9a01025b455",
+    "dsh/vendor/cordis/src/index.ts": "d0814213e043198d41b5af7d4da5d4edc0e384de",
+    "dsh/vendor/cordis/src/logger.ts": "7038ecc20249500b5bef1dda60644fa8c9752a10",
+    "dsh/vendor/cordis/src/reflect.ts": "7bbe1ae9919b930230844ec3d4365466a78e90a8",
+    "dsh/vendor/cordis/src/registry.ts": "478cf036cb2339fcd6c092ee0cb6f2babc500014",
+    "dsh/vendor/cordis/src/service.ts": "dc5742f8c22d338e6aee874b5bca51b3e3031165",
+    "dsh/vendor/cordis/src/utils.ts": "024d21f5e025290b2fd01277ea83ad2128908bfa",
+    "dsh/vendor/cosmokit/src/array.ts": "18ed5e407fe6932b2ca9eb2267d63deffca3a8cf",
+    "dsh/vendor/cosmokit/src/index.ts": "9fe48de069a7f1a636f9b46d498d5ac4ddd59d07",
+    "dsh/vendor/cosmokit/src/misc.ts": "11ed0a8597b12314f99cf39db10fec71cede8067",
+    "dsh/vendor/cosmokit/src/string.ts": "6f7084488196e9d73075dfcdb72cd5998ba6dfe6",
+    "dsh/vendor/cosmokit/src/time.ts": "6f9065493e56e8a5592704858a51a5d25f605a88",
+    "dsh/vendor/cosmokit/src/types.ts": "499a46273a0ea83079169e10446769ce2f91ec3c",
+    "dsh/vendor/schemastery/src/index.ts": "56a499e1cc888f627a49d5085834f3c340dffdde",
+    "gateway/src/executor.mjs": "31bf31a6a693a362d8dbc45f6436affd60d499a5b33647f4a3d9808b4f010e29",
+    "gateway/src/gateway.mjs": "5cbe7b4e0baca08c9e4e699ec936d5133359a32eb829d8974b19f5706666545c",
+    "gateway/src/tools.mjs": "55fdd5d1dd80d1f3e5e5e93223639d2a84f2368cfd3d9714f9af5a33ab6f4c26",
+    "gateway/src/transport.mjs": "b36e96941ad134be9a65c430760526378a21b149493e0be3e2ea16e768a2d3bc",
+    "gateway/src/wire.mjs": "4c19c9a04b88a4d87dba2255147143e8d15d44895be9953bb36c108828af6742",
+    "gateway/src/worker.mjs": "4fc8e8757a19e89d16b24bb4e37f2cf6ba28e85a0d5c3b98f0442a12d797c0ff"
+  },
+  "build_scripts_sha256": {
+    "build.py": "988536cc60e1ed09bf41148eecb0f4b925d64d6761d42a195b631ee97bcb57e7",
+    "bundle.mjs": "22cd8fef368ccc0fa93095da6f195e77638774e477b519ccb8f643e16bfeb118"
+  },
+  "build_tool": "esbuild@0.28.1",
+  "build_tool_archives_sha256": {
+    "esbuild-0.28.1.tgz": "eb8ef756f8299d16d5c8b35678606d715ba29923f500db7b37c181310eed40a5",
+    "win32-x64-0.28.1.tgz": "5c5d62da7572b57ddc1fa3caedc36c1218b5d8d02ce9c7ee70e3339fce4453c4"
+  },
+  "core_clean": true,
+  "dsh_version": "0.1.6-alpha.2",
+  "format": "platform-dsh-gateway-artifact/1",
+  "gateway_version": "1.1.0",
+  "legacy_tool_verifier_sha256": "d703cc1c526627011c7e13dd0e1a1938eb9d2362c9bfd53b6daeadf22f47a0f2",
+  "lock_sha256": "72523ca50bd34e3e21d07c82e1cedfdb91b17e1bcd83006c645e8dc6e0786fe0",
+  "package_manager": "pnpm@11.7.0",
+  "packaging": "ZIP_STORED; sorted names; timestamp 1980-01-01; mode 0644; UTF-8",
+  "runtime": "node@24.13.0",
+  "runtime_dependencies": {
+    "@deepseek-ai/cordis": {
+      "license": "MIT",
+      "path": "vendor/cordis",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "4.0.2"
+    },
+    "@deepseek-ai/cosmokit": {
+      "license": "MIT",
+      "path": "vendor/cosmokit",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "1.8.3"
+    },
+    "@deepseek-ai/dsh-brand": {
+      "license": "MIT",
+      "path": "packages/util/brand",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-llm": {
+      "license": "MIT",
+      "path": "packages/llm/llm",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-sandbox": {
+      "license": "MIT",
+      "path": "packages/sandbox/sandbox",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-scope": {
+      "license": "MIT",
+      "path": "packages/core/scope",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-system-prompt": {
+      "license": "MIT",
+      "path": "packages/core/system-prompt",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-timeout": {
+      "license": "MIT",
+      "path": "packages/util/timeout",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-tools": {
+      "license": "MIT",
+      "path": "packages/core/tools",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
+      "license": "MIT",
+      "path": "packages/typert/protocol",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-util-crypto": {
+      "license": "MIT",
+      "path": "packages/util/crypto",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/dsh-util-values": {
+      "license": "MIT",
+      "path": "packages/util/values",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "0.1.6-alpha.2"
+    },
+    "@deepseek-ai/schemastery": {
+      "license": "MIT",
+      "path": "vendor/schemastery",
+      "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "version": "3.18.2"
+    }
+  },
+  "source_commit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+  "source_tag": "dsh-v0.1.6-alpha.2",
+  "source_timestamp": "2026-09-17T21:19:19+08:00",
+  "source_url": "https://github.com/deepseek-ai/deepseek-harness.git",
+  "tool_mode": "platform reference forwarding; lifecycle only; no model/session runtime"
+}

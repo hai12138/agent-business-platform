@@ -307,7 +307,7 @@ function Invoke-Check {
 
     $null = Invoke-WslText -WslArgs @('--status')
     if ($script:LastExit -ne 0) {
-        $results.Add((New-CheckResult 'FAIL' 'WSL 不可用：请先启用“适用于 Linux 的 Windows 子系统”和“虚拟机平台”并重启，再安装 WSL 离线安装包（见 WINDOWS.md）。'))
+        $results.Add((New-CheckResult 'FAIL' 'WSL 不可用：请先启用“适用于 Linux 的 Windows 子系统”和“虚拟机平台”并重启，再安装 WSL 离线安装包（见 docs/deploy/README.md 的 Windows 一节）。'))
     } else {
         $results.Add((New-CheckResult 'OK' 'WSL 可用'))
         $distro = Get-DistroInfo
@@ -410,7 +410,7 @@ function Invoke-Prepare($Options) {
     if (-not $Options.RootFs) { Stop-Abp '用法：abp.ps1 prepare -RootFs <Ubuntu WSL rootfs.tar.gz> [-InstallDir D:\abp]' }
     if (-not (Test-Path -LiteralPath $Options.RootFs)) { Stop-Abp ("找不到文件：" + $Options.RootFs) }
     $null = Invoke-WslText -WslArgs @('--status')
-    if ($script:LastExit -ne 0) { Stop-Abp 'WSL 不可用：请先启用 Windows 功能并安装 WSL 离线安装包（见 WINDOWS.md）。' }
+    if ($script:LastExit -ne 0) { Stop-Abp 'WSL 不可用：请先启用 Windows 功能并安装 WSL 离线安装包（见 docs/deploy/README.md 的 Windows 一节）。' }
     if (Get-DistroInfo) {
         Stop-Abp ('发行版 abp 已经存在。如确认不再需要它（会删除其中的全部数据），可先执行：wsl --unregister abp；本脚本不会自动删除。')
     }

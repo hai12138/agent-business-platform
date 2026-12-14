@@ -30,7 +30,7 @@
    读取挂载的配置文件）的完全控制权限。
 5. `abp` 的通用修正（Linux 行为不变）：compose 的 `-f` 和发布目录使用 `current` 解析后的实际发布目录
    `releases/<版本>`，不依赖 Docker Desktop 跟随 `current` 链接。
-6. 新增文档 `docs/deploy/WINDOWS.md`（与 `README.md` 同级）：硬件建议；离线准备清单（Windows 功能、WSL 离线安装包、
+6. 新增文档 `docs/deploy/README.md` 的 Windows 一节（原为独立的 `WINDOWS.md`，后并入）：硬件建议；离线准备清单（Windows 功能、WSL 离线安装包、
    Ubuntu WSL rootfs、Docker Desktop 离线安装程序、平台全量包）；按步骤安装；升级、补丁、回滚；开机自启
    （Docker Desktop 需要“登录时启动”，机器重启后需用户登录）；Docker Desktop 磁盘镜像建议放在 D 盘；
    常见问题。注明 Docker Desktop 的商业使用许可要求。
@@ -42,11 +42,11 @@ Linux 部署方式、安装包与补丁包格式、镜像内容、平台配置�
 ## 4. 验证
 
 - 本地没有 Windows 环境：`abp.ps1` 只能做语法检查和路径转换等逻辑的脚本测试；`abp` 的修正用现有部署测试覆盖。
-- 实际安装需用户在 Windows 10/11 机器上按 `WINDOWS.md` 完成一次，结果反馈后修正。
+- 实际安装需用户在 Windows 10/11 机器上按 `README.md` 的 Windows 一节完成一次，结果反馈后修正。
 
 ## 5. 结果（实现）
 
 - `infra/deploy/abp.ps1`（UTF-8 带 BOM、CRLF，`.gitattributes` 标记为 `-text` 以保持字节原样；兼容 Windows PowerShell 5.1）随全量包、应用包和补丁包放在顶层，`abp upgrade/install` 也把它放进 `releases/<版本>/`。命令：`prepare -RootFs`、`check`、`install`、`upgrade` 以及 `rollback/status/logs/backup/restore/cert/prune/knowledge/admin-password` 透传；`-InstallDir`（默认 `D:\abp`，记录在 `%ProgramData%\abp\home`）、`-Yes`。参数以 argv 数组交给 `wsl.exe --exec env ABP_HOME=… sh <abp> …`，不拼接 shell 字符串；路径类参数经 `wslpath` 转换；install/upgrade 使用安装包自带的 `abp`（`tar.exe` 取出）。
 - `abp` 的通用修正：`compose()` 使用 `$ABP_HOME/releases/<当前版本>/` 下的 `compose.yaml` 与 `images.env`，不再依赖 `current` 链接；Linux 行为不变。
-- 文档：`docs/deploy/WINDOWS.md`，并从 `README.md` 链接。
-- 验证：`pwsh`（macOS，PowerShell 7.7）做语法解析和逻辑测试（`tools/deploy/test_abp_ps1.ps1`，pytest 包装 `tools/deploy/test_abp_ps1.py`，没有 pwsh 时跳过）；Windows 上的实际行为（控制台编码、`Process` 启动、`icacls`、`Get-NetTCPConnection`、`tar.exe`、`wsl.exe` 的参数传递）未能在本地验证，需用户在 Windows 10/11 上按 `WINDOWS.md` 安装一次后反馈。
+- 文档：`docs/deploy/README.md` 的 Windows 一节。
+- 验证：`pwsh`（macOS，PowerShell 7.7）做语法解析和逻辑测试（`tools/deploy/test_abp_ps1.ps1`，pytest 包装 `tools/deploy/test_abp_ps1.py`，没有 pwsh 时跳过）；Windows 上的实际行为（控制台编码、`Process` 启动、`icacls`、`Get-NetTCPConnection`、`tar.exe`、`wsl.exe` 的参数传递）未能在本地验证，需用户在 Windows 10/11 上按 `docs/deploy/README.md` 的 Windows 一节安装一次后反馈。

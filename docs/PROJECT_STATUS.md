@@ -1,8 +1,12 @@
 # Project Status
 
+## CR-BUILD-FROM-CLONE 已实现 — 2026-12-11
+
+预编译文件已提交到 `infra/deploy/artifacts/`，Python wheel 打包时从 PyPI 下载并校验；`tools/release/build.sh`（Windows 经 WSL，`build.ps1`）一条命令打全量包和补丁包；Windows 部署文档并入 `docs/deploy/README.md`，打包文档见 `docs/deploy/BUILD.md`。详见 `docs/tasks/CR-BUILD-FROM-CLONE-20261211.md` 结果一节。
+
 ## CR-DEPLOY-WINDOWS 已实现（待 Windows 实机验证）— 2026-12-11
 
-Windows 10/11 离线部署入口 `abp.ps1`（在专用 WSL 发行版 `abp` 里运行同一个 `abp`，默认安装到 `D:\abp`）、`abp` 的 compose 发布目录修正、`docs/deploy/WINDOWS.md` 已落地；本机只做了 PowerShell 语法和逻辑测试，实机安装待用户在 Windows 上完成并反馈。详见 `docs/tasks/CR-DEPLOY-WINDOWS-20261211.md` 结果一节。
+Windows 10/11 离线部署入口 `abp.ps1`（在专用 WSL 发行版 `abp` 里运行同一个 `abp`，默认安装到 `D:\abp`）、`abp` 的 compose 发布目录修正、`docs/deploy/README.md` 的 Windows 一节 已落地；本机只做了 PowerShell 语法和逻辑测试，实机安装待用户在 Windows 上完成并反馈。详见 `docs/tasks/CR-DEPLOY-WINDOWS-20261211.md` 结果一节。
 
 ## CR-MODEL-SIMPLIFY-PATCH 已实现 — 2026-12-11
 

@@ -7,3 +7,7 @@
 third_party/evidence/** -text
 # abp.ps1 is shipped byte-exact: UTF-8 with BOM (Windows PowerShell 5.1 needs it) and CRLF.
 infra/deploy/abp.ps1 -text
+
+# Prebuilt DSH/gateway artifacts are pinned by infra/deploy/artifacts.lock.json and must stay byte-exact.
+infra/deploy/artifacts/** -text
+tools/release/build.ps1 -text

@@ -1,0 +1,12 @@
+{
+  "gateway.mjs": "5e0a593cadd4e4efcf3b488c6bc20864fc9690540cb10a960d3356f946491023",
+  "licenses/DSH-LICENSE": "ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+  "licenses/DSH-THIRD_PARTY_NOTICES.md": "ab35d5fe3d073ccbd6e7402e0653534d9d44bbfe271d3ab36ec8655be25960bd",
+  "licenses/upstream/vendor/cordis/LICENSE": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+  "licenses/upstream/vendor/cosmokit/LICENSE": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+  "licenses/upstream/vendor/schemastery/LICENSE": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7",
+  "locks/dsh-pnpm-lock.yaml": "72523ca50bd34e3e21d07c82e1cedfdb91b17e1bcd83006c645e8dc6e0786fe0",
+  "package.json": "de5bcdaba08adacc725c6df93665ec35dd8b9f6ab7d099e80cfbc2f2bd7af537",
+  "provenance.json": "9164c193d92c371f63958a21d920ada59f9f6600ce61d14f19e88a6ec6215a93",
+  "runtime/worker.mjs": "6066b1b6c0d464e2a724a3c1211451dde5f4dd6f7d05628ce46e12307d4ecc01"
+}

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Assembles the docker build contexts (platform: <out>, web: <out>/../webctx) from the committed tree plus the
-# verified DSH/gateway artifacts of the local installation (until they are built reproducibly).
+# committed prebuilt DSH/gateway artifacts under infra/deploy/artifacts and the pinned calendar wheels (PyPI).
 # Refuses to run when a packaged path has uncommitted changes.
 # Usage: tools/release/build_context.sh <output-dir>
 set -eu
@@ -17,16 +17,14 @@ git archive HEAD apps/api/agent_platform_api apps/api/pyproject.toml apps/api/uv
   | tar -x -C "$OUT/src"
 # Hash-pinned requirements from the lock (no dev group)
 (cd apps/api && uv export --frozen --no-dev --no-emit-project --format requirements-txt) > "$OUT/requirements.txt"
-# Verified DSH / calendar artifacts from the local installation (a D1 gap until they are built reproducibly);
-# every file must match infra/deploy/artifacts.lock.json or the context is not made.
-LOCAL="${ABP_LOCAL:-$ROOT/.local}"
-mkdir -p "$OUT/artifacts/agent-session" "$OUT/artifacts/model-host" "$OUT/artifacts/calendar"
-cp -R "$LOCAL/s5-forwarding-review-fixed-install" "$OUT/artifacts/gateway"
-S="$LOCAL/local-system-completion-20261104/l08/step7z-20261118/r4-artifact/artifact"
-cp "$S/agent-host.mjs" "$S/deny-network.sb" "$OUT/artifacts/agent-session/"
-cp "$LOCAL/core-chain-20261015/dsh/model-host.mjs" "$OUT/artifacts/model-host/"
-cp "$LOCAL/s6-opening-linux-20261008/"opening_hours_py-2.1.4-cp310-abi3-manylinux_2_17_*.whl \
-   "$LOCAL/s6-opening-linux-20261008/pytz-2026.5-py2.py3-none-any.whl" "$OUT/artifacts/calendar/"
+# Prebuilt DSH / gateway artifacts are committed under infra/deploy/artifacts (git archive: the committed bytes);
+# the calendar wheels come from PyPI (cached under .local/build-cache, or $ABP_WHEEL_DIR offline).
+# Every file must match infra/deploy/artifacts.lock.json or the context is not made.
+mkdir -p "$OUT/artifacts/calendar"
+git archive HEAD infra/deploy/artifacts | tar -x -C "$OUT/src"
+for d in gateway agent-session model-host; do cp -R "$OUT/src/infra/deploy/artifacts/$d" "$OUT/artifacts/$d"; done
+rm -rf "$OUT/src/infra/deploy/artifacts"
+python3 "$ROOT/tools/release/fetch_wheels.py" "$OUT/artifacts/calendar" >/dev/null
 cp "$ROOT/infra/deploy/artifacts.lock.json" "$OUT/artifacts.lock.json"
 python3 - "$OUT" <<'PY'
 import hashlib, json, sys
