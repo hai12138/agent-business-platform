@@ -46,7 +46,17 @@ for name, rel in mapping.items():
     actual = hashlib.sha256(open(f"{out}/{rel}", "rb").read()).hexdigest()
     if actual != lock[name]["sha256"]:
         sys.exit(f"artifact differs from artifacts.lock.json: {name}")
-print("artifacts match artifacts.lock.json")
+# The whole gateway directory against its own contents manifest (every listed file present and equal).
+listed = json.load(open(out + "/artifacts/gateway/contents.sha256.json"))
+for name, digest in listed.items():
+    path = f"{out}/artifacts/gateway/{name}"
+    try:
+        actual = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    except OSError:
+        sys.exit(f"gateway artifact file missing: {name}")
+    if actual != digest:
+        sys.exit(f"gateway artifact file differs from contents.sha256.json: {name}")
+print("artifacts match artifacts.lock.json; gateway contents match contents.sha256.json")
 PY
 # web context (committed sources only)
 WEB="$OUT/../webctx"; rm -rf "$WEB"; mkdir -p "$WEB"

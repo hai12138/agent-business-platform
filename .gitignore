@@ -32,6 +32,11 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 runtime/
+# Committed prebuilt artifacts keep their own runtime/ directories byte-exact.
+!infra/deploy/artifacts/**/runtime/
+!infra/deploy/artifacts/**/runtime/**
+!infra/deploy/artifacts/**/vendor/
+!infra/deploy/artifacts/**/vendor/**
 !apps/api/agent_platform_api/runtime/
 !apps/api/agent_platform_api/runtime/*.py
 data/

@@ -68,6 +68,25 @@ def test_third_party_refs_use_the_per_arch_digest_of_the_lock() -> None:
     assert refs["postgres"]["local"].endswith("-amd64")
 
 
+@pytest.fixture(autouse=True)
+def smoked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    monkeypatch.setattr(bb, "smoke_platform", lambda archive, tag, arch: seen.append(tag))
+    return seen
+
+
+def test_a_failing_smoke_test_stops_the_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    monkeypatch.setattr(bb, "run", lambda *a, **k: "")
+    monkeypatch.setattr(
+        bb.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "gateway exited early"),
+    )
+    with pytest.raises(bb.BundleError, match="smoke test failed"):
+        bb.smoke_platform(Path("x.tar"), "abp-platform:1", "arm64")
+
+
 def fake_image_tar(dest: Path, arch: str, name: str) -> None:
     config = json.dumps({"architecture": arch, "rootfs": {"diff_ids": []}}).encode()
     config_name = "blobs/sha256/" + hashlib.sha256(config).hexdigest()

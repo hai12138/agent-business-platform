@@ -134,6 +134,20 @@ def tar_image_info(archive: Path) -> tuple[str, str]:
     ], config["architecture"]
 
 
+def smoke_platform(archive: Path, tag: str, arch: str) -> None:
+    """Start-up smoke test of the built platform image (offline); a failure stops the build."""
+    run("docker", "load", "-i", str(archive))
+    result = subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", "--platform", f"linux/{arch}",
+         "--entrypoint", "python", tag, "/opt/abp/app/tools/deploy/smoke_image.py"],
+        check=False, text=True, capture_output=True,
+    )  # fmt: skip
+    print(result.stdout, end="")
+    if result.returncode != 0:
+        tail = (result.stderr or result.stdout).strip().splitlines()[-3:]
+        raise BundleError(f"platform image smoke test failed for {tag}: {' | '.join(tail)}")
+
+
 def make_patch(
     base_archive: Path, new_archive: Path, dest: Path, *, name: str, ref: str, arch: str
 ) -> dict[str, Any]:
@@ -413,6 +427,8 @@ def build(
         identifier, architecture = tar_image_info(archive)
         if architecture != arch:
             raise BundleError(f"{tag} is {architecture}, expected {arch}")
+        if name == "platform":
+            smoke_platform(archive, tag, arch)
         if kind == "patch":
             (bundle / "patch").mkdir(exist_ok=True)
             image_rows.append(
