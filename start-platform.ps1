@@ -1,4 +1,4 @@
-# Locates Python >= 3.9 and runs tools\start_platform.py.
+﻿# Locates Python >= 3.9 and runs tools\start_platform.py.
 $ErrorActionPreference = 'Stop'
 $script = Join-Path $PSScriptRoot 'tools\start_platform.py'
 $check = 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'
