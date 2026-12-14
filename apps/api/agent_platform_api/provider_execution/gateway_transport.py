@@ -177,13 +177,15 @@ def target_of(admission: ProviderAdmission) -> GatewayTarget:
         model, model_type, reasoning = options.model, options.model_type, options.reasoning
     elif configuration.embedding is not None:
         path = urlsplit(configuration.endpoint).path.rstrip("/")
-        model_type = (
-            "Embedding"
-            if path.endswith("/embeddings")
-            else "Reranker"
-            if path.endswith("/reranks")
-            else "Chat"
-        )
+        if path.endswith("/embeddings"):
+            model_type = "Embedding"
+        elif path.endswith(("/reranks", "/rerank")):
+            model_type = "Reranker"
+        elif path.endswith("/chat/completions"):
+            model_type = "Chat"
+        else:
+            # Never guess: a model type that cannot be derived is not called at all.
+            raise ProviderBoundaryError("provider_configuration_invalid")
     scheme = urlsplit(configuration.endpoint).scheme
     location: Literal["cloud", "local"] = "cloud"
     if model_destination_location(scheme, admission.allowed_addresses) == "local":
@@ -296,7 +298,9 @@ class GatewayTransport:
         observe(ProviderStage.REQUEST_ENTERED)
         if target.model_type == "Embedding":
             vectors, usage = self.gateway.embed(target, key, ["ping"])
-            declared = getattr(configuration.embedding, "dimensions", None)
+            declared = getattr(
+                configuration.embedding or configuration.openai_compatible, "dimensions", None
+            )
             if not vectors or not vectors[0]:
                 raise GatewayError("provider_response_unproven", outcome_unknown=True)
             if declared is not None and len(vectors[0]) != declared:

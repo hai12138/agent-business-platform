@@ -134,3 +134,26 @@ def test_a_key_with_unsafe_characters_never_reaches_the_gateway() -> None:
             material(), BODY, SecretStr("bad key\n"), before_send=lambda: 10.0
         )
     assert gateway.calls == []
+
+
+def test_a_bailian_embedding_model_reaches_the_gateway_as_an_openai_compatible_embedding() -> None:
+    from types import SimpleNamespace
+
+    from agent_platform_api.provider_execution.gateway import litellm_model
+
+    gateway = FakeGateway()
+    admission = SimpleNamespace(
+        endpoint="https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings",
+        allowed_addresses=("8.8.8.8",),
+        deadline_seconds=5,
+        upstream_model="text-embedding-v4",
+    )
+    request = {"model": "text-embedding-v4", "input": ["a", "b"], "dimensions": 1024}
+    body = json.dumps(request).encode()
+    GatewayEmbeddingTransport(gateway).send(
+        admission, body, SecretStr("synthetic-key"), before_send=lambda: 10.0
+    )
+    target, inputs, dimensions = gateway.calls[0]
+    assert target.api_base == "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    assert (target.model_type, target.location, dimensions) == ("Embedding", "cloud", 1024)
+    assert litellm_model(target) == "openai/text-embedding-v4"

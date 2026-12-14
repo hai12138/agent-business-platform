@@ -103,11 +103,14 @@ def approval_protocol(
 ) -> Literal["deepseek-chat/1", "dashscope-compatible/1", "openai-compatible/1"] | None:
     """Server-side protocol derivation shared by readiness preview and usage approvals."""
     if config.provider == "阿里百炼" and dashscope_compatible_endpoint(config.endpoint):
-        if config.location == "cloud" and config.type in ("Chat", "Vision"):
-            # Chat and Vision (text in, text out) share the generic chat path.
+        if config.location == "cloud" and config.type in (
+            "Chat",
+            "Vision",
+            "Embedding",
+            "Reranker",
+        ):
+            # Every Bailian type goes through the one generic path; the gateway maps the provider.
             return "openai-compatible/1"
-        if config.location == "cloud" and config.type in ("Embedding", "Reranker"):
-            return "dashscope-compatible/1"
         return None
     if (
         config.provider == "DeepSeek"

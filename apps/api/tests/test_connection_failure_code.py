@@ -8,6 +8,7 @@ import pytest
 
 from agent_platform_api.model_credentials import repository as module
 from agent_platform_api.model_credentials.domain import ConnectionTest
+from agent_platform_api.provider_boundary import ProviderBoundaryError
 
 
 class Result:
@@ -59,3 +60,28 @@ def test_the_public_test_shape_includes_failure_code_only_when_present() -> None
     assert shown.model_dump(mode="json")["failure_code"] == "provider_connect_failed"
     with pytest.raises(ValueError):
         ConnectionTest.model_validate({**base, "failure_code": "Bad Code"})
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "expected"),
+    [
+        (ProviderBoundaryError("provider_invalid_key"), "blocked", "invalid_key"),
+        (ProviderBoundaryError("provider_model_unsupported"), "blocked", "provider_rejected"),
+        (ProviderBoundaryError("provider_request_rejected"), "blocked", "provider_rejected"),
+        (ProviderBoundaryError("provider_rate_limited"), "blocked", "provider_rejected"),
+        (ProviderBoundaryError("provider_timeout", outcome_unknown=True), "unknown", "timeout"),
+        (RuntimeError("boom"), "unknown", "unknown"),
+        (
+            ProviderBoundaryError("provider_service_error", outcome_unknown=True),
+            "unknown",
+            "unknown",
+        ),
+        (ProviderBoundaryError("provider_destination_denied"), "blocked", None),
+    ],
+)
+def test_only_an_unknown_outcome_is_reported_as_unknown(
+    error: Exception, status: str, expected: str | None
+) -> None:
+    from agent_platform_api.provider_execution.domain import diagnostic_of
+
+    assert diagnostic_of(error, status) == expected

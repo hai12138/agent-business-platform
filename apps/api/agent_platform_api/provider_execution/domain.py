@@ -228,9 +228,33 @@ SANDBOX_UNAVAILABLE_CODE = "provider_sandbox_unavailable"
 PRE_SEND_FAILURE_CODES = frozenset(
     {PRE_SEND_FAILURE_CODE, DESTINATION_DENIED_CODE, SANDBOX_UNAVAILABLE_CODE}
 )
+# The provider answered and refused: the outcome is known, nothing is held in doubt.
+DEFINITE_REJECTION_CODES = frozenset(
+    {
+        "provider_rejected",
+        "provider_model_unsupported",
+        "provider_request_rejected",
+        "provider_rate_limited",
+    }
+)
 OUTPUT_FAILURE_CODES = frozenset(
     {"provider_output_truncated", "provider_output_not_json", "provider_output_schema_invalid"}
 )
+
+
+def diagnostic_of(
+    error: BaseException, status: str, callback_timed_out: bool = False
+) -> Literal["invalid_key", "timeout", "provider_rejected", "unknown"] | None:
+    """The coarse reason of a failed test: "unknown" only when the outcome really is unknown; a
+    definite refusal by the provider is never reported as unknown."""
+    text = str(error)
+    if text == "provider_invalid_key":
+        return "invalid_key"
+    if callback_timed_out or isinstance(error, TimeoutError) or text == "provider_timeout":
+        return "timeout"
+    if text in DEFINITE_REJECTION_CODES:
+        return "provider_rejected"
+    return "unknown" if status == "unknown" else None
 
 
 def failure_code_of(error: BaseException) -> str:

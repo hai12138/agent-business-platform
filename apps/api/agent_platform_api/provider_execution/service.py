@@ -66,6 +66,7 @@ from .domain import (
     ProviderClaim,
     ProviderCompletion,
     ProviderResultRejected,
+    diagnostic_of,
     failure_code_of,
 )
 from .observer import (
@@ -626,17 +627,7 @@ class ProviderExecutionService:
                 output_hash=None,
                 completed_at=datetime.now(UTC),
                 trace_id=trace,
-                diagnostic_code=(
-                    "invalid_key"
-                    if str(error) == "provider_invalid_key"
-                    else "timeout"
-                    if callback_timed_out
-                    or isinstance(error, TimeoutError)
-                    or str(error) == "provider_timeout"
-                    else "provider_rejected"
-                    if str(error) == "provider_rejected"
-                    else "unknown"
-                ),
+                diagnostic_code=diagnostic_of(error, status, callback_timed_out),
                 failure_code=failure_code_of(error),
                 failure_detail=(str(getattr(error, "detail", "")) or None),
             )

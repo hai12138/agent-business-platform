@@ -15,7 +15,6 @@ from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.model_governance.domain import ModelConfiguration
 from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.provider_boundary import (
-    DashScopeEmbeddingOptions,
     DeepSeekChatOptions,
     OpenAICompatibleOptions,
 )
@@ -63,20 +62,14 @@ class ModelApprovalReader:
             or int(row["registry_revision"]) != int(row["live_revision"])
             or row["disabled"]
             or row["valid_until"] <= now
-            or (
-                row["credential_expires_at"] is not None
-                and row["credential_expires_at"] <= now
-            )
+            or (row["credential_expires_at"] is not None and row["credential_expires_at"] <= now)
         ):
             return None
         try:
             config = ModelConfiguration.model_validate(row["configuration"])
         except ValueError:
             return None
-        if (
-            config.environment != "TEST"
-            or approval_protocol(config) != row["protocol"]
-        ):
+        if config.environment != "TEST" or approval_protocol(config) != row["protocol"]:
             return None
         revision = int(row["revision"])
         price_reference = ResourceReference.model_validate(row["price_reference"])
@@ -88,9 +81,7 @@ class ModelApprovalReader:
             if row["output_minor_units_per_million"] is not None
             else 0
         )
-        worst_case = ceil(
-            (65536 * input_price + (chat_tokens or 0) * output_price) / 1_000_000
-        )
+        worst_case = ceil((65536 * input_price + (chat_tokens or 0) * output_price) / 1_000_000)
         max_cost = max(500, worst_case)
         deepseek = openai = embedding = None
         if row["protocol"] == "deepseek-chat/1":
@@ -98,9 +89,7 @@ class ModelApprovalReader:
                 model=config.model_id,
                 max_tokens=chat_tokens,
                 input_minor_units_per_million=input_price,
-                output_minor_units_per_million=int(
-                    row["output_minor_units_per_million"]
-                ),
+                output_minor_units_per_million=int(row["output_minor_units_per_million"]),
                 price_reference=price_reference,
                 price_valid_until=row["valid_until"],
             )
@@ -115,23 +104,13 @@ class ModelApprovalReader:
                 max_tokens=chat_tokens if wire_type == "Chat" else None,
                 input_minor_units_per_million=input_price,
                 output_minor_units_per_million=(
-                    int(row["output_minor_units_per_million"])
-                    if wire_type == "Chat"
-                    else None
+                    int(row["output_minor_units_per_million"]) if wire_type == "Chat" else None
                 ),
                 price_reference=price_reference,
                 price_valid_until=row["valid_until"],
                 json_mode=True,
                 reasoning=config.reasoning if config.type == "Chat" else None,
-            )
-        elif row["protocol"] == "dashscope-compatible/1":
-            if config.type not in ("Embedding", "Reranker"):
-                return None
-            embedding = DashScopeEmbeddingOptions(
-                dimensions=config.embedding_dimensions,
-                input_minor_units_per_million=input_price,
-                price_reference=price_reference,
-                price_valid_until=row["valid_until"],
+                dimensions=config.embedding_dimensions if wire_type == "Embedding" else None,
             )
         else:
             return None
@@ -158,9 +137,7 @@ class ModelApprovalReader:
             approval_reference=f"model-usage-approval/{registry_id}@{revision}",
             purpose="configured_model_execution",
             registry_id=registry_id,
-            execution_approval_reference=(
-                f"model-usage-approval/{registry_id}@{revision}"
-            ),
+            execution_approval_reference=(f"model-usage-approval/{registry_id}@{revision}"),
             allow_analyst="business_analysis" in row["purposes"],
             allow_agent="agent" in row["purposes"],
             analyst_budget_mode="meter_only",

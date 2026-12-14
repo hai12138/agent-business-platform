@@ -369,12 +369,18 @@ class OpenAICompatibleOptions(Definition):
     price_reference: ResourceReference
     price_valid_until: AwareDatetime
     json_mode: bool = True
+    # The declared vector size of an Embedding model (checked against the provider's answer).
+    dimensions: int | None = Field(
+        default=None, ge=1, le=65536, strict=True, exclude_if=lambda value: value is None
+    )
     # Part of the admitted configuration: a changed setting is a new registry revision.
     reasoning: ReasoningMode | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def exact_fields(self) -> Self:
         if self.reasoning is not None and self.model_type != "Chat":
+            raise ValueError("openai_compatible_options_invalid")
+        if self.dimensions is not None and self.model_type != "Embedding":
             raise ValueError("openai_compatible_options_invalid")
         if self.model_type == "Chat":
             if self.output_minor_units_per_million is None:

@@ -515,3 +515,34 @@ def test_migration_0158_relaxes_only_the_registry_type_clause_for_vision() -> No
     assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
     assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
     assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down
+
+
+def test_an_approval_made_under_another_protocol_is_replaced_by_the_next_ensure(
+    applied: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_platform_api.model_approvals import service as approvals_service
+
+    row = registry(applied)
+    real = approvals_service.approval_protocol
+    monkeypatch.setattr(
+        approvals_service, "approval_protocol", lambda config: "dashscope-compatible/1"
+    )
+    first = ensure(applied, row.id)
+    assert first is not None and first.revision == 1 and first.protocol == "dashscope-compatible/1"
+    monkeypatch.setattr(approvals_service, "approval_protocol", real)
+    assert applied.approvals.get(row.id, applied.manager, uuid4()).status == "reapproval_required"
+    renewed = ensure(applied, row.id)
+    assert renewed is not None and renewed.status == "active" and renewed.revision == 2
+    assert renewed.protocol == "deepseek-chat/1"
+
+
+def test_migration_0159_allows_dimensions_in_the_admitted_openai_options() -> None:
+    guard_source = (ROOT / "migrations/platform/0153_intranet_provider_endpoint.up.sql").read_text()
+    up = (ROOT / "migrations/platform/0159_openai_embedding_dimensions.up.sql").read_text()
+    down = (ROOT / "migrations/platform/0159_openai_embedding_dimensions.down.sql").read_text()
+    old = "price-ARRAY['model_type','model','max_tokens','reasoning',"
+    new = "price-ARRAY['model_type','model','max_tokens','reasoning','dimensions',"
+    assert guard_source.count("price-ARRAY['model_type','model','max_tokens',") == 1
+    assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
+    assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
+    assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down

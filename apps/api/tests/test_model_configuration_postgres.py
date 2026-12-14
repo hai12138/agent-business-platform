@@ -273,8 +273,9 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     row = forms.save(
         row.id,
         SaveConfiguration(
-            configuration=form_configuration(row), expected_revision=row.revision,
-            secret=SecretStr("")
+            configuration=form_configuration(row),
+            expected_revision=row.revision,
+            secret=SecretStr(""),
         ),
         actor,
         uuid4(),
@@ -474,7 +475,7 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
     with pytest.raises(AccessDeniedError):
         runtime.offer(row.id, actor, uuid4())
     grant((replace(menu, id=uuid4()),))
-    for mode in ("invalid_key", "timeout", "unknown"):
+    for mode in ("invalid_key", "timeout", "unknown", "model_unsupported"):
 
         class Failure(SyntheticExecution):
             def run(self, admission, context, resolve, cancelled, failure_mode=mode):
@@ -484,6 +485,8 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
                     raise ProviderBoundaryError("provider_invalid_key", outcome_unknown=True)
                 if failure_mode == "timeout":
                     raise TimeoutError()
+                if failure_mode == "model_unsupported":
+                    raise ProviderBoundaryError("provider_model_unsupported")
                 raise RuntimeError("never expose upstream content")
 
         failed_transport = Failure()
@@ -495,9 +498,11 @@ def test_form_optional_key_retention_exact_test_qualification_and_existing_llm_c
         runtime.thread.join(10)
         observed = runtime.qualification(row.id, actor, uuid4())
         assert observed.test is not None
-        assert observed.test.id == failed.id and observed.test.status == "unknown"
+        definite = mode == "model_unsupported"
+        assert observed.test.id == failed.id
+        assert observed.test.status == ("blocked" if definite else "unknown")
         assert (
-            observed.diagnostic_code == mode
+            observed.diagnostic_code == ("provider_rejected" if definite else mode)
             and not observed.runtime_eligible
             and failed_transport.sent == 1
         )

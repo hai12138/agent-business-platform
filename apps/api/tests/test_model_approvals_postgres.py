@@ -410,7 +410,7 @@ def test_reasoning_reaches_the_admitted_options_and_a_change_is_a_new_revision(
     assert ModelApprovalReader(scenario.dsn).read(row.id) is None
 
 
-def test_bailian_chat_uses_the_openai_compatible_path_and_the_rest_stay_dashscope() -> None:
+def test_every_bailian_type_uses_the_openai_compatible_path() -> None:
     from agent_platform_api.model_governance.domain import ModelConfiguration
     from agent_platform_api.provider_execution.readiness import approval_protocol
 
@@ -426,7 +426,7 @@ def test_bailian_chat_uses_the_openai_compatible_path_and_the_rest_stay_dashscop
 
     assert approval_protocol(config("Chat", reasoning="qwen")) == "openai-compatible/1"
     for kind in ("Embedding", "Reranker"):
-        assert approval_protocol(config(kind)) == "dashscope-compatible/1"
+        assert approval_protocol(config(kind)) == "openai-compatible/1"
     # Vision is text in, text out: it takes the chat path.
     assert approval_protocol(config("Vision")) == "openai-compatible/1"
     generic = config("Vision").model_copy(
@@ -447,3 +447,25 @@ def test_a_vision_model_is_approved_with_chat_options(scenario: ApprovalScenario
     assert policy.openai_compatible is not None and policy.openai_compatible.model_type == "Chat"
     assert policy.openai_compatible.max_tokens is None
     assert policy.openai_compatible.output_minor_units_per_million == 800
+
+
+def test_a_bailian_embedding_is_approved_with_its_type_and_dimensions(
+    scenario: ApprovalScenario,
+) -> None:
+    endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    row = registry(
+        scenario, provider="阿里百炼", endpoint=endpoint, type="Embedding",
+        model_id="text-embedding-v4", embedding_dimensions=1024,
+    )  # fmt: skip
+    credential(scenario, row)
+    approve(
+        scenario,
+        row.id,
+        body(allowed_addresses=addresses(scenario, endpoint), output_minor_units_per_million=None),
+    )
+    policy = ModelApprovalReader(scenario.dsn).read(row.id)
+    assert policy is not None and policy.protocol == "openai-compatible/1"
+    options = policy.openai_compatible
+    assert options is not None and options.model_type == "Embedding" and options.dimensions == 1024
+    assert options.output_minor_units_per_million is None
+    assert policy.embedding is None

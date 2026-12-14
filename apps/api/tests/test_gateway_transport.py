@@ -213,3 +213,79 @@ def test_guards_before_any_call() -> None:
     with pytest.raises(ProviderBoundaryError) as wrong:
         run(gateway, "agent_intent", probe_admission("Embedding"))
     assert wrong.value.code == "provider_protocol_unqualified"
+
+
+def test_bailian_embedding_and_rerank_probe_through_openai_options_with_the_dashscope_model() -> (
+    None
+):
+    endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    gateway = FakeGateway()
+    for model_type, method in (("Embedding", "embed"), ("Reranker", "rerank")):
+        adm = admission(
+            configuration(
+                model_type,
+                endpoint=endpoint,
+                openai_compatible=options(model_type).model_dump(mode="json"),
+            ),
+            provider_name="阿里百炼",
+        )
+        run(gateway, "connection_test", adm)
+        kind, target = gateway.calls[-1][0], gateway.calls[-1][1]
+        assert kind == method and target.model_type == model_type and target.provider == "阿里百炼"
+        assert target.api_base == endpoint
+    from agent_platform_api.provider_execution.gateway import litellm_model
+
+    assert litellm_model(target) == "dashscope/synthetic-model"
+
+
+def test_a_declared_dimension_is_checked_and_a_mismatch_is_a_definite_failure() -> None:
+    raw = options("Embedding", dimensions=8).model_dump(mode="json")
+    adm = admission(configuration("Embedding", openai_compatible=raw))
+    with pytest.raises(GatewayError) as mismatch:
+        run(FakeGateway(vectors=[[0.1, 0.2, 0.3]]), "connection_test", adm)
+    assert (
+        mismatch.value.code == "provider_dimension_mismatch" and not mismatch.value.outcome_unknown
+    )
+    run(FakeGateway(vectors=[[0.0] * 8]), "connection_test", adm)
+
+
+def test_dimensions_belong_to_embedding_options_only() -> None:
+    with pytest.raises(ValueError):
+        options("Chat", dimensions=8)
+
+
+def test_a_dashscope_admission_whose_type_cannot_be_derived_is_never_called_as_chat() -> None:
+    from agent_platform_api.provider_boundary import DashScopeEmbeddingOptions
+
+    price = options("Embedding")
+    embedding = DashScopeEmbeddingOptions(
+        input_minor_units_per_million=1,
+        price_reference=price.price_reference,
+        price_valid_until=price.price_valid_until,
+    )
+    root = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    underivable = SimpleNamespace(
+        configuration=SimpleNamespace(
+            deepseek=None, openai_compatible=None, embedding=embedding, endpoint=root,
+            timeout_seconds=30,
+        ),
+        model_name="m", provider_name="阿里百炼", allowed_addresses=(),
+    )  # fmt: skip
+    with pytest.raises(ProviderBoundaryError):
+        target_of(underivable)
+    for path, expected in (
+        ("/embeddings", "Embedding"),
+        ("/reranks", "Reranker"),
+    ):
+        adm = admission(
+            configuration(
+                "Embedding",
+                endpoint=root + path,
+                protocol="dashscope-compatible/1",
+                allowed_context="embedding-probe/1",
+                embedding=embedding,
+                openai_compatible=None,
+            ),
+            provider_name="阿里百炼",
+        )
+        assert target_of(adm).model_type == expected
