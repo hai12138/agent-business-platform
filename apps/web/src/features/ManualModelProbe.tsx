@@ -33,7 +33,7 @@ export function bailianOperation(config:ModelConfiguration){
 export function openaiCompatibleConfigured(config:ModelConfiguration){
   // The DeepSeek branch claims its exact endpoint first; non-Chat types stay unsupported.
   if(config.provider==='DeepSeek'&&config.endpoint==='https://api.deepseek.com/chat/completions')return false;
-  if(config.environment!=='TEST'||!['Chat','Embedding','Reranker'].includes(config.type)||!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id)||config.endpoint.split('').some(char=>char.charCodeAt(0)<=32))return false;
+  if(config.environment!=='TEST'||!['Chat','Vision','Embedding','Reranker'].includes(config.type)||!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id)||config.endpoint.split('').some(char=>char.charCodeAt(0)<=32))return false;
   try{
     const url=new URL(config.endpoint);
     if(url.username!==''||url.password!==''||url.search!==''||url.hash!=='')return false;
@@ -45,7 +45,7 @@ export function openaiCompatibleConfigured(config:ModelConfiguration){
   }catch{return false;}
 }
 export function openaiOperation(config:ModelConfiguration){
-  const suffix=config.type==='Chat'?'/chat/completions':config.type==='Embedding'?'/embeddings':config.type==='Reranker'?'/rerank':'';
+  const suffix=config.type==='Chat'||config.type==='Vision'?'/chat/completions':config.type==='Embedding'?'/embeddings':config.type==='Reranker'?'/rerank':'';
   return config.endpoint.replace(/\/+$/,'')+suffix;
 }
 export interface ProbeQuote {

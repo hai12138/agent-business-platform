@@ -127,11 +127,12 @@ describe('display name and protocol line',()=>{
   it('names the protocol the server will use per provider and type',()=>{
     const bailian={...config,provider:'阿里百炼',endpoint:'https://dashscope.aliyuncs.com/compatible-mode/v1',location:'cloud' as const};
     expect(modelProtocolLabel({...bailian,type:'Chat'})).toBe('OpenAI 兼容');
-    for(const type of ['Embedding','Reranker','Vision'] as const)expect(modelProtocolLabel({...bailian,type})).toBe('百炼兼容模式');
+    for(const type of ['Embedding','Reranker'] as const)expect(modelProtocolLabel({...bailian,type})).toBe('百炼兼容模式');
+    expect(modelProtocolLabel({...bailian,type:'Vision'})).toBe('OpenAI 兼容');
     expect(modelProtocolLabel(initialModelConfiguration())).toBe('DeepSeek 官方');
     expect(modelProtocolLabel({...initialModelConfiguration(),type:'Embedding'})).toBe('平台未内置（仅保存配置）');
     expect(modelProtocolLabel({...config,provider:'OpenAI-compatible',endpoint:'https://api.example.com/v1',type:'Chat'})).toBe('OpenAI 兼容');
-    expect(modelProtocolLabel({...config,type:'Vision'})).toBe('平台未内置（仅保存配置）');
+    expect(modelProtocolLabel({...config,type:'Vision'})).toBe('OpenAI 兼容');
     expect(modelProtocolLabel({...config,provider:'OpenAI-compatible-local',location:'local',endpoint:'http://192.168.1.20:11434/v1'})).toBe('OpenAI 兼容');
   });
 });

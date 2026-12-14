@@ -425,7 +425,25 @@ def test_bailian_chat_uses_the_openai_compatible_path_and_the_rest_stay_dashscop
         )  # fmt: skip
 
     assert approval_protocol(config("Chat", reasoning="qwen")) == "openai-compatible/1"
-    for kind in ("Embedding", "Reranker", "Vision"):
+    for kind in ("Embedding", "Reranker"):
         assert approval_protocol(config(kind)) == "dashscope-compatible/1"
+    # Vision is text in, text out: it takes the chat path.
+    assert approval_protocol(config("Vision")) == "openai-compatible/1"
+    generic = config("Vision").model_copy(
+        update={"provider": "OpenAI-compatible", "endpoint": "https://api.example.com/v1"}
+    )
+    assert approval_protocol(generic) == "openai-compatible/1"
     with pytest.raises(ValueError):
         config("Embedding", reasoning="qwen")
+
+
+def test_a_vision_model_is_approved_with_chat_options(scenario: ApprovalScenario) -> None:
+    endpoint = "https://api.deepseek.com/v1"
+    row = registry(scenario, provider="OpenAI-compatible", endpoint=endpoint, type="Vision")
+    credential(scenario, row)
+    approve(scenario, row.id, body(allowed_addresses=addresses(scenario, endpoint)))
+    policy = ModelApprovalReader(scenario.dsn).read(row.id)
+    assert policy is not None and policy.protocol == "openai-compatible/1"
+    assert policy.openai_compatible is not None and policy.openai_compatible.model_type == "Chat"
+    assert policy.openai_compatible.max_tokens is None
+    assert policy.openai_compatible.output_minor_units_per_million == 800

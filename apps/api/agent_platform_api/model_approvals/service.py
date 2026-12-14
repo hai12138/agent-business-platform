@@ -402,7 +402,7 @@ class ModelApprovalService:
                     raise ApprovalError("model_approval_invalid") from None
                 if str(parsed) != address or parsed.is_multicast:
                     raise ApprovalError("model_approval_invalid")
-            is_chat = config.type == "Chat"
+            is_chat = config.type in ("Chat", "Vision")
             if is_chat and body.output_minor_units_per_million is None:
                 raise ApprovalError("model_approval_invalid")
             if not is_chat and body.output_minor_units_per_million is not None:
@@ -537,7 +537,7 @@ class ModelApprovalService:
                     reference = previous
                 else:
                     currency, input_price, output_price, reference = "CNY", 0, None, None
-                if config.type == "Chat":
+                if config.type in ("Chat", "Vision"):
                     output_price = output_price if output_price is not None else 0
                 else:
                     output_price = None

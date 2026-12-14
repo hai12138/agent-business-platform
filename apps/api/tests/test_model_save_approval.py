@@ -500,3 +500,18 @@ def test_migration_0157_allows_reasoning_in_the_admitted_openai_options() -> Non
     assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
     assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
     assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down
+
+
+def test_migration_0158_relaxes_only_the_registry_type_clause_for_vision() -> None:
+    guard_source = (ROOT / "migrations/platform/0153_intranet_provider_endpoint.up.sql").read_text()
+    up = (ROOT / "migrations/platform/0158_vision_admission.up.sql").read_text()
+    down = (ROOT / "migrations/platform/0158_vision_admission.down.sql").read_text()
+    old = "AND source.configuration->>'type'=price->>'model_type'"
+    new = (
+        "AND (source.configuration->>'type'=price->>'model_type' OR "
+        "(source.configuration->>'type'='Vision' AND price->>'model_type'='Chat'))"
+    )
+    assert guard_source.count(old) == 1
+    assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
+    assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
+    assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down

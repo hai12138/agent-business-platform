@@ -601,6 +601,10 @@
     {
       "path": "migrations/platform/0157_admission_reasoning.up.sql",
       "sha256": "f40f498e6e920446f5b43da95111bbdf28e2cf559613b7fec48999aca416fc02"
+    },
+    {
+      "path": "migrations/platform/0158_vision_admission.up.sql",
+      "sha256": "1a1d92f9448177fba21bad07f52a518a0889754b7d51ea5b593aae8256e593ab"
     }
   ],
   "chain": [
@@ -1290,6 +1294,10 @@
     {
       "path": "migrations/platform/0157_admission_reasoning.up.sql",
       "sha256": "f40f498e6e920446f5b43da95111bbdf28e2cf559613b7fec48999aca416fc02"
+    },
+    {
+      "path": "migrations/platform/0158_vision_admission.up.sql",
+      "sha256": "1a1d92f9448177fba21bad07f52a518a0889754b7d51ea5b593aae8256e593ab"
     }
   ],
   "excluded": [

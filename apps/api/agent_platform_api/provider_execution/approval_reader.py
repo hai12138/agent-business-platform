@@ -105,16 +105,18 @@ class ModelApprovalReader:
                 price_valid_until=row["valid_until"],
             )
         elif row["protocol"] == "openai-compatible/1":
-            if config.type not in ("Chat", "Embedding", "Reranker"):
+            if config.type not in ("Chat", "Vision", "Embedding", "Reranker"):
                 return None
+            # A Vision model is called like a Chat model: its admission carries Chat options.
+            wire_type = "Chat" if config.type == "Vision" else config.type
             openai = OpenAICompatibleOptions(
-                model_type=config.type,
+                model_type=wire_type,
                 model=config.model_id,
-                max_tokens=chat_tokens if config.type == "Chat" else None,
+                max_tokens=chat_tokens if wire_type == "Chat" else None,
                 input_minor_units_per_million=input_price,
                 output_minor_units_per_million=(
                     int(row["output_minor_units_per_million"])
-                    if config.type == "Chat"
+                    if wire_type == "Chat"
                     else None
                 ),
                 price_reference=price_reference,

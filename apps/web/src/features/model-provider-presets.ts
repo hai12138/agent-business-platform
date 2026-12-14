@@ -42,7 +42,7 @@ export function modelProtocolLabel(config:ModelConfiguration):string{
     const url=new URL(config.endpoint);
     if(config.provider==='阿里百炼'&&url.protocol==='https:'&&url.hostname==='dashscope.aliyuncs.com'&&url.port===''&&!url.search&&!url.hash&&['/compatible-mode/v1','/compatible-mode/v1/chat/completions','/compatible-mode/v1/embeddings','/compatible-mode/v1/reranks'].includes(url.pathname.replace(/\/$/,''))){
       if(config.location!=='cloud')return '平台未内置（仅保存配置）';
-      return config.type==='Chat'?'OpenAI 兼容':'百炼兼容模式';
+      return config.type==='Chat'||config.type==='Vision'?'OpenAI 兼容':'百炼兼容模式';
     }
     if(config.provider==='DeepSeek'&&config.endpoint==='https://api.deepseek.com/chat/completions')return config.location==='cloud'&&config.type==='Chat'?'DeepSeek 官方':'平台未内置（仅保存配置）';
   }catch{return '平台未内置（仅保存配置）';}

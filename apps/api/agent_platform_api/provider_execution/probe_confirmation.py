@@ -77,8 +77,10 @@ class ConnectionProbePolicy(Definition):
             location = model_destination_location("http", (address,)) or (
                 model_destination_location("https", (address,))
             )
-            if str(parsed) != address or location is None or (
-                location != "cloud" and self.protocol != "openai-compatible/1"
+            if (
+                str(parsed) != address
+                or location is None
+                or (location != "cloud" and self.protocol != "openai-compatible/1")
             ):
                 raise ValueError("connection_probe_destination_invalid")
         for reference in (self.provider, self.destination, self.budget):
@@ -145,7 +147,10 @@ class ConnectionProbePolicy(Definition):
             if options is None or not openai_compatible_endpoint(config.endpoint):
                 return False
             return (
-                config.type == options.model_type
+                (
+                    config.type == options.model_type
+                    or (config.type == "Vision" and options.model_type == "Chat")
+                )
                 and config.model_id == options.model
                 and config.endpoint == self.endpoint
                 and config.location
@@ -233,9 +238,7 @@ def make_offer(
             dashscope_operation_endpoint(config.endpoint, config.type)
             if policy.protocol == "dashscope-compatible/1"
             else (
-                openai_operation_endpoint(
-                    policy.endpoint, policy.openai_compatible.model_type
-                )
+                openai_operation_endpoint(policy.endpoint, policy.openai_compatible.model_type)
                 if policy.openai_compatible is not None
                 else policy.endpoint
             )

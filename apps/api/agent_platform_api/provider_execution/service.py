@@ -183,7 +183,7 @@ class ProviderExecutionService:
         accepted_types = (
             ("Chat", "Embedding", "Vision", "Reranker")
             if admission.configuration.protocol == "dashscope-compatible/1"
-            else (openai.model_type,)
+            else (openai.model_type, *(("Vision",) if openai.model_type == "Chat" else ()))
             if admission.configuration.protocol == "openai-compatible/1" and openai is not None
             else ("Chat",)
         )
