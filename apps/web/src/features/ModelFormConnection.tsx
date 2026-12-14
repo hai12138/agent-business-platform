@@ -14,7 +14,7 @@ import { randomId } from '../data/webcrypto';
 
 const credentials=new ModelCredentialsClient(platform.http);
 const maxResultReads=25;
-type Props={row:MetadataRecord<ModelConfiguration>;generation:number;dirty:boolean;active?:boolean;saving?:boolean;onSaveForTest?:()=>Promise<void>;onRevoked?:()=>Promise<void>;onCredentialState?:(saved:boolean)=>void;onChanged?:(status?:'pending'|'unknown'|'unavailable')=>void};
+type Props={row:MetadataRecord<ModelConfiguration>;generation:number;dirty:boolean;active?:boolean;saving?:boolean;onSaveForTest?:()=>Promise<void>;autoTest?:boolean;onAutoTestDone?:()=>void;onRevoked?:()=>Promise<void>;onCredentialState?:(saved:boolean)=>void;onChanged?:(status?:'pending'|'unknown'|'unavailable')=>void};
 type AttemptPhase='inflight'|'unverified'|'rejected'|'result';
 type AttemptRecord={scope:string;registryId:string;revision:number;generation:string;modelId:string;offerHash:string;idempotencyKey:string;phase:AttemptPhase;test?:ConnectionTest;error?:string};
 const attempts=new Map<string,AttemptRecord>();
@@ -56,7 +56,7 @@ function readPermissionError(failure:unknown){
 /** Test isolation only. Production attempts stay until the owning confirm settles. */
 export function resetConnectionAttemptsForTests(){attempts.clear();}
 
-export function ModelFormConnection({row,generation,dirty,active=true,saving=false,onSaveForTest,onRevoked,onCredentialState,onChanged}:Props){
+export function ModelFormConnection({row,generation,dirty,active=true,saving=false,autoTest=false,onAutoTestDone,onSaveForTest,onRevoked,onCredentialState,onChanged}:Props){
   const availability=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
   const [state,setState]=useState<CredentialState>(),[quote,setQuote]=useState<ProbeQuote>(),[result,setResult]=useState<ConnectionTest>(),[eligible,setEligible]=useState(false),[runtimeMessage,setRuntimeMessage]=useState(''),[diagnostic,setDiagnostic]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[polling,setPolling]=useState(false),[attemptTick,setAttemptTick]=useState(0),[qualifiedTarget,setQualifiedTarget]=useState('');
   const fresh=useRef<{state?:CredentialState;quote?:ProbeQuote}>({}),mounted=useRef(true),lock=useRef(false),runRef=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),follow=useRef<string|undefined>(undefined);
@@ -112,7 +112,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       setEligible(qualification.runtime_eligible===true&&test.status==='passed'&&!!test.provider_completion_id);
       setRuntimeMessage(qualification.runtime_blocker?'连接测试已通过；'+modelExecutionMessage(qualification):modelExecutionMessage(qualification));
       const code=qualification.diagnostic_code;
-      setDiagnostic(code==='invalid_key'?'供应商拒绝了 API 密钥，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='provider_rejected'?'供应商拒绝了本次请求；请核对模型、账户状态和调用限制，不会自动重试。':code==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
+      setDiagnostic(code==='invalid_key'?'供应商拒绝了 API 密钥，请在此更换。':code==='timeout'?'请求超时，结果未知；不会自动重试。':code==='provider_rejected'?'供应商拒绝了本次请求；请核对模型、账户状态和调用限制，不会自动重试。':code==='unknown'&&test.status==='unknown'?'结果未知；保留费用预留，不自动重试。':'');
       if(unfinished(test)&&(owned?.phase!=='inflight'&&owned?.phase!=='unverified'&&owned?.phase!=='rejected')){setQuote(undefined);scheduleRead(run,test.id,count+1);return;}
       stopPolling();setPolling(false);
     }else if(poll&&tracked){scheduleRead(run,tracked,count+1);return;}
@@ -156,6 +156,15 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
     follow.current=heldTestId;
     scheduleRead(run,heldTestId);
   },[heldTestId,row.id,row.revision,generation,active,dirty,availability]);
+  // Continues a click that had to save first: once the saved revision's preflight offer is read, the same
+  // click confirms it. It never fires twice and never when no offer could be read.
+  const autoRan=useRef(false);
+  useEffect(()=>{
+    if(!autoTest){autoRan.current=false;return;}
+    if(autoRan.current||!active||dirty||saving||busy||qualifiedTarget!==target||!state)return;
+    if(!quote){if(error||polling===false&&state.status!=='available'){autoRan.current=true;onAutoTestDone?.();}return;}
+    autoRan.current=true;onAutoTestDone?.();void test();
+  });
   async function test(){
     if(lock.current||!active||saving||row.disabled)return;
     const run=runRef.current;

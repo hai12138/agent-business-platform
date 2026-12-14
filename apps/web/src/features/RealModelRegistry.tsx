@@ -63,6 +63,8 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const reload=()=>{setConnectionOverrides({});state.reload();reloadConnections();};
   const [form,setForm]=useState(initialModelConfiguration),[typeManual,setTypeManual]=useState(false),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|'delete'|''>('');
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+  // The editor dialog is one instance per opening: saving a new model must not remount it (no flash, no scroll jump).
+  const [editorSession,setEditorSession]=useState(0),[autoTest,setAutoTest]=useState(false);
   const [touched,setTouched]=useState<Partial<Record<keyof ModelConfiguration|'reason',boolean>>>({}),[submitted,setSubmitted]=useState(false);
   const saveLock=useRef<symbol|undefined>(undefined),secretInput=useRef<HTMLInputElement>(null);
   const [secretDirty,setSecretDirty]=useState(false);
@@ -87,18 +89,20 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   useEffect(()=>{
     if(lastSelection.current===selectedId)return;
     lastSelection.current=selectedId;
-    if(saveSelection.current!==selectedId){setModal('');setEditing(undefined);setError('');setHistory([]);}
+    if(saveSelection.current!==selectedId){setModal('');setEditing(undefined);setError('');setHistory([]);setEditorSession(n=>n+1);setAutoTest(false);}
     saveSelection.current=undefined;
   },[selectedId]);
-  const select=(identity:string)=>{setModal('');setEditing(undefined);setError('');setHistory([]);setNotice('');navigate('/settings/models?model='+encodeURIComponent(identity));};
+  const select=(identity:string)=>{setModal('');setEditorSession(n=>n+1);setAutoTest(false);setEditing(undefined);setError('');setHistory([]);setNotice('');navigate('/settings/models?model='+encodeURIComponent(identity));};
   const historyRead=useCallback(async()=>{if(!selected||!available())return [];const rows=await client.history<ModelConfiguration>('model-registry',selected.id);return available()?rows:[];},[selected,available]);
   const revisions=useRuntimeRead(historyRead);
-  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setTypeManual(false);setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setPricing(emptyPricing());setModal('edit');};
+  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditorSession(n=>n+1);setAutoTest(false);setTypeManual(false);setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setPricing(emptyPricing());setModal('edit');};
   const current=()=>active.current&&selectedRef.current===selectedId&&available()&&active.current&&selectedRef.current===selectedId;
   async function save(checkConnection=false){
     if(saveLock.current||!current())return;setSubmitted(true);
     if(modal==='disable'&&!reason.trim()||modal==='edit'&&(issues.length>0||feeIssues.length>0))return;
     const operation=Symbol(),credential=accessToken.credentialSnapshot();saveLock.current=operation;setBusy(true);setError('');
+    // One click on 测试连接 = save, then the preflight and the single confirmation in the same dialog.
+    if(checkConnection)setAutoTest(true);
     let unauthorized=false;
     // Keep only the refusal kind before credentialError redacts its transport status.
     const writer=new ModelGovernanceClient({request:async(path,method,body)=>{
@@ -116,7 +120,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
       saveSelection.current=result.id;navigate('/settings/models?model='+encodeURIComponent(result.id));if(!available()||!active.current)return;setNotice('配置已保存；修订 '+result.revision+'。'+(checkConnection?'正在同页检查测试条件；请核对条件后确认一次连接测试。':'保存没有调用模型。'));
       if(modal==='edit'){setEditing(result);setForm(structuredClone(result.configuration));setSecretDirty(false);setModal('edit');}else setModal('');
       state.reload();
-    }catch(e){if(current()){if(unauthorized&&credential!==accessToken.credentialSnapshot())setError('本次保存的登录凭证已更新；普通输入已保留，请核对当前配置后再操作。');else if(e instanceof DataError&&e.code==='permission'){setModal('');setEditing(undefined);setForm(initialModelConfiguration());setHistory([]);setNotice(e.message);state.reload();}else if(e instanceof HttpResponseError&&e.reasonCode&&e.reasonCode in modelDeleteRefusals)setError(modelDeleteRefusals[e.reasonCode as keyof typeof modelDeleteRefusals]);else setError(e instanceof Error?e.message:'保存失败；输入已保留');}}
+    }catch(e){setAutoTest(false);if(current()){if(unauthorized&&credential!==accessToken.credentialSnapshot())setError('本次保存的登录凭证已更新；普通输入已保留，请核对当前配置后再操作。');else if(e instanceof DataError&&e.code==='permission'){setModal('');setEditing(undefined);setForm(initialModelConfiguration());setHistory([]);setNotice(e.message);state.reload();}else if(e instanceof HttpResponseError&&e.reasonCode&&e.reasonCode in modelDeleteRefusals)setError(modelDeleteRefusals[e.reasonCode as keyof typeof modelDeleteRefusals]);else setError(e instanceof Error?e.message:'保存失败；输入已保留');}}
     finally{if(saveLock.current===operation){saveLock.current=undefined;if(current()){if(secretInput.current)secretInput.current.value='';setSecretDirty(false);setBusy(false);}}}
   }
   const connectionChanged=(status?:'pending'|'unknown'|'unavailable')=>{
@@ -135,7 +139,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
     {gateway?<Card title="网关状态"><Alert>真实网关尚未接入。</Alert><Button disabled>同步到网关</Button></Card>:<ModelRegistryView metadataOnly enableAction={selected?.disabled&&selected.configuration.environment==='TEST'?<ModelEnableAction key={generation+':'+selected.id+':'+selected.revision} row={selected} onChanged={()=>{if(current()){setNotice('模型已启用；请编辑配置并测试当前版本。');state.reload();revisions.reload();}}}/>:undefined} connectionStates={{...conns,...connectionOverrides}} records={(rows??[]).map(adapt)} loading={state.loading&&!rows} error={state.error??connections.error??(Object.values(conns??{}).some(value=>value.status==='unavailable')?'部分模型的连接状态读取失败；请重新加载，不会重新发送测试。':'')} onReload={reload} selected={selected?adapt(selected):undefined} onSelect={select} onTest={row=>open(rows?.find(item=>item.id===row.id))} onEdit={row=>open(rows?.find(item=>item.id===row.id))} onDelete={row=>{setEditing(rows?.find(item=>item.id===row.id));setReason('');setError('');setModal('delete');}} onImpact={row=>{setEditing(rows?.find(item=>item.id===row.id));setReason('');setError('');setModal('disable');}} onSynchronize={unavailable} busy={busy}/>}
     {!gateway&&selected&&<ModelApprovalStatus key={generation+':'+selected.id+':'+selected.revision} registryId={selected.id}/>}
     {!gateway&&selected&&<Card title="修订历史">{revisions.loading?<Skeleton/>:revisions.error?<ErrorState message={modelError(revisions.error)} onRetry={revisions.reload}/>:revisions.data?.map(row=><p key={row.selected_revision}>修订 {row.selected_revision} · {row.configuration.name} · {row.reason}</p>)}</Card>}
-    <Modal key={editing?.id??'new'} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='delete'?'删除模型':modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>
+    <Modal key={editorSession} width={620} open={!!modal&&(!editing||editing.id===selectedId)} title={modal==='delete'?'删除模型':modal==='disable'?'模型停用影响':editing?'编辑模型配置':'新增模型'} dismissible={!busy} onClose={()=>{if(!busy)setModal('');}} footer={editorFooter}>
       <div className="model-config-form stack">
       {modal==='delete'?<Alert tone="red">删除后该模型的 API 密钥将被销毁，模型不再出现在列表和选择器中，也无法恢复。历史对话、用量与审计记录保留，仍显示原模型名称。被智能体使用、作为默认模型或知识库向量模型的模型不能删除。</Alert>:modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。</Alert>:<>
 
@@ -143,7 +147,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
-        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} saving={busy} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
+        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id} row={editing} generation={generation} active={modal==='edit'} saving={busy} autoTest={autoTest} onAutoTestDone={()=>setAutoTest(false)} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
         {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击后先保存配置，再发送一次测试请求。</p></>}
         <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>连接状态见测试结果</span></div>
         <Disclosure title="高级设置">

@@ -226,3 +226,33 @@ it('clears the kept models when the access generation changes',()=>{
   accessToken.accept('another-synthetic-session',600);
   const after=registryProps(view());expect(after.records).toHaveLength(0);expect(after.loading).toBe(true);
 });
+
+it('one click on 测试连接 for a new model saves once, keeps the dialog instance and lets the connection panel continue',async()=>{
+  const save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue(saved());
+  const node=open(),before=elements(node).find(e=>e.type===Modal)!.key;
+  click(node,'测试连接');await flush();
+  expect(save).toHaveBeenCalledOnce();
+  const after=view();
+  expect(elements(after).find(e=>e.type===Modal)!.key).toBe(before);
+  const connection=elements(after).find(e=>e.type===ModelFormConnection)!;
+  expect(connection.props.autoTest).toBe(true);expect(String(connection.key)).toContain(id);expect(String(connection.key)).not.toContain(':1');
+  (connection.props.onAutoTestDone as ()=>void)();
+  expect(elements(view()).find(e=>e.type===ModelFormConnection)!.props.autoTest).toBe(false);
+});
+it('an unsaved edit of a saved model: the panel click saves, keeps the panel instance across the new revision and continues',async()=>{
+  vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValueOnce(saved());
+  click(open(),'保存配置');await flush();
+  const first=elements(view()).find(e=>e.type===ModelFormConnection)!,modalKey=elements(view()).find(e=>e.type===Modal)!.key;
+  const next={...saved(),revision:2,selected_revision:2},save=vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValueOnce(next);
+  save.mockClear();
+  await (first.props.onSaveForTest as ()=>Promise<void>)();await flush();
+  expect(save).toHaveBeenCalledOnce();
+  const second=elements(view()).find(e=>e.type===ModelFormConnection)!;
+  expect(second.key).toBe(first.key);expect(second.props.row).toEqual(next);expect(second.props.autoTest).toBe(true);
+  expect(elements(view()).find(e=>e.type===Modal)!.key).toBe(modalKey);
+});
+it('a failed save never leaves a continuation pending',async()=>{
+  vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockRejectedValue(new DataError('network','x'));
+  const node=open();click(node,'测试连接');await flush();
+  expect(elements(view()).find(e=>e.type===ModelFormConnection)).toBeUndefined();
+});

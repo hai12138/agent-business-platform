@@ -867,3 +867,31 @@ it('stops accepted-confirm callbacks after synchronous expiry while retaining it
   expect(unresolvedModelConnection(qualification(primary,null))).toBe('pending');expect(vi.getTimerCount()).toBe(0);expect(posts(request)).toHaveLength(1);
   expect(renderToStaticMarkup(render())).not.toContain('测试已受理');
 });
+
+function runAutoEffect(){h.effects[h.effects.length-1]();}
+it('continues a click that had to save: the preflight offer is confirmed once, and not again on later renders',async()=>{
+  const accepted=connection(primary,newTestId,{status:'accepted',code:null,attempt_count:0,completed_at:null});
+  const request=route((path,method)=>method==='POST'?accepted:path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  const done=vi.fn();
+  mount(viewWith({autoTest:true,onAutoTestDone:done}));await flush();
+  expect(posts(request)).toHaveLength(0);
+  viewWith({autoTest:true,onAutoTestDone:done});runAutoEffect();await flush();
+  expect(posts(request)).toHaveLength(1);expect(done).toHaveBeenCalledOnce();
+  viewWith({autoTest:true,onAutoTestDone:done});runAutoEffect();await flush();
+  expect(posts(request)).toHaveLength(1);expect(done).toHaveBeenCalledOnce();
+});
+it('does not continue while the input is still unsaved, and gives up when no offer could be read',async()=>{
+  const request=route((path,method)=>method==='POST'?Promise.reject(new Error('no send')):path.endsWith('/qualification')?qualification(primary,null):quote(primary));
+  const done=vi.fn();
+  mount(viewWith({autoTest:true,dirty:true,onAutoTestDone:done}));await flush();
+  viewWith({autoTest:true,dirty:true,onAutoTestDone:done});runAutoEffect();await flush();
+  expect(posts(request)).toHaveLength(0);expect(done).not.toHaveBeenCalled();
+});
+it('shows no unknown-outcome box under a definite rejection',async()=>{
+  const rejected=connection(primary,oldTestId,{status:'blocked',code:'connection_test_blocked',failure_code:'provider_model_unsupported'} as Partial<ConnectionTest>);
+  route(path=>path.endsWith('/qualification')?qualification(primary,rejected,'unknown'):path.endsWith('/offer')?quote(primary):Promise.reject(new Error(`unexpected ${path}`)));
+  const cleanup=mount(render());await flush();
+  const html=renderToStaticMarkup(render());
+  expect(html).toContain('role="status"');expect(html).not.toContain('保留费用预留');
+  cleanup();
+});
