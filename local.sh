@@ -48,7 +48,7 @@ preflight() {
   docker buildx version >/dev/null 2>&1 || die "缺少 docker buildx"
 }
 
-random_password() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-16; }
+random_password() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
 
 case "$VERB" in
   up)
@@ -66,15 +66,15 @@ case "$VERB" in
       password=$(random_password)
       printf '%s\n' "$password" | abp admin-password --stdin
       ( umask 077; printf '账号：admin\n密码：%s\n' "$password" > "$DIR/local-admin.txt" )
-      say "管理员账号：admin  密码：$password（也保存在 $DIR/local-admin.txt；以后可用 $DIR/current/abp admin-password 修改）"
+      say "管理员账号：admin  密码：${password}（也保存在 ${DIR}/local-admin.txt；以后可用 ${DIR}/current/abp admin-password 修改）"
     fi
-    say "已就绪：http://localhost:$PORT"
+    say "已就绪：http://localhost:${PORT}"
     ;;
-  status) installed || die "$DIR 里没有本地安装；先运行 ./local.sh up"; abp status ;;
-  logs) installed || die "$DIR 里没有本地安装；先运行 ./local.sh up"; abp logs "$@" ;;
-  down) installed || die "$DIR 里没有本地安装；先运行 ./local.sh up"; abp stop ;;
+  status) installed || die "${DIR} 里没有本地安装；先运行 ./local.sh up"; abp status ;;
+  logs) installed || die "${DIR} 里没有本地安装；先运行 ./local.sh up"; abp logs "$@" ;;
+  down) installed || die "${DIR} 里没有本地安装；先运行 ./local.sh up"; abp stop ;;
   reset)
-    say "将删除本地测试的全部数据：项目 $PROJECT 的容器和数据卷，以及目录 $DIR"
+    say "将删除本地测试的全部数据：项目 ${PROJECT} 的容器和数据卷，以及目录 ${DIR}"
     if [ "${1:-}" != "--yes" ]; then
       [ -t 0 ] || die "需要确认：加 --yes，或在终端里运行"
       printf "输入 RESET 确认: "; read -r answer

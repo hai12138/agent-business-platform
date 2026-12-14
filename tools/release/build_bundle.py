@@ -135,6 +135,14 @@ def tar_image_info(archive: Path) -> tuple[str, str]:
     ], config["architecture"]
 
 
+def copy_ragflow(root: Path, destination: Path) -> None:
+    """The RAGFlow mount files; the shell scripts are executed by the containers, whatever mode the
+    checkout gave them (a clone on a system without exec bits, or core.fileMode=false)."""
+    shutil.copytree(root / "infra/deploy/ragflow", destination / "ragflow")
+    for script in (destination / "ragflow").glob("*.sh"):
+        script.chmod(0o755)
+
+
 def smoke_platform(archive: Path, tag: str, arch: str) -> None:
     """Start-up smoke test of the built platform image (offline); a failure stops the build."""
     run("docker", "load", "-i", str(archive))
@@ -503,7 +511,7 @@ def build(
         root / "infra/keycloak/themes/agent-business-platform",
         bundle / "keycloak-theme",
     )
-    shutil.copytree(root / "infra/deploy/ragflow", bundle / "ragflow")
+    copy_ragflow(root, bundle)
     if kind == "app":
         previous = _recorded_third_party_ids(root, arch)
         third = {v: (ref, previous.get(v, "")) for v, (ref, _) in third.items()}
@@ -709,7 +717,7 @@ def build_local(root: Path, out: Path) -> Path:
     shutil.copytree(
         root / "infra/keycloak/themes/agent-business-platform", out / "keycloak-theme"
     )
-    shutil.copytree(root / "infra/deploy/ragflow", out / "ragflow")
+    copy_ragflow(root, out)
     (out / "images.env").write_text(
         images_env(version, head, arch, "local", third, None, layers)
     )

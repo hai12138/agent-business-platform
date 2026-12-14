@@ -113,3 +113,15 @@ def test_only_older_local_images_are_pruned(monkeypatch: pytest.MonkeyPatch) -> 
         "abp-platform:0.0.0-local.20260102000000-arm64",
     ]
     assert removed == gone or sorted(removed) == sorted(gone)
+
+
+def test_ragflow_scripts_are_executable_whatever_the_checkout_gave(tmp_path: Path) -> None:
+    root, out = tmp_path / "repo", tmp_path / "out"
+    (root / "infra/deploy/ragflow").mkdir(parents=True)
+    script = root / "infra/deploy/ragflow/entrypoint.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o644)
+    (root / "infra/deploy/ragflow/init.sql").write_text("x")
+    out.mkdir()
+    bb.copy_ragflow(root, out)
+    assert (out / "ragflow/entrypoint.sh").stat().st_mode & 0o111 == 0o111
