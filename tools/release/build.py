@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         print(error, file=sys.stderr)
         die("打包路径有未提交的修改（上面列出）；请先提交再打包")
     base_version = None
+    installed_version = None
     arch = arguments.arch
     if kind == "patch":
         if (arguments.base is None) == (arguments.base_info is None):
@@ -105,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
                 env = document["env"]
                 base_arch = env["ABP_ARCH"]
                 base_version = env.get("ABP_BASE_VERSION") or env["ABP_VERSION"]
+                installed_version = env["ABP_VERSION"]
         except (SystemExit, OSError, ValueError, KeyError, TypeError) as error:
             die(
                 f"无法读取基础包或基础清单（不是 abp 安装包 / base_info 输出？）：{error}"
@@ -139,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         except (build_bundle.BundleError, build_context.ContextError) as error:
             die(str(error))
-    bundle_notes.write(out, kind, version, base_version)
+    bundle_notes.write(out, kind, version, base_version, installed_version)
     print(f"build: 完成。输出目录：{out}")
     for path in sorted(out.glob("abp-*.tar")) + [out / "SHA256SUMS"]:
         print(f"  {path.stat().st_size:>14,}  {path.name}")

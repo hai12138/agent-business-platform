@@ -1,7 +1,7 @@
 """SHA256SUMS and 部署步骤.md for a build output directory; also reads a bundle's images.env.
 
     bundle_notes.py info <bundle.tar>                      -> prints `arch=<arch> version=<version> kind=<kind>`
-    bundle_notes.py write <out-dir> <full|patch> <version> [--base-version V]
+    bundle_notes.py write <out-dir> <full|patch> <version> [--base-version V] [--installed V]
 
 Standard library only. The notes come from one template, deploy-steps.template.md, with the section for
 the kind selected by <!--full-->…<!--/full--> and <!--patch-->…<!--/patch--> markers.
@@ -38,8 +38,19 @@ def sums(out: Path) -> list[str]:
     return lines
 
 
-def render(kind: str, version: str, base_version: str | None, archs: list[str]) -> str:
+def render(
+    kind: str,
+    version: str,
+    base_version: str | None,
+    archs: list[str],
+    installed: str | None = None,
+) -> str:
     text = TEMPLATE.read_text(encoding="utf-8")
+    for marker, keep in (("onbase", installed is None), ("oninstalled", installed is not None)):
+        if keep:
+            text = text.replace(f"<!--{marker}-->", "").replace(f"<!--/{marker}-->", "")
+        else:
+            text = re.sub(rf"<!--{marker}-->.*?<!--/{marker}-->", "", text, flags=re.DOTALL)
     for other in ("full", "patch"):
         if other == kind:
             text = text.replace(f"<!--{other}-->", "").replace(f"<!--/{other}-->", "")
@@ -49,6 +60,7 @@ def render(kind: str, version: str, base_version: str | None, archs: list[str]) 
     values = {
         "VERSION": version,
         "BASE": base_version or "",
+        "INSTALLED": installed or "",
         "KIND": kind,
         "ARCH": arch,
         "ARCHS": " / ".join(archs),
@@ -58,7 +70,13 @@ def render(kind: str, version: str, base_version: str | None, archs: list[str]) 
     return text
 
 
-def write(out: Path, kind: str, version: str, base_version: str | None) -> None:
+def write(
+    out: Path,
+    kind: str,
+    version: str,
+    base_version: str | None,
+    installed: str | None = None,
+) -> None:
     lines = sums(out)
     if not lines:
         raise SystemExit(f"no abp-*.tar in {out}")
@@ -71,7 +89,7 @@ def write(out: Path, kind: str, version: str, base_version: str | None) -> None:
         }
     )
     (out / "部署步骤.md").write_text(
-        render(kind, version, base_version, archs), encoding="utf-8"
+        render(kind, version, base_version, archs, installed), encoding="utf-8"
     )
 
 
@@ -86,7 +104,8 @@ def main(argv: list[str]) -> int:
         base = (
             argv[argv.index("--base-version") + 1] if "--base-version" in argv else None
         )
-        write(Path(argv[2]), argv[3], argv[4], base)
+        installed = argv[argv.index("--installed") + 1] if "--installed" in argv else None
+        write(Path(argv[2]), argv[3], argv[4], base, installed)
         return 0
     print(__doc__, file=sys.stderr)
     return 2

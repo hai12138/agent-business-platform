@@ -149,3 +149,12 @@ def test_notes_choose_the_section_of_the_kind(tmp_path: Path) -> None:
         and "全量包安装" not in patch
         and "abp-patch-1.0.15-arm64.tar" in patch
     )
+
+
+def test_a_patch_from_a_base_descriptor_names_the_exact_installed_version() -> None:
+    generic = bundle_notes.render("patch", "1.1.2", "1.0.5", ["amd64"])
+    exact = bundle_notes.render("patch", "1.1.2", "1.0.5", ["amd64"], installed="1.1.1")
+    assert "任何以 1.0.5 为基础的补丁版本" in generic and "服务器当前运行 1.1.1**" not in generic
+    assert "服务器当前运行 1.1.1**（基础版本 1.0.5" in exact
+    assert "任何以 1.0.5 为基础的补丁版本" not in exact and "<!--" not in exact and "@" not in exact
+    assert "@" not in generic and "<!--" not in generic

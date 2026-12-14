@@ -15,7 +15,7 @@ sudo sh ./abp install abp-full-@VERSION@-@ARCH@.tar --domain ai.example.com --tl
 sudo sh ./abp install abp-full-@VERSION@-@ARCH@.tar --http --domain 192.168.1.10
 ```
 
-已经安装过的服务器升级到这个版本：`sudo sh ./abp upgrade abp-full-@VERSION@-@ARCH@.tar`。
+已经安装过的服务器（包括以 1.0.5 等旧全量包为基础、装过补丁的）升级到这个版本：`sudo sh ./abp upgrade abp-full-@VERSION@-@ARCH@.tar`；升级前会停服务并自动备份，失败自动回滚。之后的补丁以这个全量包为基础。
 
 ## Windows 10/11（Docker Desktop，WSL2）
 
@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File .\abp.ps1 install .\abp-full-@VERSION@-
 <!--patch-->
 # @VERSION@ 补丁升级（基础版本 @BASE@）
 
-前提：服务器当前运行 @BASE@，或任何以 @BASE@ 为基础的补丁版本（`sudo abp status` 里的 release）；安装目录所在磁盘有约 3 GB 空闲（组装镜像的临时文件，在 `<安装目录>/tmp`）。补丁只含变化的镜像层（几 MB）；升级前会停服务并自动备份，失败自动回滚。
+<!--onbase-->前提：服务器当前运行 @BASE@，或任何以 @BASE@ 为基础的补丁版本（`sudo abp status` 里的 release）；<!--/onbase--><!--oninstalled-->前提：**服务器当前运行 @INSTALLED@**（基础版本 @BASE@；`sudo abp status` 里的 release）。这个补丁只含相对 @INSTALLED@ 镜像新增的层，不能装在其他版本上；<!--/oninstalled-->安装目录所在磁盘有约 3 GB 空闲（组装镜像的临时文件，在 `<安装目录>/tmp`）。补丁只含变化的镜像层（几 MB）；升级前会停服务并自动备份，失败自动回滚。
 
 ## Linux 服务器
 
@@ -52,6 +52,6 @@ tar -xf .\abp-patch-@VERSION@-amd64.tar abp.ps1
 powershell -ExecutionPolicy Bypass -File .\abp.ps1 upgrade .\abp-patch-@VERSION@-amd64.tar
 ```
 
-- 如果提示“需要全量包”，说明服务器不是 @BASE@ 版本线或镜像被改动过，请改用全量包。
+- 如果提示“需要全量包”，说明服务器不是 <!--onbase-->@BASE@ 版本线<!--/onbase--><!--oninstalled-->@INSTALLED@<!--/oninstalled-->或镜像被改动过，请改用全量包。
 - 回滚：`sudo abp rollback`（Windows：`abp.ps1 rollback`）。
 <!--/patch-->
