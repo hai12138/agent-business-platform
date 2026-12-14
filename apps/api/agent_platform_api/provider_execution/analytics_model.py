@@ -35,10 +35,11 @@ from agent_platform_api.provider_boundary import (
 
 from .configured_model import ConfiguredModelRuntime, ModelExecutionPolicy
 from .domain import ExecutionError, ProviderAdmission
+from .gateway_transport import GatewayTransport
 from .probe_confirmation import ConfirmConnectionProbe, confirmed_admission
 from .routing_cases import RealRoutingCaseProvider
 from .service import ProviderExecutionService
-from .transport import AdmittedHTTPStransport, ExecutionTransport
+from .transport import ExecutionTransport
 
 SOURCE: Literal["process_analytics_model"] = "process_analytics_model"
 PROMPT_SCHEMA = "analytics-model-prompt/1"
@@ -105,7 +106,7 @@ class RealAnalyticsModelProvider:
         transport: ExecutionTransport | None = None,
     ) -> None:
         self._runtime, self._dsn = runtime, dsn
-        self.transport: ExecutionTransport = transport or AdmittedHTTPStransport()
+        self.transport: ExecutionTransport = transport or GatewayTransport()
         self._slot = Lock()
         self._current = RealRoutingCaseProvider(runtime, transport=self.transport)
 

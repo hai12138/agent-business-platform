@@ -205,10 +205,10 @@ def configured_server(
 
         from .provider_execution.configured_model import ConfiguredModelRuntime
         from .provider_execution.configured_model_file import ModelExecutionPolicyReader
+        from .provider_execution.gateway_transport import GatewayTransport
         from .provider_execution.manual_probe import ManualConnectionProbe
         from .provider_execution.probe_policy_file import ConnectionProbePolicyReader
         from .provider_execution.transport import (
-            AdmittedHTTPStransport,
             ClaimExecutionTransport,
             ExecutionTransport,
         )
@@ -233,12 +233,8 @@ def configured_server(
                 return read()
 
         selected_transport: ExecutionTransport | ClaimExecutionTransport
-        if dsh_artifact is None:
-            selected_transport = AdmittedHTTPStransport()
-        else:
-            from .provider_execution.dsh_transport import DshExecutionTransport
-
-            selected_transport = DshExecutionTransport(dsh_artifact)
+        # Every model call goes through the LiteLLM gateway (no DSH artifact for models).
+        selected_transport = GatewayTransport()
         probe = (
             ConfiguredModelRuntime
             if model_execution_policy is not None or model_usage_approvals

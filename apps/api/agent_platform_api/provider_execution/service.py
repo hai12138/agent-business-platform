@@ -638,6 +638,7 @@ class ProviderExecutionService:
                     else "unknown"
                 ),
                 failure_code=failure_code_of(error),
+                failure_detail=(str(getattr(error, "detail", "")) or None),
             )
             self._complete_observed(receipt, observation)
             if not eligibility_rejected:

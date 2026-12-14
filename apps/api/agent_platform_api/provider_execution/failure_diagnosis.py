@@ -32,9 +32,10 @@ from agent_platform_api.provider_boundary import (
 
 from .configured_model import ConfiguredModelRuntime, ModelExecutionPolicy
 from .domain import ExecutionError, ProviderAdmission
+from .gateway_transport import GatewayTransport
 from .probe_confirmation import ConfirmConnectionProbe, confirmed_admission
 from .service import ProviderExecutionService
-from .transport import AdmittedHTTPStransport, ExecutionTransport
+from .transport import ExecutionTransport
 
 PURPOSE = "business_analysis"
 PROMPT_SCHEMA = "routing-failure-diagnosis-prompt/2"
@@ -154,7 +155,7 @@ class RealFailureDiagnosisProvider:
         transport: ExecutionTransport | None = None,
     ) -> None:
         self._runtime = runtime
-        self.transport: ExecutionTransport = transport or AdmittedHTTPStransport()
+        self.transport: ExecutionTransport = transport or GatewayTransport()
         self._slot = Lock()
 
     def current(self) -> FailureDiagnosisModel | None:

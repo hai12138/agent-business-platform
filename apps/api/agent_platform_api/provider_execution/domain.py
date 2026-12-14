@@ -198,6 +198,10 @@ class ProviderCompletion(Definition):
     failure_code: str | None = Field(
         default=None, pattern=r"^[a-z][a-z0-9_]{2,79}$", exclude_if=lambda value: value is None
     )
+    # The vendor's own message, sanitized and truncated by the gateway (never a key).
+    failure_detail: str | None = Field(
+        default=None, max_length=300, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def confirmed_accounting(self) -> Self:

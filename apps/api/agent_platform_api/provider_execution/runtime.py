@@ -27,10 +27,11 @@ from agent_platform_api.persistence.model_governance_repository import (
 )
 from agent_platform_api.provider_boundary import chat_options
 
+from .gateway_transport import GatewayTransport
 from .repository import ProviderExecutionRepository
 from .service import ProviderExecutionService
 from .snapshot import DispatchSnapshot, OperatorSnapshotReader, TransportMode
-from .transport import AdmittedHTTPStransport, ExecutionTransport
+from .transport import ExecutionTransport
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ class ProviderRuntime:
             or config.snapshot.transport != config.transport_mode
             or (
                 config.transport_mode == "real_provider"
-                and type(config.transport) is not AdmittedHTTPStransport
+                and type(config.transport) is not GatewayTransport
             )
             or not isinstance(repository, PostgresCredentialRepository)
             or repository.dsn != config.dsn

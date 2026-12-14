@@ -35,10 +35,11 @@ from agent_platform_api.provider_boundary import (
 
 from .configured_model import ConfiguredModelRuntime, ModelExecutionPolicy
 from .domain import ExecutionError, ProviderAdmission
+from .gateway_transport import GatewayTransport
 from .policy_limits import PolicyUsageRepository
 from .probe_confirmation import ConfirmConnectionProbe, confirmed_admission
 from .service import ProviderExecutionService
-from .transport import AdmittedHTTPStransport, ClaimExecutionTransport, ExecutionTransport
+from .transport import ClaimExecutionTransport, ExecutionTransport
 
 AGENT_INTENT_ADAPTER_ID = "deepseek-agent-intent"
 
@@ -116,7 +117,7 @@ class RealAgentIntentProvider:
         policy_usage: PolicyUsageRepository | None = None,
     ) -> None:
         self.runtime, self.scope = runtime, scope
-        self.transport: ExecutionTransport = transport or AdmittedHTTPStransport()
+        self.transport: ExecutionTransport = transport or GatewayTransport()
         self._slot = Lock()
         self.policy_usage = policy_usage
 

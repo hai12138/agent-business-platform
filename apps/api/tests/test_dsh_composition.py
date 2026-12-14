@@ -16,8 +16,8 @@ from tools.local_acceptance import api
 from agent_platform_api import local_credential_server, main
 from agent_platform_api.provider_execution import configured_model, manual_probe
 from agent_platform_api.provider_execution.configured_model_file import ModelExecutionPolicyReader
+from agent_platform_api.provider_execution.gateway_transport import GatewayTransport
 from agent_platform_api.provider_execution.probe_policy_file import ConnectionProbePolicyReader
-from agent_platform_api.provider_execution.transport import AdmittedHTTPStransport
 
 
 def artifact(tmp_path: Path) -> Any:
@@ -85,10 +85,8 @@ def test_server_selects_exact_explicit_transport_and_shares_existing_services(
     assert credentials.authority is authority and credentials.store is store
     assert execution.credentials is credentials and execution.access is access
     assert execution.transport is probe.transport
-    if dsh_enabled:
-        assert calls == [selected] and probe.transport is transport
-    else:
-        assert calls == [] and type(probe.transport) is AdmittedHTTPStransport
+    # Models go through the LiteLLM gateway whether or not a DSH artifact is supplied.
+    assert calls == [] and type(probe.transport) is GatewayTransport
 
 
 @pytest.mark.parametrize("case", ["absent-policy", "both-policies", "snapshot"])

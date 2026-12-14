@@ -7,6 +7,7 @@ dependencies = [
   "casbin==1.43.0",
   "cryptography==50.0.2",
   "fastapi==0.141.1",
+  "litellm==1.112.2",
   "metricflow==0.213.0",
   "playwright==1.65.2",
   "psycopg[binary]==3.3.6",
@@ -25,6 +26,8 @@ dev = [
 [tool.uv]
 package = false
 constraint-dependencies = ["simpleeval==1.0.8"]
+# LiteLLM transitive packages younger than 7 days at lock time (cutoff 2026-12-07).
+exclude-newer-package = { boto3 = "2026-12-07T00:00:00Z", botocore = "2026-12-07T00:00:00Z", filelock = "2026-12-07T00:00:00Z", hf-xet = "2026-12-07T00:00:00Z", huggingface-hub = "2026-12-07T00:00:00Z", openai = "2026-12-07T00:00:00Z", regex = "2026-12-07T00:00:00Z" }
 
 [tool.ruff]
 line-length = 100
