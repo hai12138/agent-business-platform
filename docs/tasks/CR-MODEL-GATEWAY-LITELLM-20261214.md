@@ -145,3 +145,33 @@
 
 **界面**：模型类型移到主表单（模型 ID 之后），新建时按模型 ID 自动识别（`rerank` → 重排，`embed` → 向量，`vl` / `vision` / `ocr` → 视觉，其余 → 对话），手动改过后不再自动变，
 已有模型不自动变；推理参数只对 OpenAI 兼容、本地模型和自定义供应商的对话模型显示；阿里百炼预设不再填 `qwen`；去掉模型详情中的“被以下策略使用”及“完整引用统计尚未接入”；连接测试失败时在中文原因后显示厂商返回的原文。
+
+## 6. 阶段二实施记录（2026-12-14）
+
+**A. 智能体对话**：智能体会话宿主（`agent-host`）每一步发出 OpenAI 格式的流式请求并解析 SSE 响应（`chunk.choices[].delta.content` / `delta.tool_calls`（含 `index`、`id`、`function.name/arguments`）/ `finish_reason` / 带 `usage` 的末尾块 / `[DONE]`，见
+`infra/deploy/artifacts/agent-session/agent-host.mjs` 的 chat-completions 适配器）。平台侧 `dsh_session.DshSessionStepTransport` 现在：沿用 `step_validator` 的封闭请求校验（模型、工具、消息形状、步骤大小）→
+`ModelGateway.chat(messages, tools, max_tokens, stream=True, temperature(测试对话为 0), thinking_off=True)`（不带推理参数；DeepSeek 显式关闭思考，与原先一致）→ 用结果合成同样形状的 SSE 体
+（`step_sse`：一个内容/工具调用增量块、一个 finish 块、一个 usage 块、`[DONE]`）交回，`ProviderStepExecutor` 与调用记录、计量、步骤超时、取消、会话沙箱容器都不变。预览流：网关把内容增量交给回调，转成 SSE 增量块喂给原有的 `StepStream`。
+
+**B. 知识库**：`content_provider/transport.py` 的 `DirectEmbeddingTransport`（固定地址的直连）换成 `GatewayEmbeddingTransport`，被 `NormalKnowledgeBroker`（`abp knowledge enable` 路径，`content/execution_runtime.py`）和实时 RC2 代理（`content/live_composition.py`）共用；
+经纪人原有的请求校验、预算、计费、响应校验不变，传输只发一次 `ModelGateway.embed(inputs, dimensions=…)` 并返回 `/embeddings` 形状的 JSON（`data[i].embedding/index`、`model`、`usage`）；经纪人不提供重排。
+`content/ragflow_index.py` 的 `_configure` → `configure_tongyi`（写死 `text-embedding-v4`、`qwen3-rerank`）：它只在 `main.py` 找到本机 `.local/ragflow-v1.0.0-rc2/docker/.local-api-token` 时才被挂载（向上查找当前目录的 `.local`，只有开发机有），
+容器镜像里没有 `.local`，所以在容器产品里没有任何东西选择它（`get_index` 返回 503）；容器的知识库走经纪人路径。因此未改动该文件，仅在此记录。
+
+**C. 阶段一遗留**：
+- 视觉模型：`approval_protocol` 现在把视觉模型当作对话（文字进文字出）：通用 OpenAI 兼容与阿里百炼的视觉都走 `openai-compatible/1`，批准里携带对话选项（迁移 0158 只放宽“登记类型 = 批准类型”一条守卫：视觉登记可带对话批准），连接测试用对话 ping；界面同步。此前阿里百炼视觉在批准读取时被拒绝。
+- 数据分析与问数：两者都是 `RealAnalyticsModelProvider` 的子类，默认传输即 `GatewayTransport`，各自的校验器（`DatasetAnalysisOutput`、`DataQaModelOutput`）由 `validate_workload` 按执行规格选择；已加测试逐个核对。
+- 资格 / 就绪代码：连接测试的完成记录只被读取状态、证据类型与用量，不读取输出内容；探测不再要求回答符合业务分析格式，因此无需改动。
+- **阶段一遗漏的容器启动问题（已修）**：`tools/local_runtime/serve.py` 的 `dsh_probe_expected` 在配置了启动工件时断言传输为 DSH，改用网关传输后容器会在启动时断言失败；现改为 `gateway_probe_expected`
+  （容器组合下断言并安装批准范围与阶段观察器）。
+
+**D. 删除的旧代码（均已确认没有产品代码选择它们）**：`provider_execution/dsh_transport.py`、`dsh_offline.py`（DeepSeek 隔离子进程模型路径及 `dsh_model_sandbox_available`）、`litellm_transport.py`（外部管道；两个适配器标识常量移到 `governed_agent.py`）、
+`services/dsh-gateway/model-validation/platform-integration.py`（只运行已删测试的脚本）；`local_credential_server` 不再有 `dsh_artifact` 参数，`serve_container` / `local_acceptance` 不再读取该工件（`--dsh-artifact-manifest` 参数仍被接受并忽略，以免已有启动配置失效）。
+同时删除只测试这些代码的测试：`test_dsh_offline_cleanup`、`test_dsh_host_boundary`（其中仍属于分析助手提示结构的用例迁到 `test_analyst_prompt_schema.py`）、`test_dsh_host_integration`、`test_dsh_model_integration`、`test_deepseek_dsh_route`、`test_analyst_output_truncation`、
+`test_dsh_prompt_schema_integration`、`test_analyst_core_postgres`（依赖已删的 DSH 宿主夹具）、`test_litellm_transport`；`test_dsh_composition` 改写并更名为 `test_gateway_composition`；`test_content_provider_transport` 与地址策略中固定地址传输的用例改为网关版本。
+**保留（仍被引用，需要单独一轮清理）**：`AdmittedHTTPStransport`、`ProviderHttpClient`、`deepseek_protocol`、`openai_compatible_protocol`、`destination.py` 里的固定连接类。它们不再被任何已迁移的产品路径选择，但被约 15 个测试文件和公共夹具
+（`test_deepseek_protocol.configured`、`test_openai_compatible.admission` 等）引用，`policy_limits.py` 仍引用 `deepseek_protocol` 的常量；移除需要先把夹具迁到独立模块。`ProviderUsageResult` 仍在 `provider_http.py`。
+**建议另行决定**：镜像中的 `artifacts/model-host/model-host.mjs` 以及 `artifacts.lock.json` 的 `model-host`、`host-runner`、`model-validation-profile`、`canonical-hash` 条目、`prepare_container.py` 写出的 `dsh-artifact-manifest.json`（现在只作为“容器组合”标记）和 `tools/analyst_core_supervisor.py` 已不被运行时使用，可一并移除；
+`os-proof.mjs` 由其他回归脚本共用，建议保留。
+
+**E. 验证助手**：`tools/deploy/verify_model_reasoning.py` 改为 `--case probe|analyst|agent-step --provider deepseek|bailian|openai --model … [--type chat|vision|embedding|rerank] [--endpoint …] [--reasoning …] [--repair]`，密钥只从标准输入读取，只输出有限事实（状态、失败码、厂商原文摘要、词元数、推理词元数、结果类别与问题路径、校验是否通过、耗时）。
