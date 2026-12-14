@@ -11,6 +11,7 @@
 #   abp cert <cert.pem> <key.pem> | prune [--yes]
 #   abp knowledge enable --admin <login> --embedding-model <name> [--rebuild]
 #   abp admin-password [--stdin]
+#   abp base-info > base-info.json          (descriptor of the installed release, for building patches against it)
 #   abp stop | start | destroy [--yes]      (stop/start the containers; destroy deletes the project's containers, volumes and data)
 #   abp install|upgrade <local release dir>  (a directory made by build_bundle.py --kind local; images are already in Docker)
 #
@@ -760,6 +761,34 @@ cmd_cert() {
   say "证书已更换"
 }
 
+# The base descriptor of the installed release (abp-base-info/1): the same document tools/release/base_info.sh
+# prints; used to build a patch without the original full bundle. Read only.
+cmd_base_info() {
+  home_abs
+  env_file="$ABP_HOME/current/images.env"
+  [ -r "$env_file" ] || die "not installed"
+  bi_version=$(env_get "$env_file" ABP_VERSION); bi_kind=$(env_get "$env_file" ABP_KIND)
+  bi_arch=$(env_get "$env_file" ABP_ARCH); bi_base=$(env_get "$env_file" ABP_BASE_VERSION)
+  [ -n "$bi_base" ] || bi_base="$bi_version"
+  bi_image() {  # bi_image <name> <variable>
+    ref=$(env_get "$env_file" "$2")
+    found=$(docker image inspect --format '{{.Id}}|{{json .RootFS.Layers}}' "$ref" 2>/dev/null) \
+      || die "the installed image $ref is not in Docker"
+    printf '"%s":{"ref":"%s","config_digest":"%s","diff_ids":%s}' \
+      "$1" "$(printf '%s' "$ref" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" "${found%%|*}" "${found#*|}"
+  }
+  printf '{"schema":"abp-base-info/1","version":"%s","kind":"%s","arch":"%s","base_version":"%s","sources":{},' \
+    "$bi_version" "$bi_kind" "$bi_arch" "$bi_base"
+  printf '"env":{'
+  grep -v '^#' "$env_file" | grep '=' \
+    | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^\([^=]*\)=\(.*\)$/"\1":"\2"/' | sed '$!s/$/,/' | tr -d '\n'
+  printf '},"images":{'
+  bi_image platform ABP_PLATFORM_IMAGE; printf ','
+  bi_image edge ABP_EDGE_IMAGE; printf ','
+  bi_image browser-sandbox ABP_BROWSER_SANDBOX_IMAGE
+  printf '}}\n'
+}
+
 cmd_stop() {
   home_abs
   [ -e "$(cfg)/abp.env" ] || die "not installed"
@@ -810,7 +839,7 @@ cmd_prune() {
   say "完成"
 }
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [ $# -ge 1 ] || usage
 command="$1"; shift
@@ -826,6 +855,7 @@ case "$command" in
   restore) cmd_restore "$@" ;;
   cert) cmd_cert "$@" ;;
   prune) cmd_prune "$@" ;;
+  base-info) cmd_base_info "$@" ;;
   stop) cmd_stop "$@" ;;
   start) cmd_start "$@" ;;
   destroy) cmd_destroy "$@" ;;

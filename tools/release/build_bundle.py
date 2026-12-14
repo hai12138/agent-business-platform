@@ -18,13 +18,14 @@ import copy
 import hashlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -36,6 +37,11 @@ SCHEMA = "abp-bundle/1"
 # Fixed on purpose (not the commit time): layer digests must not change from build to build.
 SOURCE_DATE_EPOCH = "1767225600"
 PATCH_IMAGES = ("platform", "edge", "browser-sandbox")
+IMAGE_VARIABLES = {
+    "platform": "ABP_PLATFORM_IMAGE",
+    "edge": "ABP_EDGE_IMAGE",
+    "browser-sandbox": "ABP_BROWSER_SANDBOX_IMAGE",
+}
 PACKAGED = (
     "apps/api/agent_platform_api",
     "apps/api/pyproject.toml",
@@ -163,13 +169,30 @@ def smoke_image(tag: str, arch: str) -> None:
         )
 
 
+class BaseImage(NamedTuple):
+    """What a patch needs to know of the base image: its config digest and layer list."""
+
+    config_digest: str
+    diff_ids: list[str]
+
+
 def make_patch(
-    base_archive: Path, new_archive: Path, dest: Path, *, name: str, ref: str, arch: str
+    base_archive: Path | BaseImage,
+    new_archive: Path,
+    dest: Path,
+    *,
+    name: str,
+    ref: str,
+    arch: str,
 ) -> dict[str, Any]:
     """One image of a patch bundle: only the layers the base image lacks (an unchanged image ships nothing).
 
     `dest` is written only when something changed. The returned row goes into the bundle manifest."""
-    base = assemble_patch.read_archive(base_archive)
+    base = (
+        base_archive
+        if isinstance(base_archive, BaseImage)
+        else assemble_patch.read_archive(base_archive)
+    )
     new = assemble_patch.read_archive(new_archive)
     row: dict[str, Any] = {
         "name": name,
@@ -227,30 +250,10 @@ def patch_list(rows: list[dict[str, Any]]) -> str:
     )
 
 
-def base_bundle_info(
-    base: Path, arch: str, root: Path
-) -> tuple[str, dict[str, tuple[str, str]], dict[str, str]]:
-    """(base version, third-party {variable: (ref, id)}, {variable: layer fingerprint}) of a FULL bundle."""
-    with tarfile.open(base) as archive:
-        try:
-            env_text = archive.extractfile("images.env").read().decode()  # type: ignore[union-attr]
-            base_rows = json.loads(archive.extractfile("manifest.json").read())[
-                "images"
-            ]  # type: ignore[union-attr]
-        except KeyError as error:
-            raise BundleError("--base-bundle is not an abp bundle") from error
-    sources = {row["name"]: row["source"] for row in base_rows if "source" in row}
-    env = dict(
-        line.split("=", 1)
-        for line in env_text.splitlines()
-        if "=" in line and not line.startswith("#")
-    )
-    if env.get("ABP_KIND") != "full":
-        raise BundleError("--base-bundle must be a full bundle")
-    if env.get("ABP_ARCH") != arch:
-        raise BundleError(
-            f"--base-bundle is for {env.get('ABP_ARCH')}, expected {arch}"
-        )
+def _third_party_of(
+    env: dict[str, str], sources: dict[str, str], arch: str, root: Path
+) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    """The third-party images a patch must find unchanged: (variable -> (ref, id), variable -> layer hash)."""
     third: dict[str, tuple[str, str]] = {}
     layers: dict[str, str] = {}
     for item in third_party_refs(root, arch, ""):
@@ -258,7 +261,7 @@ def base_bundle_info(
         fingerprint = env.get(variable.removesuffix("_IMAGE") + "_LAYERS", "")
         if not fingerprint:
             raise BundleError(
-                "--base-bundle records no layer fingerprints for its third-party images "
+                "the base records no layer fingerprints for its third-party images "
                 "(built before patch support): use a newer full bundle as the base"
             )
         layers[variable] = fingerprint
@@ -272,10 +275,148 @@ def base_bundle_info(
             or sources.get(item["name"], item["ref"]) != item["ref"]
         ):
             raise BundleError(
-                "the third-party images changed since the base bundle: build a full bundle instead"
+                "the third-party images changed since the base: build a full bundle instead"
             )
         third[variable] = (ref, identifier)
+    return third, layers
+
+
+def _parse_env(text: str) -> dict[str, str]:
+    return dict(
+        line.split("=", 1)
+        for line in text.splitlines()
+        if "=" in line and not line.startswith("#")
+    )
+
+
+def base_bundle_info(
+    base: Path, arch: str, root: Path
+) -> tuple[str, dict[str, tuple[str, str]], dict[str, str]]:
+    """(base version, third-party {variable: (ref, id)}, {variable: layer fingerprint}) of a FULL bundle."""
+    with tarfile.open(base) as archive:
+        try:
+            env_text = archive.extractfile("images.env").read().decode()  # type: ignore[union-attr]
+            base_rows = json.loads(archive.extractfile("manifest.json").read())[
+                "images"
+            ]  # type: ignore[union-attr]
+        except KeyError as error:
+            raise BundleError("--base-bundle is not an abp bundle") from error
+    sources = {row["name"]: row["source"] for row in base_rows if "source" in row}
+    env = _parse_env(env_text)
+    if env.get("ABP_KIND") != "full":
+        raise BundleError("--base-bundle must be a full bundle")
+    if env.get("ABP_ARCH") != arch:
+        raise BundleError(
+            f"--base-bundle is for {env.get('ABP_ARCH')}, expected {arch}"
+        )
+    third, layers = _third_party_of(env, sources, arch, root)
     return env["ABP_VERSION"], third, layers
+
+
+BASE_INFO_SCHEMA = "abp-base-info/1"
+
+
+def describe_bundle(bundle: Path) -> dict[str, Any]:
+    """The base descriptor of a FULL bundle tar: what `base_info.sh` / `abp base-info` print on a server."""
+    import tempfile
+
+    with tarfile.open(bundle) as archive:
+        env_text = archive.extractfile("images.env").read().decode()  # type: ignore[union-attr]
+        rows = json.loads(archive.extractfile("manifest.json").read())["images"]  # type: ignore[union-attr]
+        env = _parse_env(env_text)
+        images: dict[str, Any] = {}
+        with tempfile.TemporaryDirectory() as temporary:
+            for name in PATCH_IMAGES:
+                archive.extract(f"images/{name}.tar", temporary, filter="data")
+                facts = assemble_patch.read_archive(
+                    Path(temporary) / f"images/{name}.tar"
+                )
+                images[name] = {
+                    "ref": env.get(IMAGE_VARIABLES[name], ""),
+                    "config_digest": facts.config_digest,
+                    "diff_ids": facts.diff_ids,
+                }
+    return {
+        "schema": BASE_INFO_SCHEMA,
+        "version": env["ABP_VERSION"],
+        "kind": env.get("ABP_KIND", ""),
+        "arch": env.get("ABP_ARCH", ""),
+        "base_version": env.get("ABP_BASE_VERSION") or env["ABP_VERSION"],
+        "env": env,
+        "sources": {r["name"]: r["source"] for r in rows if "source" in r},
+        "images": images,
+    }
+
+
+class BaseFacts(NamedTuple):
+    installed_version: str
+    base_version: str
+    third: dict[str, tuple[str, str]]
+    layers: dict[str, str]
+    images: dict[str, BaseImage]
+
+
+_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def base_facts_from_descriptor(path: Path, arch: str, root: Path) -> BaseFacts:
+    """The same facts `base_bundle_info` plus the base image archives give, from a descriptor captured on
+    the server (installed release: a full bundle or a patch on a full base)."""
+    try:
+        document = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise BundleError(f"--base-info is not readable JSON: {error}") from error
+    if not isinstance(document, dict) or document.get("schema") != BASE_INFO_SCHEMA:
+        raise BundleError(f"--base-info is not an {BASE_INFO_SCHEMA} document")
+    env = document.get("env")
+    if not isinstance(env, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in env.items()
+    ):
+        raise BundleError("--base-info has no images.env map")
+    if env.get("ABP_KIND") not in ("full", "patch") or not env.get("ABP_VERSION"):
+        raise BundleError(
+            "--base-info must describe an installed full or patch release"
+        )
+    if env.get("ABP_ARCH") != arch:
+        raise BundleError(f"--base-info is for {env.get('ABP_ARCH')}, expected {arch}")
+    base_version = env.get("ABP_BASE_VERSION") or env["ABP_VERSION"]
+    if env["ABP_KIND"] == "patch" and not env.get("ABP_BASE_VERSION"):
+        raise BundleError("--base-info of a patch release has no ABP_BASE_VERSION")
+    raw_images = document.get("images")
+    images: dict[str, BaseImage] = {}
+    for name in PATCH_IMAGES:
+        entry = raw_images.get(name) if isinstance(raw_images, dict) else None
+        digests = entry.get("diff_ids") if isinstance(entry, dict) else None
+        config = entry.get("config_digest") if isinstance(entry, dict) else None
+        if (
+            not isinstance(digests, list)
+            or not digests
+            or not all(isinstance(d, str) and _DIGEST.match(d) for d in digests)
+            or not isinstance(config, str)
+            or not config.strip()
+        ):
+            raise BundleError(f"--base-info has no valid layer list for {name}")
+        images[name] = BaseImage(config, list(digests))
+    sources = (
+        document.get("sources") if isinstance(document.get("sources"), dict) else {}
+    )
+    third, layers = _third_party_of(env, sources, arch, root)
+    return BaseFacts(env["ABP_VERSION"], base_version, third, layers, images)
+
+
+def base_facts_from_bundle(
+    base: Path, arch: str, root: Path, extract_to: Path
+) -> BaseFacts:
+    """`base_facts_from_descriptor` for a base full bundle tar (the image tars are extracted to read their
+    configs and layer lists)."""
+    version, third, layers = base_bundle_info(base, arch, root)
+    images: dict[str, BaseImage] = {}
+    with tarfile.open(base) as archive:
+        for name in PATCH_IMAGES:
+            archive.extract(f"images/{name}.tar", extract_to, filter="data")
+            facts = assemble_patch.read_archive(extract_to / f"images/{name}.tar")
+            images[name] = BaseImage(facts.config_digest, facts.diff_ids)
+    return BaseFacts(version, version, third, layers, images)
 
 
 def layers_fingerprint(diff_ids: list[str]) -> str:
@@ -375,10 +516,15 @@ def build(
     out: Path,
     commit: str,
     base_bundle: Path | None = None,
+    base_info: Path | None = None,
 ) -> Path:
     check_clean(root)
-    if (kind == "patch") != (base_bundle is not None):
-        raise BundleError("--kind patch needs --base-bundle (and only a patch uses it)")
+    if base_bundle is not None and base_info is not None:
+        raise BundleError("use either --base-bundle or --base-info, not both")
+    if (kind == "patch") != (base_bundle is not None or base_info is not None):
+        raise BundleError(
+            "--kind patch needs --base-bundle or --base-info (and only a patch uses them)"
+        )
     head = run("git", "rev-parse", "HEAD", cwd=root, capture=True).strip()
     if (
         commit != "HEAD"
@@ -388,30 +534,29 @@ def build(
             "--commit must be the checked-out commit (run from a checkout of it)"
         )
     base_version, base_third, base_layers = "", {}, {}
-    if kind == "patch":
-        assert base_bundle is not None
-        base_version, base_third, base_layers = base_bundle_info(
-            base_bundle, arch, root
-        )
-        if base_version == version:
-            raise BundleError("the patch version equals the base version")
+    base_facts: BaseFacts | None = None
     work = out / f"work-{version}-{arch}"
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
+    if kind == "patch":
+        if base_info is not None:
+            base_facts = base_facts_from_descriptor(base_info, arch, root)
+        else:
+            assert base_bundle is not None
+            base_facts = base_facts_from_bundle(
+                base_bundle, arch, root, work / "base-images"
+            )
+        base_version = base_facts.base_version
+        base_third, base_layers = base_facts.third, base_facts.layers
+        if base_facts.installed_version == version:
+            raise BundleError("the patch version equals the base version")
     context = work / "ctx"
     build_context.make_context(root, context, ref="HEAD", clean_check=True)
     bundle = work / "bundle"
     (bundle / "images").mkdir(parents=True)
     staging = work / "new-images"
     staging.mkdir()
-    base_images = work / "base-images"
-    if kind == "patch":
-        assert base_bundle is not None
-        base_images.mkdir()
-        with tarfile.open(base_bundle) as base_archive:
-            for member in PATCH_IMAGES:
-                base_archive.extract(f"images/{member}.tar", base_images, filter="data")
     image_rows: list[dict[str, str]] = []
     # Per-arch tags and a tar output: the build never touches the daemon's tags of another architecture.
     for name, tag, dockerfile, context_dir in (
@@ -445,10 +590,11 @@ def build(
         if name == "platform":
             smoke_platform(archive, tag, arch)
         if kind == "patch":
+            assert base_facts is not None
             (bundle / "patch").mkdir(exist_ok=True)
             image_rows.append(
                 make_patch(
-                    base_images / "images" / f"{name}.tar",
+                    base_facts.images[name],
                     archive,
                     bundle / "patch" / f"{name}.patch.tar",
                     name=name,
@@ -750,6 +896,12 @@ def main(argv: list[str] | None = None) -> int:
         "--kind", choices=("full", "app", "patch", "local"), required=True
     )
     parser.add_argument("--base-bundle", type=Path, default=None)
+    parser.add_argument(
+        "--base-info",
+        type=Path,
+        default=None,
+        help="base descriptor captured on the server (tools/release/base_info.sh) instead of a base bundle",
+    )
     parser.add_argument("--version")
     parser.add_argument("--commit", default="HEAD")
     parser.add_argument("--out", type=Path, default=None)
@@ -776,6 +928,7 @@ def main(argv: list[str] | None = None) -> int:
             arguments.out.resolve(),
             arguments.commit,
             arguments.base_bundle.resolve() if arguments.base_bundle else None,
+            arguments.base_info.resolve() if arguments.base_info else None,
         )
     except BundleError as error:
         print(f"build_bundle: {error}", file=sys.stderr)

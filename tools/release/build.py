@@ -2,6 +2,7 @@
 
     python tools/release/build.py full  <version> [--arch amd64|arm64|all] [--out DIR]
     python tools/release/build.py patch <version> --base <full bundle.tar> [--arch amd64|arm64] [--out DIR]
+    python tools/release/build.py patch <version> --base-info <base-info.json> [--out DIR]   (descriptor of the installed release, see base_info.sh)
 
 Default arch: this machine's (a patch uses its base bundle's). Default out: .local/release/<version>/.
 Writes abp-<kind>-<version>-<arch>.tar, SHA256SUMS and 部署步骤.md. Needs git, Python >= 3.10, uv,
@@ -11,6 +12,7 @@ docker with buildx. See docs/deploy/BUILD.md.
 from __future__ import annotations
 
 import argparse
+import json
 import platform
 import re
 import shutil
@@ -72,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("version")
     parser.add_argument("--arch", choices=("amd64", "arm64", "all"))
     parser.add_argument("--base", type=Path)
+    parser.add_argument("--base-info", type=Path)
     parser.add_argument("--out", type=Path)
     arguments = parser.parse_args(argv)
     kind, version = arguments.kind, arguments.version
@@ -87,23 +90,33 @@ def main(argv: list[str] | None = None) -> int:
     base_version = None
     arch = arguments.arch
     if kind == "patch":
-        if arguments.base is None:
-            die("补丁包需要 --base <同架构的全量包.tar>")
-        if not arguments.base.is_file():
-            die(f"找不到基础全量包：{arguments.base}")
+        if (arguments.base is None) == (arguments.base_info is None):
+            die(
+                "补丁包需要 --base <同架构的全量包.tar> 或 --base-info <服务器上导出的基础清单.json>（二选一）"
+            )
         try:
-            env = bundle_notes.read_env(arguments.base)
-        except (SystemExit, OSError) as error:
-            die(f"无法读取基础包（不是 abp 安装包？）：{arguments.base} {error}")
-        base_arch, base_version = env["ABP_ARCH"], env["ABP_VERSION"]
+            if arguments.base is not None:
+                if not arguments.base.is_file():
+                    die(f"找不到基础全量包：{arguments.base}")
+                env = bundle_notes.read_env(arguments.base)
+                base_arch, base_version = env["ABP_ARCH"], env["ABP_VERSION"]
+            else:
+                document = json.loads(arguments.base_info.read_text())
+                env = document["env"]
+                base_arch = env["ABP_ARCH"]
+                base_version = env.get("ABP_BASE_VERSION") or env["ABP_VERSION"]
+        except (SystemExit, OSError, ValueError, KeyError, TypeError) as error:
+            die(
+                f"无法读取基础包或基础清单（不是 abp 安装包 / base_info 输出？）：{error}"
+            )
         arch = arch or base_arch
         if arch == "all":
             die("补丁包一次只打一种架构（--arch amd64 或 arm64）")
         if arch != base_arch:
-            die(f"基础包是 {base_arch}，与 --arch {arch} 不一致")
+            die(f"基础是 {base_arch}，与 --arch {arch} 不一致")
     else:
-        if arguments.base is not None:
-            die("--base 只用于补丁包")
+        if arguments.base is not None or arguments.base_info is not None:
+            die("--base / --base-info 只用于补丁包")
         arch = arch or host_arch()
     arches = ["amd64", "arm64"] if arch == "all" else [arch]
     out.mkdir(parents=True, exist_ok=True)
@@ -122,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
                 out,
                 "HEAD",
                 arguments.base.resolve() if arguments.base else None,
+                arguments.base_info.resolve() if arguments.base_info else None,
             )
         except (build_bundle.BundleError, build_context.ContextError) as error:
             die(str(error))

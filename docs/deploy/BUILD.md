@@ -47,6 +47,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\release\build.ps1 full 1.0.15  
 ```sh
 tools/release/build.sh full  <版本> [--arch amd64|arm64|all] [--out 目录]
 tools/release/build.sh patch <版本> --base <全量包.tar> [--arch amd64|arm64] [--out 目录]
+tools/release/build.sh patch <版本> --base-info <基础清单.json> [--out 目录]     # 见“没有基础全量包时”
 ```
 
 - 默认架构是本机架构（补丁取基础包的架构，两者必须一致）；`--arch all` 只用于全量包，在同一个输出目录里打两个包，共用一个 `SHA256SUMS`。
@@ -92,6 +93,24 @@ tools/release/build.sh patch 1.0.15 --base .local/release/1.0.5/abp-full-1.0.5-a
 - **补丁里的 `abp` 要一起用**：服务器上先执行 `tar -xf <补丁包> abp`，再用 `sudo sh ./abp upgrade <补丁包>`，因为补丁流程本身也可能在新版本里有修正。
 - **查看补丁内容**：`tar -xOf <补丁包> patch/patch.list` 列出每个镜像是 `patched`（有变化，补丁里有 `patch/<镜像>.patch.tar`）还是 `unchanged`（不打包，升级时只重新打标签），以及组装后应有的完整层列表；`tar -tvf <补丁包>` 查看各镜像补丁的大小。
 - 依赖或基础镜像变化时，变化的层会自动放进补丁，补丁会变大但仍然正确。补丁接近全量包大小时，直接发全量包更省事。
+
+### 没有基础全量包时：用服务器上的基础清单
+
+基础全量包丢了也可以打补丁：在**已安装的服务器**上导出一份“基础清单”（一个 JSON，只有版本、镜像名、镜像编号、各层摘要，没有密钥），在打包机上用它代替 `--base`。
+
+```sh
+# 服务器上（root；ABP_HOME 可指定安装目录，默认读 /etc/abp/home，再默认 /opt/abp）
+sudo sh base_info.sh > base-info.json        # 脚本在仓库的 tools/release/base_info.sh，复制到服务器即可，只需要 docker
+sudo abp base-info > base-info.json          # 装了带这个子命令的版本之后，效果相同
+
+# 打包机上
+tools/release/build.sh patch 1.1.2 --base-info base-info.json
+```
+
+- 清单描述的是服务器**当前安装**的发布（全量包，或以某个全量包为基础的补丁，例如 1.1.1，基础版本 1.0.5）：补丁相对于服务器上现有的镜像层打包，所以通常比相对原始全量包的补丁**更小**，并且一定能在那台服务器当前的镜像上组装（`abp upgrade` 就是从已安装的镜像加补丁层）。新补丁记录的基础版本仍是清单里的基础版本（1.0.5），所以和其他以 1.0.5 为基础的补丁可以接着装。
+- 检查和 `--base` 一样：架构一致、第三方镜像没有变化（否则要出全量包）、新版本号不能等于已安装版本。
+- 清单里镜像编号对应的是 `docker image inspect` 的 `Id`；在 containerd 镜像存储的服务器上它不等于镜像配置摘要，此时即使镜像没变也会当作“有变化”处理，补丁里多放一个很小的配置，结果仍然正确。
+- 仍建议**把每个发布过的全量包保存在 `.local` 之外**（对象存储、共享盘等）：有全量包时可以用 `--base`，也可以用 `tools/release/build_bundle.py` 里的 `describe_bundle` 从全量包生成同样的清单。
 
 ## 6. 什么时候必须出全量包
 
