@@ -773,14 +773,16 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
         time.sleep(1.0)
 
 
-def dsh_probe_expected(probe: object, artifact_configured: bool) -> bool:
-    """True when the DSH-only approval scope and stage observer apply. With a DSH model-host artifact
-    configured the transport must be the DSH one (startup fails otherwise); without an artifact (a
-    container installation without the offline host) they are skipped."""
-    is_dsh = getattr(getattr(probe, "transport", None), "contract", None) == "platform-dsh-model/1"
+def gateway_probe_expected(probe: object, artifact_configured: bool) -> bool:
+    """True when the approval scope and stage observer apply: the container composition (a launch
+    artifact is configured). Every model call runs on the gateway transport; a configured
+    composition with any other transport fails at startup."""
+    from agent_platform_api.provider_execution.gateway_transport import GatewayTransport
+
+    is_gateway = isinstance(getattr(probe, "transport", None), GatewayTransport)
     if artifact_configured:
-        assert is_dsh
-    return is_dsh
+        assert is_gateway
+    return artifact_configured and is_gateway
 
 
 class _NotConfigured(Exception):
@@ -805,7 +807,7 @@ def install_composition(mode: str, build_info: dict) -> dict:
     from agent_platform_api.provider_execution.instruction_repair import (
         RealInstructionRepairProvider,
     )
-    from agent_platform_api.provider_execution.litellm_transport import (
+    from agent_platform_api.provider_execution.governed_agent import (
         LITELLM_ADAPTER_ID,
         LITELLM_ADAPTER_VERSION,
     )
@@ -952,7 +954,7 @@ def install_composition(mode: str, build_info: dict) -> dict:
         if content_catalog is not None:
             app.state.configured_generation_service.catalog = content_catalog
         probe = app.state.manual_connection_probe
-        if dsh_probe_expected(probe, PROFILE.optional("launch.dsh_artifact_manifest") is not None):
+        if gateway_probe_expected(probe, PROFILE.optional("launch.dsh_artifact_manifest") is not None):
             assert probe.thread is None
             install_approval_scope(probe, on_selected=approval(probe))
             original_execution = probe._execution

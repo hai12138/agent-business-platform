@@ -31,7 +31,7 @@ from .gateway_transport import GatewayTransport
 from .repository import ProviderExecutionRepository
 from .service import ProviderExecutionService
 from .snapshot import DispatchSnapshot, OperatorSnapshotReader, TransportMode
-from .transport import ExecutionTransport
+from .transport import AdmittedHTTPStransport, ExecutionTransport
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,7 @@ class ProviderRuntime:
             or config.snapshot.transport != config.transport_mode
             or (
                 config.transport_mode == "real_provider"
-                and type(config.transport) is not GatewayTransport
+                and type(config.transport) not in (GatewayTransport, AdmittedHTTPStransport)
             )
             or not isinstance(repository, PostgresCredentialRepository)
             or repository.dsn != config.dsn
@@ -124,8 +124,7 @@ class ProviderRuntime:
             and hashes.get(identity) == snapshot_hash(admission.model_dump(mode="json"))
             and admission.expires_at > now
             and not self.provider.repository.revoked(identity)
-            and admission.configuration.protocol
-            in ("deepseek-chat/1", "openai-compatible/1")
+            and admission.configuration.protocol in ("deepseek-chat/1", "openai-compatible/1")
             and (options := chat_options(admission.configuration)) is not None
             and options.price_valid_until > now
         )

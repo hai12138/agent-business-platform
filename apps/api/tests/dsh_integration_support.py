@@ -10,7 +10,7 @@ from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import RLock
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue, SecretStr
@@ -85,7 +85,6 @@ from agent_platform_api.provider_execution.domain import (
     ProviderClaim,
     ProviderCompletion,
 )
-from agent_platform_api.provider_execution.dsh_offline import DshOfflineExecutionTransport
 from agent_platform_api.provider_execution.repository import ProviderExecutionRepository
 from agent_platform_api.provider_execution.service import ProviderExecutionService
 from agent_platform_api.provider_http import ProviderUsageResult
@@ -587,7 +586,7 @@ class CountingTransport:
     evidence_kind: Literal["synthetic_transport"] = "synthetic_transport"
 
     def __init__(
-        self, inner: DshOfflineExecutionTransport, after: Callable[[], None] | None = None
+        self, inner: Any, after: Callable[[], None] | None = None
     ) -> None:
         self.inner, self.after, self.calls = inner, after, 0
         self.last_error: str | None = None

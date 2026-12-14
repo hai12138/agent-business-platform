@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     from .content.admission import KnowledgeProfiles
     from .content.configuration import LocalKnowledgeConfiguration
     from .content.live_runtime import ContentLiveRuntimeConfiguration
-    from .provider_execution.dsh_transport import DshArtifactConfiguration
     from .provider_execution.runtime import ProviderRuntimeConfiguration
     from .runtime.local_runtime import WorkflowRuntimeConfiguration
 
@@ -110,7 +109,6 @@ def configured_server(
     development_platform_access: bool = False,
     business_policy_management_enabled: bool = False,
     business_policy_runtime_enabled: bool = False,
-    dsh_artifact: "DshArtifactConfiguration | None" = None,
 ) -> uvicorn.Server:
     if type(notification_runtime_enabled) is not bool:
         raise ValueError("invalid_notification_runtime_enabled")
@@ -123,25 +121,6 @@ def configured_server(
         raise ValueError("content_live_runtime_requires_enforced_access")
     if model_credential_reveal_enabled and credential_master_key_file is None:
         raise ValueError("persistent_credentials_required_for_reveal")
-    if dsh_artifact is not None:
-        if (
-            provider_runtime is not None
-            or (
-                connection_probe_policy is None
-                and model_execution_policy is None
-                and not model_usage_approvals
-            )
-            or (connection_probe_policy is not None and model_execution_policy is not None)
-            or (
-                model_usage_approvals
-                and (connection_probe_policy is not None or model_execution_policy is not None)
-            )
-        ):
-            raise ValueError("dsh_explicit_policy_composition_required")
-        from .provider_execution.dsh_transport import DshArtifactConfiguration
-
-        if not isinstance(dsh_artifact, DshArtifactConfiguration):
-            raise ValueError("dsh_artifact_configuration_required")
     port = verify_server_tls(origin, certificate, private_key)
     from .main import create_development_app, create_production_app
 

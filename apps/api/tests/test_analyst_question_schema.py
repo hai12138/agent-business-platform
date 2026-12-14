@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from test_analyst_discovery import no_io as no_io
 from test_analyst_question_sets import payload
-from test_dsh_host_boundary import analyst_schema_module
+from analyst_schema_support import analyst_schema_module
 
 from agent_platform_api.analyst.guidance import ANALYST_GUIDANCE_RULES
 

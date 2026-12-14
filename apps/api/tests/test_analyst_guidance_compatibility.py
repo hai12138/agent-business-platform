@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 from test_analyst_discovery import no_io as no_io
 from test_analyst_question_compatibility import canonical, retained, seal
-from test_dsh_host_boundary import analyst_schema_module
+from analyst_schema_support import analyst_schema_module
 
 from agent_platform_api.analyst.domain import ModelingGuidance, ProviderAnalystTurn
 from agent_platform_api.analyst.guidance import (

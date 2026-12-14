@@ -1,41 +1,53 @@
-"""Server check of the model reasoning routes, run inside the platform container.
+"""Server check of the model gateway, run inside the platform container.
 
-    python -m tools.deploy.verify_model_reasoning --case deepseek-probe    [--model deepseek-flash]
-    python -m tools.deploy.verify_model_reasoning --case deepseek-analyst  [--model deepseek-flash]
-    python -m tools.deploy.verify_model_reasoning --case openai-analyst \\
-        --endpoint https://dashscope.aliyuncs.com/compatible-mode/v1 \\
-        --model qwen-plus --reasoning qwen
+    python -m tools.deploy.verify_model_reasoning --case probe --provider deepseek --model deepseek-flash
+    python -m tools.deploy.verify_model_reasoning --case probe --provider bailian --type embedding \\
+        --model text-embedding-v4
+    python -m tools.deploy.verify_model_reasoning --case probe --provider bailian --type rerank \\
+        --model qwen3.7-text-rerank
+    python -m tools.deploy.verify_model_reasoning --case analyst --provider bailian --model qwen3.8-max [--repair]
+    python -m tools.deploy.verify_model_reasoning --case analyst --provider openai \\
+        --endpoint https://api.example.com/v1 --model m --reasoning qwen
+    python -m tools.deploy.verify_model_reasoning --case agent-step --provider deepseek --model deepseek-flash
 
 The API key is read from stdin only (never argv, environment or logs):
-`printf %s "$KEY" | python -m ...`. Admission and claim objects are built in memory: no database
-access, no ledger rows. The real transport runs once. Output is limited to: status, failure
-code, http status, token counts, whether the final answer validated, elapsed seconds. Never any
-content, reasoning text or key.
+`printf %s "$KEY" | python -m ...`. Nothing is written to the database and no ledger row is created;
+the real gateway runs once (twice for `--repair`). Output is limited to finite facts: status, failure
+code, the sanitized vendor message, token counts, reasoning tokens, outcome kind / code / problem paths
+(paths only), whether the answer validated, elapsed seconds. Never any content, reasoning text or key.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import socket
 import sys
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
 from typing import Any, TextIO
 from urllib.parse import urlsplit
-from uuid import UUID, uuid4
 
 from pydantic import SecretStr
 
-CASES = ("deepseek-probe", "deepseek-analyst", "openai-analyst")
-DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions"
-MANIFEST = "/run/abp/secrets/dsh-artifact-manifest.json"
+CASES = ("probe", "analyst", "agent-step")
+PROVIDERS = {
+    "deepseek": ("DeepSeek", "https://api.deepseek.com/chat/completions"),
+    "bailian": ("阿里百炼", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+    "openai": ("OpenAI-compatible", ""),
+}
+TYPES = {
+    "chat": "Chat",
+    "vision": "Vision",
+    "embedding": "Embedding",
+    "rerank": "Reranker",
+}
 CONTEXT: dict[str, Any] = {
     "conversation": [
         {"role": "user", "text": "I want a simple leave approval process."}
-    ],
+    ]
 }
 REASONING_MODES = (
     "deepseek",
@@ -48,185 +60,16 @@ REASONING_MODES = (
 )
 
 
-class Recorder:
-    """Keeps only stage names, failure classes and the finite receipt vocabulary."""
-
-    def __init__(self) -> None:
-        self.stages: list[str] = []
-        self.http_status: int | None = None
-        self.failure_class = "none"
-        self.dsh: dict[str, Any] = {}
-
-    def observe(self, event: Any) -> None:
-        self.stages.append(event.stage.value)
-        if event.http_status is not None:
-            self.http_status = event.http_status
-        if event.failure_class.value != "none":
-            self.failure_class = event.failure_class.value
-        if event.dsh is not None:
-            self.dsh = {
-                k: v for k, v in event.dsh.projection().items() if k != "claim_id"
-            }
-
-
-def public_addresses(host: str) -> tuple[str, ...]:
-    from agent_platform_api.provider_boundary import model_address_allowed
-
-    found = {
-        str(ip_address(row[4][0]))
-        for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-        if model_address_allowed(str(ip_address(row[4][0])), "cloud")
-    }
-    return tuple(sorted(found))[:16]
-
-
-def build(
-    case: str,
-    *,
-    endpoint: str,
-    model: str,
-    reasoning: str,
-    addresses: tuple[str, ...],
-    context: dict[str, Any] | None = None,
-) -> tuple[Any, Any, Any]:
-    from agent_platform_api.business.domain import ResourceReference
-    from agent_platform_api.business.version import snapshot_hash
-    from agent_platform_api.provider_boundary import (
-        ANALYST_EXECUTION_PROFILE,
-        DeepSeekChatOptions,
-        OpenAICompatibleOptions,
-        ProviderOperatorConfiguration,
-    )
-    from agent_platform_api.provider_execution.domain import (
-        ProviderAdmission,
-        ProviderClaim,
-    )
-
-    analyst = case.endswith("analyst")
-    deepseek = case.startswith("deepseek")
-    admission_id, registry_id, policy_id, generation = (
-        uuid4(),
-        uuid4(),
-        uuid4(),
-        uuid4(),
-    )
-    now = datetime.now(UTC)
-    valid = now + timedelta(hours=1)
-
-    def ref(resource: UUID, version: str = "1") -> ResourceReference:
-        return ResourceReference(resource_id=resource, version=version)
-
-    price = ref(uuid4(), "verify-free")
-    evidence = {
-        "pool": "platform_ai",
-        "task": "business_modeling",
-        "provider": ref(uuid4()).model_dump(mode="json"),
-        "model": ref(registry_id, "2").model_dump(mode="json"),
-        "policy": ref(policy_id).model_dump(mode="json"),
-        "destination": ref(uuid4()).model_dump(mode="json"),
-        "credential_reference": ref(generation).model_dump(mode="json"),
-        "approval": ref(admission_id).model_dump(mode="json"),
-        "egress_classification": "Public",
-    }
-    raw: dict[str, Any] = {
-        "evidence": evidence,
-        "protocol": "deepseek-chat/1" if deepseek else "openai-compatible/1",
-        "endpoint": endpoint,
-        "budget_reference": ref(uuid4()).model_dump(mode="json"),
-        "currency": "CNY",
-        "max_cost_minor_units": 500,
-        "max_input_bytes": 131072,
-        "max_output_bytes": 262144,
-        "timeout_seconds": 600 if analyst else 120,
-        "allowed_context": "analyst-context/1",
-    }
-    if analyst:
-        raw["execution_profile"] = ANALYST_EXECUTION_PROFILE
-    if deepseek:
-        raw["deepseek"] = DeepSeekChatOptions(
-            model=model,
-            input_minor_units_per_million=0,
-            output_minor_units_per_million=0,
-            price_reference=price,
-            price_valid_until=valid,
-        ).model_dump(mode="json")
-    else:
-        raw["openai_compatible"] = OpenAICompatibleOptions(
-            model_type="Chat",
-            model=model,
-            input_minor_units_per_million=0,
-            output_minor_units_per_million=0,
-            price_reference=price,
-            price_valid_until=valid,
-            json_mode=True,
-            reasoning=reasoning,  # type: ignore[arg-type]
-        ).model_dump(mode="json")
-    configuration = ProviderOperatorConfiguration.model_validate(raw)
-    business = uuid4() if analyst else None
-    context = CONTEXT if context is None else context
-    context_hash = snapshot_hash(context)
-    admission = ProviderAdmission.model_validate(
-        {
-            "id": admission_id,
-            "owner_id": uuid4(),
-            "registry_id": registry_id,
-            "registry_revision": 2,
-            "credential_generation": generation,
-            "policy_id": policy_id,
-            "policy_revision": 1,
-            "provider_name": provider_name(case, endpoint),
-            "model_name": model,
-            "business_id": business,
-            "business_revision": 1 if analyst else None,
-            "approved_context_hash": context_hash if analyst else None,
-            "configuration": configuration,
-            "allowed_addresses": addresses,
-            "total_minor_units": 500,
-            "attempt_limit": 1,
-            "expires_at": now + timedelta(minutes=30),
-            "created_at": now,
-            "trace_id": uuid4(),
-        }
-    )
-    source = uuid4()
-    claim = ProviderClaim.model_validate(
-        {
-            "id": source,
-            "admission_id": admission_id,
-            "owner_id": admission.owner_id,
-            "source": "analyst_job" if analyst else "connection_test",
-            "source_id": source,
-            "business_id": business,
-            "context_hash": context_hash,
-            "evidence_hash": snapshot_hash(evidence),
-            "reserved_minor_units": 1,
-            "egress_revisions": ((uuid4(), 1),),
-            "created_at": now,
-            "trace_id": admission.trace_id,
-        }
-    )
-    return admission, claim, context
-
-
-def provider_name(case: str, endpoint: str) -> str:
-    """The provider name the gateway maps to a LiteLLM model string."""
-    host = urlsplit(endpoint).hostname or ""
-    if case.startswith("deepseek"):
-        return "DeepSeek"
-    return (
-        "阿里百炼" if host.endswith("dashscope.aliyuncs.com") else "OpenAI-compatible"
-    )
-
-
-def default_transport(case: str, manifest: str) -> Any:
-    from agent_platform_api.provider_execution.gateway_transport import GatewayTransport
-
-    return GatewayTransport()
+def resolve_addresses(endpoint: str) -> tuple[str, ...]:
+    parts = urlsplit(endpoint)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    rows = socket.getaddrinfo(parts.hostname or "", port, type=socket.SOCK_STREAM)
+    return tuple(sorted({str(ip_address(row[4][0])) for row in rows}))[:16]
 
 
 def repair_context(problems: list[dict[str, Any]], code: str) -> dict[str, Any]:
-    """The product's own repair turn: the platform's failure feedback (rule text and paths, never model
-    text) and the standard request to correct and regenerate."""
+    """The product's own repair turn: the platform's failure feedback (rule text and paths, never
+    model text) and the standard request to correct and regenerate."""
     from agent_platform_api.analyst.domain import AnalystTurnFailure
     from agent_platform_api.analyst.provider_service import failure_text
 
@@ -244,131 +87,185 @@ def repair_context(problems: list[dict[str, Any]], code: str) -> dict[str, Any]:
     }
 
 
-def call_once(
-    case: str,
-    key: str,
-    chosen: Any,
-    *,
-    endpoint: str,
-    model: str,
-    reasoning: str,
-    addresses: tuple[str, ...],
-    context: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    from agent_platform_api.provider_boundary import ProviderBoundaryError
-    from agent_platform_api.provider_execution.domain import (
-        ExecutionError,
-        failure_code_of,
-    )
-    from agent_platform_api.provider_execution.observer import ObservedCall, observing
+def failure(error: BaseException) -> dict[str, Any]:
+    code = getattr(error, "code", None)
+    result: dict[str, Any] = {
+        "status": "unknown" if getattr(error, "outcome_unknown", True) else "blocked",
+        "failure_code": code
+        if isinstance(code, str)
+        else "exception_" + type(error).__name__.lower(),
+    }
+    detail = getattr(error, "detail", "")
+    if detail:
+        result["failure_detail"] = detail
+    return result
 
-    admission, claim, payload = build(
-        case,
-        endpoint=endpoint,
-        model=model,
-        reasoning=reasoning,
-        addresses=addresses,
-        context=context,
+
+def usage_fields(usage: Any) -> dict[str, Any]:
+    return {
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "reasoning_tokens": usage.reasoning_tokens
+        if usage.reasoning_tokens is not None
+        else "-",
+    }
+
+
+def probe(gateway: Any, target: Any, key: SecretStr) -> dict[str, Any]:
+    if target.model_type == "Embedding":
+        vectors, usage = gateway.embed(target, key, ["ping"])
+        ok = bool(vectors and vectors[0])
+        return {
+            "status": "passed" if ok else "unknown",
+            "dimensions": len(vectors[0]) if ok else 0,
+        }
+    if target.model_type == "Reranker":
+        ranked, usage = gateway.rerank(target, key, "ping", ["ping", "pong"])
+        return {"status": "passed" if ranked else "unknown", **usage_fields(usage)}
+    result = gateway.chat(
+        target, key, [{"role": "user", "content": "ping"}], max_tokens=1
     )
-    recorder = Recorder()
-    result: dict[str, Any] = {"case": case, "status": "unknown", "failure_code": "-"}
-    started = time.monotonic()
-    secret = SecretStr(key)
-    try:
-        with observing(
-            ObservedCall(recorder, claim.id, admission.id, admission.trace_id)
-        ):
-            if hasattr(chosen, "run_claim"):
-                outcome = chosen.run_claim(
-                    claim, admission, payload, lambda: secret, lambda: False
-                )
-            else:
-                outcome = chosen.run(admission, payload, lambda: secret, lambda: False)
-        output = outcome.output
-        kind = output.get("kind") if isinstance(output, dict) else None
-        result.update(
-            status="passed",
-            input_tokens=outcome.input_tokens,
-            output_tokens=outcome.output_tokens,
-            output_validated=(
-                kind in ("questions", "interview") if case.endswith("analyst") else True
-            ),
-        )
-        if case.endswith("analyst") and isinstance(output, dict):
-            result["outcome_kind"] = str(kind)
-            if kind == "content_rejected":
-                result["outcome_code"] = str(output.get("code"))
-                result["_problems"] = [
-                    p for p in output.get("problems", ()) if isinstance(p, dict)
-                ]
-                result["problem_paths"] = [
-                    str(p.get("path"))
-                    for p in output.get("problems", ())
-                    if isinstance(p, dict)
-                ]
-    except (ProviderBoundaryError, ExecutionError) as error:
-        result.update(
-            status="blocked"
-            if getattr(error, "outcome_unknown", False) is False
-            else "unknown",
-            failure_code=failure_code_of(error),
+    return {"status": "passed", **usage_fields(result.usage)}
+
+
+def analyst_once(
+    gateway: Any, target: Any, key: SecretStr, context: dict[str, Any]
+) -> dict[str, Any]:
+    from agent_platform_api.analyst.domain import parse_provider_analyst_output
+    from agent_platform_api.provider_execution.gateway_transport import (
+        analyst_messages,
+        strip_fence,
+    )
+
+    result = gateway.chat(
+        target, key, analyst_messages(context), max_reasoning=True, stream=True
+    )
+    fields: dict[str, Any] = {"status": "passed", **usage_fields(result.usage)}
+    if result.finish_reason == "length":
+        fields.update(
+            outcome_kind="content_rejected",
+            outcome_code="truncated",
             output_validated=False,
         )
-    except Exception as error:  # noqa: BLE001 - only the class name is reported
-        result.update(
-            status="error", failure_code="exception_" + type(error).__name__.lower()
-        )
-    result["elapsed_seconds"] = round(time.monotonic() - started, 1)
-    result["http_status"] = (
-        recorder.http_status if recorder.http_status is not None else "-"
+        return fields
+    outcome = parse_provider_analyst_output(strip_fence(result.content)).model_dump(
+        mode="json"
     )
-    result["stages"] = ",".join(recorder.stages)
-    receipt = getattr(chosen, "last_observation", None) or {}
-    usage = receipt.get("usage") if isinstance(receipt, dict) else None
-    reasoning_tokens = (
-        usage.get("reasoning_tokens") if isinstance(usage, dict) else None
+    kind = str(outcome.get("kind"))
+    fields.update(
+        outcome_kind=kind, output_validated=kind in ("questions", "interview")
     )
-    result["reasoning_tokens"] = (
-        reasoning_tokens if isinstance(reasoning_tokens, int) else "-"
+    if kind == "content_rejected":
+        fields["outcome_code"] = str(outcome.get("code"))
+        problems = [p for p in outcome.get("problems", ()) if isinstance(p, dict)]
+        fields["problem_paths"] = [str(p.get("path")) for p in problems]
+        fields["_problems"] = problems
+    return fields
+
+
+def agent_step(gateway: Any, target: Any, key: SecretStr) -> dict[str, Any]:
+    from agent_platform_api.provider_execution.dsh_session import parse_sse, step_sse
+
+    messages = [
+        {"role": "system", "content": "You are a connectivity check."},
+        {"role": "user", "content": "Reply with the single word ok."},
+    ]
+    result = gateway.chat(
+        target, key, messages, stream=True, thinking_off=True, max_tokens=64
     )
-    if recorder.dsh:
-        result["dsh"] = recorder.dsh
-    return result
+    body = step_sse("chatcmpl-verify", target.model_id, result)
+    input_tokens, output_tokens, _text, _calls = parse_sse(body)
+    valid = (
+        input_tokens == result.usage.input_tokens
+        and output_tokens == result.usage.output_tokens
+    )
+    return {
+        "status": "passed",
+        **usage_fields(result.usage),
+        "output_validated": valid,
+        "sse_bytes": len(base64.b64decode(base64.b64encode(body))),
+    }
 
 
 def run_case(
     case: str,
     key: str,
     *,
-    endpoint: str,
+    provider: str,
     model: str,
-    reasoning: str,
-    manifest: str = MANIFEST,
-    transport: Any = None,
-    addresses: tuple[str, ...] | None = None,
+    model_type: str,
+    endpoint: str,
+    reasoning: str | None = None,
     repair: bool = False,
+    gateway: Any = None,
+    addresses: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
-    found = addresses or public_addresses(urlsplit(endpoint).hostname or "")
-    chosen = transport or default_transport(case, manifest)
-    common = {
-        "endpoint": endpoint,
+    from agent_platform_api.provider_execution.gateway import (
+        GatewayTarget,
+        ModelGateway,
+    )
+
+    chosen = gateway or ModelGateway()
+    secret = SecretStr(key)
+    result: dict[str, Any] = {
+        "case": case,
+        "provider": provider,
         "model": model,
-        "reasoning": reasoning,
-        "addresses": found,
+        "type": model_type,
+        "failure_code": "-",
     }
-    first = call_once(case, key, chosen, **common)
-    if repair and case.endswith("analyst"):
-        # Exactly one more call, only for a schema / invalid_json rejection, like the product.
-        if first.get("outcome_code") in ("schema", "invalid_json"):
-            context = repair_context(
-                first.get("_problems", []), str(first["outcome_code"])
-            )
-            second = call_once(case, key, chosen, context=context, **common)
-            first["repair"] = "attempted"
-            first["repair_result"] = second
+    started = time.monotonic()
+    try:
+        scheme = urlsplit(endpoint).scheme
+        found = addresses if addresses is not None else resolve_addresses(endpoint)
+        target = GatewayTarget(
+            provider=PROVIDERS[provider][0],
+            model_id=model,
+            api_base=endpoint,
+            model_type=model_type,  # type: ignore[arg-type]
+            location="local" if scheme == "http" else "cloud",
+            reasoning=reasoning,  # type: ignore[arg-type]
+            timeout_seconds=600 if case == "analyst" else 120,
+            approved_addresses=found if scheme == "http" else (),
+        )
+        if case == "probe":
+            result.update(probe(chosen, target, secret))
+        elif case == "agent-step":
+            result.update(agent_step(chosen, target, secret))
         else:
-            first["repair"] = "not_needed"
-    return first
+            first = analyst_once(chosen, target, secret, CONTEXT)
+            result.update(first)
+            if repair:
+                # Exactly one more call, only for a schema / invalid_json rejection, like the product.
+                if first.get("outcome_code") in ("schema", "invalid_json"):
+                    context = repair_context(
+                        first.get("_problems", []), str(first["outcome_code"])
+                    )
+                    result["repair"] = "attempted"
+                    result["repair_result"] = analyst_once(
+                        chosen, target, secret, context
+                    )
+                else:
+                    result["repair"] = "not_needed"
+    except Exception as error:  # noqa: BLE001 - finite facts only
+        result.update(failure(error))
+    result["elapsed_seconds"] = round(time.monotonic() - started, 1)
+    return result
+
+
+ORDER = (
+    "case", "provider", "model", "type", "status", "failure_code", "failure_detail",
+    "input_tokens", "output_tokens", "reasoning_tokens", "dimensions", "output_validated",
+    "outcome_kind", "outcome_code", "problem_paths", "repair", "elapsed_seconds",
+)  # fmt: skip
+
+
+def _render(result: dict[str, Any]) -> list[str]:
+    return [
+        f"{key}: {json.dumps(result[key], ensure_ascii=False) if isinstance(result[key], (dict, list)) else result[key]}"
+        for key in ORDER
+        if key in result
+    ]
 
 
 def render(result: dict[str, Any]) -> str:
@@ -379,66 +276,48 @@ def render(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _render(result: dict[str, Any]) -> list[str]:
-    order = (
-        "case", "status", "failure_code", "http_status", "input_tokens", "output_tokens",
-        "reasoning_tokens", "output_validated", "outcome_kind", "outcome_code", "problem_paths",
-        "repair", "elapsed_seconds", "stages", "dsh",
-    )  # fmt: skip
-    return [
-        f"{key}: {json.dumps(result[key]) if isinstance(result[key], (dict, list)) else result[key]}"
-        for key in order
-        if key in result
-    ]
-
-
 def main(
     argv: list[str] | None = None,
     stdin: TextIO | None = None,
     out: Callable[[str], Any] = print,
-    transport: Any = None,
+    gateway: Any = None,
     addresses: tuple[str, ...] | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(prog="verify_model_reasoning")
     parser.add_argument("--case", required=True, choices=CASES)
-    parser.add_argument("--endpoint")
-    parser.add_argument("--model")
-    parser.add_argument("--reasoning", choices=REASONING_MODES)
-    parser.add_argument("--manifest", default=MANIFEST)
+    parser.add_argument("--provider", required=True, choices=tuple(PROVIDERS))
+    parser.add_argument("--model", required=True)
     parser.add_argument(
-        "--repair", action="store_true", help="analyst cases: one corrective call"
+        "--type", dest="model_type", default="chat", choices=tuple(TYPES)
+    )
+    parser.add_argument("--endpoint")
+    parser.add_argument("--reasoning", choices=REASONING_MODES)
+    parser.add_argument(
+        "--repair", action="store_true", help="analyst: one corrective call"
     )
     arguments = parser.parse_args(argv)
-    case = arguments.case
-    if case.startswith("deepseek"):
-        endpoint, model, reasoning = (
-            DEEPSEEK_ENDPOINT,
-            arguments.model or "deepseek-flash",
-            "none",
-        )
-    else:
-        if not (arguments.endpoint and arguments.model and arguments.reasoning):
-            out("openai-analyst needs --endpoint, --model and --reasoning")
-            return 2
-        endpoint, model, reasoning = (
-            arguments.endpoint,
-            arguments.model,
-            arguments.reasoning,
-        )
+    endpoint = arguments.endpoint or PROVIDERS[arguments.provider][1]
+    if not endpoint:
+        out("--endpoint is required for --provider openai")
+        return 2
+    if arguments.case != "probe" and arguments.model_type not in ("chat", "vision"):
+        out("analyst and agent-step need a chat model")
+        return 2
     key = (stdin or sys.stdin).read().strip()
     if not key or len(key) > 8192 or any(not 33 <= ord(c) <= 126 for c in key):
         out("the API key must be given on stdin (printable, no spaces)")
         return 2
     result = run_case(
-        case,
+        arguments.case,
         key,
+        provider=arguments.provider,
+        model=arguments.model,
+        model_type=TYPES[arguments.model_type],
         endpoint=endpoint,
-        model=model,
-        reasoning=reasoning,
-        manifest=arguments.manifest,
-        transport=transport,
-        addresses=addresses,
+        reasoning=arguments.reasoning,
         repair=arguments.repair,
+        gateway=gateway,
+        addresses=addresses,
     )
     out(render(result))
     return 0 if result["status"] == "passed" else 1

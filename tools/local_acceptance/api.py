@@ -125,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--connection-probe-policy", type=Path)
         parser.add_argument("--model-execution-policy", type=Path)
         parser.add_argument("--model-usage-approvals", action="store_true")
+        # Accepted so existing launch profiles keep starting; models run on the gateway.
         parser.add_argument("--dsh-artifact-manifest", type=Path)
         parser.add_argument("--credential-master-key-file", type=Path)
         parser.add_argument("--model-key-reveal", action="store_true")
@@ -136,14 +137,6 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
         if args.development_platform_access and not args.local_state:
             raise ValueError("development_access_requires_local_state")
-        if args.dsh_artifact_manifest is not None and (
-            not args.local_state
-            or (args.model_execution_policy is None and not args.model_usage_approvals)
-            or args.connection_probe_policy is not None
-            or args.provider_transport is not None
-            or args.provider_snapshot is not None
-        ):
-            raise ValueError("dsh_explicit_model_policy_required")
         sys.path.insert(0, str(ROOT / "apps/api"))
         profile = parse_local_launch_profile(args.profile.read_text())
         if (
@@ -312,15 +305,6 @@ def main(argv: list[str] | None = None) -> int:
             BASE_KEYS if args.local_state else API_KEYS
         ):
             raise ValueError("closed_api_environment_required")
-        dsh_artifact = None
-        if args.dsh_artifact_manifest is not None:
-            from agent_platform_api.provider_execution.dsh_transport import (
-                DshArtifactConfiguration,
-            )
-
-            dsh_artifact = DshArtifactConfiguration.from_manifest(
-                args.dsh_artifact_manifest.absolute()
-            )
         if args.model_execution_policy is not None and not args.model_usage_approvals:
             from agent_platform_api.provider_execution.configured_model_file import (
                 ModelExecutionPolicyReader,
@@ -391,8 +375,6 @@ def main(argv: list[str] | None = None) -> int:
         server_factory = partial(server_factory, notification_runtime_enabled=True)
         if args.development_platform_access:
             server_factory = partial(server_factory, development_platform_access=True)
-        if dsh_artifact is not None:
-            server_factory = partial(server_factory, dsh_artifact=dsh_artifact)
         workflow: dict[str, Any] = {}
         if engine_settings is not None:
             from .workflow_engine import workflow_runtime
@@ -436,8 +418,8 @@ def main(argv: list[str] | None = None) -> int:
             from agent_platform_api.provider_execution.runtime import (
                 ProviderRuntimeConfiguration,
             )
-            from agent_platform_api.provider_execution.transport import (
-                AdmittedHTTPStransport,
+            from agent_platform_api.provider_execution.gateway_transport import (
+                GatewayTransport,
             )
 
             server = server_factory(
@@ -447,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
                 provider_runtime=ProviderRuntimeConfiguration(
                     os.environ["PLATFORM_DATABASE_URL"],
                     reader,
-                    AdmittedHTTPStransport(),
+                    GatewayTransport(),
                     transport_mode="real_provider",
                 ),
                 **(

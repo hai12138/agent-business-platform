@@ -48,9 +48,6 @@ def main(argv: list[str] | None = None) -> int:
     del state
     from agent_platform_api import local_credential_server
     from agent_platform_api.model_credentials.key_file import MasterKeyFile
-    from agent_platform_api.provider_execution.dsh_transport import (
-        DshArtifactConfiguration,
-    )
 
     key_file = profile.file("launch.credential_master_key_file")
     MasterKeyFile(key_file).read()
@@ -60,9 +57,6 @@ def main(argv: list[str] | None = None) -> int:
         "credential_master_key_file": key_file,
         "model_usage_approvals": True,
     }
-    manifest = profile.optional("launch.dsh_artifact_manifest")
-    if manifest is not None and Path(manifest).exists():
-        kwargs["dsh_artifact"] = DshArtifactConfiguration.from_manifest(Path(manifest))
     # `local_credential_server.configured_server` is the factory installed by install_composition.
     server = local_credential_server.configured_server(
         ORIGIN,

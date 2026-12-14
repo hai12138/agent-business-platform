@@ -505,16 +505,18 @@ def test_container_profile_leaves_the_feature_sections_and_agent_keys_out(tmp_pa
     assert profile.parse(raw).optional("agent.model_policies") == []
 
 
-def test_the_dsh_probe_gate_is_strict_only_when_an_artifact_is_configured() -> None:
+def test_the_gateway_probe_gate_is_strict_only_when_a_launch_artifact_is_configured() -> None:
     from types import SimpleNamespace
 
-    dsh = SimpleNamespace(transport=SimpleNamespace(contract="platform-dsh-model/1"))
+    from agent_platform_api.provider_execution.gateway_transport import GatewayTransport
+
+    gateway = SimpleNamespace(transport=GatewayTransport())
     other = SimpleNamespace(transport=SimpleNamespace())
-    assert serve.dsh_probe_expected(dsh, True) is True
-    assert serve.dsh_probe_expected(dsh, False) is True
-    assert serve.dsh_probe_expected(other, False) is False
+    assert serve.gateway_probe_expected(gateway, True) is True
+    assert serve.gateway_probe_expected(gateway, False) is False
+    assert serve.gateway_probe_expected(other, False) is False
     with pytest.raises(AssertionError):
-        serve.dsh_probe_expected(other, True)
+        serve.gateway_probe_expected(other, True)
 
 
 def test_container_installation_allows_internal_origins_only_when_flagged(tmp_path: Path) -> None:

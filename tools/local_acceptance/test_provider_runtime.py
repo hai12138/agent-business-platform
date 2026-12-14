@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from agent_platform_api import local_credential_server
-from agent_platform_api.provider_execution.transport import AdmittedHTTPStransport
+from agent_platform_api.provider_execution.gateway_transport import GatewayTransport
 from test_provider_dispatch_snapshot import write_real_selection, write_selection
 
 from tools.local_acceptance import api
@@ -131,7 +131,7 @@ def test_real_cli_assembles_only_existing_admitted_https_transport(
 
     def server(*args: Any, **kwargs: Any) -> Any:
         config = kwargs["provider_runtime"]
-        assert type(config.transport) is AdmittedHTTPStransport
+        assert type(config.transport) is GatewayTransport
         assert config.transport_mode == config.snapshot.transport == "real_provider"
         assert config.snapshot.read() is not None and config.dsn == "synthetic-dsn"
         assert config.worker_processes == 1 and not config.reload_enabled

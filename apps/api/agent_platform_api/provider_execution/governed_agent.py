@@ -28,6 +28,10 @@ from .transport import ExecutionTransport
 OPENAI_COMPATIBLE_AGENT_INTENT_ADAPTER_ID = "openai-compatible-agent-intent"
 
 
+LITELLM_ADAPTER_ID = "litellm-deepseek-agent-intent"
+LITELLM_ADAPTER_VERSION = "litellm-1.106.6-platform-pipe/1"
+
+
 class GovernedAgentPolicyResolver:
     """Resolve each Agent version's exact policy to its approved TEST model.
 
