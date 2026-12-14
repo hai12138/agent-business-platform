@@ -23,7 +23,6 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
-from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -175,7 +174,7 @@ def build(
             "credential_generation": generation,
             "policy_id": policy_id,
             "policy_revision": 1,
-            "provider_name": "verify",
+            "provider_name": provider_name(case, endpoint),
             "model_name": model,
             "business_id": business,
             "business_revision": 1 if analyst else None,
@@ -209,19 +208,20 @@ def build(
     return admission, claim, context
 
 
-def default_transport(case: str, manifest: str) -> Any:
+def provider_name(case: str, endpoint: str) -> str:
+    """The provider name the gateway maps to a LiteLLM model string."""
+    host = urlsplit(endpoint).hostname or ""
     if case.startswith("deepseek"):
-        from agent_platform_api.provider_execution.dsh_transport import (
-            DshArtifactConfiguration,
-            DshExecutionTransport,
-        )
+        return "DeepSeek"
+    return (
+        "阿里百炼" if host.endswith("dashscope.aliyuncs.com") else "OpenAI-compatible"
+    )
 
-        return DshExecutionTransport(
-            DshArtifactConfiguration.from_manifest(Path(manifest))
-        )
-    from agent_platform_api.provider_execution.transport import AdmittedHTTPStransport
 
-    return AdmittedHTTPStransport()
+def default_transport(case: str, manifest: str) -> Any:
+    from agent_platform_api.provider_execution.gateway_transport import GatewayTransport
+
+    return GatewayTransport()
 
 
 def repair_context(problems: list[dict[str, Any]], code: str) -> dict[str, Any]:
