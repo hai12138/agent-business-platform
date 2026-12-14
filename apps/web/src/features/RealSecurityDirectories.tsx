@@ -16,7 +16,7 @@ import {UnitImport} from './UnitImport';
 import {AssignUsersDialog,AssignUnitDialog,MembershipActions} from './MembershipDialogs';
 import {OrgTree} from './OrgTree';
 import {DeletePersonDialog,RemoveNodeDialog} from './RemovalDialogs';
-import {forecastRemoval} from '../data/removal';
+import {accountChangeError,forecastRemoval} from '../data/removal';
 import {loadDirectoryData} from '../data/organization-directory';
 import {ALL_DEPARTMENTS,UNASSIGNED_DEPARTMENT,departmentOptions,organizationChoice,nodeKey,nodeMembers,organizationTreeRows,unitPath,withoutArchived,type DirectoryData,type NodeKind} from '../data/organization-tree';
 import {HumanProfilePanel,RealOrganizationMetadataEditor,type OrganizationMetadataTarget} from './RealSecurityMetadataEditors';
@@ -186,7 +186,7 @@ function AccountStatusDialog({userId,target,onClose,onDone}:{userId:string;targe
   if(!accessToken.read()){setError('会话已过期，请重新登录后读取用户事实');setConfirmed(false);return;}
   lock.current=true;setBusy(true);setError('');let retryable=false;
   try{const result=await securityDirectory.setAccountStatus(userId,target==='enabled');if(current())onDone(result);}
-  catch(reason){if(!current())return;const outcome=accountCommandCatch(reason);retryable='copy' in outcome;setUncertain(!retryable);setConfirmed(false);setError('copy' in outcome?outcome.copy:'未取得可验证的成功回执，操作结果待核实。请返回详情重新读取，勿重复提交。');}
+  catch(reason){if(!current())return;const known=accountChangeError(reason,'');if(known){retryable=true;setConfirmed(false);setError(known);return;}const outcome=accountCommandCatch(reason);retryable='copy' in outcome;setUncertain(!retryable);setConfirmed(false);setError('copy' in outcome?outcome.copy:'未取得可验证的成功回执，操作结果待核实。请返回详情重新读取，勿重复提交。');}
   finally{if(current())setBusy(false);if(retryable)lock.current=false;}
  }
  const disabling=target==='disabled';
@@ -222,7 +222,7 @@ function LoginAccountCard({user,canUpdate,onChanged}:{user:HumanUser;canUpdate:b
  const read=useCallback(()=>securityDirectory.account(user.id),[user.id]),state=useRuntimeRead(read);
  const canLink=useAccessGrant({action:'create',resource_type:'identity_binding'});
  const typeState=useRuntimeRead(useCallback(()=>securityDirectory.accountType(user.id),[user.id])),[typeBusy,setTypeBusy]=useState(false),[typeError,setTypeError]=useState('');
- const changeType=async(next:'admin'|'member')=>{if(typeBusy)return;setTypeBusy(true);setTypeError('');try{await securityDirectory.setAccountType(user.id,next);typeState.reload();onChanged();}catch(reason){setTypeError(adminError(reason instanceof Error?reason.message:'账号类型修改失败'));}finally{setTypeBusy(false);}};
+ const changeType=async(next:'admin'|'member')=>{if(typeBusy)return;setTypeBusy(true);setTypeError('');try{await securityDirectory.setAccountType(user.id,next);typeState.reload();onChanged();}catch(reason){setTypeError(accountChangeError(reason,'')||adminError(reason instanceof Error?reason.message:'账号类型修改失败'));}finally{setTypeBusy(false);}};
  const [resetting,setResetting]=useState(false),[statusTarget,setStatusTarget]=useState<'enabled'|'disabled'>(),[linking,setLinking]=useState(false),[notice,setNotice]=useState<{tone:'green'|'amber';text:string}|null>(null);
  return <Card title="登录账号" actions={<>{state.data&&canUpdate&&<>{state.data.binding_id&&<Button variant="secondary" onClick={()=>{setNotice(null);setResetting(true);}}>重置密码</Button>}<Button variant="secondary" disabled={typeState.data==='super_admin'} title={typeState.data==='super_admin'?'超级管理员不可停用':undefined} onClick={()=>{setNotice(null);setStatusTarget(user.status==='enabled'?'disabled':'enabled');}}>{user.status==='enabled'?'停用账号':'启用账号'}</Button></>}</>}>
   {notice&&<Alert tone={notice.tone}>{notice.text}</Alert>}

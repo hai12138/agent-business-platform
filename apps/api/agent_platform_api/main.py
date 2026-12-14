@@ -261,6 +261,19 @@ def _initialize_builtin_admin_once(
         _log.warning("default_admin_setup_not_confirmed_inspect_before_retry")
 
 
+def _ensure_super_admin(dsn: str) -> None:
+    """Every start: record the built-in administrator as super administrator (idempotent)."""
+    try:
+        outcome = InstallationAdminRepository(dsn).ensure_super_admin()
+    except Exception:
+        _log.warning("super_admin_backfill_failed")
+        return
+    if outcome == "unidentified":
+        _log.warning("super_admin_unidentified_set_it_explicitly")
+    elif outcome == "seeded":
+        _log.info("super_admin_recorded")
+
+
 def _local_ragflow_token() -> str | None:
     """Find a gitignored local RAGFlow token without embedding a machine path."""
     current = os.path.abspath(os.getcwd())
@@ -546,6 +559,7 @@ def create_app(
                 _initialize_builtin_admin_once(
                     access_application, database_url, issuer, identity_admin
                 )
+            _ensure_super_admin(database_url)
             content_settings = ContentSettings(
                 file_max_bytes=int(os.getenv("CONTENT_FILE_MAX_BYTES", "52428800")),
                 request_max_bytes=int(os.getenv("CONTENT_REQUEST_MAX_BYTES", "69970604")),

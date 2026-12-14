@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { HttpResponseError } from './contracts';
-import { forecastRemoval, organizationRemovalError, personDeleteError } from './removal';
+import { accountChangeError, forecastRemoval, organizationRemovalError, personDeleteError } from './removal';
 import { withoutArchived, organizationTreeRows, type DirectoryData, type DirUnit } from './organization-tree';
 import { SecurityDirectoryClient } from './security-directory';
 
@@ -20,6 +20,13 @@ it('maps the person-delete conflicts to Chinese messages', () => {
   expect(personDeleteError(code('person_already_deleted'))).toContain('已被删除');
   expect(personDeleteError(new HttpResponseError(403, 'permission', 'x'))).toContain('权限');
   expect(personDeleteError(new Error('x'))).toContain('稍后重试');
+});
+it('names the super administrator rules instead of a generic denial', () => {
+  expect(personDeleteError(code('super_admin_required'))).toBe('只有超级管理员可以删除管理员账号。');
+  expect(personDeleteError(code('super_admin_protected'))).toContain('超级管理员账号不能删除');
+  expect(accountChangeError(code('super_admin_required'), 'x')).toContain('只有超级管理员');
+  expect(accountChangeError(code('super_admin_protected'), 'x')).toContain('不能停用、删除或降级');
+  expect(accountChangeError(new Error('x'), 'fallback')).toBe('fallback');
 });
 it('maps the organization removal conflicts', () => {
   expect(organizationRemovalError(code('unit_has_children'))).toContain('下级部门');

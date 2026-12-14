@@ -8,12 +8,29 @@ export function personDeleteError(reason: unknown): string {
       case 'last_installation_admin': return '这是最后一位安装超级管理员，不能删除。';
       case 'person_has_open_tasks': return reason.openTasks ? '请先转交其 ' + reason.openTasks + ' 项待办。' : '该人员仍有未完成的待办，请先转交其待办。';
       case 'person_already_deleted': return '该人员已被删除。';
+      case 'super_admin_required': return '只有超级管理员可以删除管理员账号。';
+      case 'super_admin_protected': return '超级管理员账号不能删除。';
+      case 'administrator_required': return '只有管理员可以删除人员。';
       default: break;
     }
     if (reason.status === 401 || reason.status === 403) return '没有权限删除该人员。';
     if (reason.status === 404) return '人员不存在，请刷新后重试。';
   }
   return '删除未完成，请稍后重试。';
+}
+
+/** Disable / account-type changes of a person's account. */
+export function accountChangeError(reason: unknown, fallback: string): string {
+  if (reason instanceof HttpResponseError) {
+    switch (reason.reasonCode) {
+      case 'super_admin_required': return '只有超级管理员可以停用管理员账号或把管理员改为普通用户。';
+      case 'super_admin_protected': return '超级管理员账号不能停用、删除或降级。';
+      case 'administrator_required': return '只有管理员可以修改账号类型。';
+      case 'cannot_operate_on_self': return '不能对自己的账号执行该操作。';
+      default: break;
+    }
+  }
+  return fallback;
 }
 
 export function organizationRemovalError(reason: unknown): string {

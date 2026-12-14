@@ -888,7 +888,7 @@ it('does not continue while the input is still unsaved, and gives up when no off
   expect(posts(request)).toHaveLength(0);expect(done).not.toHaveBeenCalled();
 });
 it('shows no unknown-outcome box under a definite rejection',async()=>{
-  const rejected=connection(primary,oldTestId,{status:'blocked',code:'connection_test_blocked',failure_code:'provider_model_unsupported'} as Partial<ConnectionTest>);
+  const rejected=connection(primary,oldTestId,{status:'blocked',code:'connection_test_denied',failure_code:'provider_model_unsupported'} as Partial<ConnectionTest>);
   route(path=>path.endsWith('/qualification')?qualification(primary,rejected,'unknown'):path.endsWith('/offer')?quote(primary):Promise.reject(new Error(`unexpected ${path}`)));
   const cleanup=mount(render());await flush();
   const html=renderToStaticMarkup(render());

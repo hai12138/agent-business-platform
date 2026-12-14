@@ -26,6 +26,7 @@ from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.identity.service import IdentityService
 from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
+from agent_platform_api.persistence.installation_admin import InstallationAdminRepository
 from agent_platform_api.persistence.role_repository import PostgresPlatformRoleRepository
 from agent_platform_api.role.domain import AssignmentStatus, PlatformRole, RoleStatus
 from agent_platform_api.role.service import PlatformRoleService
@@ -158,14 +159,13 @@ def _run(admin: KeycloakUserAdmin, dsn: str, issuer: str) -> int:
                 )
             user = identity.create_platform_user()
             with event_context(actor_id=user.id, actor_kind="human", trace_id=uuid4()):
-                identity.bind_identity(
-                    platform_user_id=user.id, issuer=issuer, subject=subject
-                )
+                identity.bind_identity(platform_user_id=user.id, issuer=issuer, subject=subject)
     role = _super_admin_role(roles)
     if role is None:
         print("builtin_admin_role_unavailable", file=sys.stderr)
         return 2
     _ensure_assignment(roles, role, user.id)
+    InstallationAdminRepository(dsn).seed_super_admin(user.id)
     print(
         json.dumps(
             {

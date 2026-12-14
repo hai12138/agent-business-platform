@@ -54,6 +54,15 @@ it.each(['replacement','same-session-policy-refresh'])('keeps HTTP 401 handling 
   await expect(pending).rejects.toMatchObject({status:401,code:'permission'});
   expect(token.read()).toBe(change==='replacement'?'new-synthetic':'');
 });
+it('keeps the super-administrator reason of an account route 403 and nothing else',async()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ for(const [path,method] of [['/platform-users/'+id,'DELETE'],['/platform-users/'+id+'/account/status','PUT'],['/platform-users/'+id+'/account-type','PUT']] as const){
+  const http=new HttpRepository('/api',async()=>Response.json({code:'super_admin_required',detail:'PRIVATE'},{status:403}));
+  await expect(http.request(path,method,{})).rejects.toMatchObject({status:403,reasonCode:'super_admin_required'});
+ }
+ const other=new HttpRepository('/api',async()=>Response.json({code:'super_admin_required'},{status:403}));
+ expect(await other.request('/model-registry/x','POST',{}).catch(reason=>reason.reasonCode)).toBeUndefined();
+});
 it('retains only the finite scope-denial reason from an HTTP 403 response',async()=>{
  const http=new HttpRepository('/api',async()=>Response.json({code:'analyst_scope_denied',detail:'UNTRUSTED_PRIVATE_DETAIL'},{status:403}));
  await expect(http.request('/model-registry/synthetic/connection-tests/invoke','POST',{})).rejects.toMatchObject({status:403,reasonCode:'analyst_scope_denied',message:'服务请求失败（403）'});

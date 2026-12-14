@@ -132,6 +132,41 @@ class InstallationAdminRepository:
             )
             return role.id
 
+    def seed_super_admin(self, user: UUID) -> bool:
+        """Records `user` as the installation's super administrator when none is recorded yet.
+
+        A singleton, immutable table: an existing row is never replaced. True when added."""
+        with platform_connection(self.dsn) as c:
+            row = c.execute(
+                """INSERT INTO platform_access.super_admin(platform_user_id) VALUES (%s)
+                ON CONFLICT DO NOTHING RETURNING 1""",
+                (user,),
+            ).fetchone()
+        return row is not None
+
+    def ensure_super_admin(self) -> str:
+        """Backfill for installations created before the super administrator was recorded.
+
+        The built-in administrator is the user of the singleton `default_admin_setup`
+        (stage complete). Returns "present" (nothing to do), "seeded", or "unidentified" (no row,
+        or the user is not an enabled holder of the administrator role): nothing is written."""
+        with platform_connection(self.dsn) as c:
+            if c.execute("SELECT 1 FROM platform_access.super_admin").fetchone():
+                return "present"
+            rows = c.execute(
+                """SELECT s.platform_user_id FROM platform_access.default_admin_setup s
+                JOIN platform_identity.platform_users u ON u.id = s.platform_user_id
+                WHERE s.stage = 'complete' AND u.status = 'enabled' AND EXISTS (
+                    SELECT 1 FROM platform_role.platform_role_assignments a
+                    JOIN platform_role.platform_roles r ON r.id = a.role_id
+                    WHERE a.platform_user_id = s.platform_user_id
+                      AND r.code = 'installation_super_admin' AND r.status = 'active'
+                      AND a.status = 'active' AND a.revoked_at IS NULL)"""
+            ).fetchall()
+        if len(rows) != 1:
+            return "unidentified"
+        return "seeded" if self.seed_super_admin(UUID(str(rows[0][0]))) else "present"
+
     def reserve(self, issuer: str, environment: str) -> AdminSetup:
         with platform_connection(self.dsn, row_factory=dict_row) as c:
             previous = c.execute(

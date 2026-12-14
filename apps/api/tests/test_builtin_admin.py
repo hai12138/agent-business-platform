@@ -125,6 +125,20 @@ def wired(monkeypatch):
     monkeypatch.setattr(builtin_admin, "PostgresIdentityRepository", lambda dsn: identity_repo)
     monkeypatch.setattr(builtin_admin, "PostgresPlatformRoleRepository", lambda dsn: role_repo)
     monkeypatch.setattr(builtin_admin, "platform_connection", lambda *a, **k: fake_connect())
+
+    class Seeds:
+        recorded: list = []
+
+        def __init__(self, dsn):
+            pass
+
+        def seed_super_admin(self, user):
+            Seeds.recorded.append(user)
+            return True
+
+    Seeds.recorded = []
+    monkeypatch.setattr(builtin_admin, "InstallationAdminRepository", Seeds)
+    identity_repo.seeds = Seeds.recorded
     return identity_repo, role_repo
 
 
@@ -154,6 +168,7 @@ def test_creates_admin_user_binding_and_role(wired, capsys):
     }
     assert "admin123" not in capsys.readouterr().out
     assert identity_repo.bind_contexts == [(user.id, "human")]
+    assert identity_repo.seeds == [user.id]
 
 
 def test_rerun_existing_bound_admin_is_noop(wired, capsys):
