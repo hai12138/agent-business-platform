@@ -90,5 +90,13 @@ $again = Merge-WslConfig -Lines (Merge-WslConfig -Lines $mixed)
 Assert-Equal $again (Merge-WslConfig -Lines $mixed) 'merge is idempotent'
 Assert-Equal (Merge-WslConfig -Lines @('[wsl2]', 'kernelCommandLine = sysctl.vm.max_map_count=1000')) @('[wsl2]', $token, 'memory=16GB') 'old sysctl value replaced'
 
+# -Distro / -Local / -Project (local one-command mode)
+$o = Split-Arguments @('install', 'D:\r\local', '-Local', '-Distro', 'Ubuntu', '-Project', 'abp-local', '-InstallDir', 'D:\abp-local', '--http')
+Assert-Equal @($o.Distro, $o.Local, $o.Project, $o.InstallDir) @('Ubuntu', $true, 'abp-local', 'D:\abp-local') 'local options'
+Assert-Equal $o.Rest @('D:\r\local', '--http') 'local options are not passed on'
+$script:Distro = 'Ubuntu'; $script:Project = 'abp-local'
+Assert-Equal (Get-AbpExecArguments '/mnt/d/abp-local' '/mnt/d/abp-local/current/abp' @('status')) @('-d', 'Ubuntu', '-u', 'root', '--exec', 'env', 'ABP_HOME=/mnt/d/abp-local', 'ABP_PROJECT=abp-local', 'sh', '/mnt/d/abp-local/current/abp', 'status') 'project and distro reach the exec argv'
+$script:Distro = 'abp'; $script:Project = $null
+
 if ($failures -gt 0) { Write-Host "$failures failure(s)"; exit 1 }
 Write-Host 'all passed'

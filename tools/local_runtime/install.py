@@ -68,7 +68,7 @@ MANUAL_STEPS = (
     ),
     (
         "Service profiles",
-        "copy infra/local-acceptance/start-profile.example.json and deploy-profile.example.json to .local and fill in the paths",
+        "for a one-command local run use ./local.sh up or .\\local.ps1 up; the legacy deploy-profile.example.json is copied to .local and filled in",
     ),
 )
 

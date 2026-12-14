@@ -11,3 +11,4 @@ infra/deploy/abp.ps1 -text
 # Prebuilt DSH/gateway artifacts are pinned by infra/deploy/artifacts.lock.json and must stay byte-exact.
 infra/deploy/artifacts/** -text
 tools/release/build.ps1 -text
+local.ps1 -text

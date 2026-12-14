@@ -11,6 +11,8 @@
 #   abp cert <cert.pem> <key.pem> | prune [--yes]
 #   abp knowledge enable --admin <login> --embedding-model <name> [--rebuild]
 #   abp admin-password [--stdin]
+#   abp stop | start | destroy [--yes]      (stop/start the containers; destroy deletes the project's containers, volumes and data)
+#   abp install|upgrade <local release dir>  (a directory made by build_bundle.py --kind local; images are already in Docker)
 #
 # Install directory: env ABP_HOME > the record /etc/abp/home (written by install) > /opt/abp. Layout:
 #   releases/<version>/ current config/{abp.env,secrets,tls} backups/<stamp>/
@@ -142,18 +144,26 @@ print(data.decode(errors="replace"))' 2>/dev/null | grep -q '"status":"ok"'; the
 
 # ---- bundle handling ------------------------------------------------------------------------------
 STAGE=""
+LOCAL_RELEASE=""
 cleanup_stage() {
-  [ -n "$STAGE" ] && rm -rf "$STAGE"
+  # a local release directory is the caller's, never removed
+  if [ -n "$STAGE" ] && [ -z "$LOCAL_RELEASE" ]; then rm -rf "$STAGE"; fi
   rm -f "$ABP_HOME"/tmp/pgenv.* 2>/dev/null || true
   STAGE=""
 }
 
-verify_bundle() {  # verify_bundle <tar>  -> extracts to $STAGE
-  [ -f "$1" ] || die "bundle not found: $1"
-  mkdir -p "$ABP_HOME/tmp"
-  STAGE=$(mktemp -d "$ABP_HOME/tmp/bundle.XXXXXX")
-  trap cleanup_stage EXIT
-  tar -xf "$1" -C "$STAGE"
+verify_bundle() {  # verify_bundle <tar | local release dir>  -> extracts the tar to $STAGE (a directory is used in place)
+  if [ -d "$1" ]; then
+    [ "$(env_get "$1/images.env" ABP_KIND 2>/dev/null)" = local ] || die "not a local abp release directory: $1"
+    STAGE=$(cd "$1" && pwd)
+    LOCAL_RELEASE=1
+  else
+    [ -f "$1" ] || die "bundle not found: $1"
+    mkdir -p "$ABP_HOME/tmp"
+    STAGE=$(mktemp -d "$ABP_HOME/tmp/bundle.XXXXXX")
+    trap cleanup_stage EXIT
+    tar -xf "$1" -C "$STAGE"
+  fi
   [ -f "$STAGE/SHA256SUMS" ] && [ -f "$STAGE/images.env" ] || die "not an abp bundle (SHA256SUMS or images.env missing)"
   (
     cd "$STAGE"
@@ -169,6 +179,14 @@ verify_bundle() {  # verify_bundle <tar>  -> extracts to $STAGE
 }
 
 load_images() {
+  if [ -n "$LOCAL_RELEASE" ]; then
+    # the local build already put every image into Docker: only check that they are all there
+    for var in $(sed -n 's/^\(ABP_[A-Z_]*_IMAGE\)=.*/\1/p' "$STAGE/images.env"); do
+      ref=$(env_get "$STAGE/images.env" "$var")
+      docker image inspect "$ref" >/dev/null 2>&1 || die "本地镜像不存在：$ref（请重新执行本地构建）"
+    done
+    return
+  fi
   for archive in "$STAGE"/images/*.tar; do
     [ -f "$archive" ] || continue
     docker load -i "$archive" >/dev/null || die "docker load failed: $archive"
@@ -428,7 +446,7 @@ cmd_install() {
   fi
 
   verify_bundle "$bundle"
-  [ "$BUNDLE_KIND" = full ] || die "install needs a full bundle (this is: $BUNDLE_KIND)"
+  [ "$BUNDLE_KIND" = full ] || [ "$BUNDLE_KIND" = local ] || die "install needs a full bundle (this is: $BUNDLE_KIND)"
   say "loading images"
   load_images
   mkdir -p "$ABP_HOME/releases" "$ABP_HOME/backups" "$(cfg)/secrets" "$(cfg)/tls"
@@ -742,6 +760,36 @@ cmd_cert() {
   say "证书已更换"
 }
 
+cmd_stop() {
+  home_abs
+  [ -e "$(cfg)/abp.env" ] || die "not installed"
+  init_log stop
+  compose stop >>"$LOG" 2>&1 || die "stop failed (see $LOG)"
+  say "已停止（数据保留；abp start 重新启动）"
+}
+
+cmd_start() {
+  home_abs
+  [ -e "$(cfg)/abp.env" ] || die "not installed"
+  init_log start
+  compose_up || die "start failed (abp logs <service>)"
+  health "$HEALTH_WAIT" || die "the platform did not become healthy within ${HEALTH_WAIT}s (abp status / abp logs platform)"
+  say "已启动：$(env_get "$(cfg)/abp.env" ABP_PUBLIC_BASE_URL)"
+}
+
+# Deletes this installation's containers, networks and volumes (all data). Only this compose project;
+# the install directory itself is left for the caller to remove.
+cmd_destroy() {
+  yes=no; [ "${1:-}" = "--yes" ] && yes=yes
+  home_abs
+  [ -e "$(cfg)/abp.env" ] || die "not installed"
+  say "将删除 $(project) 的全部容器、卷和数据（数据库、知识库、上传的文件）。"
+  confirm_word DESTROY "$yes"
+  compose down -v --remove-orphans || die "destroy failed"
+  if [ -r "$ABP_HOME_RECORD" ] && [ "$(sed -n '1p' "$ABP_HOME_RECORD")" = "$ABP_HOME" ]; then rm -f "$ABP_HOME_RECORD"; fi
+  say "已删除 $(project) 的容器和数据卷"
+}
+
 cmd_prune() {
   yes=no; [ "${1:-}" = "--yes" ] && yes=yes
   home_abs
@@ -762,7 +810,7 @@ cmd_prune() {
   say "完成"
 }
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [ $# -ge 1 ] || usage
 command="$1"; shift
@@ -778,5 +826,8 @@ case "$command" in
   restore) cmd_restore "$@" ;;
   cert) cmd_cert "$@" ;;
   prune) cmd_prune "$@" ;;
+  stop) cmd_stop "$@" ;;
+  start) cmd_start "$@" ;;
+  destroy) cmd_destroy "$@" ;;
   *) usage ;;
 esac

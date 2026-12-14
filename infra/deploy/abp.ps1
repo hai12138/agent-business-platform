@@ -15,6 +15,8 @@ $ErrorActionPreference = 'Stop'
 $script:Distro = 'abp'
 $script:DefaultInstallDir = 'D:\abp'
 $script:LastExit = 0
+$script:Local = $false
+$script:Project = $null
 
 # ---- 输出与错误 ----------------------------------------------------------------------------------
 function Write-Abp([string]$Message) { Write-Host ("abp: " + $Message) }
@@ -111,8 +113,8 @@ function ConvertTo-WslPath([string]$Path) {
 
 # ---- 参数处理 ---------------------------------------------------------------------------------
 function Split-Arguments([string[]]$Raw) {
-    # 只识别 -InstallDir/-RootFs/-Yes/-Help（单横线）；其余原样交给 abp（--yes 等是 abp 自己的参数）
-    $result = @{ InstallDir = $null; RootFs = $null; Yes = $false; Help = $false; Command = $null; Rest = @() }
+    # 只识别 -InstallDir/-RootFs/-Distro/-Local/-Yes/-Help（单横线）；其余原样交给 abp（--yes 等是 abp 自己的参数）
+    $result = @{ InstallDir = $null; RootFs = $null; Distro = $null; Project = $null; Local = $false; Yes = $false; Help = $false; Command = $null; Rest = @() }
     $rest = New-Object System.Collections.Generic.List[string]
     $i = 0
     $list = @($Raw)
@@ -121,6 +123,9 @@ function Split-Arguments([string[]]$Raw) {
         switch -CaseSensitive -Regex ($token.ToLowerInvariant()) {
             '^-installdir$' { if ($i + 1 -ge $list.Count) { Stop-Abp '-InstallDir 需要一个目录' }; $result.InstallDir = [string]$list[$i + 1]; $i += 2; continue }
             '^-rootfs$' { if ($i + 1 -ge $list.Count) { Stop-Abp '-RootFs 需要一个文件' }; $result.RootFs = [string]$list[$i + 1]; $i += 2; continue }
+            '^-distro$' { if ($i + 1 -ge $list.Count) { Stop-Abp '-Distro 需要一个发行版名称' }; $result.Distro = [string]$list[$i + 1]; $i += 2; continue }
+            '^-project$' { if ($i + 1 -ge $list.Count) { Stop-Abp '-Project 需要一个名称' }; $result.Project = [string]$list[$i + 1]; $i += 2; continue }
+            '^-local$' { $result.Local = $true; $i += 1; continue }
             '^-yes$' { $result.Yes = $true; $i += 1; continue }
             '^-help$' { $result.Help = $true; $i += 1; continue }
             default { $rest.Add($token); $i += 1; continue }
@@ -175,7 +180,9 @@ function Get-PlannedPorts([string[]]$Arguments) {
 
 function Get-AbpExecArguments([string]$WslInstallDir, [string]$AbpScript, [string[]]$Converted) {
     # 不经过 sh -c 拼接：每个参数是 wsl.exe --exec 后的独立 argv 元素
-    return @('-d', $script:Distro, '-u', 'root', '--exec', 'env', ('ABP_HOME=' + $WslInstallDir), 'sh', $AbpScript) + @($Converted)
+    $environment = @(('ABP_HOME=' + $WslInstallDir))
+    if ($script:Project) { $environment += ('ABP_PROJECT=' + $script:Project) }
+    return @('-d', $script:Distro, '-u', 'root', '--exec', 'env') + $environment + @('sh', $AbpScript) + @($Converted)
 }
 
 # ---- 安装目录记录 -----------------------------------------------------------------------------
@@ -210,7 +217,7 @@ function Test-Elevated {
 }
 
 function Assert-Elevated {
-    if (-not (Test-Elevated)) { Stop-Abp '需要管理员权限：请“以管理员身份运行 PowerShell”后重试。' }
+    if (-not $script:Local -and -not (Test-Elevated)) { Stop-Abp '需要管理员权限：请“以管理员身份运行 PowerShell”后重试。' }
 }
 
 function Initialize-InstallDir([string]$Dir) {
@@ -302,7 +309,8 @@ function Invoke-Check {
     $results = New-Object System.Collections.Generic.List[object]
     $needWslConfig = $false
 
-    if (Test-Elevated) { $results.Add((New-CheckResult 'OK' '管理员权限')) }
+    if ($script:Local) { $results.Add((New-CheckResult 'OK' '本地测试模式（不需要管理员权限）')) }
+    elseif (Test-Elevated) { $results.Add((New-CheckResult 'OK' '管理员权限')) }
     else { $results.Add((New-CheckResult 'FAIL' '需要管理员权限：请“以管理员身份运行 PowerShell”后重试。')) }
 
     $null = Invoke-WslText -WslArgs @('--status')
@@ -321,7 +329,7 @@ function Invoke-Check {
             $compose = $null
             if ($script:LastExit -eq 0) { $compose = @(Invoke-InDistro -Command @('docker', 'compose', 'version')) }
             if ($script:LastExit -ne 0) {
-                $results.Add((New-CheckResult 'FAIL' '发行版 abp 里不能使用 docker：请启动 Docker Desktop，并在 Settings → Resources → WSL integration 里为 abp 打开集成。'))
+                $results.Add((New-CheckResult 'FAIL' ('发行版 ' + $script:Distro + ' 里不能使用 docker：请启动 Docker Desktop，并在 Settings → Resources → WSL integration 里为 ' + $script:Distro + ' 打开集成。')))
             } else {
                 $results.Add((New-CheckResult 'OK' ('Docker ' + (("" + $docker[0]).Trim()) + '，compose 可用')))
                 $memory = @(Invoke-InDistro -Command @('docker', 'info', '--format', '{{.MemTotal}}'))
@@ -460,16 +468,18 @@ function Invoke-InstallOrUpgrade($Options) {
         Stop-Abp ($installDir + ' 里没有已安装的平台；首次安装请用 install（或用 -InstallDir 指定安装目录）。')
     }
     Initialize-InstallDir $installDir
-    $abpScript = Get-BundleAbp $bundleFile
+    $localRelease = Test-Path -LiteralPath $bundleFile -PathType Container
+    # 本地发布目录（build_bundle.py --kind local）里已有 abp，不需要从 tar 里取
+    $abpScript = if ($localRelease) { Join-Path $bundleFile 'abp' } else { Get-BundleAbp $bundleFile }
     try {
         $wslHome = ConvertTo-WslPath $installDir
         $wslScript = ConvertTo-WslPath $abpScript
         $exit = Invoke-Abp -WslInstallDir $wslHome -AbpScript $wslScript -Command $command -Arguments $Options.Rest
     } finally {
-        Remove-Item -LiteralPath (Split-Path -Parent $abpScript) -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not $localRelease) { Remove-Item -LiteralPath (Split-Path -Parent $abpScript) -Recurse -Force -ErrorAction SilentlyContinue }
     }
     if ($exit -ne 0) { exit $exit }
-    if ($command -eq 'install') {
+    if ($command -eq 'install' -and -not $script:Local) {
         Save-InstallDir $installDir
         Write-Abp ('安装目录已记录：' + (Get-RecordFile))
         Write-Abp ('之后的命令：' + $installDir + '\current\abp.ps1 <命令>（或使用安装包里的 abp.ps1）')
@@ -479,7 +489,7 @@ function Invoke-InstallOrUpgrade($Options) {
 function Invoke-Operate($Options) {
     Assert-Elevated
     $installDir = Get-InstallDir $Options.InstallDir
-    if (-not (Get-DistroInfo)) { Stop-Abp '没有名为 abp 的 WSL 发行版：先执行 abp.ps1 prepare。' }
+    if (-not (Get-DistroInfo)) { Stop-Abp ('没有名为 ' + $script:Distro + ' 的 WSL 发行版：先执行 abp.ps1 prepare（或用 -Distro 指定已有的发行版）。') }
     $wslHome = ConvertTo-WslPath $installDir
     $resolved = @(Invoke-InDistro -Command @('readlink', '-f', ($wslHome + '/current/abp')))
     $abpScript = ("" + $resolved[0]).Trim()
@@ -500,6 +510,9 @@ function Show-Usage {
 
 function Start-Abp([string[]]$Raw) {
     $options = Split-Arguments $Raw
+    if ($options.Distro) { $script:Distro = $options.Distro }
+    if ($options.Local) { $script:Local = $true }
+    if ($options.Project) { $script:Project = $options.Project }
     if ($options.Help -or -not $options.Command) { Show-Usage; return }
     switch ($options.Command) {
         'prepare' { Invoke-Prepare $options }
