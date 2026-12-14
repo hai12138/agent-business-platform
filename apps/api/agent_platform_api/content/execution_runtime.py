@@ -17,7 +17,7 @@ from agent_platform_api.content_provider.g_service import (
     WorkloadCredentialIdentity,
 )
 from agent_platform_api.content_provider.http import create_broker_app
-from agent_platform_api.content_provider.transport import DirectEmbeddingTransport
+from agent_platform_api.content_provider.transport import GatewayEmbeddingTransport
 from agent_platform_api.knowledge_engine.normal_rc2_transport import NormalRc2Transport
 from agent_platform_api.knowledge_engine.rc2_transport import LocalRc2HttpsTransport
 
@@ -116,7 +116,7 @@ def install_normal_knowledge_execution(
         token_sha256=configuration.broker_token_sha256,
         model_handle=configuration.installed.wire_model,
         authority=authority,
-        transport=DirectEmbeddingTransport(),
+        transport=GatewayEmbeddingTransport(),
     )
     process = NormalKnowledgeProcessor(
         repository,

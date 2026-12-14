@@ -28,7 +28,7 @@ from agent_platform_api.content_provider.g_service import (
     GWorkloadBroker,
     create_workload_broker_app,
 )
-from agent_platform_api.content_provider.transport import DirectEmbeddingTransport
+from agent_platform_api.content_provider.transport import GatewayEmbeddingTransport
 from agent_platform_api.events.context import event_context
 from agent_platform_api.knowledge_engine.domain import (
     EngineRequest,
@@ -450,7 +450,7 @@ def compose_live_rc2(
         ledger,
         authority=issuer,
         credentials=PlatformSecretResolver(credentials),
-        transport=DirectEmbeddingTransport(),
+        transport=GatewayEmbeddingTransport(),
     )
     live = LiveRc2Service(
         configurations,

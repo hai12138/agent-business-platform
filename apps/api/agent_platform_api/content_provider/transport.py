@@ -1,9 +1,7 @@
-"""Direct bounded embeddings only. No probe codec, redirects, proxy, fallback or retry."""
+"""Embeddings through the model gateway. No probe codec, proxy, fallback or retry."""
 
-import ipaddress
+import json
 import math
-import socket
-import time
 from collections.abc import Callable
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -11,12 +9,12 @@ from urllib.parse import urlsplit
 from pydantic import SecretStr
 
 from agent_platform_api.persistence.connection import require_standalone_dispatch
-from agent_platform_api.provider_boundary import embedding_operation_endpoint
-from agent_platform_api.provider_execution.deadline import NetworkDeadline
-from agent_platform_api.provider_execution.destination import (
-    PinnedHTTPConnection,
-    PinnedHTTPSConnection,
-    permitted_destination,
+from agent_platform_api.provider_boundary import model_destination_location
+from agent_platform_api.provider_execution.gateway import (
+    GatewayError,
+    GatewayTarget,
+    ModelGateway,
+    api_root,
 )
 
 from .domain import BrokerError
@@ -33,7 +31,14 @@ class EmbeddingDestination(Protocol):
     def deadline_seconds(self) -> int: ...
 
 
-class DirectEmbeddingTransport:
+class GatewayEmbeddingTransport:
+    """Embeddings through the model gateway (LiteLLM). The broker keeps its own request validation,
+    budget, accounting and response validation; this only sends one bounded call and answers with
+    an OpenAI `/embeddings` body."""
+
+    def __init__(self, gateway: ModelGateway | None = None) -> None:
+        self.gateway = gateway or ModelGateway()
+
     def send(
         self,
         admission: EmbeddingDestination,
@@ -48,71 +53,51 @@ class DirectEmbeddingTransport:
         remaining = before_send()
         if not math.isfinite(remaining) or remaining <= 0:
             raise BrokerError("content_provider_expired")
-        deadline = NetworkDeadline(min(admission.deadline_seconds, remaining))
-        connection: PinnedHTTPSConnection | PinnedHTTPConnection | None = None
         try:
-            destination = urlsplit(embedding_operation_endpoint(admission.endpoint))
-            secure = destination.scheme == "https"
-            host, port = destination.hostname, destination.port or (443 if secure else 80)
-            if host is None or destination.scheme not in ("https", "http"):
-                raise BrokerError()
-            answers = deadline.resolve(
-                lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-            )
-            addresses = {str(ipaddress.ip_address(row[4][0])) for row in answers}
-            try:
-                ordered = permitted_destination(
-                    destination.scheme, addresses, admission.allowed_addresses
-                )
-            except ValueError:
-                raise BrokerError("content_provider_denied") from None
-            connection = (
-                PinnedHTTPSConnection(host, port, ordered, deadline)
-                if secure
-                else PinnedHTTPConnection(host, port, ordered, deadline)
-            )
+            request = json.loads(body)
+            inputs = request["input"]
+            dimensions = request.get("dimensions")
             key = secret.get_secret_value()
             if not key or len(key) > 8192 or any(not 33 <= ord(c) <= 126 for c in key):
                 raise BrokerError("content_provider_denied")
-            connection.connect()
-            remaining = before_send()  # Recheck after DNS/TLS, immediately before any HTTP byte.
-            if not math.isfinite(remaining) or remaining <= 0:
-                raise BrokerError("content_provider_expired")
-            deadline.limit(time.monotonic() + remaining)
-            deadline.remaining()
-            connection.request(
-                "POST",
-                destination.path,
-                body=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "Authorization": "Bearer " + key,
-                    "Connection": "close",
-                },
+            scheme = urlsplit(admission.endpoint).scheme
+            local = model_destination_location(scheme, admission.allowed_addresses) == "local"
+            target = GatewayTarget(
+                provider=getattr(admission, "provider", "OpenAI-compatible"),
+                model_id=str(getattr(admission, "upstream_model", request["model"])),
+                api_base=api_root(admission.endpoint),
+                model_type="Embedding",
+                location="local" if local else "cloud",
+                reasoning=None,
+                timeout_seconds=max(1, int(min(admission.deadline_seconds, remaining))),
+                approved_addresses=admission.allowed_addresses,
             )
-            reply = connection.getresponse()
-            deadline.remaining()
-            if (
-                reply.status != 200
-                or reply.getheader("Content-Encoding", "identity") != "identity"
-                or reply.getheader("Content-Type", "").split(";", 1)[0].strip()
-                != "application/json"
-            ):
+            vectors, usage = self.gateway.embed(target, secret, inputs, dimensions=dimensions)
+            if len(vectors) != len(inputs) or usage.input_tokens < 1:
                 raise BrokerError("content_provider_unknown")
-            length = reply.getheader("Content-Length")
-            if length is not None and (
-                not length.isascii() or not length.isdecimal() or int(length) > 4194304
-            ):
-                raise BrokerError("content_provider_unknown")
-            raw = reply.read(4194305)
-            deadline.remaining()
-            if not raw or len(raw) > 4194304 or length is not None and len(raw) != int(length):
-                raise BrokerError("content_provider_unknown")
-            return raw
+            return json.dumps(
+                {
+                    "object": "list",
+                    "model": request["model"],
+                    "data": [
+                        {"object": "embedding", "index": index, "embedding": vector}
+                        for index, vector in enumerate(vectors)
+                    ],
+                    "usage": {
+                        "prompt_tokens": usage.input_tokens,
+                        "total_tokens": usage.input_tokens,
+                    },
+                },
+                separators=(",", ":"),
+            ).encode()
+        except GatewayError as error:
+            code = (
+                "content_provider_denied"
+                if error.code == "provider_destination_denied"
+                else "content_provider_unknown"
+            )
+            raise BrokerError(code) from None
+        except BrokerError:
+            raise
         except Exception:
             raise BrokerError("content_provider_unknown") from None
-        finally:
-            if connection is not None:
-                connection.close()
-            deadline.close()

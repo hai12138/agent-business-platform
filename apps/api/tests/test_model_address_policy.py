@@ -167,39 +167,41 @@ def test_a_saved_root_digest_matches_the_derived_admission_endpoint() -> None:
     assert sha256(full.encode()).hexdigest() != sha256(_saved_endpoint(full).encode()).hexdigest()
 
 
-def test_the_direct_embedding_transport_posts_to_the_operation_url(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_the_gateway_embedding_transport_uses_the_api_root_of_a_local_address(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import json
+    import socket
     from types import SimpleNamespace
 
     from pydantic import SecretStr
 
     import agent_platform_api.content_provider.transport as transport
+    from agent_platform_api.provider_execution.gateway import GatewayUsage, ModelGateway
 
-    seen: dict[str, str] = {}
+    seen: dict[str, object] = {}
 
-    class Connection:
-        def __init__(self, host: str, port: int, address: str, deadline: object) -> None:
-            seen["port"] = str(port)
-
-        def connect(self) -> None: ...
-
-        def request(self, method: str, path: str, **kwargs: object) -> None:
-            seen["path"] = path
-            raise RuntimeError("stop after the request line")
-
-        def close(self) -> None: ...
+    class Gateway(ModelGateway):
+        def embed(self, target, api_key, inputs, *, dimensions=None):  # type: ignore[no-untyped-def,override]
+            seen.update(base=target.api_base, location=target.location, model=target.model_id)
+            return [[0.1]], GatewayUsage(2, 0, None)
 
     monkeypatch.setattr(transport, "require_standalone_dispatch", lambda: None)
-    monkeypatch.setattr(transport, "PinnedHTTPConnection", Connection)
     monkeypatch.setattr(
-        transport.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("192.168.65.254", 80))]
+        socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("192.168.65.254", 80))]
     )
     admission = SimpleNamespace(
-        endpoint="http://host.docker.internal:18099/v1",
+        endpoint="http://host.docker.internal:18099/v1/embeddings",
         allowed_addresses=("192.168.65.254",),
         deadline_seconds=5,
+        provider="OpenAI-compatible-local",
+        upstream_model="m",
     )
-    with pytest.raises(Exception):  # noqa: B017 -- the transport maps every failure to BrokerError
-        transport.DirectEmbeddingTransport().send(
-            admission, b"{}", SecretStr("k12345"), before_send=lambda: 5.0
-        )
-    assert seen == {"port": "18099", "path": "/v1/embeddings"}
+    body = json.dumps({"model": "m", "input": ["x"], "dimensions": 1}).encode()
+    reply = transport.GatewayEmbeddingTransport(Gateway()).send(
+        admission, body, SecretStr("k12345"), before_send=lambda: 5.0
+    )
+    assert json.loads(reply)["data"][0]["embedding"] == [0.1]
+    assert seen == {
+        "base": "http://host.docker.internal:18099/v1",
+        "location": "local",
+        "model": "m",
+    }

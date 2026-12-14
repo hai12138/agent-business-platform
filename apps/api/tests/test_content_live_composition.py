@@ -42,7 +42,7 @@ from agent_platform_api.content_provider.g_domain import (
     QualifiedBinding,
 )
 from agent_platform_api.content_provider.g_issuer import GExecutionGuard, GQualifiedEvidence
-from agent_platform_api.content_provider.transport import DirectEmbeddingTransport
+from agent_platform_api.content_provider.transport import GatewayEmbeddingTransport
 from agent_platform_api.knowledge_engine import rc2_transport
 from agent_platform_api.knowledge_engine.domain import (
     EngineRequest,
@@ -335,7 +335,7 @@ def test_factory_is_inert_and_shares_real_authority_graph(fixture: NS) -> None:
     f, c = fixture, fixture.composition
     assert isinstance(c.live.evidence, GQualifiedEvidence)
     assert isinstance(c.live.provider, GExecutionGuard)
-    assert isinstance(c.broker.transport, DirectEmbeddingTransport)
+    assert isinstance(c.broker.transport, GatewayEmbeddingTransport)
     assert c.live.evidence.issuer is c.issuer is c.publication.issuer
     assert c.live.provider.broker is c.broker is c.publication.validation.broker
     assert c.commands is c.publication.commands
