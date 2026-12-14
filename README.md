@@ -64,6 +64,11 @@ tools/release/build.sh patch 1.0.15 --base <基础全量包.tar>
 
 Linux 服务器和 Windows 10/11（Docker Desktop + WSL）的离线安装、升级、回滚、备份：见 [docs/deploy/README.md](docs/deploy/README.md)，命令与原理见 [docs/deploy/REFERENCE.md](docs/deploy/REFERENCE.md)。
 
+## 使用手册与硬件建议
+
+- [用户功能手册](docs/manual/user-guide.md)：各功能怎么用、四个版本的功能差异、当前限制。
+- [硬件配置建议](docs/manual/hardware.md)：公有云版、小主机版、主力机版、大型机版的硬件配置，以及 20 并发的研究结论。
+
 ## 开发验证
 
 固定工具链：Node.js `24.13.0`、pnpm `10.28.2`、Python `3.12.7`、uv `0.11.7`（版本文件 `.node-version`、`.python-version`）。所有直接依赖使用精确版本，镜像使用不可变 digest。
@@ -100,7 +105,7 @@ S1_TEST_DATABASE_URL=postgresql://s1_identity_test:s1-identity-test-only@127.0.0
 | `infra/deploy/` | 部署：`compose.yaml`、`abp`（安装/升级/运维脚本）、`abp.ps1`（Windows 入口）、镜像构建文件、预编译工件 |
 | `infra/` 其余 | 测试数据库、浏览器沙箱、Keycloak 主题、本地验收配置 |
 | `tools/release/` | 打包（`build.py`、`build_bundle.py`）；`tools/deploy/` 容器内的部署工具 |
-| `docs/` | 基线（`docs/baseline`）、决策（`docs/adr`）、部署文档（`docs/deploy`）、变更请求与任务记录（`docs/tasks`） |
+| `docs/` | 基线（`docs/baseline`）、决策（`docs/adr`）、部署文档（`docs/deploy`）、使用手册（`docs/manual`）、变更请求与任务记录（`docs/tasks`） |
 | `third_party/` | 第三方镜像、许可证与留存规则 |
 | 根目录脚本 | `local.sh` / `local.ps1` / `local.cmd`：本地一条命令运行 |
 
