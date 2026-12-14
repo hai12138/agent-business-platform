@@ -3,7 +3,7 @@
 # (macOS / Linux with Docker).
 #
 #   ./local.sh up      [--dir DIR] [--port 8080]
-#   ./local.sh status | logs <service> [--tail N] | down | reset [--yes]
+#   ./local.sh status | logs <service> [--tail N] | down | admin-password | reset [--yes]
 #
 # up    : check the environment -> build the images (tracked files of the working tree; new files need
 #         `git add`) -> first run: install (plain HTTP, this machine only); later runs: upgrade, data kept
@@ -71,6 +71,7 @@ case "$VERB" in
     say "已就绪：http://localhost:${PORT}"
     ;;
   status) installed || die "${DIR} 里没有本地安装；先运行 ./local.sh up"; abp status ;;
+  admin-password) installed || die "${DIR} 里没有本地安装；先运行 ./local.sh up"; abp admin-password "$@" ;;
   logs) installed || die "${DIR} 里没有本地安装；先运行 ./local.sh up"; abp logs "$@" ;;
   down) installed || die "${DIR} 里没有本地安装；先运行 ./local.sh up"; abp stop ;;
   reset)
@@ -84,5 +85,5 @@ case "$VERB" in
     rm -rf "$DIR"
     say "已删除。"
     ;;
-  *) die "未知命令 $VERB（up | status | logs | down | reset）" ;;
+  *) die "未知命令 $VERB（up | status | logs | down | admin-password | reset）" ;;
 esac

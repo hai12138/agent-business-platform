@@ -29,3 +29,17 @@
 
 macOS 上实际执行 `local.sh up`（构建 + 安装 + 健康检查 + 改动后再次 `up` 升级）、`down`、`reset`；`local.ps1` / `build.ps1` 做语法检查与模拟测试；
 打包脚本单元测试。Windows 上的实际运行由用户执行一次。
+
+## 结果（实现）
+
+- **打包改为跨平台 Python**：`tools/release/build_context.py`（`git archive` + `tarfile`、`uv export`、预编译文件与网关目录校验、wheel）、`tools/release/build.py`（检查 uv / docker / buildx / 磁盘 / 干净工作区，调用 `build_bundle.build`，写 `SHA256SUMS` 与 `部署步骤.md`）；
+  `build.sh` 只是 `exec python3 build.py`，`tools/release/build.ps1` 直接用本机 `py -3` / `python` 运行（不再经过 WSL）。`build_context.sh` 已删除。
+- **`build_bundle.py --kind local`**：取当前工作区已跟踪文件（有修改时用 `git stash create` 的提交，不动 stash 列表，否则 HEAD），构建平台 / edge / browser-sandbox 镜像（`abp-*:0.0.0-local.<UTC 时间>-<架构>`，加载进本机 Docker），第三方镜像本机没有时按锁定摘要拉取，
+  运行镜像启动自检，输出不含镜像 tar 的发布目录（默认 `.local/release/local/`，每次替换），`images.env` 里 `ABP_KIND=local`（沿用现有的 `ABP_KIND` 字段，没有新增 `ABP_BUNDLE_KIND`）；只保留最近 2 个本地版本的镜像标签。
+- **`abp`**：`install` / `upgrade` 接受本地发布目录（只核对镜像都在本机，不解包、不 `docker load`；备份、迁移、健康检查、自动回滚不变）；新增 `abp stop`、`abp start`、`abp destroy [--yes]`（输入 `DESTROY` 确认，只对该 compose 项目执行 `down -v`）。
+  `abp` 本身不要求 root：只有写 `/etc/abp/home` 和 `/usr/local/bin/abp` 两处在没权限时只给出警告，本地运行把记录和命令链接指到安装目录里（`ABP_HOME_RECORD`、`ABP_BIN_LINK`），macOS 和 Linux 都不需要 sudo。
+- **`local.ps1` / `local.cmd` / `local.sh`**：`up`、`status`、`logs`、`down`、`admin-password`、`reset`（输入 `RESET`）；`up` 首次安装（`--http --domain localhost --port-http 8080 --bind 127.0.0.1`，项目名 `abp-local`），之后升级；首次安装后生成随机管理员密码并经 `abp admin-password --stdin` 设置，打印并保存到安装目录的 `local-admin.txt`。
+  Windows 经 `abp.ps1 -Local -Distro <发行版> -Project abp-local` 在现有 WSL 发行版里执行 `abp`：`-Local` 不要求管理员权限、不写 `%ProgramData%\abp\home`；检查 Docker Desktop 的 WSL 集成并给出设置路径。
+- **删除**：`start-platform.sh/.ps1/.cmd`、`tools/start_platform.py` 及测试、`start-profile.example.json`。`tools/local_deploy.py`（旧的本机部署工具）仍引用旧启动器，未改动。
+- **发现并修复**：RAGFlow 的两个入口脚本在 git 索引里是 100644（仓库 `core.fileMode=false`，此前的包靠工作区文件的可执行位），从全新克隆构建会得到起不来的 RAGFlow（`exec ./entrypoint.sh: permission denied`）；索引改为 100755，打包时也对 `ragflow/*.sh` 显式设置可执行位。
+- 验证见 `.local/local-one-command-evidence/`（macOS：全新克隆 `./local.sh up` → 修改后再次 `up` 升级 → `status`/`logs`/`down`/再次 `up`/`abp start` → `reset`）。Windows 上的实际运行由用户执行一次。

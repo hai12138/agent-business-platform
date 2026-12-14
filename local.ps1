@@ -1,7 +1,7 @@
 ﻿# local.ps1 - Windows 一条命令：从当前代码构建镜像并在本机运行整个平台（Docker Desktop + WSL）。
 #
 #   .\local.ps1 up      [-InstallDir D:\abp-local] [-Port 8080] [-Distro Ubuntu]
-#   .\local.ps1 status | logs <服务> [--tail N] | down | reset
+#   .\local.ps1 status | logs <服务> [--tail N] | down | admin-password | reset
 #
 # up    ：检查环境 -> 构建镜像（取自当前已跟踪的文件，新文件需先 git add） -> 首次安装（HTTP，仅本机访问）或升级（数据保留）
 # down  ：停止容器（数据保留，再次 up 即可）
@@ -253,7 +253,7 @@ function Invoke-Reset($Options) {
 function Show-LocalUsage {
     Write-Host 'local.ps1 - 构建镜像并在本机运行平台'
     Write-Host '  .\local.ps1 up [-InstallDir D:\abp-local] [-Port 8080] [-Distro <WSL 发行版>]'
-    Write-Host '  .\local.ps1 status | logs <服务> [--tail N] | down | reset'
+    Write-Host '  .\local.ps1 status | logs <服务> [--tail N] | down | admin-password | reset'
 }
 
 function Start-Local([string[]]$Raw) {
@@ -263,6 +263,7 @@ function Start-Local([string[]]$Raw) {
         'status' { Invoke-LocalCommand $options @('status') }
         'logs' { Invoke-LocalCommand $options (@('logs') + $options.Rest) }
         'down' { Invoke-LocalCommand $options @('stop') }
+        'admin-password' { Invoke-LocalCommand $options @('admin-password') }
         'reset' { Invoke-Reset $options }
         default { Show-LocalUsage }
     }

@@ -9,7 +9,7 @@ tools/release/build.sh full 1.0.15 --arch all                                  #
 tools/release/build.sh patch 1.0.15 --base <基础全量包.tar>                      # 补丁包
 ```
 
-Windows 上在 WSL 的 Ubuntu 里执行同样的命令，或从 PowerShell 用 `tools\release\build.ps1`（见下文）。
+Windows 上直接在 PowerShell 里用 `tools\release\build.ps1`（见下文，不需要 WSL）。
 
 ## 1. 准备
 
@@ -28,23 +28,19 @@ git clone <仓库地址> agent-business-platform && cd agent-business-platform
 git checkout <要发布的提交或标签>
 ```
 
-### Windows 10/11（在 WSL 里构建）
+### Windows 10/11（直接在 Windows 上构建，不需要 WSL）
 
-不要在 Windows 目录里克隆：换行转换会破坏预编译文件的哈希校验，`/mnt/c`、`/mnt/d` 下构建也很慢。
-
-1. 安装 WSL2 和 Ubuntu（22.04 或更高），安装 Docker Desktop，并在 **Settings → Resources → WSL integration** 里为这个 Ubuntu 打开集成；
-2. 在 Ubuntu 里安装工具：`sudo apt install -y git python3 curl`，再按 uv 官方文档安装 `uv`；确认 `docker version`、`docker buildx version` 在 Ubuntu 里能运行；
-3. **在 Ubuntu 里**克隆到家目录：`git clone <仓库地址> ~/agent-business-platform`（WSL 内克隆，Git 的 `core.autocrlf` 设置不影响）；
-4. 在 Ubuntu 里执行 `build.sh`（命令同上），或在 Windows PowerShell 里：
+1. 安装 Docker Desktop（WSL2 后端）、Python 3.10 或更高（`py -3` 或 `python` 能运行）、`uv`（例如 `pip install uv`）、`git`；
+2. 用 `git clone` 克隆到任意 Windows 目录（构建内容取自 `git archive`，不受换行转换设置影响）；
+3. 在仓库根目录的 PowerShell 里：
 
 ```powershell
-cd <仓库在 Windows 里的任意位置，只要能找到 tools\release\build.ps1，例如从 WSL 复制出来>
-powershell -ExecutionPolicy Bypass -File .\build.ps1 full 1.0.15 --arch all
-powershell -ExecutionPolicy Bypass -File .\build.ps1 patch 1.0.15 --base ~/bases/abp-full-1.0.14-amd64.tar --arch amd64
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -Distro Ubuntu-22.04 -RepoPath ~/agent-business-platform full 1.0.15
+.\tools\release\build.ps1 full 1.0.15 --arch all
+.\tools\release\build.ps1 patch 1.0.15 --base D:\bundles\abp-full-1.0.14-amd64.tar --arch amd64
+powershell -ExecutionPolicy Bypass -File .\tools\release\build.ps1 full 1.0.15      # 脚本未签名时
 ```
 
-`build.ps1` 调用 WSL 里的 `tools/release/build.sh`，参数原样转发（`--base`、`--out` 里写 WSL 路径），结束后打印输出目录的 Windows 路径（`\\wsl$\<发行版>\…`）。输出在 WSL 里（默认 `~/agent-business-platform/.local/release/<版本>/`），可从资源管理器的 `\\wsl$` 取出。
+`build.ps1` 用本机 Python 运行 `tools/release/build.py`，参数原样转发；输出默认在 `.\.local\release\<版本>\`。也可以直接运行 `py -3 tools\release\build.py full 1.0.15`。
 
 ## 2. 一条命令打包
 
@@ -55,7 +51,7 @@ tools/release/build.sh patch <版本> --base <全量包.tar> [--arch amd64|arm64
 
 - 默认架构是本机架构（补丁取基础包的架构，两者必须一致）；`--arch all` 只用于全量包，在同一个输出目录里打两个包，共用一个 `SHA256SUMS`。
 - 默认输出目录 `.local/release/<版本>/`，里面是 `abp-<种类>-<版本>-<架构>.tar`、`SHA256SUMS` 和 `部署步骤.md`（Linux 和 Windows 的安装/升级命令，由 `tools/release/deploy-steps.template.md` 生成）。
-- 开始前会检查：在 git 克隆里、打包路径没有未提交修改、`docker info`、`docker buildx`、`uv`、`python3`（≥ 3.10）、磁盘空间；补丁还会检查基础包（架构、版本顺序、第三方镜像是否变化），这些检查由 `build_bundle.py` 完成。
+- 开始前会检查：在 git 克隆里、打包路径没有未提交修改、`docker info`、`docker buildx`、`uv`、Python（≥ 3.10）、磁盘空间；补丁还会检查基础包（架构、版本顺序、第三方镜像是否变化），这些检查由 `build.py` 和 `build_bundle.py` 完成。打包逻辑是跨平台的 Python（`tools/release/build.py`、`build_context.py`、`build_bundle.py`），`build.sh`、`build.ps1` 只是调用它。
 - **补丁的基础全量包从哪里来**：补丁只适用于由这个全量包（或以它为基础的补丁）装出来的服务器。所以**每个发布过的全量包都要保留**（连同 `SHA256SUMS`），以后打补丁时用 `--base` 指向它。别人手里没有这个全量包时，只能重新打一个全量包作为新的基础。
 - **预编译文件**：`infra/deploy/artifacts/`（网关、智能体会话宿主、DeepSeek 模型宿主）随代码提交，打包时按 `infra/deploy/artifacts.lock.json` 的 SHA-256 校验，不一致就拒绝。营业时间计算用的三个 wheel 从 PyPI 下载到 `.local/build-cache/wheels/` 并按锁定的 SHA-256 校验，校验通过的缓存会重复使用。
 - **离线打包**：把三个 wheel 文件（文件名与 `artifacts.lock.json` 里一致）放进一个目录，`ABP_WHEEL_DIR=<目录> tools/release/build.sh …`。第三方镜像和基础镜像也要事先拉到本机 Docker。
@@ -123,7 +119,7 @@ tools/release/build.sh patch 1.0.15 --base .local/release/1.0.5/abp-full-1.0.5-a
 - [ ] 两种架构都已打包，`SHA256SUMS` 校验通过，`部署步骤.md` 已补充本次修改。
 - [ ] 重要版本先在本机演练：用一个单独的安装目录（`ABP_HOME`）和端口装基础全量包，再用补丁升级，检查 `abp status`、健康检查和本次修改的功能，最后清理演练环境。
 
-## 9. 高级：直接调用 build_bundle.py
+## 9. 高级：直接调用 build_bundle.py（以及本地构建）
 
 `build.sh` 只是加了检查和说明文件；需要时可以直接调用底层工具（仓库根目录执行）：
 
@@ -133,7 +129,7 @@ python3 tools/release/build_bundle.py --arch arm64 --kind patch --version 1.0.15
   --base-bundle .local/release/1.0.5/abp-full-1.0.5-arm64.tar --out .local/release/1.0.15
 ```
 
-`--kind app`（全量包去掉第三方镜像）和 `--commit`（只能等于当前检出的提交）只在这里可用。直接调用不会生成 `SHA256SUMS` 和 `部署步骤.md`。
+`--kind local`（本机运行用，不生成镜像 tar，见仓库根目录 README 的“本地测试”）、`--kind app`（全量包去掉第三方镜像）和 `--commit`（只能等于当前检出的提交）只在这里可用。直接调用不会生成 `SHA256SUMS` 和 `部署步骤.md`。
 
 ## 10. 常见错误
 
