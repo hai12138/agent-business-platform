@@ -384,3 +384,22 @@ def test_embedding_and_rerank_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(GatewayError) as caught:
         ModelGateway().embed(target(), KEY, ["x"])
     assert caught.value.code == "provider_model_unsupported"
+
+
+def test_agent_steps_switch_thinking_off_for_deepseek_only_and_pass_temperature(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = install(monkeypatch, "completion", completion())
+    ModelGateway().chat(target("DeepSeek"), KEY, [], thinking_off=True, temperature=0)
+    call = recorder.calls[0]
+    assert call["extra_body"] == {"thinking": {"type": "disabled"}} and call["temperature"] == 0
+    assert "reasoning_effort" not in call
+    ModelGateway().chat(target("OpenAI-compatible"), KEY, [], thinking_off=True)
+    assert "extra_body" not in recorder.calls[1] and "temperature" not in recorder.calls[1]
+
+
+def test_stream_deltas_reach_the_preview_callback(monkeypatch: pytest.MonkeyPatch) -> None:
+    install(monkeypatch, "completion", FakeStream([chunk("a"), chunk("b"), chunk(usage=USAGE)]))
+    seen: list[str] = []
+    ModelGateway().chat(target(), KEY, [], stream=True, on_delta=seen.append)
+    assert seen == ["a", "b"]

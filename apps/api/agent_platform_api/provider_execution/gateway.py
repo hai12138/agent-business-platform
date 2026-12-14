@@ -289,6 +289,9 @@ class ModelGateway:
         max_tokens: int | None = None,
         stream: bool = False,
         cancelled: Callable[[], bool] = lambda: False,
+        temperature: float | None = None,
+        thinking_off: bool = False,
+        on_delta: Callable[[str], None] | None = None,
     ) -> ChatResult:
         check_destination(target)
         key = api_key.get_secret_value()
@@ -300,8 +303,12 @@ class ModelGateway:
             kwargs["tool_choice"] = tool_choice
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens
+        if temperature is not None:
+            kwargs["temperature"] = temperature
         if max_reasoning:
             kwargs.update(reasoning_arguments(target))
+        elif thinking_off and target.provider == "DeepSeek":
+            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
         elif json_object:
             kwargs["response_format"] = {"type": "json_object"}
         started = time.monotonic()
@@ -309,7 +316,7 @@ class ModelGateway:
             if stream:
                 kwargs["stream"] = True
                 kwargs["stream_options"] = {"include_usage": True}
-                return self._stream(kwargs, target.timeout_seconds, started, cancelled)
+                return self._stream(kwargs, target.timeout_seconds, started, cancelled, on_delta)
             response = litellm.completion(**kwargs)
             choice = response.choices[0]
             message = choice.message
@@ -330,6 +337,7 @@ class ModelGateway:
         timeout: int,
         started: float,
         cancelled: Callable[[], bool],
+        on_delta: Callable[[str], None] | None = None,
     ) -> ChatResult:
         stream = litellm.completion(**kwargs)
         content: list[str] = []
@@ -362,6 +370,8 @@ class ModelGateway:
                     text = getattr(delta, "content", None) if delta is not None else None
                     if isinstance(text, str):
                         content.append(text)
+                        if on_delta is not None and text:
+                            on_delta(text)
                     for part in (
                         (getattr(delta, "tool_calls", None) or []) if delta is not None else []
                     ):

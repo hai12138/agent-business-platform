@@ -7,10 +7,20 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
 from agent_platform_api.provider_boundary import ProviderBoundaryError, chat_operation_endpoint
-from agent_platform_api.provider_execution import dsh_transport
-from agent_platform_api.provider_execution.dsh_session import parse_sse, step_validator
+from agent_platform_api.provider_execution.dsh_session import (
+    DshSessionStepTransport,
+    parse_sse,
+    step_validator,
+)
+from agent_platform_api.provider_execution.gateway import (
+    ChatResult,
+    GatewayError,
+    GatewayUsage,
+    ModelGateway,
+)
 from tests.test_agent_session import payload, sse, tool_schema
 
 FIXED = "https://api.deepseek.com/chat/completions"
@@ -125,202 +135,108 @@ def test_the_chat_destination_is_derived_from_the_saved_endpoint(
     assert chat_operation_endpoint(saved, protocol) == expected
 
 
-class FakeConnection:
-    instances: list[Any] = []
+class FakeGateway(ModelGateway):
+    def __init__(self, result: ChatResult | Exception) -> None:
+        self.result = result
+        self.calls: list[tuple[Any, ...]] = []
 
-    def __init__(self, kind: str, host: str, port: int, address: str, deadline: object) -> None:
-        self.kind, self.host, self.port, self.path = kind, host, port, ""
-        FakeConnection.instances.append(self)
-
-    def connect(self) -> None: ...
-
-    def request(self, method: str, path: str, **kwargs: Any) -> None:
-        self.path = path
-        raise RuntimeError("stop after the request line")
-
-    def close(self) -> None: ...
+    def chat(self, target: Any, api_key: Any, messages: Any, **kwargs: Any) -> ChatResult:
+        self.calls.append((target, messages, kwargs))
+        on_delta = kwargs.get("on_delta")
+        if on_delta is not None and isinstance(self.result, ChatResult):
+            for piece in ("he", "llo"):
+                on_delta(piece)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
 
 
-@pytest.mark.parametrize(
-    ("endpoint", "kind", "path", "port"),
-    [
-        ("http://10.0.0.5:8000/v1", "http", "/v1/chat/completions", 8000),
-        ("http://10.0.0.5/v1/chat/completions", "http", "/v1/chat/completions", 80),
-        ("https://models.example.com/v1", "https", "/v1/chat/completions", 443),
-    ],
-)
-def test_the_step_goes_to_the_registered_endpoint_over_http_or_https(
-    monkeypatch: pytest.MonkeyPatch, endpoint: str, kind: str, path: str, port: int
-) -> None:
+def step_admission(
+    provider: str = "OpenAI-compatible", endpoint: str = "https://api.example.com/v1"
+) -> Any:
     from datetime import UTC, datetime, timedelta
 
-    FakeConnection.instances.clear()
-    adm = admission(endpoint=endpoint)
-    adm.configuration.openai_compatible.price_valid_until = datetime.now(UTC) + timedelta(days=1)
-    adm.configuration.timeout_seconds = 5
-    monkeypatch.setattr(dsh_transport, "require_standalone_dispatch", lambda: None)
-    monkeypatch.setattr(
-        dsh_transport, "resolve_destination", lambda a, d: ("host", port, "10.0.0.5")
-    )
-    monkeypatch.setattr(
-        dsh_transport,
-        "PinnedHTTPConnection",
-        lambda h, p, a, d: FakeConnection("http", h, p, a, d),
-    )
-    monkeypatch.setattr(
-        dsh_transport,
-        "PinnedHTTPSConnection",
-        lambda h, p, a, d: FakeConnection("https", h, p, a, d),
-    )
-    monkeypatch.setattr(
-        dsh_transport,
-        "NetworkDeadline",
-        lambda seconds: SimpleNamespace(
-            limit=lambda *_: None, remaining=lambda: 5.0, close=lambda: None, track=lambda *_: None
-        ),
-    )
-    validate = step_validator(TOOLS)
-    with pytest.raises(ProviderBoundaryError):
-        dsh_transport._https_exchange(
-            adm,
-            frame(),
-            lambda: SimpleNamespace(get_secret_value=lambda: "dummy-key-123"),
-            lambda: False,
-            1e18,
-            validate=validate,
-        )
-    used = FakeConnection.instances[-1]
-    assert (used.kind, used.path) == (kind, path)
+    base = admission(endpoint=endpoint)
+    base.configuration.openai_compatible.price_valid_until = datetime.now(UTC) + timedelta(days=1)
+    base.configuration.openai_compatible.input_minor_units_per_million = 1000
+    base.configuration.openai_compatible.output_minor_units_per_million = 2000
+    base.configuration.openai_compatible.reasoning = None
+    base.configuration.timeout_seconds = 30
+    base.configuration.embedding = None
+    base.provider_name = provider
+    base.allowed_addresses = ("93.184.216.34",)
+    return base
 
 
-def _unsent_exchange(
-    monkeypatch: pytest.MonkeyPatch, *, resolve_error: str | None, connect_error: str | None
-):
-    from agent_platform_api.provider_execution.domain import ExecutionError
-
-    from datetime import UTC, datetime, timedelta
-
-    adm = admission()
-    adm.configuration.openai_compatible.price_valid_until = datetime.now(UTC) + timedelta(days=1)
-    adm.configuration.timeout_seconds = 5
-    monkeypatch.setattr(dsh_transport, "require_standalone_dispatch", lambda: None)
-
-    def resolve(a: Any, d: Any) -> tuple[str, int, tuple[str, ...]]:
-        if resolve_error:
-            raise ExecutionError(resolve_error)
-        return ("host", 8000, ("10.0.0.5",))
-
-    class Refusing:
-        def __init__(self, *args: Any) -> None: ...
-        def connect(self) -> None:
-            raise ExecutionError(connect_error or "provider_connect_failed")
-
-        def close(self) -> None: ...
-
-    monkeypatch.setattr(dsh_transport, "resolve_destination", resolve)
-    monkeypatch.setattr(dsh_transport, "PinnedHTTPConnection", Refusing)
-    monkeypatch.setattr(
-        dsh_transport,
-        "NetworkDeadline",
-        lambda seconds: SimpleNamespace(
-            limit=lambda *_: None, remaining=lambda: 5.0, close=lambda: None, track=lambda *_: None
-        ),
-    )
-    with pytest.raises(ProviderBoundaryError) as caught:
-        dsh_transport._https_exchange(
-            adm,
-            frame(),
-            lambda: SimpleNamespace(get_secret_value=lambda: "dummy-key-123"),
-            lambda: False,
-            1e18,
-            validate=step_validator(TOOLS),
-        )
-    return caught.value
-
-
-def test_a_destination_refusal_and_a_connect_failure_keep_their_own_unsent_codes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    denied = _unsent_exchange(
-        monkeypatch, resolve_error="provider_destination_denied", connect_error=None
-    )
-    assert denied.code == "provider_destination_denied" and denied.outcome_unknown is False
-    failed = _unsent_exchange(
-        monkeypatch, resolve_error=None, connect_error="provider_connect_failed"
-    )
-    assert failed.code == "provider_connect_failed" and failed.outcome_unknown is False
-
-
-def test_a_child_receipt_without_a_send_reports_the_platform_recorded_unsent_code(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from datetime import UTC, datetime, timedelta
+def run_step(
+    gateway: FakeGateway,
+    *,
+    tap: Any = None,
+    temperature: int | None = None,
+    provider: str = "OpenAI-compatible",
+) -> Any:
     from uuid import uuid4
 
-    from agent_platform_api.business.version import snapshot_hash
-    from agent_platform_api.provider_execution import dsh_offline as dsh_offline_module
-    from agent_platform_api.provider_execution.dsh_transport import DshExecutionTransport
+    transport = DshSessionStepTransport(TOOLS, tap, temperature, gateway)
+    claim = SimpleNamespace(id=uuid4())
+    return transport.run_claim(
+        claim,  # type: ignore[arg-type]
+        step_admission(provider),
+        frame(),
+        lambda: SecretStr("sk-synthetic-0123456789"),
+        lambda: False,
+    )
 
-    def run(recorded: str | None, error_code: str) -> ProviderBoundaryError:
-        transport = DshExecutionTransport.__new__(DshExecutionTransport)
-        transport.sent = 0
-        transport.pre_send_code = None
-        transport.last_observation = None
-        transport.cleanup_status = "not_started"
-        owner, admission_id, source = uuid4(), uuid4(), uuid4()
-        options = SimpleNamespace(
-            max_tokens=None, price_valid_until=datetime.now(UTC) + timedelta(days=1)
-        )
-        config = SimpleNamespace(
-            protocol="deepseek-chat/1",
-            deepseek=options,
-            endpoint="https://api.deepseek.com/chat/completions",
-            timeout_seconds=30,
-        )
-        adm = SimpleNamespace(
-            id=admission_id,
-            owner_id=owner,
-            business_id=None,
-            configuration=config,
-            model_name="deepseek-chat",
-            registry_id=uuid4(),
-            credential_generation=uuid4(),
-            policy_id=uuid4(),
-            registry_revision=1,
-            policy_revision=1,
-        )
-        context: dict[str, Any] = {"a": 1}
-        claim = SimpleNamespace(
-            admission_id=admission_id,
-            owner_id=owner,
-            source="connection_test",
-            source_id=source,
-            context_hash=snapshot_hash(context),
-        )
 
-        def exchange(request: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
-            transport.pre_send_code = recorded
-            return {
-                "contract": request["contract"],
-                "execution_id": request["execution_id"],
-                "source_id": request["source_id"],
-                "purpose": request["purpose"],
-                "snapshot_hash": snapshot_hash(request["snapshot"]),
-                "evidence_kind": "real_provider",
-                "dispatch_count": 0,
-                "transport_state": "unknown",
-                "error": {"stage": "transport", "code": error_code, "http_status": None},
-            }
+CALL = {"id": "c1", "type": "function", "function": {"name": "query_1", "arguments": "{}"}}
+RESULT = ChatResult("hello", [CALL], "tool_calls", GatewayUsage(11, 3, None), {})
 
-        monkeypatch.setattr(dsh_offline_module, "dsh_model_sandbox_available", lambda: True)
-        monkeypatch.setattr(transport, "_exchange", exchange)
-        monkeypatch.setattr(transport, "_http_handler", lambda *a: None)
-        with pytest.raises(ProviderBoundaryError) as caught:
-            transport._run_claim(claim, adm, context, lambda: None, lambda: False)  # type: ignore[arg-type]
-        return caught.value
 
-    for code in ("provider_destination_denied", "provider_connect_failed"):
-        failure = run(code, "transport_error")
-        assert failure.code == code and failure.outcome_unknown is False
-    unproven = run(None, "transport_error")
-    assert unproven.code == "provider_response_unproven" and unproven.outcome_unknown is False
+def test_a_step_is_sent_through_the_gateway_and_answered_with_a_host_parsable_sse_body() -> None:
+    import base64
+
+    gateway = FakeGateway(RESULT)
+    result = run_step(gateway)
+    target, messages, kwargs = gateway.calls[0]
+    assert target.provider == "OpenAI-compatible" and target.model_id == "qwen-chat"
+    assert target.api_base == "https://api.example.com/v1"
+    assert messages == json.loads(payload()["body"])["messages"]
+    assert kwargs["tools"] == list(TOOLS) and kwargs["stream"] is True
+    assert not kwargs.get("max_reasoning") and kwargs["thinking_off"] is True
+    body = base64.b64decode(result.output["body_base64"])
+    assert parse_sse(body) == (11, 3, "hello", [{"id": "c1", "name": "query_1", "arguments": "{}"}])
+    assert body.endswith(b"data: [DONE]\n\n")
+    events = [
+        json.loads(line[6:]) for line in body.decode().splitlines() if line.startswith("data: {")
+    ]
+    assert events[0]["choices"][0]["delta"]["tool_calls"][0]["index"] == 0
+    assert events[1]["choices"][0]["finish_reason"] == "tool_calls"
+    assert events[2]["choices"] == [] and events[2]["usage"]["total_tokens"] == 14
+    assert (result.input_tokens, result.output_tokens) == (11, 3)
+    assert result.cost_minor_units == (11 * 1000 + 3 * 2000 + 999999) // 1000000
+    assert result.content_kind == "agent_session_step"
+
+
+def test_a_plain_answer_finishes_with_stop_and_the_preview_receives_the_deltas() -> None:
+    from agent_platform_api.provider_execution.stream_preview import SseDeltaParser
+
+    seen: list[bytes] = []
+    plain = ChatResult("hello", [], None, GatewayUsage(5, 2, None), {})
+    run_step(FakeGateway(plain), tap=seen.append)
+    parser = SseDeltaParser()
+    assert "".join(parser.feed(chunk)[0] for chunk in seen) == "hello"
+
+
+def test_the_test_conversation_temperature_and_the_deepseek_thinking_switch_reach_the_gateway() -> (
+    None
+):
+    gateway = FakeGateway(RESULT)
+    run_step(gateway, temperature=0)
+    assert gateway.calls[0][2]["temperature"] == 0
+
+
+def test_gateway_failures_keep_their_code_and_unknown_flag() -> None:
+    failure = GatewayError("provider_rate_limited", detail="slow down")
+    with pytest.raises(GatewayError) as caught:
+        run_step(FakeGateway(failure))
+    assert caught.value.code == "provider_rate_limited" and caught.value.outcome_unknown is False

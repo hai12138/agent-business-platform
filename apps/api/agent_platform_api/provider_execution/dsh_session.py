@@ -1,14 +1,16 @@
-"""DSH agent-session model steps: one admitted provider call per DSH HTTP callback.
+"""Agent-session model steps: one admitted provider call per agent-host HTTP callback.
 
-The DSH child builds each chat request; this module is platform-trusted. It checks the request
-against the turn's registered tool list, performs the pinned HTTPS exchange with the injected key,
-and reads usage from the provider's own SSE `usage` chunk. DSH-reported usage is never used; a
-missing usage chunk leaves the outcome unknown with the reservation retained.
+The agent host builds each chat request; this module is platform-trusted. It checks the request
+against the turn's registered tool list, sends it through the model gateway with the injected key,
+and takes usage from the provider's own final usage block. Host-reported usage is never used; a
+missing usage block leaves the outcome unknown with the reservation retained.
 """
 
 import base64
 import json
+import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import JsonValue, SecretStr
@@ -17,7 +19,8 @@ from agent_platform_api.provider_boundary import ProviderBoundaryError, chat_opt
 from agent_platform_api.provider_http import ProviderUsageResult
 
 from .domain import ProviderAdmission, ProviderClaim
-from .dsh_transport import _https_exchange
+from .gateway import ChatResult, ModelGateway
+from .gateway_transport import target_of
 
 STEP_RESPONSE_LIMIT = 3 * 1024 * 1024
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
@@ -192,8 +195,63 @@ def parse_sse(raw: bytes) -> tuple[int, int, str, list[dict[str, JsonValue]]]:
     return usage[0], usage[1], "".join(text), ordered
 
 
+def sse_chunk(payload: dict[str, Any]) -> bytes:
+    return (
+        b"data: "
+        + json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+        + b"\n\n"
+    )
+
+
+def step_sse(identity: str, model: str, result: ChatResult) -> bytes:
+    """An OpenAI-shaped chat-completion SSE body built from the gateway result: what the agent
+    host's chat-completions adapter parses (deltas, one finish reason, a usage chunk, [DONE])."""
+    created = int(time.time())
+
+    def chunk(choices: list[dict[str, Any]], **extra: Any) -> bytes:
+        return sse_chunk(
+            {
+                "id": identity,
+                "object": "chat.completion.chunk",
+                "created": created,
+                "model": model,
+                "choices": choices,
+                **extra,
+            }
+        )
+
+    delta: dict[str, Any] = {"role": "assistant"}
+    if result.content:
+        delta["content"] = result.content
+    if result.tool_calls:
+        delta["tool_calls"] = [
+            {"index": index, **call} for index, call in enumerate(result.tool_calls)
+        ]
+    finish = result.finish_reason or ("tool_calls" if result.tool_calls else "stop")
+    usage = result.usage
+    return b"".join(
+        (
+            chunk([{"index": 0, "delta": delta, "finish_reason": None}]),
+            chunk([{"index": 0, "delta": {}, "finish_reason": finish}]),
+            chunk(
+                [],
+                usage={
+                    "prompt_tokens": usage.input_tokens,
+                    "completion_tokens": usage.output_tokens,
+                    "total_tokens": usage.input_tokens + usage.output_tokens,
+                },
+            ),
+            b"data: [DONE]\n\n",
+        )
+    )
+
+
 class DshSessionStepTransport:
-    """ClaimExecutionTransport for one DSH-built chat step; the DSH child never sees the key."""
+    """ClaimExecutionTransport for one agent-host chat step, sent through the model gateway.
+
+    The host builds an OpenAI-format request and expects an OpenAI chat-completions SSE body back;
+    the platform checks the request, sends it with `ModelGateway.chat` (no reasoning parameters) and
+    answers with a synthesized SSE body. The host never sees the key."""
 
     evidence_kind: Literal["real_provider", "synthetic_transport"] = "real_provider"
 
@@ -202,10 +260,12 @@ class DshSessionStepTransport:
         tools: tuple[dict[str, JsonValue], ...],
         stream: Callable[[bytes], None] | None = None,
         temperature: int | None = None,
+        gateway: ModelGateway | None = None,
     ) -> None:
         self.tools = tools
         self.validate = step_validator(tools, temperature)
         self.stream = stream
+        self.gateway = gateway or ModelGateway()
 
     def run_claim(
         self,
@@ -215,43 +275,52 @@ class DshSessionStepTransport:
         resolve: Callable[[], SecretStr],
         cancelled: Callable[[], bool],
     ) -> ProviderUsageResult:
-        import time
-
         options = chat_options(admission.configuration)
         if options is None:
             raise ProviderBoundaryError("provider_configuration_invalid")
-        end = time.monotonic() + admission.configuration.timeout_seconds
-        exchange = _https_exchange(
-            admission,
-            context,
-            resolve,
-            cancelled,
-            end,
-            validate=self.validate,
-            wire_limit=STEP_RESPONSE_LIMIT,
-            on_chunk=self.stream,
+        if options.price_valid_until <= datetime.now(UTC):
+            raise ProviderBoundaryError("provider_price_unavailable")
+        wire = json.loads(self.validate(admission, context))
+        secret = resolve()
+        value = secret.get_secret_value()
+        if not value or len(value) > 8192 or any(not 33 <= ord(c) <= 126 for c in value):
+            raise ProviderBoundaryError("provider_credential_unavailable")
+        target = target_of(admission)
+        tap = self.stream
+
+        def preview(text: str) -> None:
+            if tap is not None:
+                tap(sse_chunk({"choices": [{"index": 0, "delta": {"content": text}}]}))
+
+        result = self.gateway.chat(
+            target,
+            secret,
+            wire["messages"],
+            tools=wire.get("tools") or None,
+            max_tokens=wire.get("max_tokens"),
+            stream=True,
+            cancelled=cancelled,
+            temperature=wire.get("temperature"),
+            thinking_off=True,
+            on_delta=preview if tap is not None else None,
         )
-        assert isinstance(exchange, dict)
-        status = exchange["status"]
-        if not isinstance(status, int) or status != 200:
-            raise ProviderBoundaryError("provider_rejected")
-        raw = base64.b64decode(str(exchange["body_base64"]))
-        input_tokens, output_tokens, _text, _calls = parse_sse(raw)
-        if output_tokens < 0 or input_tokens < 0:
+        body = step_sse(f"chatcmpl-{claim.id}", target.model_id, result)
+        if len(body) > STEP_RESPONSE_LIMIT:
             raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
+        usage = result.usage
         cost = (
-            input_tokens * options.input_minor_units_per_million
-            + output_tokens * (options.output_minor_units_per_million or 0)
+            usage.input_tokens * options.input_minor_units_per_million
+            + usage.output_tokens * (options.output_minor_units_per_million or 0)
             + 999999
         ) // 1000000
         return ProviderUsageResult(
             output={
-                "status": status,
+                "status": 200,
                 "content_type": "text/event-stream",
-                "body_base64": exchange["body_base64"],
+                "body_base64": base64.b64encode(body).decode("ascii"),
             },
             cost_minor_units=cost,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
             content_kind="agent_session_step",
         )
