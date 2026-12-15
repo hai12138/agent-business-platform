@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """The database guard and the application agree on which Business rules are the old auto-created ones."""
 
 from __future__ import annotations
