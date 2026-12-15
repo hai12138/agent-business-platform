@@ -248,7 +248,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         setProgress({ stage: '准备待办', done: 0, total: livePlan.reuse.length + livePlan.create.length });
         const format = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败';
         const outcome = await runPreparation({
-          ensureDeployment: () => driver.ensureDeployment(), start: async (deploymentId, key) => { const started = await driver.plainStart(deploymentId, key); if (businessVersion) addLeftover(ownerId, businessVersion.business_id, started.instanceId); return started; }, openTask: instanceId => driver.openTask(instanceId),
+          ensureDeployment: () => driver.ensureDeployment(), start: async (deploymentId, key) => { const started = await driver.plainStart(deploymentId, key); if (businessVersion) addLeftover(ownerId, businessVersion.business_id, started.instanceId); return started; }, openTask: instanceId => driver.openTask(instanceId), explainStuck: current => driver.explainStuck(current),
           act: (view, action, key) => driver.plainTask(view, action, key), interaction: taskId => driver.view(taskId), newKey: () => 'routing-prep-' + randomId(),
         }, livePlan, format, (done, total) => { if (mounted.current) setProgress({ stage: '准备待办', done, total }); });
         created.current = outcome.createdInstanceIds;

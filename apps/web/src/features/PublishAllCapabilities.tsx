@@ -77,6 +77,7 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
     plainStart: (deploymentId, key) => driver.plainStart(deploymentId, key),
     plainTask: (current, action, key) => driver.plainTask(current, action, key),
     openTask: instanceId => driver.openTask(instanceId),
+    explainStuck: current => driver.explainStuck(current),
   };
 }
 

@@ -194,8 +194,33 @@ export const ROW_STATUS_TEXT: Record<RowStatus, string> = {
 export interface RowState { status: RowStatus; reason?: string }
 
 export interface PublishCandidate { id: string }
-export interface OpenTask { id: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; revision: number }
-export interface TaskOption { action: RuntimeActionName; enabled: boolean; eligibleTargetIds?: string[] }
+export interface OpenTask { id: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; revision: number; handlerIds?: string[] }
+export interface TaskOption { action: RuntimeActionName; enabled: boolean; eligibleTargetIds?: string[]; failure?: { code: string } | null }
+
+const NO_FORWARD = '当前步骤没有可执行的前进动作，测试流程无法继续。';
+/** Why a step cannot be advanced: its name, the real reason from the action failures, and who may handle it. */
+export function stuckMessage(view: TaskView, stepName: string, handlerNames: readonly string[]): string {
+  const step = '「' + stepName + '」';
+  const paren = handlerNames.length ? '（' + handlerNames.slice(0, 3).join('、') + (handlerNames.length > 3 ? ' 等 ' + handlerNames.length + ' 人' : '') + '）' : '';
+  const failures = view.actions.filter(item => !item.enabled && item.failure).map(item => item.failure!.code);
+  const claim = view.task.state === 'unclaimed' ? view.actions.find(item => item.action === 'claim')?.failure?.code : undefined;
+  const code = claim ?? failures[0];
+  if (!code) return step + '没有可执行的前进动作，测试流程无法继续。';
+  const reason = (({
+    access_denied: '只能由指定办理人' + paren + '办理，当前测试人不是该步骤的办理人',
+    task_action_not_available: '只能由指定办理人' + paren + '办理，当前测试人不是该步骤的办理人',
+    current_action_denied: '只能由指定办理人' + paren + '办理，当前测试人没有办理该步骤的权限',
+    self_approval_denied: '不允许发起人审批自己的申请，需要由其他办理人' + paren + '办理',
+    task_rule_not_satisfied: '尚未满足该步骤的办理条件（规则），请先补全测试数据',
+    task_revision_or_state_conflict: '步骤状态刚刚发生变化，请稍后重试',
+    instance_command_pending: '上一个操作还在处理中，请稍后重试',
+    target_human_not_eligible: '没有合格的接收对象可选',
+    task_not_claimable: '该步骤不能认领',
+    delegation_pending: '该步骤已委托他人，正在等待对方处理',
+    participant_not_ready: '办理人' + paren + '尚未轮到办理',
+  } as Record<string, string>)[code]) ?? '当前不能办理（原因代码：' + code + '）';
+  return step + reason + '，测试流程无法继续。';
+}
 export interface TaskView { task: OpenTask; actions: TaskOption[]; editableFieldIds: string[]; instanceId?: string }
 export const TEST_FILE_CONTENT = 'Agent业务产出平台一键发布测试生成的示例文件，仅用于测试。';
 export const testFileName = (fieldName: string) => '测试-' + fieldName + '.txt';
@@ -216,6 +241,8 @@ export interface PublishAllDeps {
   plainTask(view: TaskView, action: RuntimeActionName, key: string): Promise<void>;
   /** Open tasks of an instance as the server reports them, waiting briefly for the next one. */
   openTask(instanceId: string): Promise<TaskView | undefined>;
+  /** A readable reason when a step offers no action to advance with (optional; names the step and the handler). */
+  explainStuck?(view: TaskView): Promise<string>;
   format(reason: unknown): string;
   onRow(rowId: string, state: RowState): void;
 }
@@ -285,7 +312,7 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
   async function advance(view: TaskView): Promise<void> {
     if (view.task.state === 'unclaimed' && usable(view, 'claim')) { await stepTask(view, 'claim'); return; }
     const forward = FORWARD.find(action => usable(view, action));
-    if (!forward) throw new Error('当前步骤没有可执行的前进动作，测试流程无法继续。');
+    if (!forward) throw new Error(deps.explainStuck ? await deps.explainStuck(view) : NO_FORWARD);
     await stepTask(view, forward);
   }
 
@@ -367,7 +394,7 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
           target = view; break;
         }
         const forward = view.task.state === 'unclaimed' && usable(view, 'claim') ? 'claim' as const : FORWARD.find(item => usable(view, item));
-        if (!forward) throw new Error('当前步骤没有可执行的前进动作，测试流程无法继续。');
+        if (!forward) throw new Error(deps.explainStuck ? await deps.explainStuck(view) : NO_FORWARD);
         await deps.plainTask(view, forward, deps.newKey());
       }
       if (!target) throw new Error('测试流程没有走到此能力所在的步骤。');

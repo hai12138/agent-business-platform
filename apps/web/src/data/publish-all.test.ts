@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BusinessVersion } from './business-modeling-contract';
 import { HttpResponseError } from './contracts';
 import {
-  VERSION_BLOCKED_MESSAGE, nodeRole, requiredNodeRoles, dataRecord, generateTestData, interventionReason, isVersionBlocked, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testFieldIds, testValueFor,
+  VERSION_BLOCKED_MESSAGE, stuckMessage, nodeRole, requiredNodeRoles, dataRecord, generateTestData, interventionReason, isVersionBlocked, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, rowRunnable, runPublishAll, summarizePlan, testFieldIds, testValueFor,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TaskView,
 } from './publish-all';
 import type { RuntimeActionName } from './workflow-runtime-contract';
@@ -389,6 +389,19 @@ describe('tasks the engine could not assign', () => {
     expect(Object.values(result).some(state => state.reason?.includes('没有走到「驳回」'))).toBe(false);
   });
 
+  it('names the step and the real reason when no action can advance it, on the main path', async () => {
+    const server = fakeServer();
+    const real = server.deps.openTask as ReturnType<typeof vi.fn>;
+    const stuck = (view: TaskView | undefined): TaskView | undefined => view && { ...view, actions: view.actions.map(item => ({ ...item, enabled: false, failure: { code: 'access_denied' } })) };
+    const original = real.getMockImplementation() as (id: string) => Promise<TaskView | undefined>;
+    real.mockImplementation(async (id: string) => stuck(await original(id)));
+    server.deps.explainStuck = async current => stuckMessage(current, '审批', ['张占锋']);
+    const rows = planCapabilities(version());
+    const result = await runPublishAll(server.deps, rows);
+    expect(Object.values(result).some(state => state.reason?.includes('只能由指定办理人（张占锋）办理'))).toBe(true);
+    expect(Object.values(result).some(state => state.reason?.includes('当前步骤没有可执行的前进动作'))).toBe(false);
+  });
+
   it('only reports a finished flow when the instance actually finished', async () => {
     const server = fakeServer();
     (server.deps.openTask as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
@@ -495,5 +508,28 @@ describe('external write capabilities', () => {
     expect(server.deps.enterpriseTest).toHaveBeenCalledTimes(1);
     expect(server.deps.startTest).not.toHaveBeenCalled();
     expect(server.instances.size).toBe(0);
+  });
+});
+
+describe('why a step cannot be advanced', () => {
+  const view = (state: 'unclaimed' | 'assigned', actions: Array<{ action: string; enabled: boolean; failure?: { code: string } | null }>): TaskView =>
+    ({ task: { id: 't', nodeId: 'n', state, revision: 1 }, actions: actions as TaskView['actions'], editableFieldIds: [] });
+  const denied = (code: string) => view('unclaimed', [{ action: 'claim', enabled: false, failure: { code } }, { action: 'approve', enabled: false, failure: { code: 'access_denied' } }]);
+  it.each([
+    ['access_denied', '「方案部张占锋审批」只能由指定办理人（张占锋）办理，当前测试人不是该步骤的办理人，测试流程无法继续。'],
+    ['task_action_not_available', '「方案部张占锋审批」只能由指定办理人（张占锋）办理，当前测试人不是该步骤的办理人，测试流程无法继续。'],
+    ['self_approval_denied', '「方案部张占锋审批」不允许发起人审批自己的申请，需要由其他办理人（张占锋）办理，测试流程无法继续。'],
+    ['task_rule_not_satisfied', '「方案部张占锋审批」尚未满足该步骤的办理条件（规则），请先补全测试数据，测试流程无法继续。'],
+    ['task_revision_or_state_conflict', '「方案部张占锋审批」步骤状态刚刚发生变化，请稍后重试，测试流程无法继续。'],
+    ['something_new', '「方案部张占锋审批」当前不能办理（原因代码：something_new），测试流程无法继续。'],
+  ])('maps %s', (code, expected) => {
+    expect(stuckMessage(denied(code), '方案部张占锋审批', ['张占锋'])).toBe(expected);
+  });
+  it('falls back to 指定办理人 without a name and to the generic text without any failure', () => {
+    expect(stuckMessage(denied('access_denied'), 'A', [])).toContain('只能由指定办理人办理');
+    expect(stuckMessage(view('assigned', [{ action: 'approve', enabled: false }]), 'A', [])).toBe('「A」没有可执行的前进动作，测试流程无法继续。');
+  });
+  it('uses the claim failure first for an unclaimed task and lists at most three handlers', () => {
+    expect(stuckMessage(denied('self_approval_denied'), 'A', ['甲', '乙', '丙', '丁'])).toContain('甲、乙、丙 等 4 人');
   });
 });

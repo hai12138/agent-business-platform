@@ -2,7 +2,9 @@ import type { BusinessVersion } from './business-modeling-contract';
 import { AttachmentClient } from './attachments';
 import { accessToken } from './access';
 import { ContentClient } from './content';
-import { interventionReason, TEST_FILE_CONTENT, testFileName, testFilePurpose, type TaskView } from './publish-all';
+import { laneNamesOf } from './business-lanes';
+import { loadDirectoryData } from './organization-directory';
+import { interventionReason, stuckMessage, TEST_FILE_CONTENT, testFileName, testFilePurpose, type TaskView } from './publish-all';
 import { platform } from './service';
 import { runtimeClient } from './runtime-client';
 import type { RuntimeActionName, RuntimeValue } from './workflow-runtime-contract';
@@ -36,8 +38,11 @@ export function buildTestRuntimeDriver(context: TestRuntimeDriverContext) {
   const view = async (taskId: string, revisionHint?: number): Promise<TaskView> => {
     const interaction = await runtimeClient.interaction(taskId);
     return {
-      task: { id: interaction.task.id, nodeId: interaction.task.node_id, state: interaction.task.state as 'unclaimed', revision: revisionHint ?? interaction.task.revision },
-      actions: interaction.actions.map(item => ({ action: item.action, enabled: item.enabled, eligibleTargetIds: item.eligible_target_ids })),
+      task: {
+        id: interaction.task.id, nodeId: interaction.task.node_id, state: interaction.task.state as 'unclaimed', revision: revisionHint ?? interaction.task.revision,
+        handlerIds: interaction.task.state === 'unclaimed' ? interaction.task.candidate_ids : interaction.task.participants.filter(item => ['active', 'waiting', 'delegated', 'awaiting_confirmation'].includes(item.state)).map(item => item.user_id),
+      },
+      actions: interaction.actions.map(item => ({ action: item.action, enabled: item.enabled, eligibleTargetIds: item.eligible_target_ids, failure: item.failure ? { code: item.failure.code } : null })),
       editableFieldIds: interaction.fields.filter(field => !field.readonly).map(field => field.id),
       instanceId: interaction.task.instance_id,
     };
@@ -78,6 +83,15 @@ export function buildTestRuntimeDriver(context: TestRuntimeDriverContext) {
   });
   return {
     pick, view, testFiles, taskBody, stepName,
+    /** Names the step and its handler(s); the directory is read once and only when a step is stuck. */
+    async explainStuck(current: TaskView): Promise<string> {
+      let names: string[] = [];
+      try {
+        const lane = laneNamesOf(await loadDirectoryData());
+        names = (current.task.handlerIds ?? []).map(id => lane.person(id)).filter((name): name is string => !!name);
+      } catch { /* the message falls back to 指定办理人 */ }
+      return stuckMessage(current, stepName(current.task.nodeId), names);
+    },
     async ensureDeployment() {
       const find = async () => (await runtimeClient.deployments(version.business_id)).find(item => item.version_id === version.id);
       const existing = await find();

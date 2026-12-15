@@ -67,6 +67,7 @@ export interface PreparationDeps {
   ensureDeployment(): Promise<string>;
   start(deploymentId: string, key: string): Promise<{ instanceId: string }>;
   openTask(instanceId: string): Promise<TaskView | undefined>;
+  explainStuck?(view: TaskView): Promise<string>;
   act(view: TaskView, action: RuntimeActionName, key: string): Promise<void>;
   interaction(taskId: string): Promise<TaskView>;
   newKey(): string;
@@ -102,7 +103,7 @@ async function drive(deps: PreparationDeps, deploymentId: string, need: TaskCont
       return view;
     }
     const forward = view.task.state === 'unclaimed' && usable(view, 'claim') ? 'claim' as const : FORWARD_ACTIONS.find(action => usable(view, action));
-    if (!forward) throw new Error('「' + view.task.nodeId + '」没有可执行的前进动作，测试流程无法继续。');
+    if (!forward) throw new Error(deps.explainStuck ? await deps.explainStuck(view) : '「' + view.task.nodeId + '」没有可执行的前进动作，测试流程无法继续。');
     await deps.act(view, forward, deps.newKey());
   }
   throw new Error('推进步骤过多，已停止。');
