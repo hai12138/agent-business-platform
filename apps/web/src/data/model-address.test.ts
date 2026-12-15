@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelEndpointAllowed } from './model-address';
+import { guessedLocation, modelEndpointAllowed, modelEndpointShapeAllowed } from './model-address';
 
 describe('model endpoint policy (mirror of the server)', () => {
   it('cloud: https only', () => {
@@ -17,5 +17,27 @@ describe('model endpoint policy (mirror of the server)', () => {
     });
   it('refuses other schemes', () => {
     expect(modelEndpointAllowed('ftp:', '10.0.0.1', 'local')).toBe(false);
+  });
+});
+
+
+describe('page-side address shape (the server decides public or private by resolving)', () => {
+  it('accepts https for any host and http for a name or a private literal only', () => {
+    expect(modelEndpointShapeAllowed('https:', 'code-cave.nat100.top')).toBe(true);
+    expect(modelEndpointShapeAllowed('https:', '203.0.113.5')).toBe(true);
+    expect(modelEndpointShapeAllowed('http:', 'host.docker.internal')).toBe(true);
+    expect(modelEndpointShapeAllowed('http:', '192.168.1.20')).toBe(true);
+    expect(modelEndpointShapeAllowed('http:', '8.8.8.8')).toBe(false);
+    expect(modelEndpointShapeAllowed('http:', '127.1')).toBe(false);
+    expect(modelEndpointShapeAllowed('https:', '127.1')).toBe(false);
+    expect(modelEndpointShapeAllowed('ftp:', 'example.com')).toBe(false);
+  });
+  it('records a draft location from the address form: http and private literals are local, a public literal is cloud, a name keeps the prior value', () => {
+    expect(guessedLocation('http://host.docker.internal:11434/v1', 'cloud')).toBe('local');
+    expect(guessedLocation('https://192.168.1.20/v1', 'cloud')).toBe('local');
+    expect(guessedLocation('https://203.0.113.5/v1', 'local')).toBe('cloud');
+    expect(guessedLocation('https://code-cave.nat100.top/v1', 'cloud')).toBe('cloud');
+    expect(guessedLocation('https://code-cave.nat100.top/v1', 'local')).toBe('local');
+    expect(guessedLocation('not a url', 'local')).toBe('local');
   });
 });

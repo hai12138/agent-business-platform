@@ -27,6 +27,7 @@ from agent_platform_api.provider_boundary import (
 )
 
 from .domain import CONNECTION_PROBE, Digest, ProviderAdmission
+from .location import effective_location
 
 
 class ConnectionProbePolicy(Definition):
@@ -153,8 +154,10 @@ class ConnectionProbePolicy(Definition):
                 )
                 and config.model_id == options.model
                 and config.endpoint == self.endpoint
-                and config.location
-                == ("local" if openai_compatible_local_http(config.endpoint) else "cloud")
+                and (
+                    not openai_compatible_local_http(config.endpoint)
+                    or effective_location(config.endpoint, config.location) == "local"
+                )
             )
         assert self.deepseek is not None
         return (

@@ -15,6 +15,7 @@ from agent_platform_api.model_governance.domain import (
 )
 from agent_platform_api.model_governance.service import ModelGovernanceService
 from agent_platform_api.persistence.connection import platform_connection
+from agent_platform_api.provider_execution.location import location_for_save
 
 from .domain import CredentialError, ProvisionCredential
 from .service import ModelCredentialService
@@ -101,6 +102,11 @@ class ModelConfigurationService:
             retained = None
             expires = None
             config = command.configuration
+            config = config.model_copy(
+                update={
+                    "location": location_for_save(config.endpoint, config.provider, config.location)
+                }
+            )
             if identity is not None:
                 previous = self.metadata.get("registry", identity, actor, trace)
                 assert isinstance(previous.configuration, ModelConfiguration)

@@ -26,6 +26,25 @@ export const isNumericHost = (host: string): boolean => {
   return v4(plain) !== null || plain.includes(':') || /^[\d.]+$/.test(plain) || /^0x/i.test(plain);
 };
 
+/** The shape the page can judge; where the address resolves (public or private) is the server's call.
+ * https: any host (a numeric host must be a canonical IP literal); http: a name, or a private / loopback literal. */
+export function modelEndpointShapeAllowed(protocol: string, host: string): boolean {
+  if (protocol !== 'https:' && protocol !== 'http:') return false;
+  const numeric = isNumericHost(host);
+  if (numeric && !(/^\d{1,3}(\.\d{1,3}){3}$/.test(host) && v4(host) !== null) && !host.replace(/^\[|\]$/g, '').includes(':')) return false;
+  return protocol === 'https:' || !numeric || localLiteralAllowed(host);
+}
+
+/** The location the page records with a draft; the server derives the real one from the resolved address when saving. */
+export function guessedLocation(endpoint: string, prior: 'local' | 'cloud'): 'local' | 'cloud' {
+  let url: URL;
+  try { url = new URL(endpoint); } catch { return prior; }
+  const host = (endpoint.match(/^https?:\/\/([^/?#]+)/i)?.[1] ?? '').replace(/:\d+$/, '').toLowerCase();
+  if (url.protocol === 'http:') return 'local';
+  if (isNumericHost(host)) return localLiteralAllowed(host) ? 'local' : 'cloud';
+  return prior;
+}
+
 /** `cloud`: https only. `local`: http or https; numeric hosts must be loopback or a private range. */
 export function modelEndpointAllowed(protocol: string, host: string, location: 'cloud' | 'local'): boolean {
   if (protocol === 'https:' && location === 'cloud') return true;

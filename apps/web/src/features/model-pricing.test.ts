@@ -35,6 +35,10 @@ describe('approval notice',()=>{
     expect(approvalNotice(blocked('approval_egress_conflict'))).toContain('数据外发策略');
     expect(approvalNotice(blocked('approval_tenant_undetermined'))).toContain('启用组织');
     expect(approvalNotice(blocked('approval_protocol_unsupported'))).toContain('协议');
+    expect(approvalNotice(blocked('endpoint_http_requires_private','host.example'))).toBe('HTTP 地址只能用于内网或本机的模型服务；公网地址请使用 HTTPS。');
+    expect(approvalNotice(blocked('endpoint_mixed_addresses'))).toContain('无法判断部署位置');
+    expect(approvalNotice(blocked('endpoint_unresolvable','code-cave.nat100.top'))).toContain('无法解析模型地址 code-cave.nat100.top');
+    expect(approvalNotice(blocked('endpoint_not_allowed'))).toContain('不允许的地址');
     expect(approvalNotice(blocked('approval_failed'))).toContain('automatic model approval');
     expect(approvalNotice(blocked(null))).toContain('暂时没有使用批准');
   });

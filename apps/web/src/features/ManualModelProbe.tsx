@@ -1,4 +1,4 @@
-import {modelEndpointAllowed} from '../data/model-address';
+import {modelEndpointShapeAllowed} from '../data/model-address';
 import { formatDateTime } from '../ui/datetime';
 import {useEffect,useRef,useState} from 'react';
 import {accessToken} from '../data/access';
@@ -41,7 +41,7 @@ export function openaiCompatibleConfigured(config:ModelConfiguration){
     // url.hostname is normalized (127.1 becomes 127.0.0.1); judge the raw authority.
     const authority=config.endpoint.match(/^https?:\/\/([^/?#]+)/i)?.[1]??'';
     const host=authority.replace(/:\d+$/,'').toLowerCase();
-    return modelEndpointAllowed(url.protocol,host,config.location);
+    return modelEndpointShapeAllowed(url.protocol,host);
   }catch{return false;}
 }
 export function openaiOperation(config:ModelConfiguration){

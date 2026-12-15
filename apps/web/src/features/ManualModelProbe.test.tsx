@@ -52,12 +52,14 @@ it('accepts OpenAI-compatible cloud and local quotes bound to the operation endp
 it('gates the probe flow on OpenAI-compatible shape while leaving approval to the server',()=>{
   expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1'})).toBe(true);
   expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible-local',type:'Reranker',model_id:'m',endpoint:'http://127.0.0.1:8000/v1',location:'local'})).toBe(true);
+  // where a name resolves is the server's call: the page accepts the shape
+  for(const endpoint of ['http://api.example.com/v1','http://localhost:11434/v1','https://203.0.113.5/v1'])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint})).toBe(true);
   // Vision is text in, text out: it is probed like a chat model
   expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Vision',model_id:'m',endpoint:'https://api.example.com/v1'})).toBe(true);
   // an intranet model (CR-OFFLINE-DEPLOY): private addresses over http or https, never link-local or public numeric hosts
   for(const endpoint of ['http://192.168.1.5:8000/v1','http://10.0.0.7/v1','https://model.corp.local/v1','http://100.64.1.1:9000/v1'])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible-local',type:'Chat',model_id:'m',endpoint,location:'local'})).toBe(true);
   for(const endpoint of ['http://169.254.169.254/v1','http://8.8.8.8/v1','http://[fe80::1]/v1'])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible-local',type:'Chat',model_id:'m',endpoint,location:'local'})).toBe(false);
-  for(const change of [{endpoint:'http://api.example.com/v1'},{endpoint:'http://localhost:11434/v1'},{environment:'PROD' as never},{endpoint:'https://api.example.com/v1?key=1'},{endpoint:'http://127.1:8000/v1',location:'local' as const}])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1',...change})).toBe(false);
+  for(const change of [{environment:'PROD' as never},{endpoint:'https://api.example.com/v1?key=1'},{endpoint:'http://127.1:8000/v1',location:'local' as const}])expect(openaiCompatibleConfigured({...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1',...change})).toBe(false);
   const node=view(true,state,{...row,configuration:{...row.configuration,provider:'OpenAI-compatible',type:'Chat',model_id:'m',endpoint:'https://api.example.com/v1'}});
   expect(button(node,'读取本次测试条件')).toBeTruthy();
 });

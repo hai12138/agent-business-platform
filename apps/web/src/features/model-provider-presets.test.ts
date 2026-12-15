@@ -13,7 +13,7 @@ describe('model connection form validation',()=>{
   it.each(['https://api.example.com','https://api.example.com/v1','https://api.deepseek.com/chat/completions'])('accepts metadata HTTPS example %s without contacting it',endpoint=>{
     expect(modelConnectionIssues({...config,endpoint})).toEqual([]);
   });
-  it.each(['','api.example.com/v1','https:api.example.com','ftp://api.example.com','http://api.example.com','https://@api.example.com','https://user:secret@api.example.com','https://api.example.com?key=secret','https://api.example.com?','https://api.example.com#secret','https://api.example.com#','https://api.example.com/has space','https://api.example.com\\private','https://api.example.com:65536','http://localhost:8080'])('rejects invalid or secret-bearing cloud URL %s',endpoint=>{
+  it.each(['','api.example.com/v1','https:api.example.com','ftp://api.example.com','https://@api.example.com','https://user:secret@api.example.com','https://api.example.com?key=secret','https://api.example.com?','https://api.example.com#secret','https://api.example.com#','https://api.example.com/has space','https://api.example.com\\private','https://api.example.com:65536'])('rejects invalid or secret-bearing cloud URL %s',endpoint=>{
     const issues=modelConnectionIssues({...config,endpoint});expect(issues).toHaveLength(1);expect(issues[0]).not.toContain('secret');
   });
   it.each(['http://localhost:8080/v1','http://127.0.0.1:8080/v1','http://[::1]:8080/v1'])('accepts exact local draft URL %s',endpoint=>{
@@ -62,7 +62,7 @@ describe('model connection form validation',()=>{
   it('fills the local model preset with a loopback HTTP endpoint and local location',()=>{
     const next=applyModelProviderPreset({...config,model_id:'qwen3:8b',endpoint:'http://192.168.1.20:11434/v1'},'OpenAI-compatible-local');
     expect(next).toMatchObject({provider:'OpenAI-compatible-local',endpoint:'http://192.168.1.20:11434/v1',model_id:'qwen3:8b',location:'local'});
-    expect(applyModelProviderPreset({...config,provider:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model_id:'deepseek-flash'},'OpenAI-compatible-local')).toMatchObject({endpoint:'',model_id:'',location:'local'});
+    expect(applyModelProviderPreset({...config,provider:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model_id:'deepseek-flash'},'OpenAI-compatible-local')).toMatchObject({endpoint:'',model_id:'',location:'cloud'});
     expect(modelProviderHelp('OpenAI-compatible-local')).toMatchObject({endpointExample:'http://host.docker.internal:11434/v1',modelExample:'qwen3:8b'});
     expect(modelProviderHelp('OpenAI-compatible-local').hint).not.toContain('批准');
     expect(modelConnectionIssues(next)).toEqual([]);
@@ -74,7 +74,11 @@ describe('model connection form validation',()=>{
     expect(modelConnectionIssues({...config,endpoint:'https://user:secret@api.example.com'})).toEqual(['API 地址须为有效 HTTPS 地址，不能含账号、密码、查询参数或片段；HTTP 地址仅限位置为“本地”的模型，且须是回环或内网地址']);
     for(const endpoint of ['http://host.docker.internal:18099/v1','http://192.168.1.20:8000/v1','http://10.0.0.5/v1'])expect(modelConnectionIssues({...config,provider:'OpenAI-compatible-local',location:'local',endpoint})).toEqual([]);
     for(const endpoint of ['http://169.254.169.254/v1','http://8.8.8.8/v1','http://127.1:8000/v1'])expect(modelConnectionIssues({...config,provider:'OpenAI-compatible-local',location:'local',endpoint})).toHaveLength(1);
-    expect(modelConnectionIssues({...config,location:'cloud',endpoint:'http://192.168.1.20:8000/v1'})).toHaveLength(1);
+    // where an address resolves is the server's call: the page only judges its shape
+    expect(modelConnectionIssues({...config,location:'cloud',endpoint:'http://192.168.1.20:8000/v1'})).toEqual([]);
+    expect(modelConnectionIssues({...config,endpoint:'http://api.example.com'})).toEqual([]);
+    expect(modelConnectionIssues({...config,endpoint:'https://8.8.8.8/v1'})).toEqual([]);
+    expect(modelConnectionIssues({...config,endpoint:'http://8.8.8.8/v1'})).toHaveLength(1);
     expect(modelProviderHelp('Custom Provider').hint).toBe('填写该供应商的接口地址和模型 ID；平台未内置的协议只能保存配置，不能测试连接。');
   });
 });

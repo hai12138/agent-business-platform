@@ -43,7 +43,9 @@ from agent_platform_api.provider_boundary import (
     model_address_allowed,
     model_destination_location,
     model_scheme_allowed,
+    openai_compatible_endpoint,
 )
+from agent_platform_api.provider_execution.location import effective_location, endpoint_problem
 from agent_platform_api.provider_execution.readiness import approval_protocol
 
 from .domain import (
@@ -148,10 +150,14 @@ class ModelApprovalService:
         if parts is None:
             return ()
         scheme, host, port = parts
-        local = (location == "local") if location else scheme == "http"
-        if not model_scheme_allowed(scheme, "local" if local else "cloud"):
+        # The location follows from where the address resolves; `location` is only a fallback while
+        # the address cannot be resolved (then nothing is approved anyway).
+        derived = effective_location(
+            endpoint, location or ("local" if scheme == "http" else "cloud")
+        )
+        if not model_scheme_allowed(scheme, derived):
             return ()
-        return _resolve_addresses(host, port, local=local)
+        return _resolve_addresses(host, port, local=derived == "local")
 
     def _status(
         self,
@@ -457,6 +463,14 @@ class ModelApprovalService:
     ) -> tuple[str | None, str | None]:
         """(blocked reason code, detail) or (None, None). Writes nothing but access audit rows."""
         config = record.configuration
+        if isinstance(config, ModelConfiguration):
+            problem = (
+                endpoint_problem(config.endpoint)
+                if openai_compatible_endpoint(config.endpoint)
+                else None
+            )
+            if problem is not None and problem.code != "endpoint_unresolvable":
+                return problem.code, problem.host or None
         if not isinstance(config, ModelConfiguration) or approval_protocol(config) is None:
             return "approval_protocol_unsupported", None
         if record.disabled:

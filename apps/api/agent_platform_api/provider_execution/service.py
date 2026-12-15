@@ -69,6 +69,7 @@ from .domain import (
     diagnostic_of,
     failure_code_of,
 )
+from .location import effective_location
 from .observer import (
     FailureClass,
     ObservedCall,
@@ -205,7 +206,7 @@ class ProviderExecutionService:
             or config.provider != admission.provider_name
             or config.model_id != admission.model_name
             or config.type not in accepted_types
-            or selected.data_location != config.location
+            or selected.data_location != effective_location(config.endpoint, config.location)
         ):
             raise ExecutionError("provider_policy_unqualified")
         if agent_profile:
@@ -251,7 +252,9 @@ class ProviderExecutionService:
                     and limits.pool == "platform_ai"
                     and limits.environment == "TEST"
                 ):
-                    if current.disabled or limits.data_location != config.location:
+                    if current.disabled or limits.data_location != effective_location(
+                        config.endpoint, config.location
+                    ):
                         raise ExecutionError("provider_policy_unqualified")
         return snapshot
 

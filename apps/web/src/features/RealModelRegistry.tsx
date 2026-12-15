@@ -18,7 +18,7 @@ import {KnowledgeSetupCard} from './KnowledgeSetupCard';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
-import {modelEndpointWarnings,applyModelProviderPreset,applyModelType,customModelProvider,detectModelType,reasoningConfigurable,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
+import {withGuessedLocation,modelEndpointWarnings,applyModelProviderPreset,applyModelType,customModelProvider,detectModelType,reasoningConfigurable,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
@@ -151,11 +151,11 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{modelEndpointWarnings(form).map(text=><Alert key={text} tone="amber">{text}</Alert>)}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
         {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id} row={editing} generation={generation} active={modal==='edit'} saving={busy} autoTest={autoTest} onAutoTestDone={()=>setAutoTest(false)} onMeasured={setMeasured} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
         {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击后先保存配置，再发送一次测试请求。</p></>}
-        <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>连接状态见测试结果</span></div>
+        <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)}{editing?' · '+modelDisplay(form.location):''}</span><span>连接状态见测试结果</span></div>
         <Disclosure title="高级设置">
           <div className="grid-2">
             
-            <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
+            <Field label="部署位置" hint="保存时按地址解析到的是公网还是内网自动判断，无需选择。"><p className="muted">{editing?modelDisplay(form.location)+'（'+(editing.configuration.location===form.location?'已按地址判断':'保存时重新判断')+'）':'保存时按地址自动判断'}</p></Field>
             {reasoningConfigurable(form)&&<Field label="推理参数（业务分析助手使用最高推理）" hint="业务分析助手调用时按此打开该模型的最高推理；选厂商预设会自动填写。未选择按“不支持推理”处理，业务分析的产出质量可能下降。"><Select value={form.reasoning??''} onChange={e=>{const next={...form};if(e.target.value==='')delete next.reasoning;else next.reasoning=e.target.value as ModelReasoning;setForm(next);}}><option value="">未选择（视为不支持推理）</option>{modelReasoningModes.map(mode=><option key={mode} value={mode}>{modelReasoningLabels[mode]}</option>)}</Select></Field>}
           </div>
           <p className="muted">接口协议：{modelProtocolLabel(form)}</p>
@@ -191,7 +191,7 @@ export function ModelConnectionFields({form,onChange:apply,errors={},onBlur=()=>
   const onChange=(next:ModelConfiguration)=>{
     // A new form follows the model ID for the type until the admin picks a type by hand.
     const typed=detectType&&next.model_id!==form.model_id?applyModelType(next,detectModelType(next.model_id)):next;
-    apply(followName?followAutoName(form,typed):typed);
+    apply(withGuessedLocation(followName?followAutoName(form,typed):typed));
   };
   return <>
     <Field label="模型供应商" required><Select value={choice} onChange={event=>onChange(applyModelProviderPreset(form,event.target.value))}>{modelProviderPresets.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}<option value={customModelProvider}>自定义 / 保留既有供应商</option></Select></Field>

@@ -48,6 +48,7 @@ from agent_platform_api.provider_boundary import (
 
 from .configuration_binding import ConfigurationBindings
 from .domain import CONNECTION_PROBE, ExecutionError, ProviderAdmission, ProviderCompletion
+from .location import effective_location
 from .manual_probe import ManualConnectionProbe
 from .probe_confirmation import (
     ConfirmConnectionProbe,
@@ -264,7 +265,9 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                     pool="platform_ai",
                     environment="TEST",
                     data_location=(
-                        saved.location if isinstance(saved, ModelConfiguration) else "cloud"
+                        effective_location(saved.endpoint, saved.location)
+                        if isinstance(saved, ModelConfiguration)
+                        else "cloud"
                     ),
                     cloud_fallback=False,
                     bindings={

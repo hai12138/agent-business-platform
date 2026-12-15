@@ -1,4 +1,4 @@
-import {modelEndpointAllowed} from '../data/model-address';
+import {guessedLocation,modelEndpointShapeAllowed} from '../data/model-address';
 import {openaiCompatibleConfigured} from './ManualModelProbe';
 import {defaultModelCallSettings,type ModelConfiguration,type ModelReasoning} from '../data/model-governance';
 
@@ -83,7 +83,7 @@ export function modelConnectionIssues(value:ModelConfiguration):string[]{
     const url=new URL(value.endpoint),authority=value.endpoint.match(/^https?:\/\/([^/]+)/i)?.[1];
     if(!authority||!url.hostname||!['https:','http:'].includes(url.protocol)||value.endpoint.length>2048||/[\s\\?#]/.test(value.endpoint)||authority.includes('@'))throw new Error();
     // Do not accept URL-normalized aliases (127.1, integer/hex hosts) as loopback drafts.
-    if(url.protocol==='http:'&&!modelEndpointAllowed(url.protocol,authority.replace(/:\d+$/,'').toLowerCase(),value.location))throw new Error();
+    if(!modelEndpointShapeAllowed(url.protocol,authority.replace(/:\d+$/,'').toLowerCase()))throw new Error();
   }catch{
     issues.push('API 地址须为有效 HTTPS 地址，不能含账号、密码、查询参数或片段；HTTP 地址仅限位置为“本地”的模型，且须是回环或内网地址');
   }
@@ -93,12 +93,17 @@ export function modelConnectionIssues(value:ModelConfiguration):string[]{
 // Public documentation examples only, never operator admission or a verified model claim.
 // Source: https://api-docs.deepseek.com/ (checked 2026-10-09).
 export function initialModelConfiguration():ModelConfiguration{return {name:'DeepSeek · deepseek-flash',provider:'DeepSeek',model_id:'deepseek-flash',endpoint:'https://api.deepseek.com/chat/completions',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null,call_settings:{...defaultModelCallSettings}};}
+/** The location recorded with a draft: DeepSeek / Bailian are public services; any other address follows its
+ * form (http means a private server, a private IP literal too); the server derives the final value on save. */
+export function withGuessedLocation(form:ModelConfiguration):ModelConfiguration{
+  const location=form.provider==='DeepSeek'||form.provider==='阿里百炼'?'cloud':guessedLocation(form.endpoint,form.location);
+  return location===form.location?form:{...form,location};
+}
 export const initialModelReason='创建模型配置草稿';
 export function applyModelProviderPreset(form:ModelConfiguration,provider:string):ModelConfiguration{
   if(provider===customModelProvider)return {...form,provider:''};
   const was=presetPrefill(form.provider,form.type),now=presetPrefill(provider,form.type);
   const nextForm:ModelConfiguration={...form,provider,
-    location:provider==='OpenAI-compatible-local'?'local':form.location,
     endpoint:!form.endpoint||form.endpoint===was.endpoint?now.endpoint:form.endpoint,
     model_id:!form.model_id||form.model_id===was.model?now.model:form.model_id};
   if(provider==='DeepSeek')delete nextForm.reasoning;
@@ -106,7 +111,7 @@ export function applyModelProviderPreset(form:ModelConfiguration,provider:string
     const reasoning=presetReasoning(provider);
     if(reasoning)nextForm.reasoning=reasoning;else delete nextForm.reasoning;
   }
-  return nextForm;
+  return withGuessedLocation(nextForm);
 }
 /** A different model type: type-specific fields follow, and a prefilled Bailian model ID swaps with it. */
 export function applyModelType(form:ModelConfiguration,type:ModelType):ModelConfiguration{

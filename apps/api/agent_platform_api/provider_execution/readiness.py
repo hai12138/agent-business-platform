@@ -25,6 +25,7 @@ from agent_platform_api.provider_boundary import (
 )
 
 from . import approval_issue
+from .location import effective_location, endpoint_problem
 from .manual_probe import ManualConnectionProbe
 
 
@@ -121,11 +122,24 @@ def approval_protocol(
             return "deepseek-chat/1"
         return None
     if openai_compatible_endpoint(config.endpoint):
-        if config.type in ("Chat", "Vision", "Embedding", "Reranker") and config.location == (
-            "local" if openai_compatible_local_http(config.endpoint) else "cloud"
+        # https: public or private address; plain http: private only.
+        # The location is derived from where the address resolves, not read from the stored field.
+        if config.type in ("Chat", "Vision", "Embedding", "Reranker") and (
+            not openai_compatible_local_http(config.endpoint)
+            or effective_location(config.endpoint, config.location) == "local"
         ):
             return "openai-compatible/1"
     return None
+
+
+def unsupported_code(record: MetadataRecord) -> str:
+    """Why a model has no test adapter: an address problem is named, a combination is generic."""
+    c = record.configuration
+    if isinstance(c, ModelConfiguration) and openai_compatible_endpoint(c.endpoint):
+        problem = endpoint_problem(c.endpoint)
+        if problem is not None:
+            return problem.code
+    return "provider_profile_unsupported"
 
 
 def supported(record: MetadataRecord) -> bool:
@@ -183,7 +197,7 @@ class ProbeDiagnostics:
                 if supported(record)
                 else "model_disabled"
                 if record.disabled
-                else "provider_profile_unsupported",
+                else unsupported_code(record),
             )
             add(
                 "credential",

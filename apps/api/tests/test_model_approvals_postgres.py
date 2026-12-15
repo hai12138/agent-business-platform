@@ -513,3 +513,55 @@ def test_an_unusable_model_id_is_reported_as_such_and_not_as_a_missing_approval(
     )
     assert ModelApprovalReader(scenario.dsn).read(row.id) is None  # stale until re-approved
     assert approval_issue.read(row.id) is None
+
+
+def _resolve_to(monkeypatch: pytest.MonkeyPatch, *addresses: str) -> None:
+    import socket
+
+    from agent_platform_api.provider_execution.location import clear_cache
+
+    clear_cache()
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", (item, 443)) for item in addresses]
+    )
+
+
+def test_a_public_https_tunnel_with_the_local_preset_is_approved_as_a_cloud_model(
+    scenario: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _resolve_to(monkeypatch, "93.184.216.34")
+    row = registry(
+        scenario, provider="OpenAI-compatible-local", location="local", model_id="mimo-v2.6:9b",
+        endpoint="https://code-cave.nat100.top/v1",
+    )  # fmt: skip
+    credential(scenario, row)
+    item = approve(scenario, row.id, body(allowed_addresses=["93.184.216.34"]))
+    assert item.status == "active" and item.protocol == "openai-compatible/1"
+    policy = ModelApprovalReader(scenario.dsn).read(row.id)
+    assert policy is not None and policy.openai_compatible is not None
+    assert policy.openai_compatible.model == "mimo-v2.6:9b"
+    assert policy.allowed_addresses == ("93.184.216.34",)
+
+
+@pytest.mark.parametrize(
+    ("addresses", "endpoint", "reason"),
+    [
+        (("93.184.216.34",), "http://code-cave.nat100.top/v1", "endpoint_http_requires_private"),
+        (("93.184.216.34", "192.168.1.20"), "https://code-cave.nat100.top/v1", "endpoint_mixed_addresses"),
+        (("169.254.169.254",), "https://code-cave.nat100.top/v1", "endpoint_not_allowed"),
+    ],
+)  # fmt: skip
+def test_an_address_problem_is_named_instead_of_a_generic_protocol_refusal(
+    scenario: ApprovalScenario,
+    monkeypatch: pytest.MonkeyPatch,
+    addresses: tuple[str, ...],
+    endpoint: str,
+    reason: str,
+) -> None:
+    _resolve_to(monkeypatch, *addresses)
+    row = registry(
+        scenario, provider="OpenAI-compatible-local", location="local", model_id="m", endpoint=endpoint
+    )  # fmt: skip
+    credential(scenario, row)
+    item = scenario.approvals.get(row.id, scenario.manager, uuid4())
+    assert item.status == "none" and item.blocked_reason == reason
