@@ -166,14 +166,16 @@ export function useAnalystInterview() {
     }};
     const unsubscribe=accessToken.subscribe(pause);pause();return unsubscribe;
   },[]);
-  function reconcileWrite(retained:AnalystConversation,last:AnalystTurn|undefined,business:RecordModel,nextProposal?:AnalystProposal,evidence?:AnalystExecutionStatus){
+  function reconcileWrite(retained:AnalystConversation,last:AnalystTurn|undefined,business:RecordModel,nextProposal?:AnalystProposal,_evidence?:AnalystExecutionStatus){
+    void _evidence; // kept for callers: a terminal turn settles the write whatever the evidence says
     const write=pendingWrite.current;if(!write||!last||write.conversation!==retained.id||write.business!==business.id||last.conversation_id!==retained.id||last.business_id!==business.id||last.owner_id!==retained.owner_id)return false;
     if(write.kind==='send'){if(last.request?.idempotency_key!==write.key)return false;pendingInput.current=undefined;}
     else if(write.kind==='confirm'){
       if(last.id!==write.turn||!nextProposal||nextProposal.id!==write.proposal||nextProposal.base_revision!==write.base||nextProposal.status!=='confirmed'||business.revision<=(write.revision??Infinity))return false;
       requireMatchingDraft(retained,last,business,nextProposal);confirmation.current=undefined;
     }else if(write.kind==='invoke'){
-      if(last.id!==write.turn||last.status!=='cancelled'&&(pendingTurn(last)||stopsPolling(evidence)||last.execution_kind==='provider_execution'&&!evidence))return false;
+      // A terminal turn settles the invocation whatever the evidence says; nothing is re-sent.
+      if(last.id!==write.turn||pendingTurn(last))return false;
     }else return false;
     pendingWrite.current=undefined;return true;
   }
@@ -274,9 +276,20 @@ export function useAnalystInterview() {
       if(budget.reads>=budget.maxReads){pause();return;}
       budget.reads++;
       try{
-        const retained=await analyst.turn(conversation,turn.id);
+        let retained=await analyst.turn(conversation,turn.id);
         if(!valid())return;
-        const evidence=retained.execution_kind==='provider_execution'?await analyst.executionStatus(conversation,retained):undefined;
+        let evidence:AnalystExecutionStatus|undefined;
+        if(retained.execution_kind==='provider_execution'){
+          // The turn changes revision more than once now (routing job, analysis job, result): evidence read
+          // against a newer revision than the turn just read is re-read once against the current turn.
+          try{evidence=await analyst.executionStatus(conversation,retained);}
+          catch{
+            if(!valid())return;
+            retained=await analyst.turn(conversation,turn.id);
+            if(!valid())return;
+            evidence=retained.execution_kind==='provider_execution'?await analyst.executionStatus(conversation,retained):undefined;
+          }
+        }
         if(!valid())return;
         if(stopsPolling(evidence)){
           const history=!pendingTurn(retained)?await analyst.messages(conversation):undefined;
@@ -324,7 +337,7 @@ export function useAnalystInterview() {
   }, [conversation,draft?.revision,generation,identifier,readVersion,availability,routeEpoch]);
 
   async function send(name: string, text: string) {
-    if (!currentRead(identifier)||pendingWrite.current||unresolvedCurrentTurn||repairing||endRequested||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||dispatchIssue||readIssue||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
+    if (!currentRead(identifier)||pendingWrite.current||repairing||endRequested||conversation?.status==='archived'||busy||loading||sendLock.current||scopeGeneration!==generation||identifier&&!conversation||turn&&['accepted','generating'].includes(turn.status)||!text.trim()) return false;
     const operation=beginOperation();let recorded=false;
     setBusy(true);setError('');
     const current=()=>currentOperation(operation)&&(!api||modelRef.current===modelTarget);
@@ -518,5 +531,7 @@ export function useAnalystInterview() {
   return {acceptedInput,analyst,conversation:scoped?conversation:undefined,draft:scoped?draft:undefined,setDraft:(value:Parameters<typeof setDraft>[0])=>{if(currentRead(identifier))setDraft(value);},messages:scoped?messages:[],turn:scoped?turn:undefined,proposal:scoped?proposal:undefined,roles:scoped?roles:[],readiness:scoped?readiness:undefined,error:scoped?error:'',busy,loading:loading||!scoped,send,decide,bindRole,
     sessionKey:accessToken.sessionSnapshot()+':'+(identifier??''),api,models,modelId,setModelId,modelQualification,modelError,modelLoading,dispatchIssue,readIssue,pollingPaused:scoped&&pollingPaused,executionStatus:scoped&&executionStatus?.turn_id===turn?.id?executionStatus:undefined,reading:scoped&&reading,readFeedback:scoped&&readFeedback?.turnId===turn?.id?readFeedback:undefined,readAnalysis,waiting,repairing,secondFailure,repairCancelled,canContinue,continueAnalysis,canEndTurn,canStop,endCurrentTurn,canStartNewRound,startNewRound,historicalRoundReleased,rolesLoading,rolesError,
     inputBlocked:conversation?.status==='archived'||busy||loading||!scoped||!!identifier&&!conversation,
-    sendBlocked:!operational||repairing||!!pendingWrite.current||unresolvedCurrentTurn||endRequested||conversation?.status==='archived'||busy||loading||!scoped||waiting||dispatchIssue||readIssue||!!identifier&&!conversation};
+    // Sending waits only for a running turn (终止 is offered), a write whose outcome is still open, an
+    // ending in progress, a repair round about to start, or a conversation that is not loaded.
+    sendBlocked:!operational||repairing||!!pendingWrite.current||endRequested||conversation?.status==='archived'||busy||loading||!scoped||scoped&&!!turn&&pendingTurn(turn)||!!identifier&&!conversation};
 }

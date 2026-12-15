@@ -81,8 +81,10 @@ it('preserves the unknown receipt while explaining the explicitly ended lifecycl
  Object.assign(h.state,{turn:{status:'cancelled'},waiting:true,sendBlocked:true,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:'unknown'}});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).toContain('本轮已结束，调用结果仍未知');expect(html).toContain('手动开始新一轮');expect(html).toContain('读取分析状态');expect(html).not.toContain('本轮分析已取消');expect(html).not.toContain('class="spinner"');
 });
-it('allows composing unsent text during an unknown turn while submission remains disabled',()=>{
- Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,inputBlocked:false,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:null}});
+it('allows composing unsent text while an unresolved write keeps submission disabled, and says nothing extra while a turn simply runs',()=>{
+ Object.assign(h.state,{turn:{status:'generating'},waiting:true,sendBlocked:true,inputBlocked:false});
+ expect(renderToStaticMarkup(<BusinessInterview/>)).not.toContain('结果待核实，暂不能发送');
+ Object.assign(h.state,{turn:{status:'questions'},waiting:false,sendBlocked:true,inputBlocked:false,pollingPaused:true,executionStatus:{execution_state:'unknown',diagnostic_code:null}});
  const html=renderToStaticMarkup(<BusinessInterview/>);expect(html).not.toMatch(/<textarea[^>]*disabled/);expect(html).toMatch(/<button[^>]*disabled[^>]*>发送 ↗/);expect(html).toContain("结果待核实，暂不能发送。可先在本页整理补充说明。");
 });
 it('keeps an archived conversation composer disabled independently of submission',()=>{

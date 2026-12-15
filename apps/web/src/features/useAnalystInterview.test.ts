@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {accessToken} from '../data/access';
 import {DataError, HttpResponseError} from '../data/contracts';
 import {HttpRepository} from '../data/http';
@@ -279,12 +279,12 @@ it.each([409,503])('stops when provider status is HTTP %s and keeps manual recov
  await vi.advanceTimersByTimeAsync(120000);expect(h.analyst.turn.mock.calls).toHaveLength(reads+1);
  expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });
-it('keeps an unknown completion locked even when the retained provider turn says failed',async()=>{
+it('never locks the composer for a failed turn whose completion is unknown (the turn is over)',async()=>{
  const legacy=await h.analyst.send();h.analyst.send.mockResolvedValue({...legacy,execution_kind:'provider_execution',revision:3,status:'failed'});
  h.analyst.executionStatus.mockImplementation(async(_conversation,retained)=>({conversation_id:retained.conversation_id,turn_id:retained.id,turn_revision:retained.revision,execution_state:'unknown',diagnostic_code:null,completed_at:stamp}));
  const state=await reopen('failed'),sends=h.analyst.send.mock.calls.length;
- expect(state.executionStatus?.execution_state).toBe('unknown');expect(state.sendBlocked).toBe(true);
- expect(await state.send('Retained','Must not resend')).toBe(false);expect(h.analyst.send.mock.calls).toHaveLength(sends);
+ expect(state.executionStatus?.execution_state).toBe('unknown');expect(state.sendBlocked).toBe(false);
+ expect(h.analyst.send.mock.calls).toHaveLength(sends);
 });
 it('does not renew the observation deadline when accepted becomes generating',async()=>{
  vi.useFakeTimers();await reopen('accepted');await effects();await vi.advanceTimersByTimeAsync(45000);
@@ -443,18 +443,18 @@ it.each(['draft business','proposal business','proposal id'])('rejects mismatche
 });
 it('opens a distinct round from historical failed unknown only after an explicit action and fresh read, never a cancel or old invocation',async()=>{
  let state=await reopenUnknown('failed');const original=state.turn!,conversation=state.conversation!,sends=h.analyst.send.mock.calls.length;
- expect(state.sendBlocked).toBe(true);expect(state.canStartNewRound).toBe(true);expect(state.canEndTurn).toBe(false);
+ expect(state.sendBlocked).toBe(false);expect(state.canStartNewRound).toBe(true);expect(state.canEndTurn).toBe(false);
  expect(await state.startNewRound()).toBe(true);state=render();expect(state.historicalRoundReleased).toBe(true);expect(state.sendBlocked).toBe(false);
  expect(state.turn?.status).toBe('failed');expect(state.executionStatus?.execution_state).toBe('unknown');expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.analyst.send.mock.calls).toHaveLength(sends);expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
  const next={...original,id:id(985),revision:1,status:'accepted',execution_kind:undefined,job:null};h.analyst.send.mockResolvedValue(next);h.request.mockImplementation(async(_path:string,method?:string)=>method==='POST'?{conversation_id:conversation.id,turn_id:next.id}:q);
  expect(await state.send('Retained','Explicit separate follow-up')).toBe(true);expect(render().turn?.id).toBe(next.id);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
 });
-it.each(['pending','result_pending','wrong turn','generating','read failure'])('keeps a historical round locked after a fresh %s read',async fault=>{
+it.each(['pending','result_pending','wrong turn','generating','read failure'])('still lets the person write after a fresh %s read of a historical failed round',async fault=>{
  let state=await reopenUnknown('failed');const original=state.turn!;
  if(fault==='read failure')h.analyst.turn.mockRejectedValueOnce(new HttpResponseError(503,'network','UNTRUSTED'));
  else if(fault==='wrong turn'||fault==='generating')h.analyst.turn.mockResolvedValue({...original,id:fault==='wrong turn'?id(987):original.id,status:fault==='generating'?'generating':'failed'});
  else h.analyst.executionStatus.mockImplementation(async(_conversation,current)=>({conversation_id:current.conversation_id,turn_id:current.id,turn_revision:current.revision,execution_state:fault,diagnostic_code:null,completed_at:fault==='pending'?null:stamp}));
- expect(await state.startNewRound()).toBe(false);state=render();expect(state.sendBlocked).toBe(true);expect(state.historicalRoundReleased).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+ expect(await state.startNewRound()).toBe(false);state=render();expect(state.sendBlocked).toBe(false);expect(state.historicalRoundReleased).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });
 it('releases a failed round that was blocked before dispatch without resending it',async()=>{
  let state=await reopenUnknown('failed');
@@ -467,7 +467,7 @@ it.each(['account','route ABA'])('ignores a historical acknowledgement after a %
  const opening=state.startNewRound();await flush();expect(await state.startNewRound()).toBe(false);expect(h.analyst.turn.mock.calls).toHaveLength(reads+1);
  if(change==='account'){accessToken.clear();accessToken.accept('synthetic-next-owner',600);}
  window.location.href='https://app.invalid/businesses';render();await effects();window.location.href=href;render();await effects();render();await effects();
- finish(original);expect(await opening).toBe(false);state=render();expect(state.historicalRoundReleased).toBe(false);expect(state.sendBlocked).toBe(true);expect(state.turn?.status).toBe('failed');
+ finish(original);expect(await opening).toBe(false);state=render();expect(state.historicalRoundReleased).toBe(false);expect(state.sendBlocked).toBe(false);expect(state.turn?.status).toBe('failed');
  expect(h.analyst.cancel).not.toHaveBeenCalled();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });
 it('discards a late manual Draft recovery after an account change without applying it to the next session',async()=>{
@@ -748,4 +748,45 @@ it('reports a refused stop (the turn already finished) without pretending it end
  h.analyst.cancel.mockRejectedValue(new HttpResponseError(409,'conflict','x'));
  expect(await state.endCurrentTurn()).toBe(false);state=render();
  expect(state.turn?.status).toBe('generating');expect(state.error).toContain('尚未确认本轮已经结束');expect(state.readIssue).toBe(true);
+});
+
+describe('the composer is open whenever no turn is running', () => {
+  it('survives the revision race of a routed turn: evidence for a newer revision is re-read, not an error', async () => {
+    vi.useFakeTimers();
+    let state = await reopenUnknown('generating', 'pending');await effects();
+    const original = state.turn!;
+    h.analyst.executionStatus.mockImplementation(async (_conversation, current) => ({conversation_id: current.conversation_id, turn_id: current.id, turn_revision: current.revision, execution_state: 'completed', diagnostic_code: null, completed_at: stamp}));
+    h.analyst.executionStatus.mockRejectedValueOnce(new DataError('conflict', '证据与当前修订不一致'));
+    h.analyst.turn.mockResolvedValueOnce({...original, status: 'generating'}).mockResolvedValue({...original, status: 'questions', revision: original.revision + 2, questions: ['请问改成什么名称？']});
+    await vi.advanceTimersByTimeAsync(300);state = render();await effects();
+    expect(state.turn?.status).toBe('questions');expect(state.readIssue).toBe(false);expect(state.error).toBe('');
+    expect(state.sendBlocked).toBe(false);expect(state.canStop).toBe(false);
+  });
+  it.each([['questions', 'result_pending'], ['questions', 'unknown'], ['questions', 'pending'], ['proposal', 'result_pending'], ['failed', 'unknown'], ['failed', 'blocked'], ['cancelled', 'unknown']])('does not block after a %s turn whose evidence says %s', async (status, evidence) => {
+    const state = await reopenUnknown(status, evidence);
+    expect(state.sendBlocked).toBe(false);expect(state.inputBlocked).toBe(false);
+    expect(h.request.mock.calls.filter(call => call[1] === 'POST')).toHaveLength(0);
+  });
+  it('does not block after a reply turn (a bubble, never a question)', async () => {
+    const retained = await h.analyst.send();
+    h.analyst.send.mockResolvedValue({...retained, execution_kind: 'provider_execution', revision: 4, status: 'questions', questions: ['你好！'], provider_result: {reply: true, response: {kind: 'questions', questions: ['你好！']}}});
+    h.analyst.executionStatus.mockImplementation(async (_conversation, current) => ({conversation_id: current.conversation_id, turn_id: current.id, turn_revision: current.revision, execution_state: 'completed', diagnostic_code: null, completed_at: stamp}));
+    const state = await reopen('questions');
+    expect(state.sendBlocked).toBe(false);
+  });
+  it.each(['accepted', 'generating'])('still waits, and offers 终止, while a turn is %s', async status => {
+    const state = await reopen(status);
+    expect(state.sendBlocked).toBe(true);expect(state.canStop).toBe(true);
+  });
+  it('a send whose outcome was unknown is never re-sent, and the composer opens once the read shows a finished turn', async () => {
+    h.request.mockImplementation(async (_path: string, method?: string) => {if (method === 'POST') throw new DataError('network', 'Synthetic response loss');return q;});
+    let state = await mount();expect(await state.send('Synthetic business', 'Synthetic requirement')).toBe(true);state = render();
+    expect(state.dispatchIssue).toBe(true);expect(state.sendBlocked).toBe(true);
+    const accepted = state.turn!;
+    h.analyst.turn.mockResolvedValue({...accepted, execution_kind: 'provider_execution', status: 'questions', revision: 4, questions: ['谁审批？']});
+    h.analyst.executionStatus.mockImplementation(async (_conversation, current) => ({conversation_id: current.conversation_id, turn_id: current.id, turn_revision: current.revision, execution_state: 'result_pending', diagnostic_code: null, completed_at: stamp}));
+    await state.readAnalysis();state = render();
+    expect(state.turn?.status).toBe('questions');expect(state.sendBlocked).toBe(false);
+    expect(h.request.mock.calls.filter(call => call[1] === 'POST')).toHaveLength(1);
+  });
 });
