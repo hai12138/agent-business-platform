@@ -3,7 +3,7 @@ import { submitOnEnter } from '../ui/submit-on-enter';
 import { adminError } from '../data/admin-display';
 import { analystDraftDefinition, createAnalystWorkspace } from '../data/analyst-workspace';
 import { platform } from '../data/service';
-import type { Readiness } from '../data/business-modeling-contract';
+import type { BusinessVersion, Readiness } from '../data/business-modeling-contract';
 import { businessWorkspace, existingDraftDesignerPath } from '../data/business-workspace';
 import { useBusinessRecords } from '../data/hooks';
 import { modelExecutionMessage } from '../data/model-execution';
@@ -18,7 +18,7 @@ import { useAnalystInterview } from './useAnalystInterview';
 import { useAnalystQuestions } from './useAnalystQuestions';
 import { useInterviewActions } from './BusinessWorkspace';
 import {
-  WIZARD_STEPS, WIZARD_STEP_INDEX, derivedWizardStep, wizardProgress, wizardStepEnabled,
+  WIZARD_STEPS, WIZARD_STEP_INDEX, derivedWizardStep, frozenVersionFor, wizardProgress, wizardStepEnabled,
   type WizardStepId,
 } from '../data/business-wizard';
 import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, type WizardContext } from './BusinessWizardSteps';
@@ -51,6 +51,21 @@ function useRawReadiness(interview: Interview) {
   };
 }
 
+/** A test version already generated for the current draft revision, so returning to the wizard opens 完成. */
+function useFrozenVersion(businessId: string | undefined, revision: number | undefined) {
+  const key = businessId !== undefined && revision !== undefined ? businessId + ':' + revision : '';
+  const [state, setState] = useState<{ key: string; version?: BusinessVersion }>();
+  useEffect(() => {
+    if (!key || platform.modeFor('businesses') !== 'api') return;
+    let active = true;
+    platform.http.businesses.versions(businessId as string)
+      .then(rows => { if (active) setState({ key, version: frozenVersionFor(rows, revision as number) }); })
+      .catch(() => { if (active) setState({ key }); });
+    return () => { active = false; };
+  }, [key]);
+  return state?.key === key ? state.version : undefined;
+}
+
 export function BusinessWizard() {
   const interview = useAnalystInterview();
   const subjectId = useCurrentSubjectId(interview.api);
@@ -72,6 +87,7 @@ export function BusinessWizard() {
   const roles = useBusinessRecords('business-roles', draft?.id, draft?.revision);
   const capabilities = useBusinessRecords('capabilities', draft?.id, draft?.revision);
   const rawReadiness = useRawReadiness(interview);
+  const frozenVersion = useFrozenVersion(draft?.id, draft?.revision);
 
   const processNodes = (definition?.workflow?.nodes ?? []).filter(node => node.kind !== 'start' && node.kind !== 'end').length;
   const progress = wizardProgress({
@@ -81,7 +97,7 @@ export function BusinessWizard() {
     capabilities: definition?.capabilities ?? [],
   });
   const derived = derivedWizardStep(progress);
-  const step = stepChoice ?? derived;
+  const step = stepChoice ?? (frozenVersion ? 'complete' : derived);
   const stepIndex = WIZARD_STEP_INDEX[step];
   const goStep = (target: WizardStepId) => { if (wizardStepEnabled(progress, WIZARD_STEP_INDEX[target])) setStepChoice(target); };
   const describeDone = progress.pendingProposal || progress.hasWorkflow;
@@ -91,7 +107,7 @@ export function BusinessWizard() {
   const ctx: WizardContext | undefined = draft && definition ? {
     interview, draft, definition, blueprint, roles: roles.rows, capabilities: capabilities.rows,
     readOnly, ui, readiness: rawReadiness.readiness, readinessError: rawReadiness.error,
-    refreshReadiness: rawReadiness.refresh, goStep, input, setInput,
+    refreshReadiness: rawReadiness.refresh, goStep, input, setInput, frozenVersion,
   } : undefined;
 
   if (interview.loading) return <Skeleton />;

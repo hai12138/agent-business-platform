@@ -6,6 +6,7 @@ import type { BusinessVersion, Readiness } from '../data/business-modeling-contr
 import { businessWorkspace } from '../data/business-workspace';
 import { access, accessToken } from '../data/access';
 import { platform } from '../data/service';
+import { frozenVersionFor } from '../data/business-wizard';
 import { BusinessWizard, DescribeStep } from './BusinessWizard';
 import { tenantSelection } from '../data/tenant-selection';
 import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, completionFactLabel, type WizardContext } from './BusinessWizardSteps';
@@ -762,5 +763,46 @@ describe('the light routing call before the analysis', () => {
     const reply = { id: 't2', status: 'questions', execution_kind: 'provider_execution', questions: ['你好'], provider_result: { reply: true, response: { kind: 'questions', questions: ['你好'] } } };
     expect(page({ turn: reply })).not.toContain('请继续补充说明，业务分析助手会结合前面的对话继续分析');
     expect(page({ turn: { id: 't3', status: 'questions', questions: ['谁审批？'] } })).toContain('请继续补充说明，业务分析助手会结合前面的对话继续分析');
+  });
+});
+
+describe('returning to the wizard after a test version was generated', () => {
+  const version = (revision: number, frozenAt = '2026-12-15T10:00:00Z', versionId = id(80)) =>
+    ({ id: versionId, business_id: BUSINESS, revision, status: 'Frozen', integrity_hash: 'a'.repeat(64), frozen_at: frozenAt }) as unknown as BusinessVersion;
+  const mount = async (versions: BusinessVersion[], draft = draftRecord(4)) => {
+    const spy = vi.spyOn(platform.http.businesses, 'versions').mockResolvedValue(versions);
+    h.interview = interviewState({ draft });
+    analystMocks().readiness.mockResolvedValue(undefined);
+    fresh();
+    render(() => BusinessWizard());
+    for (const effect of h.effects.splice(0)) effect();
+    await flush();
+    const tree = render(() => BusinessWizard());
+    return { tree, spy };
+  };
+  it('opens on 完成 with the version of exactly this revision, and creates nothing', async () => {
+    const { tree, spy } = await mount([version(3, '2026-12-14T10:00:00Z', id(79)), version(4)]);
+    expect(spy).toHaveBeenCalledWith(draftRecord(4).id);
+    expect(findType(tree, CompleteStep)).toBeDefined();
+    const props = (findType(tree, CompleteStep) as { props: { ctx: WizardContext } }).props;
+    expect(props.ctx.frozenVersion?.id).toBe(id(80));
+    expect(analystMocks().freeze).not.toHaveBeenCalled();
+  });
+  it('shows 测试版本已生成 for that version, and the check card for a newer draft', () => {
+    const draft = draftRecord(4);
+    fresh();
+    expect(html(render(() => CompleteStep({ ctx: ctxFor(draft, { frozenVersion: version(4) }) })))).toContain('测试版本已生成');
+    fresh();
+    const stale = html(render(() => CompleteStep({ ctx: ctxFor(draft, { frozenVersion: version(3) }) })));
+    expect(stale).toContain('完成检查');
+    expect(stale).not.toContain('测试版本已生成');
+  });
+  it('keeps today\'s step when the only version is older than the draft', async () => {
+    const { tree } = await mount([version(3)]);
+    expect(findType(tree, CompleteStep)).toBeUndefined();
+  });
+  it('picks the newest version of the revision', () => {
+    expect(frozenVersionFor([version(4, '2026-12-14T00:00:00Z', id(1)), version(4, '2026-12-15T00:00:00Z', id(2))], 4)?.id).toBe(id(2));
+    expect(frozenVersionFor([version(3)], 4)).toBeUndefined();
   });
 });

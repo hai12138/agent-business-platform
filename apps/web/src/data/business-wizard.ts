@@ -291,3 +291,10 @@ export async function runAdoptAll<T>(plan: readonly AdoptAllItem[], deps: AdoptA
   }
   return 'completed';
 }
+
+/** The newest frozen test version generated from exactly this draft revision (a newer draft has none). */
+export function frozenVersionFor<T extends { revision: number; frozen_at?: string }>(versions: readonly T[], draftRevision: number): T | undefined {
+  return [...versions]
+    .filter(version => version.revision === draftRevision)
+    .sort((a, b) => String(b.frozen_at ?? '').localeCompare(String(a.frozen_at ?? '')))[0];
+}

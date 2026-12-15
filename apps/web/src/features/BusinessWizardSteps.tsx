@@ -42,6 +42,8 @@ export interface WizardContext {
   readinessError: string;
   refreshReadiness: () => void;
   goStep: (step: WizardStepId) => void;
+  /** A frozen test version of exactly this draft revision, if one already exists. */
+  frozenVersion?: import('../data/business-modeling-contract').BusinessVersion;
   input: string;
   setInput: (value: string) => void;
 }
@@ -490,7 +492,8 @@ function CapabilityProposalReview({ record, proposal, controller, state }: { rec
 export function CompleteStep({ ctx }: { ctx: WizardContext }) {
   const { interview, draft, definition, readOnly, readiness, readinessError, refreshReadiness, goStep } = ctx;
   const conversation = interview.conversation;
-  const [frozen, setFrozen] = useState<import('../data/business-modeling-contract').BusinessVersion>();
+  const [generated, setFrozen] = useState<import('../data/business-modeling-contract').BusinessVersion>();
+  const frozen = generated ?? (ctx.frozenVersion?.revision === draft.revision ? ctx.frozenVersion : undefined);
   const [freezeError, setFreezeError] = useState('');
   const [freezing, setFreezing] = useState(false);
   const groups = completionGroups(readiness);
