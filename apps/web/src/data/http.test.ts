@@ -54,6 +54,12 @@ it.each(['replacement','same-session-policy-refresh'])('keeps HTTP 401 handling 
   await expect(pending).rejects.toMatchObject({status:401,code:'permission'});
   expect(token.read()).toBe(change==='replacement'?'new-synthetic':'');
 });
+it('keeps the knowledge-setup refusal code from a 409 body and ignores the old nested shape',async()=>{
+ const flat=new HttpRepository('/api',async()=>Response.json({code:'model_no_dimensions'},{status:409}));
+ await expect(flat.request('/knowledge-setup','POST',{})).rejects.toMatchObject({status:409,reasonCode:'model_no_dimensions'});
+ const nested=new HttpRepository('/api',async()=>Response.json({detail:{code:'model_no_dimensions'}},{status:409}));
+ expect(await nested.request('/knowledge-setup','POST',{}).catch(reason=>reason.reasonCode)).toBeUndefined();
+});
 it('keeps the super-administrator reason of an account route 403 and nothing else',async()=>{
  const id='11111111-1111-4111-8111-111111111111';
  for(const [path,method] of [['/platform-users/'+id,'DELETE'],['/platform-users/'+id+'/account/status','PUT'],['/platform-users/'+id+'/account-type','PUT']] as const){

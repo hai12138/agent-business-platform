@@ -137,7 +137,9 @@ def test_embedding_and_rerank_probes() -> None:
         and gateway.calls[0][2] == ["ping"]
         and embedded.input_tokens == 4
     )
+    assert embedded.measured_dimensions == 3
     ranked = run(gateway, "connection_test", probe_admission("Reranker"))
+    assert ranked.measured_dimensions is None
     assert gateway.calls[1][0] == "rerank" and gateway.calls[1][2:] == ("ping", ["ping", "pong"])
     assert ranked.content_kind == "connection_probe"
     with pytest.raises(GatewayError) as empty:

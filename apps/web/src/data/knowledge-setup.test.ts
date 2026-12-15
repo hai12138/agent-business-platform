@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HttpResponseError } from './contracts';
 import { KnowledgeSetupClient, knowledgeSetupError, waitForRestart } from './knowledge-setup';
-import { setupCardView } from '../features/KnowledgeSetupCard';
+import { setupCardView, setupDimensionsNotice } from '../features/KnowledgeSetupCard';
+import { knowledgeSetupCodes } from './contracts';
 
 const embedding = { configuration: { type: 'Embedding' }, disabled: false };
 
@@ -21,6 +22,18 @@ describe('knowledge setup client', () => {
     const refused = new KnowledgeSetupClient({ request: async () => { throw new HttpResponseError(409, 'conflict', 'x', 'model_no_credential' as never); } });
     await expect(refused.enable('m1')).rejects.toThrow(knowledgeSetupError('model_no_credential'));
     expect(knowledgeSetupError('nope')).toBe(knowledgeSetupError('knowledge_setup_failed'));
+  });
+});
+
+describe('refusal reasons', () => {
+  it('has its own message for every code the page can receive', () => {
+    for (const code of knowledgeSetupCodes) if (code !== 'knowledge_setup_failed') expect(knowledgeSetupError(code), code).not.toBe(knowledgeSetupError('knowledge_setup_failed'));
+    expect(knowledgeSetupError('model_no_dimensions')).toContain('声明维度');
+  });
+  it('explains a missing declared dimension before the confirm step, with the measured size when known', () => {
+    expect(setupDimensionsNotice({ embedding_dimensions: 1024 })).toBeNull();
+    expect(setupDimensionsNotice({})).toContain('先测试连接');
+    expect(setupDimensionsNotice({ embedding_dimensions: null }, 1024)).toContain('检测到向量维度 1024');
   });
 });
 

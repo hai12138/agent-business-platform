@@ -8,7 +8,7 @@ export interface CredentialState {
 }
 export interface ConnectionTest {
   id:string;registry_id:string;registry_revision:number;credential_generation:string;
-  status:'accepted'|'passed'|'failed'|'unknown'|'blocked';evidence_kind:null|'synthetic_transport'|'real_provider';provider_completion_id?:string;failure_code?:string;failure_detail?:string;code:'connection_test_denied'|'connection_test_failed'|'connection_test_unknown'|null;
+  status:'accepted'|'passed'|'failed'|'unknown'|'blocked';evidence_kind:null|'synthetic_transport'|'real_provider';provider_completion_id?:string;failure_code?:string;failure_detail?:string;measured_dimensions?:number;code:'connection_test_denied'|'connection_test_failed'|'connection_test_unknown'|null;
   attempt_count:0|1;created_at:string;completed_at:string|null;
 }
 interface Transport {request(path:string,method?:string,body?:unknown):Promise<unknown>}
@@ -45,7 +45,9 @@ export function readConnectionTest(value:unknown,id:string,revision:number,gener
   const provider=typeof value==='object'&&value!==null&&Object.hasOwn(value,'provider_completion_id');
   const failure=typeof value==='object'&&value!==null&&Object.hasOwn(value,'failure_code');
   const detail=typeof value==='object'&&value!==null&&Object.hasOwn(value,'failure_detail');
-  const row=object(value,['id','registry_id','registry_revision','credential_generation','status','evidence_kind','code','attempt_count','created_at','completed_at',...(provider?['provider_completion_id']:[]),...(failure?['failure_code']:[]),...(detail?['failure_detail']:[])]);
+  const measured=typeof value==='object'&&value!==null&&Object.hasOwn(value,'measured_dimensions');
+  const row=object(value,['id','registry_id','registry_revision','credential_generation','status','evidence_kind','code','attempt_count','created_at','completed_at',...(provider?['provider_completion_id']:[]),...(failure?['failure_code']:[]),...(detail?['failure_detail']:[]),...(measured?['measured_dimensions']:[])]);
+  if(measured&&(!Number.isInteger(row.measured_dimensions)||Number(row.measured_dimensions)<1||Number(row.measured_dimensions)>65536||row.status!=='passed'))throw invalid();
   if(detail&&(!failure||typeof row.failure_detail!=='string'||row.failure_detail.length>300))throw invalid();
   if(failure&&(typeof row.failure_code!=='string'||!/^[a-z][a-z0-9_]{2,79}$/.test(row.failure_code)||!['blocked','failed','unknown'].includes(String(row.status))))throw invalid();
   if(!validId(row.id)||testId!==undefined&&row.id!==testId||!validId(id)||row.registry_id!==id||row.registry_revision!==revision||!Number.isSafeInteger(revision)||revision<1||!validId(generation)||row.credential_generation!==generation||(typeof row.status!=='string'||!['accepted','passed','failed','unknown','blocked'].includes(row.status))||row.evidence_kind!==null&&row.evidence_kind!=='synthetic_transport'&&row.evidence_kind!=='real_provider'||row.code!==null&&(typeof row.code!=='string'||!['connection_test_denied','connection_test_failed','connection_test_unknown'].includes(row.code))||row.attempt_count!==0&&row.attempt_count!==1||!timestamp(row.created_at)||row.completed_at!==null&&!timestamp(row.completed_at))throw invalid();

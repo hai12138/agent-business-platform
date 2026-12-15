@@ -5,7 +5,7 @@ export interface KnowledgeSetupState { state: 'unavailable' | 'ready' | 'enabled
 const messages: Record<string, string> = {
   model_not_found: '找不到这个模型，请刷新后重试。',
   model_not_embedding: '这个模型不是已启用的嵌入模型。',
-  model_no_dimensions: '这个模型没有设置向量维度，请先在模型配置里补充。',
+  model_no_dimensions: '这个模型没有设置“文本向量声明维度”，请先在模型配置里填写并保存（测试连接后可直接填入检测到的维度）。',
   model_no_credential: '这个模型还没有可用的 API 密钥，请先保存密钥。',
   model_credential_changed: '这个模型在保存密钥之后又被修改，请重新保存 API 密钥后再试。',
   model_address_invalid: '这个模型的地址不符合要求，无法用于知识库。',

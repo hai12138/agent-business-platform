@@ -205,3 +205,47 @@ def test_an_engine_that_is_still_starting_is_a_stable_refusal(
         setup.enable(ADMIN, uuid4())
     assert (refused.value.code, refused.value.status) == ("knowledge_engine_unready", 409)
     assert restarts == []
+
+
+class _Raising:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def enable(self, subject: Any, model: Any) -> Any:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "model_not_found", "model_not_embedding", "model_no_dimensions", "model_no_credential",
+        "model_credential_changed", "model_address_invalid", "knowledge_engine_unready",
+        "knowledge_already_enabled", "knowledge_setup_busy", "knowledge_setup_failed",
+    ],
+)  # fmt: skip
+def test_the_route_answers_a_refusal_with_a_top_level_finite_code(code: str) -> None:
+    import json
+
+    response = setup_api.enable_setup(
+        setup_api.EnableBody(embedding_model_id=uuid4()),
+        _Raising(SetupError(code, 409, "详细说明")),  # type: ignore[arg-type]
+        ADMIN,
+    )
+    assert response.status_code == 409  # type: ignore[union-attr]
+    assert json.loads(response.body) == {"code": code}  # type: ignore[union-attr]
+
+
+def test_an_unexpected_failure_is_a_logged_class_name_and_a_stable_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import json
+
+    with caplog.at_level("WARNING"):
+        response = setup_api.enable_setup(
+            setup_api.EnableBody(embedding_model_id=uuid4()),
+            _Raising(RuntimeError("secret detail")),  # type: ignore[arg-type]
+            ADMIN,
+        )
+    assert response.status_code == 500  # type: ignore[union-attr]
+    assert json.loads(response.body) == {"code": "knowledge_setup_failed"}  # type: ignore[union-attr]
+    assert "RuntimeError" in caplog.text and "secret detail" not in caplog.text

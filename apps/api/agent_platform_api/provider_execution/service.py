@@ -602,6 +602,7 @@ class ProviderExecutionService:
                 output_hash=snapshot_hash({"output": output}),
                 completed_at=datetime.now(UTC),
                 trace_id=trace,
+                measured_dimensions=result.measured_dimensions,
             )
         except Exception as error:
             stage = (

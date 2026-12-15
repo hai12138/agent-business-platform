@@ -14,7 +14,7 @@ import { randomId } from '../data/webcrypto';
 
 const credentials=new ModelCredentialsClient(platform.http);
 const maxResultReads=25;
-type Props={row:MetadataRecord<ModelConfiguration>;generation:number;dirty:boolean;active?:boolean;saving?:boolean;onSaveForTest?:()=>Promise<void>;autoTest?:boolean;onAutoTestDone?:()=>void;onRevoked?:()=>Promise<void>;onCredentialState?:(saved:boolean)=>void;onChanged?:(status?:'pending'|'unknown'|'unavailable')=>void};
+type Props={row:MetadataRecord<ModelConfiguration>;generation:number;dirty:boolean;active?:boolean;saving?:boolean;onSaveForTest?:()=>Promise<void>;autoTest?:boolean;onAutoTestDone?:()=>void;onMeasured?:(dimensions:number|undefined)=>void;onRevoked?:()=>Promise<void>;onCredentialState?:(saved:boolean)=>void;onChanged?:(status?:'pending'|'unknown'|'unavailable')=>void};
 type AttemptPhase='inflight'|'unverified'|'rejected'|'result';
 type AttemptRecord={scope:string;registryId:string;revision:number;generation:string;modelId:string;offerHash:string;idempotencyKey:string;phase:AttemptPhase;test?:ConnectionTest;error?:string};
 const attempts=new Map<string,AttemptRecord>();
@@ -56,7 +56,7 @@ function readPermissionError(failure:unknown){
 /** Test isolation only. Production attempts stay until the owning confirm settles. */
 export function resetConnectionAttemptsForTests(){attempts.clear();}
 
-export function ModelFormConnection({row,generation,dirty,active=true,saving=false,autoTest=false,onAutoTestDone,onSaveForTest,onRevoked,onCredentialState,onChanged}:Props){
+export function ModelFormConnection({row,generation,dirty,active=true,saving=false,autoTest=false,onAutoTestDone,onMeasured,onSaveForTest,onRevoked,onCredentialState,onChanged}:Props){
   const availability=useSyncExternalStore(accessToken.subscribe,accessToken.availabilitySnapshot,accessToken.availabilitySnapshot);
   const [state,setState]=useState<CredentialState>(),[quote,setQuote]=useState<ProbeQuote>(),[result,setResult]=useState<ConnectionTest>(),[eligible,setEligible]=useState(false),[runtimeMessage,setRuntimeMessage]=useState(''),[diagnostic,setDiagnostic]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[polling,setPolling]=useState(false),[attemptTick,setAttemptTick]=useState(0),[qualifiedTarget,setQualifiedTarget]=useState('');
   const fresh=useRef<{state?:CredentialState;quote?:ProbeQuote}>({}),mounted=useRef(true),lock=useRef(false),runRef=useRef(0),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),follow=useRef<string|undefined>(undefined);
@@ -109,6 +109,7 @@ export function ModelFormConnection({row,generation,dirty,active=true,saving=fal
       if(owned?.phase==='result'&&owned.test?.id===test.id)settleAttempt(owned.scope,owned.idempotencyKey,{phase:'result',test});
       if(!current(run)||follow.current!==stamp)return;
       setResult(test);
+      onMeasured?.(test.status==='passed'?test.measured_dimensions:undefined);
       setEligible(qualification.runtime_eligible===true&&test.status==='passed'&&!!test.provider_completion_id);
       setRuntimeMessage(qualification.runtime_blocker?'连接测试已通过；'+modelExecutionMessage(qualification):modelExecutionMessage(qualification));
       const code=qualification.diagnostic_code;

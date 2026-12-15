@@ -85,3 +85,33 @@ def test_only_an_unknown_outcome_is_reported_as_unknown(
     from agent_platform_api.provider_execution.domain import diagnostic_of
 
     assert diagnostic_of(error, status) == expected
+
+
+def test_the_measured_dimensions_come_from_the_passed_completion_and_only_when_finite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    present = {"to_regclass": ("platform_provider_execution.completion",)}
+    assert (
+        repository(monkeypatch, {**present, "measured_dimensions": ("1024",)})._measured_dimensions(
+            uuid4()
+        )
+        == 1024
+    )
+    for bad in (None, ("abc",), ("123456",), (None,)):
+        rows = {**present, "measured_dimensions": bad}
+        assert repository(monkeypatch, rows)._measured_dimensions(uuid4()) is None
+    assert repository(monkeypatch, {"to_regclass": (None,)})._measured_dimensions(uuid4()) is None
+
+
+def test_a_passed_test_shows_the_measured_dimensions_and_rejects_nonsense() -> None:
+    base = {
+        "id": uuid4(), "registry_id": uuid4(), "registry_revision": 2, "credential_generation": uuid4(),
+        "status": "blocked", "code": "connection_test_denied", "attempt_count": 0,
+        "created_at": "2026-12-11T00:00:00Z", "completed_at": "2026-12-11T00:00:01Z",
+    }  # fmt: skip
+    assert "measured_dimensions" not in ConnectionTest.model_validate(base).model_dump(mode="json")
+    shown = ConnectionTest.model_validate({**base, "measured_dimensions": 1024})
+    assert shown.model_dump(mode="json")["measured_dimensions"] == 1024
+    for wrong in (0, 70000, "1024", True):
+        with pytest.raises(ValueError):
+            ConnectionTest.model_validate({**base, "measured_dimensions": wrong})

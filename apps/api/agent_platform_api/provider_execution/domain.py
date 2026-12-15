@@ -202,6 +202,10 @@ class ProviderCompletion(Definition):
     failure_detail: str | None = Field(
         default=None, max_length=300, exclude_if=lambda value: value is None
     )
+    # An Embedding probe's measured vector length (a passed completion only).
+    measured_dimensions: int | None = Field(
+        default=None, ge=1, le=65536, strict=True, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def confirmed_accounting(self) -> Self:

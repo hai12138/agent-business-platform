@@ -37,6 +37,11 @@ describe('TEST model credential closed response boundary',()=>{
     expect(()=>readCredentialState(partial,id,2)).toThrow();
     expect(()=>readCredentialState({...missing,credential_reference:state.credential_reference},id,2)).toThrow();
   });
+  it('accepts the measured vector size on a passed test only, as a bounded integer',()=>{
+    expect(readConnectionTest({...passed,measured_dimensions:1024},id,2,generation,testId).measured_dimensions).toBe(1024);
+    for(const wrong of [0,65537,1.5,'1024',null])expect(()=>readConnectionTest({...passed,measured_dimensions:wrong},id,2,generation,testId)).toThrow();
+    expect(()=>readConnectionTest({...passed,status:'failed',evidence_kind:null,code:'connection_test_failed',measured_dimensions:1024},id,2,generation,testId)).toThrow();
+  });
   it('accepts a bounded vendor detail next to a failure code and nothing else',()=>{
     const failed={...passed,status:'failed',evidence_kind:null,completed_at:'2026-12-14T00:00:00Z',code:'connection_test_failed',failure_code:'provider_model_unsupported'};
     expect(readConnectionTest({...failed,failure_detail:'Unsupported model'},id,2,generation,testId).failure_detail).toBe('Unsupported model');

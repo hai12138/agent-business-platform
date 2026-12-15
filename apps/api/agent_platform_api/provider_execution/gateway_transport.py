@@ -296,6 +296,7 @@ class GatewayTransport:
     ) -> ProviderUsageResult:
         key = self._key(resolve)
         observe(ProviderStage.REQUEST_ENTERED)
+        measured: int | None = None
         if target.model_type == "Embedding":
             vectors, usage = self.gateway.embed(target, key, ["ping"])
             declared = getattr(
@@ -308,6 +309,7 @@ class GatewayTransport:
                     "provider_dimension_mismatch",
                     detail=f"返回 {len(vectors[0])} 维，配置声明 {declared} 维",
                 )
+            measured = len(vectors[0])
         elif target.model_type == "Reranker":
             ranked, usage = self.gateway.rerank(target, key, "ping", ["ping", "pong"])
             if not ranked:
@@ -328,6 +330,7 @@ class GatewayTransport:
             usage.input_tokens,
             usage.output_tokens,
             "connection_probe",
+            measured,
         )
 
     def _analyst(

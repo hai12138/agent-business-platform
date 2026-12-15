@@ -6,6 +6,7 @@ import {HttpRepository} from '../data/http';
 import {DataError} from '../data/contracts';
 import {ModelGovernanceClient,type ModelConfiguration,type MetadataRecord} from '../data/model-governance';
 import {Button,Field,Input,Modal,PageHeader,Select} from '../ui/components';
+import {Disclosure} from '../ui/components';
 import {RegistrySession,ModelConnectionFields} from './RealModelRegistry';
 import {RealModelCredentials} from './RealModelCredentials';
 import {ModelFormConnection} from './ModelFormConnection';
@@ -255,4 +256,24 @@ it('a failed save never leaves a continuation pending',async()=>{
   vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockRejectedValue(new DataError('network','x'));
   const node=open();click(node,'测试连接');await flush();
   expect(elements(view()).find(e=>e.type===ModelFormConnection)).toBeUndefined();
+});
+
+it('shows the declared vector size on the main form for a text-vector model, and offers the measured size once',async()=>{
+  const dimension=(node:ReactNode)=>elements(node).find(e=>e.type===Field&&e.props.label==='文本向量声明维度');
+  vi.spyOn(ModelGovernanceClient.prototype,'saveConfiguration').mockResolvedValue({...saved(),configuration:{...initialModelConfiguration(),type:'Embedding'}});
+  const node=open();
+  expect(dimension(node)).toBeUndefined();
+  change(node,{type:'Embedding'});
+  const embedding=view();
+  expect(dimension(embedding)).toBeDefined();
+  for(const disclosure of elements(embedding).filter(e=>e.type===Disclosure))expect(elements(disclosure.props.children as ReactNode).some(e=>e.type===Field&&e.props.label==='文本向量声明维度')).toBe(false);
+  click(embedding,'保存配置');await flush();
+  const connection=elements(view()).find(e=>e.type===ModelFormConnection)!;
+  expect(elements(view()).some(e=>e.type===Button&&e.props.children==='填入')).toBe(false);
+  (connection.props.onMeasured as (n:number|undefined)=>void)(1024);
+  const offered=view();
+  expect(elements(offered).some(e=>e.props.role==='status'&&JSON.stringify(e.props.children).includes('检测到向量维度'))).toBe(true);
+  click(offered,'填入');
+  expect((fields(view()).props.form as ModelConfiguration).embedding_dimensions).toBe(1024);
+  expect(elements(view()).some(e=>e.type===Button&&e.props.children==='填入')).toBe(false);
 });

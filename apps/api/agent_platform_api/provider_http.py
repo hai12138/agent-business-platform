@@ -71,6 +71,8 @@ class ProviderUsageResult:
         "failure_diagnosis",
         "agent_session_step",
     ] = "analyst"
+    # An Embedding connection probe: the vector length the provider actually returned.
+    measured_dimensions: int | None = None
 
 
 class _ProviderResponse(Definition):

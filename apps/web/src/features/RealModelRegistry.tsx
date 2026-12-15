@@ -64,7 +64,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const [form,setForm]=useState(initialModelConfiguration),[typeManual,setTypeManual]=useState(false),[reason,setReason]=useState(''),[modal,setModal]=useState<'edit'|'disable'|'delete'|''>('');
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   // The editor dialog is one instance per opening: saving a new model must not remount it (no flash, no scroll jump).
-  const [editorSession,setEditorSession]=useState(0),[autoTest,setAutoTest]=useState(false);
+  const [editorSession,setEditorSession]=useState(0),[autoTest,setAutoTest]=useState(false),[measured,setMeasured]=useState<number>();
   const [touched,setTouched]=useState<Partial<Record<keyof ModelConfiguration|'reason',boolean>>>({}),[submitted,setSubmitted]=useState(false);
   const saveLock=useRef<symbol|undefined>(undefined),secretInput=useRef<HTMLInputElement>(null);
   const [secretDirty,setSecretDirty]=useState(false);
@@ -95,7 +95,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
   const select=(identity:string)=>{setModal('');setEditorSession(n=>n+1);setAutoTest(false);setEditing(undefined);setError('');setHistory([]);setNotice('');navigate('/settings/models?model='+encodeURIComponent(identity));};
   const historyRead=useCallback(async()=>{if(!selected||!available())return [];const rows=await client.history<ModelConfiguration>('model-registry',selected.id);return available()?rows:[];},[selected,available]);
   const revisions=useRuntimeRead(historyRead);
-  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditorSession(n=>n+1);setAutoTest(false);setTypeManual(false);setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setPricing(emptyPricing());setModal('edit');};
+  const open=(record?:MetadataRecord<ModelConfiguration>)=>{setEditorSession(n=>n+1);setAutoTest(false);setMeasured(undefined);setTypeManual(false);setEditing(record);setForm(record?structuredClone(record.configuration):initialModelConfiguration());setReason(record?'':initialModelReason);setTouched({});setSubmitted(false);setError('');setHistory([]);setSecretDirty(false);setPricing(emptyPricing());setModal('edit');};
   const current=()=>active.current&&selectedRef.current===selectedId&&available()&&active.current&&selectedRef.current===selectedId;
   async function save(checkConnection=false){
     if(saveLock.current||!current())return;setSubmitted(true);
@@ -144,10 +144,12 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
       {modal==='delete'?<Alert tone="red">删除后该模型的 API 密钥将被销毁，模型不再出现在列表和选择器中，也无法恢复。历史对话、用量与审计记录保留，仍显示原模型名称。被智能体使用、作为默认模型或知识库向量模型的模型不能删除。</Alert>:modal==='disable'?<Alert>停用后无法继续执行；历史修订和引用保留。</Alert>:<>
 
         <div className="model-config-fields"><ModelConnectionFields form={form} onChange={setForm} errors={visibleErrors} onBlur={touch} followName={!editing} detectType={!editing&&!typeManual} onTypeManual={()=>setTypeManual(true)}/></div>
+        {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="知识库启用需要；以供应商文档为准，或在测试连接通过后用检测到的维度。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
+        {form.type==='Embedding'&&form.embedding_dimensions==null&&measured!==undefined&&<p className="muted" role="status">检测到向量维度 {measured}。<Button variant="secondary" onClick={()=>setForm({...form,embedding_dimensions:measured})}>填入</Button>（填入后保存配置生效）</p>}
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
         {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
-        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id} row={editing} generation={generation} active={modal==='edit'} saving={busy} autoTest={autoTest} onAutoTestDone={()=>setAutoTest(false)} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
+        {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id} row={editing} generation={generation} active={modal==='edit'} saving={busy} autoTest={autoTest} onAutoTestDone={()=>setAutoTest(false)} onMeasured={setMeasured} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
         {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击后先保存配置，再发送一次测试请求。</p></>}
         <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>连接状态见测试结果</span></div>
         <Disclosure title="高级设置">
@@ -155,7 +157,6 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
             
             <Field label="部署位置"><Select value={form.location} onChange={e=>setForm({...form,location:e.target.value as ModelConfiguration['location']})}><option value="cloud">云端</option><option value="local">本地</option></Select></Field>
             {reasoningConfigurable(form)&&<Field label="推理参数（业务分析助手使用最高推理）" hint="业务分析助手调用时按此打开该模型的最高推理；选厂商预设会自动填写。未选择按“不支持推理”处理，业务分析的产出质量可能下降。"><Select value={form.reasoning??''} onChange={e=>{const next={...form};if(e.target.value==='')delete next.reasoning;else next.reasoning=e.target.value as ModelReasoning;setForm(next);}}><option value="">未选择（视为不支持推理）</option>{modelReasoningModes.map(mode=><option key={mode} value={mode}>{modelReasoningLabels[mode]}</option>)}</Select></Field>}
-            {form.type==='Embedding'&&<Field label="文本向量声明维度" hint="可留空；以供应商文档为准。" error={submitted||touched.embedding_dimensions?dimensionError:undefined}><Input type="number" min={1} max={65536} step={1} value={form.embedding_dimensions??''} onBlur={()=>touch('embedding_dimensions')} onChange={e=>setForm({...form,embedding_dimensions:e.target.value===''?null:Number(e.target.value)})}/></Field>}
           </div>
           <p className="muted">接口协议：{modelProtocolLabel(form)}</p>
         </Disclosure>

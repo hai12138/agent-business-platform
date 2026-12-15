@@ -895,3 +895,11 @@ it('shows no unknown-outcome box under a definite rejection',async()=>{
   expect(html).toContain('role="status"');expect(html).not.toContain('保留费用预留');
   cleanup();
 });
+it('reports the measured vector size of a passed test, and nothing for other results',async()=>{
+  const passed=connection(primary,oldTestId,{status:'passed',evidence_kind:'real_provider',code:null,attempt_count:1,provider_completion_id:oldTestId,measured_dimensions:1024} as Partial<ConnectionTest>);
+  const onMeasured=vi.fn();
+  route(path=>path.endsWith('/qualification')?qualification(primary,passed,null):path.endsWith('/offer')?quote(primary):Promise.reject(new Error(`unexpected ${path}`)));
+  const cleanup=mount(viewWith({onMeasured}));await flush();
+  expect(onMeasured).toHaveBeenLastCalledWith(1024);
+  cleanup();
+});

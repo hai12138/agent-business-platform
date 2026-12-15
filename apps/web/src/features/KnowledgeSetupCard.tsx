@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KnowledgeSetupClient, waitForRestart, type KnowledgeSetupState } from '../data/knowledge-setup';
 import { ModelCredentialsClient, type CredentialTarget } from '../data/model-credentials';
+import { readModelQualification } from '../data/model-execution';
 import type { ModelConfiguration, MetadataRecord } from '../data/model-governance';
 import { platform } from '../data/service';
 import { Alert, Button, Card, Modal } from '../ui/components';
@@ -16,6 +17,13 @@ export function setupCardView(state: KnowledgeSetupState | undefined, selected: 
   return selected && selected.configuration.type === 'Embedding' && !selected.disabled && hasKey ? 'button' : 'none';
 }
 
+/** Why an Embedding model cannot be enabled yet: the knowledge base needs its declared vector size. */
+export function setupDimensionsNotice(configuration: { embedding_dimensions?: number | null }, measured?: number): string | null {
+  if ((configuration.embedding_dimensions ?? null) !== null) return null;
+  return '这个模型没有设置“文本向量声明维度”，暂时不能用于知识库。请在模型配置里填写后保存'
+    + (measured !== undefined ? `（测试连接检测到向量维度 ${measured}，编辑页里点“填入”即可）。` : '（先测试连接，平台会检测并提示向量维度）。');
+}
+
 /** Visible only on a container installation once the knowledge engine is prepared. */
 export function KnowledgeSetupCard({ selected, client = setupClient, checkHealth = healthy, waitOptions }: {
   selected?: MetadataRecord<ModelConfiguration>;
@@ -25,6 +33,7 @@ export function KnowledgeSetupCard({ selected, client = setupClient, checkHealth
 }) {
   const [state, setState] = useState<KnowledgeSetupState>();
   const [hasKey, setHasKey] = useState(false);
+  const [measured, setMeasured] = useState<number>();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -41,6 +50,18 @@ export function KnowledgeSetupCard({ selected, client = setupClient, checkHealth
     credentials.state(target as unknown as CredentialTarget).then(value => { if (live) setHasKey(value.status === 'available'); }, () => undefined);
     return () => { live = false; };
   }, [target?.id, target?.revision, state?.state]);
+
+  const missingDimensions = !!target && (target.configuration.embedding_dimensions ?? null) === null;
+  useEffect(() => {
+    setMeasured(undefined);
+    if (!target || !missingDimensions || state?.state !== 'ready') return;
+    let live = true;
+    platform.http.request('/model-registry/' + target.id + '/connection-tests/qualification').then(value => {
+      const test = readModelQualification(value, target).test;
+      if (live && test?.status === 'passed') setMeasured(test.measured_dimensions);
+    }, () => undefined);
+    return () => { live = false; };
+  }, [target?.id, target?.revision, missingDimensions, state?.state]);
 
   async function confirm() {
     if (!target) return;
@@ -61,7 +82,8 @@ export function KnowledgeSetupCard({ selected, client = setupClient, checkHealth
   if (view === 'enabled') return <Alert tone="green">知识库向量模型：{state?.model?.name ?? ''}（已启用）</Alert>;
   if (!target) return null;
   return <Card title="知识库向量模型" description="知识库用这个模型把文档转成向量，用于检索。">
-    <Button onClick={() => { setError(''); setConfirming(true); }}>设为知识库向量模型</Button>
+    {missingDimensions && target && <Alert tone="amber">{setupDimensionsNotice(target.configuration, measured)}</Alert>}
+    <Button disabled={missingDimensions} onClick={() => { setError(''); setConfirming(true); }}>设为知识库向量模型</Button>
     <Modal open={confirming} title="设为知识库向量模型" dismissible={!busy} onClose={() => setConfirming(false)} footer={<><Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>取消</Button><Button busy={busy} onClick={() => void confirm()}>确认启用</Button></>}>
       <div className="stack">
         <p>将“{target.configuration.name}”设为知识库向量模型：</p>

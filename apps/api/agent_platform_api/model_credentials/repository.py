@@ -391,6 +391,10 @@ class PostgresCredentialRepository:
             detail = self._failure_detail(test_id)
             if detail:
                 row["failure_detail"] = detail
+        if row["status"] == "passed":
+            measured = self._measured_dimensions(test_id)
+            if measured is not None:
+                row["measured_dimensions"] = measured
         return ConnectionTestRecord(
             ConnectionTest.model_validate(row),
             binding.owner_id,
@@ -427,6 +431,21 @@ class PostgresCredentialRepository:
             ).fetchone()
         detail = None if found is None else found[0]
         return detail[:300] if isinstance(detail, str) and detail else None
+
+    def _measured_dimensions(self, test_id: UUID) -> int | None:
+        with platform_connection(self.dsn) as connection:
+            if connection.execute(
+                "SELECT to_regclass('platform_provider_execution.completion')"
+            ).fetchone() == (None,):
+                return None
+            found = connection.execute(
+                "SELECT payload->>'measured_dimensions' "
+                "FROM platform_provider_execution.completion "
+                "WHERE claim_id=%s AND status='passed' ORDER BY completed_at DESC LIMIT 1",
+                (test_id,),
+            ).fetchone()
+        value = None if found is None else found[0]
+        return int(value) if isinstance(value, str) and re.fullmatch(r"[0-9]{1,5}", value) else None
 
     def pending_provider(self, admissions: tuple[UUID, ...], limit: int = 1) -> tuple[UUID, ...]:
         if type(limit) is not int or not 1 <= limit <= 100 or len(admissions) > 100:

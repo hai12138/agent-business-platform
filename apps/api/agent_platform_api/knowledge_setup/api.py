@@ -192,7 +192,17 @@ def enable_setup(body: EnableBody, setup: Setup, actor: Actor) -> Restarting:
     except AccessDeniedError:
         raise HTTPException(403, "denied") from None
     except SetupError as error:
-        raise HTTPException(error.status, {"code": error.code, "detail": error.detail}) from None
+        # The shape the web http layer reads: a top-level finite `code`.
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=error.status, content={"code": error.code}
+        )
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.warning("knowledge_setup_failed: %s", type(error).__name__)
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=500, content={"code": "knowledge_setup_failed"}
+        )
 
 
 def install_knowledge_setup(application: Any, dsn: str, *, container: bool) -> None:
