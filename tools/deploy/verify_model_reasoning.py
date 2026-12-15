@@ -6,6 +6,7 @@
     python -m tools.deploy.verify_model_reasoning --case probe --provider bailian --type rerank \\
         --model qwen3.7-text-rerank
     python -m tools.deploy.verify_model_reasoning --case analyst --provider bailian --model qwen3.8-max [--repair]
+    python -m tools.deploy.verify_model_reasoning --case analyst --provider bailian --model qwen3.8-max --schema full
     python -m tools.deploy.verify_model_reasoning --case analyst --provider openai \\
         --endpoint https://api.example.com/v1 --model m --reasoning qwen
     python -m tools.deploy.verify_model_reasoning --case agent-step --provider deepseek --model deepseek-flash
@@ -129,7 +130,7 @@ def probe(gateway: Any, target: Any, key: SecretStr) -> dict[str, Any]:
 
 
 def analyst_once(
-    gateway: Any, target: Any, key: SecretStr, context: dict[str, Any]
+    gateway: Any, target: Any, key: SecretStr, context: dict[str, Any], schema: str = "compact"
 ) -> dict[str, Any]:
     from agent_platform_api.analyst.domain import parse_provider_analyst_output
     from agent_platform_api.provider_execution.gateway_transport import (
@@ -138,7 +139,11 @@ def analyst_once(
     )
 
     result = gateway.chat(
-        target, key, analyst_messages(context), max_reasoning=True, stream=True
+        target,
+        key,
+        analyst_messages(context, compact=schema == "compact"),
+        max_reasoning=True,
+        stream=True,
     )
     fields: dict[str, Any] = {"status": "passed", **usage_fields(result.usage)}
     if result.finish_reason == "length":
@@ -197,6 +202,7 @@ def run_case(
     endpoint: str,
     reasoning: str | None = None,
     repair: bool = False,
+    schema: str = "compact",
     gateway: Any = None,
     addresses: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
@@ -213,6 +219,7 @@ def run_case(
         "model": model,
         "type": model_type,
         "failure_code": "-",
+        "schema": schema if case == "analyst" else "-",
     }
     started = time.monotonic()
     try:
@@ -233,7 +240,7 @@ def run_case(
         elif case == "agent-step":
             result.update(agent_step(chosen, target, secret))
         else:
-            first = analyst_once(chosen, target, secret, CONTEXT)
+            first = analyst_once(chosen, target, secret, CONTEXT, schema)
             result.update(first)
             if repair:
                 # Exactly one more call, only for a schema / invalid_json rejection, like the product.
@@ -243,7 +250,7 @@ def run_case(
                     )
                     result["repair"] = "attempted"
                     result["repair_result"] = analyst_once(
-                        chosen, target, secret, context
+                        chosen, target, secret, context, schema
                     )
                 else:
                     result["repair"] = "not_needed"
@@ -256,7 +263,7 @@ def run_case(
 ORDER = (
     "case", "provider", "model", "type", "status", "failure_code", "failure_detail",
     "input_tokens", "output_tokens", "reasoning_tokens", "dimensions", "output_validated",
-    "outcome_kind", "outcome_code", "problem_paths", "repair", "elapsed_seconds",
+    "outcome_kind", "outcome_code", "problem_paths", "repair", "schema", "elapsed_seconds",
 )  # fmt: skip
 
 
@@ -290,6 +297,12 @@ def main(
     parser.add_argument(
         "--type", dest="model_type", default="chat", choices=tuple(TYPES)
     )
+    parser.add_argument(
+        "--schema",
+        choices=("full", "compact"),
+        default="compact",
+        help="analyst: the schema text in the prompt (compact is what the platform sends)",
+    )
     parser.add_argument("--endpoint")
     parser.add_argument("--reasoning", choices=REASONING_MODES)
     parser.add_argument(
@@ -316,6 +329,7 @@ def main(
         endpoint=endpoint,
         reasoning=arguments.reasoning,
         repair=arguments.repair,
+        schema=arguments.schema,
         gateway=gateway,
         addresses=addresses,
     )

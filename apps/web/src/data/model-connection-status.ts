@@ -6,7 +6,7 @@ export type ModelConnectionStatus={status:'loading'|'unavailable'|'unsupported'|
 
 const failureLines:Readonly<Record<string,string>>={
   provider_destination_denied:'模型地址的解析结果不符合安全规则（云端模型只能解析到公网地址）。',
-  provider_connect_failed:'无法连接到模型服务，请检查服务器网络。',
+  provider_connect_failed:'无法连接到模型服务：地址不可达、内网穿透未运行或模型服务未启动，请检查后重试。',
   provider_invalid_key:'API 密钥无效。',
   provider_rejected:'模型服务拒绝了请求（额度、频率或参数）。',
   provider_timeout:'连接模型服务超时。',

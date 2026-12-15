@@ -13,12 +13,14 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import ssl
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+import httpx
 from pydantic import SecretStr
 
 from agent_platform_api.provider_boundary import (
@@ -165,6 +167,37 @@ def vendor_message(error: BaseException) -> str:
     return text
 
 
+_CONNECT_PHASE = (
+    ConnectionError,
+    socket.gaierror,
+    ssl.SSLError,
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+)
+
+
+def _causes(error: BaseException) -> Iterator[BaseException]:
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen and len(seen) < 8:
+        seen.add(id(current))
+        yield current
+        current = current.__cause__ or current.__context__
+
+
+def _failed_before_send(error: BaseException) -> bool:
+    """The connection was never established: a connect-phase failure sits in the cause chain."""
+    return any(isinstance(item, _CONNECT_PHASE) for item in _causes(error))
+
+
+def _is_connection_error(error: BaseException) -> bool:
+    """litellm sometimes reports a connection failure through another class: the text tells."""
+    text = str(error)
+    return "APIConnectionError" in text or (
+        "Connection error" in text and "status" not in text.lower()
+    )
+
+
 def map_error(error: BaseException, key: str = "") -> GatewayError:
     """litellm exception -> finite code, outcome_unknown, sanitized vendor detail."""
     from litellm import exceptions as lx
@@ -188,13 +221,12 @@ def map_error(error: BaseException, key: str = "") -> GatewayError:
         return GatewayError("provider_rate_limited", detail=detail)
     if isinstance(error, (lx.Timeout, TimeoutError)):
         return GatewayError("provider_timeout", outcome_unknown=True, detail=detail)
-    if isinstance(error, lx.APIConnectionError):
-        # No response at all: a connect, DNS or TLS failure means nothing was accepted.
-        pre_send = isinstance(
-            getattr(error, "__cause__", None) or getattr(error, "__context__", None),
-            (ConnectionError, socket.gaierror, OSError),
-        ) and not isinstance(error, lx.Timeout)
-        return GatewayError("provider_connect_failed", outcome_unknown=not pre_send, detail=detail)
+    if isinstance(error, lx.APIConnectionError) or _is_connection_error(error):
+        # No response at all. A failure while connecting (refused, unreachable, DNS, TLS handshake)
+        # means nothing was sent; anything later may have reached the server.
+        return GatewayError(
+            "provider_connect_failed", outcome_unknown=not _failed_before_send(error), detail=detail
+        )
     if isinstance(
         error,
         (lx.InternalServerError, lx.ServiceUnavailableError, lx.BadGatewayError),

@@ -19,6 +19,7 @@ from agent_platform_api.capability.egress import (
 from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.provider_execution.domain import ExecutionError
+from agent_platform_api.provider_execution.service import egress_denied
 
 
 def approval(probe):
@@ -60,7 +61,7 @@ def approval(probe):
             previous = next((p for p in current if p.id == desired.id), None)
             if previous is not None and previous != desired:
                 # Never override a later disable/tightening decision or silently re-enable.
-                raise ExecutionError("provider_egress_denied")
+                raise egress_denied("business_policy_changed")
             candidate = current if previous is not None else current + (desired,)
             decision = decide_analyst_egress(
                 AnalystEgressRequest(
@@ -69,7 +70,7 @@ def approval(probe):
                 candidate,
             )
             if not decision.allowed:
-                raise ExecutionError("provider_egress_denied")
+                raise egress_denied(decision.code)
             if previous is None:
                 repository.save(desired, expected=None, actor_id=actor.id, trace_id=trace)
 

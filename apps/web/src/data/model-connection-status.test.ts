@@ -5,7 +5,7 @@ import {connectionStatus,failureDetailSuffix,failureLine} from './model-connecti
 describe('failure reasons',()=>{
   it('gives one Chinese line per known code and keeps the generic text plus the code otherwise',()=>{
     expect(failureLine('provider_destination_denied','x')).toContain('云端模型只能解析到公网地址');
-    expect(failureLine('provider_connect_failed','x')).toBe('无法连接到模型服务，请检查服务器网络。');
+    expect(failureLine('provider_connect_failed','x')).toBe('无法连接到模型服务：地址不可达、内网穿透未运行或模型服务未启动，请检查后重试。');
     expect(failureLine('provider_invalid_key','x')).toBe('API 密钥无效。');
     expect(failureLine('provider_rejected','x')).toContain('额度、频率或参数');
     expect(failureLine('provider_timeout','x')).toBe('连接模型服务超时。');
@@ -46,4 +46,10 @@ describe('why an analyst call did not pass', () => {
     expect(callFailureText('odd_failure', undefined)).toBe('模型调用未完成。（odd_failure）');
     expect(callFailureText(undefined, 'orphan')).toBeNull();
   });
+});
+
+it('says an unreachable tunnel or stopped model server in plain words for the analyst turn too', () => {
+  const text = callFailureText('provider_connect_failed', 'litellm.APIConnectionError: APIConnectionError: OpenAIException - Connection error.')!;
+  expect(text).toContain('无法连接到模型服务：地址不可达、内网穿透未运行或模型服务未启动');
+  expect(text).not.toContain('内部错误');
 });

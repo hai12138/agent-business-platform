@@ -111,6 +111,20 @@ def test_the_analyst_runs_streamed_with_max_reasoning_and_prints_no_content() ->
     )
 
 
+def test_the_schema_option_picks_the_prompt_text_the_platform_would_send() -> None:
+    sent: dict[str, str] = {}
+    for option in ("full", "compact", None):
+        gateway = Fake(QUESTIONS)
+        args = ["--case", "analyst", "--provider", "deepseek", "--model", "m"]
+        code, text = run(args + (["--schema", option] if option else []), gateway)
+        system = gateway.calls[0][2]["messages"][0]["content"]
+        sent[option or "default"] = system
+        assert code == 0 and "schema: " + (option or "compact") in text
+        assert "SECRET-CONTENT" not in text and KEY not in text
+    assert sent["compact"] == sent["default"] and len(sent["compact"]) < len(sent["full"]) * 0.8
+    assert '"title": "Kind"' in sent["full"] and '"title":"Kind"' not in sent["compact"]
+
+
 def test_repair_makes_exactly_one_more_call_and_prints_paths_only() -> None:
     gateway = Fake(BROKEN, QUESTIONS)
     code, text = run(

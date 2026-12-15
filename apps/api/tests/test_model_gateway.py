@@ -515,3 +515,47 @@ def test_ollama_style_model_ids_keep_their_colon_on_the_wire() -> None:
             api_base="http://host.docker.internal:11434/v1",
         )
         assert litellm_model(local) == f"openai/{model}"
+
+
+def connection_error(cause: BaseException | None, message: str = "Connection error.") -> Exception:
+    error = lx.APIConnectionError(
+        message="litellm.APIConnectionError: APIConnectionError: OpenAIException - " + message,
+        llm_provider="openai",
+        model="m",
+        request=None,
+    )
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    ("cause", "unknown"),
+    [
+        (httpx.ConnectError("tunnel down"), False),
+        (httpx.ConnectTimeout("no route"), False),
+        (socket.gaierror("no such host"), False),
+        (ConnectionRefusedError("refused"), False),
+        (httpx.ReadError("reset while reading"), True),
+        (httpx.RemoteProtocolError("closed mid-response"), True),
+        (None, True),
+    ],
+)
+def test_a_connection_error_is_a_connect_failure_and_unknown_only_when_bytes_may_have_left(
+    cause: BaseException | None, unknown: bool
+) -> None:
+    mapped = map_error(connection_error(cause))
+    assert (mapped.code, mapped.outcome_unknown) == ("provider_connect_failed", unknown)
+    assert "Connection error" in mapped.detail
+
+
+def test_a_connection_failure_reported_as_a_server_error_class_is_still_a_connect_failure() -> None:
+    wrongly_classed = lx.InternalServerError(
+        message="litellm.APIConnectionError: APIConnectionError: OpenAIException - Connection error.",
+        llm_provider="openai",
+        model="m",
+    )
+    wrongly_classed.__cause__ = httpx.ConnectError("tunnel down")
+    mapped = map_error(wrongly_classed)
+    assert (mapped.code, mapped.outcome_unknown) == ("provider_connect_failed", False)
+    real_5xx = lx.InternalServerError(message="upstream exploded", llm_provider="openai", model="m")
+    assert map_error(real_5xx).code == "provider_service_error"
