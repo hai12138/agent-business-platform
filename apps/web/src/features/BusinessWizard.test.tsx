@@ -709,3 +709,17 @@ describe('creating a business under "all tenants"', () => {
     expect(sendDisabled(page)).toBe(false);
   });
 });
+
+it('shows why the model call failed, with the Ollama hint for a too-short context, even while the call notice is up', () => {
+  h.interview = interviewState({
+    draft: undefined, conversation: undefined,
+    executionStatus: { execution_state: 'blocked', diagnostic_code: 'provider_rejected', completed_at: '2026-12-16T04:14:49Z', failure_code: 'provider_request_rejected', failure_detail: 'the prompt is longer than the context length currently available to the model' },
+  });
+  fresh();
+  const props = { interview: h.interview as never, readOnly: false, ui: h.ui as never, input: '', setInput: vi.fn(), goStep: vi.fn(), scroll: { current: null } };
+  const page = html(render(() => DescribeStep(props)));
+  expect(page).toContain('本次调用未完成，已停止自动查询');
+  expect(page).toContain('请求参数被模型服务拒绝。');
+  expect(page).toContain('the prompt is longer than the context length');
+  expect(page).toContain('OLLAMA_CONTEXT_LENGTH=32768');
+});

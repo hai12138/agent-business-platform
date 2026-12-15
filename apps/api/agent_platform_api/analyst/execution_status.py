@@ -25,6 +25,13 @@ class AnalystExecutionStatus(Definition):
     execution_state: ExecutionState
     diagnostic_code: Literal["invalid_key", "timeout", "provider_rejected", "unknown"] | None
     completed_at: AwareDatetime | None
+    # Why a provider call did not pass: the gateway's code and the vendor's own (sanitized) message.
+    failure_code: str | None = Field(
+        default=None, pattern=r"^[a-z][a-z0-9_]{2,79}$", exclude_if=lambda value: value is None
+    )
+    failure_detail: str | None = Field(
+        default=None, max_length=300, exclude_if=lambda value: value is None
+    )
 
 
 class ExecutionStatusConflict(ExecutionError):
@@ -134,4 +141,6 @@ def execution_status(
         execution_state=outcome,
         diagnostic_code=completion.diagnostic_code if completion is not None else None,
         completed_at=completion.completed_at if completion is not None else None,
+        failure_code=completion.failure_code if completion is not None else None,
+        failure_detail=completion.failure_detail if completion is not None else None,
     )

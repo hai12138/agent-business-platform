@@ -28,3 +28,22 @@ describe('failure reasons',()=>{
     expect(connectionStatus(q).message).toBe('模型不存在，或该模型不支持此类型的调用（请检查模型 ID 和模型类型）。 厂商返回：Unsupported model text-embedding-v4');
   });
 });
+
+import { CONTEXT_HINT, callFailureText } from './model-connection-status';
+
+describe('why an analyst call did not pass', () => {
+  it('shows the vendor message and, for a too-short context, the Ollama fix', () => {
+    const detail = 'OpenAIException - the prompt is longer than the context length currently available to the model; shorten the prompt';
+    const text = callFailureText('provider_request_rejected', detail)!;
+    expect(text).toContain('请求参数被模型服务拒绝。');
+    expect(text).toContain('厂商返回：' + detail);
+    expect(text).toContain(CONTEXT_HINT);
+    expect(CONTEXT_HINT).toContain('OLLAMA_CONTEXT_LENGTH=32768');
+  });
+  it('has a plain line for other codes, keeps unknown codes visible, and says nothing without a code', () => {
+    expect(callFailureText('provider_invalid_key', undefined)).toBe('API 密钥无效。');
+    expect(callFailureText('provider_request_rejected', 'bad parameter')).not.toContain('OLLAMA');
+    expect(callFailureText('odd_failure', undefined)).toBe('模型调用未完成。（odd_failure）');
+    expect(callFailureText(undefined, 'orphan')).toBeNull();
+  });
+});

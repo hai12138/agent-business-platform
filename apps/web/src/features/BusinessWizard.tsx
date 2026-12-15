@@ -9,6 +9,7 @@ import { useBusinessRecords } from '../data/hooks';
 import { modelExecutionMessage } from '../data/model-execution';
 import { useCurrentSubjectId } from '../data/use-current-subject';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
+import { callFailureText } from '../data/model-connection-status';
 import { TenantChoiceNotice, useTenantChoiceNeeded } from '../ui/TenantChoiceNotice';
 import { navigate } from '../ui/router';
 import { AnalystQuestionCard } from './AnalystQuestionCard';
@@ -166,6 +167,7 @@ export function DescribeStep({ interview, readOnly, ui, input, setInput, goStep,
   const executionNotice = executionState === 'unknown' ? (interview.historicalRoundReleased ? '旧轮记录和未知回执已保留，不会重发旧调用。可补充说明并手动提交新一轮。' : interview.turn?.status === 'cancelled' ? '本轮已结束，调用结果仍未知；历史记录保留，不会重发旧调用。可补充说明并手动开始新一轮。' : '本次调用结果未知，已停止自动查询；不会自动重试。') : executionState === 'blocked' ? (interview.historicalRoundReleased ? '旧轮记录已保留，不会重发旧调用。可补充说明并手动提交新一轮。' : '本次调用未完成，已停止自动查询；不会自动重试。可保留记录并开始新一轮。') : executionState === 'result_pending' ? '调用回执已取得，但业务结果仍待核实；已停止自动查询，不会自动重试。' : '';
   const diagnosticLabels: Record<string, string> = { invalid_key: '模型鉴权未通过。', timeout: '调用超时。', provider_rejected: '供应商拒绝了本次请求。', unknown: '具体原因尚未确认。' };
   const diagnostic = interview.executionStatus?.diagnostic_code;
+  const callFailure = callFailureText(interview.executionStatus?.failure_code, interview.executionStatus?.failure_detail);
   const automaticQueryStopped = interview.pollingPaused || interview.readIssue || interview.dispatchIssue || !!executionNotice;
   const tenantChoice = useTenantChoiceNeeded() && !interview.draft;
   const send = () => ui.run(() => interview.send(name, input), () => setInput(''));
@@ -191,6 +193,7 @@ export function DescribeStep({ interview, readOnly, ui, input, setInput, goStep,
         {interview.pollingPaused && !executionNotice && !interview.readIssue && !interview.dispatchIssue && interview.waiting && <p className="business-analysis-progress" role="status">已暂停自动查询，后台结果待核实。可手动读取状态。</p>}
         {interview.turn?.status === 'questions' && <p className="muted">请继续补充说明，业务分析助手会结合前面的对话继续分析。</p>}
         {(interview.turn?.status === 'failed' || interview.repairCancelled) && !executionNotice && (interview.repairing ? <Alert tone="blue">平台校验未通过，正在自动修正…</Alert> : <Alert tone="red">{interview.secondFailure ? '已自动修正一次仍未通过，请按以上问题补充说明后重新发送。' : '本次分析未完成，输入和历史已保留；不会自动重试。'}</Alert>)}
+        {callFailure && <Alert tone="red">{callFailure}</Alert>}
         {interview.turn?.status === 'cancelled' && !interview.repairCancelled && !executionNotice && <Alert tone="amber">本轮分析已取消，输入和历史已保留。</Alert>}
         {interview.proposal && <div className="formal-chat-bubble"><strong>业务分析助手</strong><p>{interview.proposal.status === 'pending' ? '已形成业务变更建议。' : interview.proposal.status === 'confirmed' ? '变更已确认并保存到草稿。' : '变更已退回，可以继续补充说明。'}</p>{hasPendingProposal && <Button variant="secondary" onClick={() => { if (ui.current()) goStep('process'); }}>查看本次变更</Button>}</div>}
         {questions.draft && <AnalystQuestionCard draft={questions.draft} catalogRoles={interview.roles.map(role => role.name)} readOnly={!ui.available || interview.busy} submitBlocked={questionSendBlocked} busy={interview.busy && !interview.reading} onAnswer={questions.answer} onShow={questions.show} onSubmit={sendAnswers} />}

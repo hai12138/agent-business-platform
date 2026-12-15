@@ -466,3 +466,16 @@ it.each(['failed','cancelled'])('preserves an existing bounded diagnostic on com
  const repository=new AnalystHttpRepository({request:async()=>evidence});
  expect(await repository.executionStatus(owner,observed)).toEqual(evidence);
 });
+
+it('reads the bounded failure code and vendor detail of a blocked call and nothing else',async()=>{
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const observed=await new AnalystHttpRepository({request:async()=>providerTurn(null)}).turn(owner,turnId);
+ const base={conversation_id:conversationId,turn_id:turnId,turn_revision:observed.revision,execution_state:'blocked',diagnostic_code:'provider_rejected',completed_at:timestamp};
+ const read=(extra:Record<string,unknown>)=>new AnalystWorkspaceService(new AnalystHttpRepository(new HttpRepository('/api',async()=>Response.json({...base,...extra})))).executionStatus(owner,observed);
+ expect(await read({failure_code:'provider_request_rejected',failure_detail:'prompt is longer than the context length'})).toMatchObject({failure_code:'provider_request_rejected',failure_detail:'prompt is longer than the context length'});
+ expect(await read({failure_code:'provider_request_rejected'})).toMatchObject({failure_code:'provider_request_rejected'});
+ await expect(read({failure_detail:'orphan'})).rejects.toBeTruthy();
+ await expect(read({failure_code:'Bad Code'})).rejects.toBeTruthy();
+ await expect(read({failure_code:'provider_request_rejected',failure_detail:'x'.repeat(301)})).rejects.toBeTruthy();
+ await expect(read({failure_code:'provider_request_rejected',raw_error:'no'})).rejects.toBeTruthy();
+});

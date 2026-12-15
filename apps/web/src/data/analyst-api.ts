@@ -166,8 +166,11 @@ export class AnalystHttpRepository implements AnalystRepository {
   if(observed.conversation_id!==owner.id||observed.owner_id!==owner.owner_id||observed.business_id!==owner.business_id)return invalid();
   const row=object(await this.transport.request(path(owner.id)+'/turns/'+platformId(observed.id)+'/execution-status'));
   const fields=['conversation_id','turn_id','turn_revision','execution_state','diagnostic_code','completed_at'];
-  if(Object.keys(row).length!==fields.length||fields.some(field=>!Object.hasOwn(row,field)))return invalid();
-  const result:AnalystExecutionStatus={conversation_id:platformId(row.conversation_id),turn_id:platformId(row.turn_id),turn_revision:positive(row.turn_revision),execution_state:choice(row.execution_state,['not_started','pending','unknown','blocked','result_pending','completed']),diagnostic_code:row.diagnostic_code===null?null:choice(row.diagnostic_code,['invalid_key','timeout','provider_rejected','unknown'] as const),completed_at:row.completed_at===null?null:timestamp(row.completed_at)};
+  const optional=['failure_code','failure_detail'].filter(field=>Object.hasOwn(row,field));
+  if(Object.keys(row).length!==fields.length+optional.length||fields.some(field=>!Object.hasOwn(row,field)))return invalid();
+  if(optional.includes('failure_code')&&(typeof row.failure_code!=='string'||!/^[a-z][a-z0-9_]{2,79}$/.test(row.failure_code)))return invalid();
+  if(optional.includes('failure_detail')&&(!optional.includes('failure_code')||typeof row.failure_detail!=='string'||row.failure_detail.length>300))return invalid();
+  const result:AnalystExecutionStatus={conversation_id:platformId(row.conversation_id),turn_id:platformId(row.turn_id),turn_revision:positive(row.turn_revision),execution_state:choice(row.execution_state,['not_started','pending','unknown','blocked','result_pending','completed']),diagnostic_code:row.diagnostic_code===null?null:choice(row.diagnostic_code,['invalid_key','timeout','provider_rejected','unknown'] as const),completed_at:row.completed_at===null?null:timestamp(row.completed_at),...(optional.includes('failure_code')?{failure_code:row.failure_code as string}:{}),...(optional.includes('failure_detail')?{failure_detail:row.failure_detail as string}:{})};
   if(result.conversation_id!==owner.id||result.turn_id!==observed.id||result.turn_revision!==observed.revision)return invalid();
   if(result.completed_at!==null&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(result.completed_at))return invalid();
   if(['not_started','pending'].includes(result.execution_state)&&(result.diagnostic_code!==null||result.completed_at!==null))return invalid();

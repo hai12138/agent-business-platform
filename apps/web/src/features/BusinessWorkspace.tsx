@@ -1,3 +1,4 @@
+import {callFailureText} from '../data/model-connection-status';
 import { formatDate, formatDateTime } from '../ui/datetime';
 import {useTenantColumn} from '../ui/use-tenant-column';
 import { submitOnEnter } from '../ui/submit-on-enter';
@@ -103,6 +104,7 @@ export function BusinessInterview() {
   const executionNotice=executionState==='unknown'?(interview.historicalRoundReleased?'旧轮记录和未知回执已保留，不会重发旧调用。可补充说明并手动提交新一轮。':interview.turn?.status==='cancelled'?'本轮已结束，调用结果仍未知；历史记录保留，不会重发旧调用。可补充说明并手动开始新一轮。':'本次调用结果未知，已停止自动查询；不会自动重试。'):executionState==='blocked'?'本次调用未完成，已停止自动查询；不会自动重试。':executionState==='result_pending'?'调用回执已取得，但业务结果仍待核实；已停止自动查询，不会自动重试。':'';
   const diagnosticLabels={invalid_key:'模型鉴权未通过。',timeout:'调用超时。',provider_rejected:'供应商拒绝了本次请求。',unknown:'具体原因尚未确认。'};
   const diagnostic=interview.executionStatus?.diagnostic_code;
+  const callFailure=callFailureText(interview.executionStatus?.failure_code,interview.executionStatus?.failure_detail);
   const automaticQueryStopped=interview.pollingPaused||interview.readIssue||interview.dispatchIssue||!!executionNotice;
   const canMapRoles=!readOnly&&ui.available&&interview.conversation?.status==='active'&&roleNeeds.length>0&&candidates.length>0&&!interview.rolesLoading&&!interview.rolesError&&!interview.busy&&!interview.waiting;
   const selectedRoleNode=roleNode||roleNeeds[0]?.source_node_id||'';
@@ -131,6 +133,7 @@ export function BusinessInterview() {
           {interview.turn?.status==='accepted'&&!automaticQueryStopped&&<p className="business-analysis-progress" role="status">说明已保存，等待开始分析。</p>}
           {interview.turn?.status==='generating'&&!automaticQueryStopped&&<p className="business-analysis-progress" role="status"><span className="spinner" aria-hidden="true"/>业务分析助手正在分析…</p>}
           {executionNotice&&<p className="business-analysis-progress" role="status">{executionNotice}{diagnostic&&diagnosticLabels[diagnostic]}</p>}
+          {callFailure&&<Alert tone="red">{callFailure}</Alert>}
           {interview.pollingPaused&&!executionNotice&&!interview.readIssue&&!interview.dispatchIssue&&interview.waiting&&<p className="business-analysis-progress" role="status">已暂停自动查询，后台结果待核实。可手动读取状态。</p>}
           {interview.turn?.status==='questions'&&<p className="muted">请继续补充说明，业务分析助手会结合前面的对话继续分析。</p>}
           {(interview.turn?.status==='failed'||interview.repairCancelled)&&!executionNotice&&(interview.repairing?<Alert tone="blue">平台校验未通过，正在自动修正…</Alert>:<Alert tone="red">{interview.secondFailure?'已自动修正一次仍未通过，请按以上问题补充说明后重新发送。':'本次分析未完成，输入和历史已保留；不会自动重试。'}</Alert>)}

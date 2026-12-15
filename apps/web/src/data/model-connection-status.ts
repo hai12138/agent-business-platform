@@ -26,6 +26,15 @@ export function failureLine(code:string|undefined,generic:string):string{
   return Object.hasOwn(failureLines,code)?failureLines[code]:generic+'（'+code+'）';
 }
 
+const CONTEXT_LENGTH=/context length|context window|context_length|num_ctx|prompt is too long|maximum context|too many tokens/i;
+export const CONTEXT_HINT='模型的上下文长度不足：本地 Ollama 请设置 OLLAMA_CONTEXT_LENGTH=32768（或在 Modelfile 中设置 num_ctx）后重启 Ollama，或换用上下文更长的模型。';
+/** Why a model call of the analyst did not pass: the code's Chinese line, the vendor's message and, for a too-short context, the fix. */
+export function callFailureText(code:string|undefined,detail:string|undefined):string|null{
+  if(!code)return null;
+  const line=failureLine(code,'模型调用未完成。')+failureDetailSuffix(detail);
+  return detail&&CONTEXT_LENGTH.test(detail)?line+' '+CONTEXT_HINT:line;
+}
+
 /** Accept only qualification already checked against its exact current configuration. */
 export function connectionStatus(q:ModelQualification):ModelConnectionStatus{
   const test=q.test;

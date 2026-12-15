@@ -1,6 +1,7 @@
 """Opt-in TEST credential routes; authentication and dispatch remain separate boundaries."""
 
 import json
+import logging
 import math
 from collections.abc import Callable, Coroutine
 from threading import Thread
@@ -164,6 +165,9 @@ async def _command[T: BaseModel](request: Request, model: type[T]) -> T:
     except (ValueError, RecursionError):
         # ValidationError subclasses ValueError. Never expose errors(), input or exception text.
         raise _InputError(422, "invalid_credential_input") from None
+
+
+logger = logging.getLogger(__name__)
 
 
 class CredentialRoute(APIRoute):
@@ -423,6 +427,19 @@ async def model_qualification(
     )
 
 
+def _log_refusal(stage: str, error: Exception) -> None:
+    """Finite facts only (no ids of people or text): which check refused a model invocation."""
+    decision = getattr(error, "decision", None)
+    detail = (
+        f"{decision.action}:{decision.resource_type}:{decision.decision_code}"
+        if decision is not None
+        else str(error)[:80] or type(error).__name__
+    )
+    logger.warning(
+        "analyst_invoke_refused stage=%s kind=%s detail=%s", stage, type(error).__name__, detail
+    )
+
+
 class InvokeConfiguredModel(Definition):
     conversation_id: UUID
     turn_id: UUID
@@ -448,6 +465,9 @@ async def invoke_configured_model(
         await run_in_threadpool(analyst.get_turn, command.conversation_id, command.turn_id)
     except (AnalystError, RevisionConflict):
         raise AccessConflictError() from None
+    except AccessDeniedError as error:
+        _log_refusal("read_turn", error)
+        raise
     if not probe.slot.acquire(blocking=False):
         raise CredentialError("connection_test_busy")
     handed_off = False
@@ -466,7 +486,11 @@ async def invoke_configured_model(
             )
         except (AnalystError, RevisionConflict):
             raise AccessConflictError() from None
+        except AccessDeniedError as error:
+            _log_refusal("preflight", error)
+            raise
         except ExecutionError as error:
+            _log_refusal("preflight", error)
             if str(error) == "provider_egress_denied":
                 raise AccessDeniedError() from None
             raise AccessConflictError() from None
