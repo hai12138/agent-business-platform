@@ -358,7 +358,7 @@ class OpenAICompatibleOptions(Definition):
     """Explicit operator ceilings for the generic OpenAI-compatible wire."""
 
     model_type: Literal["Chat", "Embedding", "Reranker"]
-    model: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+    model: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
     max_tokens: int | None = Field(
         default=None, gt=0, le=393216, strict=True, exclude_if=lambda value: value is None
     )

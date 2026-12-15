@@ -7,7 +7,7 @@ export const modelProviderPresets=[
   {value:'DeepSeek',label:'DeepSeek',shortName:'DeepSeek',endpointExample:'https://api.deepseek.com/chat/completions',modelExample:'deepseek-flash',hint:'DeepSeek 官方接口，使用完整 /chat/completions 地址。可选型号：deepseek-flash、deepseek-v4-pro。'},
   {value:'阿里百炼',label:'阿里百炼',shortName:'阿里百炼',endpointExample:'https://dashscope.aliyuncs.com/compatible-mode/v1',modelExample:'qwen3.8-max',hint:'百炼兼容模式根地址。型号以百炼控制台中当前账号可用的为准。'},
   {value:'OpenAI-compatible',label:'OpenAI 兼容（通用）',shortName:'OpenAI 兼容',endpointExample:'https://api.example.com/v1',modelExample:'模型 ID，按服务商文档填写',hint:'填写根地址，平台按模型类型调用 /chat/completions、/embeddings 或 /rerank。'},
-  {value:'OpenAI-compatible-local',label:'本地模型（Ollama / vLLM）',shortName:'本地模型',endpointExample:'http://192.168.1.20:11434/v1',modelExample:'qwen3:8b',hint:'本地 OpenAI 兼容服务根地址，可以是本机或内网地址（如 http://192.168.1.20:8000/v1），不要用 127.0.0.1 指向其他机器，也不要用 Docker 内部地址。'},
+  {value:'OpenAI-compatible-local',label:'本地模型（Ollama / vLLM）',shortName:'本地模型',endpointExample:'http://host.docker.internal:11434/v1',modelExample:'qwen3:8b',hint:'模型服务装在本服务器上时填 http://host.docker.internal:11434/v1，并让 Ollama 监听所有地址（OLLAMA_HOST=0.0.0.0）；127.0.0.1 指平台容器自身，不能用。其他机器填它的内网地址，如 http://192.168.1.20:11434/v1。'},
 ] as const;
 type ModelType=ModelConfiguration['type'];
 const bailianModelExamples:Record<ModelType,string>={Chat:'qwen3.8-max',Embedding:'qwen3.7-text-embedding',Vision:'qwen3-vl-plus',Reranker:'qwen3.7-text-rerank'};
@@ -63,6 +63,17 @@ export function reasoningConfigurable(form:Pick<ModelConfiguration,'type'|'provi
 export function presetReasoning(provider:string):ModelReasoning|undefined{return provider==='OpenAI-compatible'?'openai_effort':provider==='OpenAI-compatible-local'?'vllm_template':undefined;}
 
 /** Early form feedback mirrors existing metadata constraints; Backend remains authoritative. */
+/** Soft hints for a local model address; they never block saving. */
+export function modelEndpointWarnings(value:ModelConfiguration):string[]{
+  if(value.location!=='local')return [];
+  let url:URL;
+  try{url=new URL(value.endpoint);}catch{return [];}
+  const warnings:string[]=[];
+  const host=url.hostname.toLowerCase().replace(/^\[|\]$/g,'');
+  if(host==='127.0.0.1'||host==='localhost'||host==='::1')warnings.push('127.0.0.1 / localhost 指平台容器自身，访问不到本机或其他机器上的模型服务。本机的模型服务请填 http://host.docker.internal:端口/v1（并让它监听所有地址），其他机器填它的内网地址。');
+  if(!/\/v1\/?$/.test(url.pathname)&&!/\/(chat\/completions|embeddings|rerank)\/?$/.test(url.pathname))warnings.push('Ollama / vLLM 的 OpenAI 兼容地址通常以 /v1 结尾，请确认。');
+  return warnings;
+}
 export function modelConnectionIssues(value:ModelConfiguration):string[]{
   const issues:string[]=[];
   for(const [key,label,max] of [['name','显示名称',160],['provider','供应商 / 兼容协议',80],['model_id','模型 ID',200]] as const){

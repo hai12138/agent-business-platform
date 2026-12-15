@@ -5,11 +5,13 @@ hashing, admission building and expiry gates are unchanged. An approval
 revision change alters the derived policy and revokes in-flight eligibility.
 """
 
+import logging
 from datetime import UTC, datetime
 from math import ceil
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from psycopg.rows import dict_row
+from pydantic import ValidationError
 
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.model_governance.domain import ModelConfiguration
@@ -19,8 +21,11 @@ from agent_platform_api.provider_boundary import (
     OpenAICompatibleOptions,
 )
 
+from . import approval_issue
 from .configured_model import ModelExecutionPolicy
 from .readiness import approval_protocol
+
+logger = logging.getLogger(__name__)
 
 
 def _reference(kind: str, registry_id: UUID, revision: int) -> ResourceReference:
@@ -35,6 +40,18 @@ class ModelApprovalReader:
         self.dsn = dsn
 
     def read(self, registry_id: UUID) -> ModelExecutionPolicy | None:
+        approval_issue.clear(registry_id)
+        try:
+            return self._read(registry_id)
+        except ValidationError as error:
+            # Never a silent "no approval": readiness reports which kind of content is unsupported.
+            field = error.errors()[0]["loc"][-1] if error.errors() else "configuration"
+            code = approval_issue.code_for(field)
+            approval_issue.note(registry_id, code)
+            logger.warning("model_approval_unusable code=%s field=%s", code, field)
+            return None
+
+    def _read(self, registry_id: UUID) -> ModelExecutionPolicy | None:
         with platform_connection(self.dsn, row_factory=dict_row) as connection:
             row = connection.execute(
                 "SELECT a.*, r.revision AS live_revision, r.disabled,"
@@ -68,6 +85,8 @@ class ModelApprovalReader:
         try:
             config = ModelConfiguration.model_validate(row["configuration"])
         except ValueError:
+            approval_issue.note(registry_id, approval_issue.code_for("configuration"))
+            logger.warning("model_approval_unusable code=model_configuration_unsupported")
             return None
         if config.environment != "TEST" or approval_protocol(config) != row["protocol"]:
             return None

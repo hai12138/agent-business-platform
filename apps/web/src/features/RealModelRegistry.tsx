@@ -18,7 +18,7 @@ import {KnowledgeSetupCard} from './KnowledgeSetupCard';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
-import {applyModelProviderPreset,applyModelType,customModelProvider,detectModelType,reasoningConfigurable,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
+import {modelEndpointWarnings,applyModelProviderPreset,applyModelType,customModelProvider,detectModelType,reasoningConfigurable,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
@@ -148,7 +148,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         {form.type==='Embedding'&&form.embedding_dimensions==null&&measured!==undefined&&<p className="muted" role="status">检测到向量维度 {measured}。<Button variant="secondary" onClick={()=>setForm({...form,embedding_dimensions:measured})}>填入</Button>（填入后保存配置生效）</p>}
         {editing&&<SavedModelKey key={generation+':'+editing.id+':'+editing.revision} row={editing} generation={generation} active={modal==='edit'} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)} saving={busy} onReplace={()=>secretInput.current?.focus()}/>}
         <Field label="API 密钥（可选）" hint="留空保留原密钥；更换后需重新测试。"><input className="input" ref={secretInput} type="password" autoComplete="new-password" placeholder={editing?'留空保留；输入新密钥以更换':'输入 API 密钥'} maxLength={4096} disabled={!accessToken.isAvailable()||!secureKey||form.environment!=='TEST'||!!editing?.disabled||busy} onChange={()=>setSecretDirty(!!secretInput.current?.value)}/></Field>
-        {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
+        {!secureKey&&<Alert tone="amber">请通过可信 HTTPS 页面录入 API 密钥。</Alert>}{modelEndpointWarnings(form).map(text=><Alert key={text} tone="amber">{text}</Alert>)}{secureKey&&plainHttpInstallation()&&<Alert tone="amber">{PLAIN_HTTP_KEY_WARNING}</Alert>}
         {editing&&credentialTargetAllows(editing,'read')&&<ModelFormConnection key={generation+':'+editing.id} row={editing} generation={generation} active={modal==='edit'} saving={busy} autoTest={autoTest} onAutoTestDone={()=>setAutoTest(false)} onMeasured={setMeasured} onChanged={connectionChanged} onSaveForTest={()=>save(true)} onRevoked={async()=>{if(!current())return;const latest=(await client.models()).find(row=>row.id===editing.id);if(current()&&latest){setEditing(latest);setForm(structuredClone(latest.configuration));state.reload();setNotice('API 密钥已撤销并删除存储材料；可在当前表单输入新的密钥。');}}} dirty={secretDirty||JSON.stringify(form)!==JSON.stringify(editing.configuration)}/>}
         {!editing&&<><Button variant="secondary" disabled={busy} onClick={()=>void save(true)}>测试连接</Button><p className="muted">点击后先保存配置，再发送一次测试请求。</p></>}
         <div className="model-config-summary"><span>{form.type==='Chat'?'对话模型':modelDisplay(form.type)} · {modelDisplay(form.location)}</span><span>连接状态见测试结果</span></div>

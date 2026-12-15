@@ -469,3 +469,47 @@ def test_a_bailian_embedding_is_approved_with_its_type_and_dimensions(
     assert options is not None and options.model_type == "Embedding" and options.dimensions == 1024
     assert options.output_minor_units_per_million is None
     assert policy.embedding is None
+
+
+@pytest.mark.parametrize("model_id", ["mimo-v2.6:9b", "qwen3:8b", "llama3.1:8b-instruct-q4_K_M"])
+def test_a_local_model_id_with_a_colon_is_approved_and_readable(
+    scenario: ApprovalScenario, model_id: str
+) -> None:
+    row = registry(
+        scenario, provider="OpenAI-compatible-local", location="local", model_id=model_id,
+        endpoint="http://127.0.0.1:11434/v1",
+    )  # fmt: skip
+    credential(scenario, row)
+    approve(scenario, row.id, body(allowed_addresses=["127.0.0.1"]))
+    policy = ModelApprovalReader(scenario.dsn).read(row.id)
+    assert policy is not None and policy.openai_compatible is not None
+    assert policy.openai_compatible.model == model_id
+
+
+def test_an_unusable_model_id_is_reported_as_such_and_not_as_a_missing_approval(
+    scenario: ApprovalScenario, caplog: pytest.LogCaptureFixture
+) -> None:
+    from agent_platform_api.provider_execution import approval_issue
+
+    row = registry(
+        scenario, provider="OpenAI-compatible-local", location="local", model_id="bad id",
+        endpoint="http://127.0.0.1:11434/v1",
+    )  # fmt: skip
+    credential(scenario, row)
+    approve(scenario, row.id, body(allowed_addresses=["127.0.0.1"]))
+    with caplog.at_level("WARNING"):
+        assert ModelApprovalReader(scenario.dsn).read(row.id) is None
+    assert approval_issue.read(row.id) == "model_id_unsupported"
+    assert "model_approval_unusable code=model_id_unsupported" in caplog.text
+    assert "bad id" not in caplog.text
+    live = scenario.approvals.get(row.id, scenario.manager, uuid4())
+    scenario.governance.save(
+        row.configuration.model_copy(update={"model_id": "qwen3:8b"}),
+        "fix",
+        scenario.manager,
+        uuid4(),
+        identity=row.id,
+        expected=live.registry_revision,
+    )
+    assert ModelApprovalReader(scenario.dsn).read(row.id) is None  # stale until re-approved
+    assert approval_issue.read(row.id) is None

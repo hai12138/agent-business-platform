@@ -24,6 +24,7 @@ from agent_platform_api.provider_boundary import (
     openai_compatible_local_http,
 )
 
+from . import approval_issue
 from .manual_probe import ManualConnectionProbe
 
 
@@ -223,7 +224,7 @@ class ProbeDiagnostics:
                 if profile_ready
                 else "probe_profile_target_mismatch"
                 if policy
-                else "probe_profile_missing_or_expired",
+                else approval_issue.read(identity) or "probe_profile_missing_or_expired",
             )
             if isinstance(probe, ConfiguredModelRuntime):
                 # Exact private binding is created on confirmation, never via shared policy edits.

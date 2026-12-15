@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {applyModelProviderPreset,applyModelType,autoModelName,detectModelType,reasoningConfigurable,followAutoName,initialModelConfiguration,modelProtocolLabel,presetPrefill,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
+import {modelEndpointWarnings,applyModelProviderPreset,applyModelType,autoModelName,detectModelType,reasoningConfigurable,followAutoName,initialModelConfiguration,modelProtocolLabel,presetPrefill,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
 
 const config:ModelConfiguration={name:'Example model',provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 describe('model connection form validation',()=>{
@@ -63,7 +63,7 @@ describe('model connection form validation',()=>{
     const next=applyModelProviderPreset({...config,model_id:'qwen3:8b',endpoint:'http://192.168.1.20:11434/v1'},'OpenAI-compatible-local');
     expect(next).toMatchObject({provider:'OpenAI-compatible-local',endpoint:'http://192.168.1.20:11434/v1',model_id:'qwen3:8b',location:'local'});
     expect(applyModelProviderPreset({...config,provider:'DeepSeek',endpoint:'https://api.deepseek.com/chat/completions',model_id:'deepseek-flash'},'OpenAI-compatible-local')).toMatchObject({endpoint:'',model_id:'',location:'local'});
-    expect(modelProviderHelp('OpenAI-compatible-local')).toMatchObject({endpointExample:'http://192.168.1.20:11434/v1',modelExample:'qwen3:8b'});
+    expect(modelProviderHelp('OpenAI-compatible-local')).toMatchObject({endpointExample:'http://host.docker.internal:11434/v1',modelExample:'qwen3:8b'});
     expect(modelProviderHelp('OpenAI-compatible-local').hint).not.toContain('批准');
     expect(modelConnectionIssues(next)).toEqual([]);
     expect(modelProviderChoice('OpenAI-compatible-local')).toBe('OpenAI-compatible-local');
@@ -148,5 +148,27 @@ describe('model type detection and reasoning visibility',()=>{
     expect(reasoningConfigurable({type:'Chat',provider:'DeepSeek'})).toBe(false);
     expect(reasoningConfigurable({type:'Chat',provider:'阿里百炼'})).toBe(false);
     expect(reasoningConfigurable({type:'Embedding',provider:'OpenAI-compatible'})).toBe(false);
+  });
+});
+
+describe('local model address hints',()=>{
+  const local={...config,provider:'OpenAI-compatible-local',location:'local' as const};
+  it('says what 127.0.0.1 means inside the platform container and points to host.docker.internal',()=>{
+    const warnings=modelEndpointWarnings({...local,endpoint:'http://127.0.0.1:11434'});
+    expect(warnings.some(text=>text.includes('平台容器自身')&&text.includes('host.docker.internal'))).toBe(true);
+    expect(modelEndpointWarnings({...local,endpoint:'http://localhost:11434/v1'})).toHaveLength(1);
+  });
+  it('warns, without blocking, when the path does not end in /v1',()=>{
+    const warnings=modelEndpointWarnings({...local,endpoint:'http://192.168.1.20:11434'});
+    expect(warnings).toEqual([expect.stringContaining('/v1')]);
+    expect(modelConnectionIssues({...local,endpoint:'http://192.168.1.20:11434'})).toEqual([]);
+  });
+  it('is silent for a good local address, a full operation path and every cloud model',()=>{
+    expect(modelEndpointWarnings({...local,endpoint:'http://host.docker.internal:11434/v1'})).toEqual([]);
+    expect(modelEndpointWarnings({...local,endpoint:'http://192.168.1.20:11434/v1/chat/completions'})).toEqual([]);
+    expect(modelEndpointWarnings({...config,endpoint:'https://api.example.com'})).toEqual([]);
+  });
+  it('offers the host address as the preset example',()=>{
+    expect(modelProviderHelp('OpenAI-compatible-local').hint).toContain('OLLAMA_HOST=0.0.0.0');
   });
 });

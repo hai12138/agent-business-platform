@@ -79,7 +79,7 @@ sudo abp admin-password      # 输入两次新密码
 
 ## 内网里的模型
 
-模型在内网（私有化部署）时，在模型配置里把位置选 **本地**，地址填模型服务器的内网地址（如 `http://192.168.1.20:8000/v1`，OpenAI 兼容模型填到 `/v1` 为止）。不要填 `127.0.0.1`，也不要填 Docker 内部地址（172.x），这类地址会被拒绝。内网用 HTTPS 时，模型服务的证书必须是受信任的。
+模型在内网（私有化部署）时，在模型配置里把位置选 **本地**，地址填模型服务器的内网地址（如 `http://192.168.1.20:8000/v1`，OpenAI 兼容模型填到 `/v1` 为止）。不要填 Docker 内部地址（172.x），这类地址会被拒绝。**模型服务装在平台所在的这台服务器上时**，填 `http://host.docker.internal:11434/v1`（端口按实际，Ollama 默认 11434），并让它监听所有地址（Ollama：`OLLAMA_HOST=0.0.0.0`）；`127.0.0.1` / `localhost` 指的是平台容器自己，连不到宿主机上的服务（页面会给出提示）。其他机器上的模型服务填它的内网地址。模型 ID 可以带冒号，例如 `qwen3:8b`、`mimo-v2.6:9b`。内网用 HTTPS 时，模型服务的证书必须是受信任的。
 
 智能体对话要求模型服务提供 OpenAI 兼容的 `/chat/completions`，并支持流式输出、`stream_options.include_usage` 和函数调用（tools）。vLLM 需开启工具调用（`--enable-auto-tool-choice` 及对应的 `--tool-call-parser`）；Ollama 需选用支持工具调用的模型。阿里百炼的对话模型在“模型配置”里选 “OpenAI-compatible”，地址填 `https://dashscope.aliyuncs.com/compatible-mode/v1`。
 

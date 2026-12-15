@@ -18,7 +18,7 @@ const bailianPaths=['/compatible-mode/v1','/compatible-mode/v1/chat/completions'
 export function bailianConfigured(config:ModelConfiguration){
   if(config.environment!=='TEST'||config.location!=='cloud'||config.provider!=='阿里百炼')return false;
   if(!['Chat','Embedding','Vision','Reranker'].includes(config.type))return false;
-  if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id))return false;
+  if(!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(config.model_id))return false;
   try{
     const url=new URL(config.endpoint);
     return url.protocol==='https:'&&url.hostname==='dashscope.aliyuncs.com'&&url.port===''&&url.username===''&&url.search===''&&url.hash===''&&bailianPaths.includes(url.pathname.replace(/\/$/,''));
@@ -33,7 +33,7 @@ export function bailianOperation(config:ModelConfiguration){
 export function openaiCompatibleConfigured(config:ModelConfiguration){
   // The DeepSeek branch claims its exact endpoint first; non-Chat types stay unsupported.
   if(config.provider==='DeepSeek'&&config.endpoint==='https://api.deepseek.com/chat/completions')return false;
-  if(config.environment!=='TEST'||!['Chat','Vision','Embedding','Reranker'].includes(config.type)||!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(config.model_id)||config.endpoint.split('').some(char=>char.charCodeAt(0)<=32))return false;
+  if(config.environment!=='TEST'||!['Chat','Vision','Embedding','Reranker'].includes(config.type)||!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(config.model_id)||config.endpoint.split('').some(char=>char.charCodeAt(0)<=32))return false;
   try{
     const url=new URL(config.endpoint);
     if(url.username!==''||url.password!==''||url.search!==''||url.hash!=='')return false;

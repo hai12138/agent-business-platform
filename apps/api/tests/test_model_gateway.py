@@ -505,3 +505,13 @@ def test_all_chunks_share_one_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
         ModelGateway().embed(target(model_type="Embedding"), KEY, ["a"] * 12)
     assert caught.value.code == "provider_timeout" and len(recorder.calls) == 1
     assert recorder.calls[0]["timeout"] == 30.0
+
+
+def test_ollama_style_model_ids_keep_their_colon_on_the_wire() -> None:
+    for model in ("mimo-v2.6:9b", "qwen3:8b", "llama3.1:8b-instruct-q4_K_M"):
+        local = target(
+            "OpenAI-compatible-local",
+            model_id=model,
+            api_base="http://host.docker.internal:11434/v1",
+        )
+        assert litellm_model(local) == f"openai/{model}"

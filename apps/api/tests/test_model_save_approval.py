@@ -546,3 +546,49 @@ def test_migration_0159_allows_dimensions_in_the_admitted_openai_options() -> No
     assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
     assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
     assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down
+
+
+def test_migration_0160_allows_a_colon_in_the_admitted_model_name() -> None:
+    guard_source = (ROOT / "migrations/platform/0153_intranet_provider_endpoint.up.sql").read_text()
+    up = (ROOT / "migrations/platform/0160_model_id_colon.up.sql").read_text()
+    down = (ROOT / "migrations/platform/0160_model_id_colon.down.sql").read_text()
+    old = "price->>'model' ~ '^[A-Za-z0-9][A-Za-z0-9._/-]*$'"
+    new = "price->>'model' ~ '^[A-Za-z0-9][A-Za-z0-9._:/-]*$'"
+    assert guard_source.count(old) == 1
+    assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
+    assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
+    assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down
+
+
+def test_the_openai_options_accept_a_colon_and_the_deepseek_options_do_not() -> None:
+    from agent_platform_api.provider_boundary import DeepSeekChatOptions, OpenAICompatibleOptions
+
+    price = ResourceReference(resource_id=uuid4(), version="p1")
+    valid = datetime.now(UTC) + timedelta(days=1)
+    for model in ("mimo-v2.6:9b", "qwen3:8b", "llama3.1:8b-instruct-q4_K_M"):
+        OpenAICompatibleOptions(
+            model_type="Chat",
+            model=model,
+            input_minor_units_per_million=0,
+            output_minor_units_per_million=0,
+            price_reference=price,
+            price_valid_until=valid,
+        )
+    for bad in ("a b", ":x", "x;y"):
+        with pytest.raises(ValueError):
+            OpenAICompatibleOptions(
+                model_type="Chat",
+                model=bad,
+                input_minor_units_per_million=0,
+                output_minor_units_per_million=0,
+                price_reference=price,
+                price_valid_until=valid,
+            )
+    with pytest.raises(ValueError):
+        DeepSeekChatOptions(
+            model="a:b",
+            input_minor_units_per_million=0,
+            output_minor_units_per_million=0,
+            price_reference=price,
+            price_valid_until=valid,
+        )

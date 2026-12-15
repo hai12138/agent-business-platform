@@ -146,6 +146,9 @@ services:
       - state:/var/lib/abp
       - work:/var/lib/abp/work
       - sandbox-socket:/run/abp-sandbox
+    # A model server on this host: http://host.docker.internal:<port>/v1 (127.0.0.1 is the container itself).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     read_only: true
     tmpfs: [/tmp]
     networks: [internal, browser]
