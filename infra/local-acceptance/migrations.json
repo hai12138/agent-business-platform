@@ -613,6 +613,10 @@
     {
       "path": "migrations/platform/0160_model_id_colon.up.sql",
       "sha256": "2f94f224c262670a376282174f096747b9add1b593826e1c234a52a976a6c408"
+    },
+    {
+      "path": "migrations/platform/0161_analyst_egress_business_optional.up.sql",
+      "sha256": "ddd647b435a3f8286354422ff68a0bf7d5ae644e6c9cbff93557799aae75570b"
     }
   ],
   "chain": [
@@ -1314,6 +1318,10 @@
     {
       "path": "migrations/platform/0160_model_id_colon.up.sql",
       "sha256": "2f94f224c262670a376282174f096747b9add1b593826e1c234a52a976a6c408"
+    },
+    {
+      "path": "migrations/platform/0161_analyst_egress_business_optional.up.sql",
+      "sha256": "ddd647b435a3f8286354422ff68a0bf7d5ae644e6c9cbff93557799aae75570b"
     }
   ],
   "excluded": [
