@@ -430,10 +430,11 @@ async def model_qualification(
 def _log_refusal(stage: str, error: Exception) -> None:
     """Finite facts only (no ids of people or text): which check refused a model invocation."""
     decision = getattr(error, "decision", None)
+    egress = getattr(error, "egress_code", None)
     detail = (
         f"{decision.action}:{decision.resource_type}:{decision.decision_code}"
         if decision is not None
-        else str(error)[:80] or type(error).__name__
+        else (str(error)[:80] or type(error).__name__) + (f" egress={egress}" if egress else "")
     )
     logger.warning(
         "analyst_invoke_refused stage=%s kind=%s detail=%s", stage, type(error).__name__, detail
@@ -492,7 +493,8 @@ async def invoke_configured_model(
         except ExecutionError as error:
             _log_refusal("preflight", error)
             if str(error) == "provider_egress_denied":
-                raise AccessDeniedError() from None
+                # Still a 403, with its own finite code so the page can say why.
+                raise CredentialError("provider_egress_denied") from None
             raise AccessConflictError() from None
 
         def dispatch() -> None:

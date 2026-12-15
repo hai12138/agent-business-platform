@@ -89,6 +89,13 @@ class ProviderOutcome:
     output: JsonValue
 
 
+def egress_denied(code: str) -> ExecutionError:
+    """The refusal plus the egress decision's finite code, for logs only."""
+    error = ExecutionError("provider_egress_denied")
+    error.egress_code = code  # type: ignore[attr-defined]
+    return error
+
+
 class ProviderExecutionService:
     """Opt-in TEST execution. Configuration alone never creates approval or grants."""
 
@@ -307,7 +314,7 @@ class ProviderExecutionService:
             self.egress.policies(),
         )
         if not result.allowed:
-            raise ExecutionError("provider_egress_denied")
+            raise egress_denied(result.code)
 
     def _current(
         self,
@@ -394,7 +401,7 @@ class ProviderExecutionService:
                 policies,
             )
         if not result.allowed:
-            raise ExecutionError("provider_egress_denied")
+            raise egress_denied(result.code)
         return result.policy_revisions
 
     def execute(

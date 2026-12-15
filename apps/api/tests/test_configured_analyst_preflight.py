@@ -93,7 +93,7 @@ def test_business_egress_rejection_is_synchronous_and_releases_slot(
     runtime.case.egress.rows = [p for p in runtime.case.egress.rows if p.scope == "platform"]
     before = deepcopy(runtime.case.state.data)
     response = invoke(runtime, conversation.id, turn.id)
-    assert response.status == 403 and response.body == {"code": "access_denied"}
+    assert response.status == 403 and response.body == {"code": "provider_egress_denied"}
     assert not runtime.slot.locked() and not threads.instances
     assert runtime.case.state.data == before and runtime.wire.sent == 1
 

@@ -87,8 +87,8 @@ def test_a_refused_invocation_is_logged_with_the_failing_check(
     monkeypatch.setattr("agent_platform_api.model_credentials.api.run_in_threadpool", inline)
     with caplog.at_level("WARNING"):
         response = invoke(runtime, conversation.id, turn.id)
-    assert response.status == 403 and response.body == {"code": "access_denied"}
+    assert response.status == 403 and response.body == {"code": "provider_egress_denied"}
     assert (
-        "analyst_invoke_refused stage=preflight kind=ExecutionError detail=provider_egress_denied"
+        "analyst_invoke_refused stage=preflight kind=ExecutionError detail=provider_egress_denied egress=missing_mandatory_policy"
         in caplog.text
     )

@@ -142,3 +142,8 @@ it('retains the model deletion refusal codes of the delete route only',async()=>
  const other=await refuse('model_delete_in_use_agent').request('/model-registry/synthetic/disable','POST',{}).catch(reason=>reason);
  expect((other as {reasonCode?:string}).reasonCode).toBeUndefined();
 });
+it('keeps the egress refusal code of a model invocation 403 and only there',async()=>{
+ const refused=new HttpRepository('/api',async()=>Response.json({code:'provider_egress_denied'},{status:403}));
+ await expect(refused.request('/model-registry/11111111-1111-4111-8111-111111111111/connection-tests/invoke','POST',{})).rejects.toMatchObject({status:403,reasonCode:'provider_egress_denied'});
+ expect(await refused.request('/model-registry/x/other','POST',{}).catch(reason=>reason.reasonCode)).toBeUndefined();
+});

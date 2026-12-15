@@ -19,6 +19,7 @@ export function httpFailure(reason: unknown): string | undefined {
     if (reason.status === 401) return '当前会话已失效（401），请重新登录。';
     if (reason.status === 403) {
       if(reason.reasonCode==='analyst_scope_denied')return '本次请求不在已开放的测试范围内（403），请核对当前业务和测试范围。';
+      if(reason.reasonCode==='provider_egress_denied')return '外发策略不允许把本次内容发送到该模型地址（403），请在“数据外发”中核对平台和本业务的外发规则。';
       if(reason.reasonCode==='access_denied')return '当前账号无权执行此操作（403），请联系管理员核对权限。';
       return '当前请求被拒绝（403），请核对访问与调用条件。';
     }

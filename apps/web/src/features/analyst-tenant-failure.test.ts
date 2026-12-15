@@ -11,3 +11,9 @@ it('tells the person to pick an organization instead of the generic 409 text', (
   expect(httpFailure(new HttpResponseError(409, 'conflict', 'x'))).toContain('（409）');
   expect(httpFailure(new HttpResponseError(409, 'conflict', 'x', 'connection_test_busy'))).toContain('已有测试');
 });
+
+it('explains an egress refusal of the model invocation instead of the generic access text', () => {
+  const refused = new HttpResponseError(403, 'permission', 'x', 'provider_egress_denied');
+  expect(httpFailure(refused)).toContain('外发策略不允许把本次内容发送到该模型地址');
+  expect(httpFailure(new HttpResponseError(403, 'permission', 'x', 'access_denied'))).toContain('无权执行此操作');
+});
