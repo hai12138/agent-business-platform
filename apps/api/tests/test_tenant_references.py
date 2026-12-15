@@ -352,3 +352,20 @@ def test_extractor_covers_every_person_and_unit_field_of_the_blueprint() -> None
     )  # type: ignore[arg-type]
     assert persons == {designated, selected, scope_person, notify_person, authz_person}
     assert units == {scope_unit, notify_unit, filter_unit, authz_unit}
+
+
+def test_starting_an_analyst_conversation_needs_one_organization_under_all_tenants() -> None:
+    """analyst.start creates the Business through business_repository, which asks creation_tenant()."""
+    import inspect
+
+    from agent_platform_api.persistence import business_repository
+
+    assert "creation_tenant()" in inspect.getsource(business_repository)
+    admin_all_tenants_two_orgs = TenantView(None, None, None)
+    with tenant_view(admin_all_tenants_two_orgs):
+        with pytest.raises(TenantSelectionRequiredError):
+            creation_tenant()
+    with tenant_view(TenantView(None, None, T1)):  # the platform has exactly one organization
+        assert creation_tenant() == T1
+    with tenant_view(TenantView(None, T2, None)):  # a concrete organization is selected
+        assert creation_tenant() == T2

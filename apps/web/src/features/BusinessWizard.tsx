@@ -9,6 +9,7 @@ import { useBusinessRecords } from '../data/hooks';
 import { modelExecutionMessage } from '../data/model-execution';
 import { useCurrentSubjectId } from '../data/use-current-subject';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
+import { TenantChoiceNotice, useTenantChoiceNeeded } from '../ui/TenantChoiceNotice';
 import { navigate } from '../ui/router';
 import { AnalystQuestionCard } from './AnalystQuestionCard';
 import { useAnalystInterview } from './useAnalystInterview';
@@ -150,7 +151,7 @@ export function ContinueWizardButton({ businessId }: { businessId: string }) {
 
 /* ---------------------------------- step 1 · 描述业务 ---------------------------------- */
 
-function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll }: {
+export function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll }: {
   interview: Interview; readOnly: boolean; ui: UiActions;
   input: string; setInput: Dispatch<SetStateAction<string>>;
   goStep: (step: WizardStepId) => void; scroll: RefObject<HTMLDivElement | null>;
@@ -166,6 +167,7 @@ function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll
   const diagnosticLabels: Record<string, string> = { invalid_key: '模型鉴权未通过。', timeout: '调用超时。', provider_rejected: '供应商拒绝了本次请求。', unknown: '具体原因尚未确认。' };
   const diagnostic = interview.executionStatus?.diagnostic_code;
   const automaticQueryStopped = interview.pollingPaused || interview.readIssue || interview.dispatchIssue || !!executionNotice;
+  const tenantChoice = useTenantChoiceNeeded() && !interview.draft;
   const send = () => ui.run(() => interview.send(name, input), () => setInput(''));
   const accepted = interview.acceptedInput;
   useEffect(() => { if (accepted) setInput(current => current === accepted.text ? '' : current); }, [accepted?.sequence]);
@@ -193,11 +195,12 @@ function DescribeStep({ interview, readOnly, ui, input, setInput, goStep, scroll
         {interview.proposal && <div className="formal-chat-bubble"><strong>业务分析助手</strong><p>{interview.proposal.status === 'pending' ? '已形成业务变更建议。' : interview.proposal.status === 'confirmed' ? '变更已确认并保存到草稿。' : '变更已退回，可以继续补充说明。'}</p>{hasPendingProposal && <Button variant="secondary" onClick={() => { if (ui.current()) goStep('process'); }}>查看本次变更</Button>}</div>}
         {questions.draft && <AnalystQuestionCard draft={questions.draft} catalogRoles={interview.roles.map(role => role.name)} readOnly={!ui.available || interview.busy} submitBlocked={questionSendBlocked} busy={interview.busy && !interview.reading} onAnswer={questions.answer} onShow={questions.show} onSubmit={sendAnswers} />}
       </div>
-      <form className="business-dialogue-form" onSubmit={event => { event.preventDefault(); if (input.trim() && !interview.sendBlocked && !readOnly) void send(); }}>
+      <form className="business-dialogue-form" onSubmit={event => { event.preventDefault(); if (input.trim() && !interview.sendBlocked && !readOnly && !tenantChoice) void send(); }}>
         {interview.api && <details className="business-model-selection" open={!interview.modelId || !!interview.modelError}><summary>{interview.models.find(model => model.id === interview.modelId)?.configuration.name ?? '选择业务分析模型'}</summary><Field label="业务分析模型"><Select value={interview.modelId} disabled={readOnly || interview.busy || interview.modelLoading || interview.turn?.status === 'generating'} onChange={event => interview.setModelId(event.target.value)}><option value="">选择已配置的模型</option>{interview.models.map(model => <option key={model.id} value={model.id}>{model.configuration.name} · {model.configuration.model_id}</option>)}</Select></Field>{interview.modelError && <Alert tone="amber">{interview.modelError}</Alert>}{interview.modelQualification && <p className="muted">{modelExecutionMessage(interview.modelQualification)}</p>}<a href="/settings/models">配置和测试模型</a></details>}
         {interview.modelQualification?.analyst_execution_profile === 'business-analyst-max/1' && <p className="muted">{interview.modelQualification.analyst_reasoning === false ? '该模型不支持推理，业务分析的产出质量可能下降。调用不受智能体调用额度策略限制，仍会产生实际费用。' : interview.modelQualification.analyst_reasoning === true ? '当前业务分析助手使用最高推理配置，不受智能体调用额度策略限制；调用仍会产生实际费用。' : '调用不受智能体调用额度策略限制，仍会产生实际费用。'}</p>}
+        {!interview.draft && <TenantChoiceNotice />}
         {!interview.draft && <Field label="业务名称" required><Input value={name} onChange={event => setName(event.target.value)} required /></Field>}
-        <div className="business-dialogue-composer"><Textarea aria-label="补充说明" onKeyDown={submitOnEnter} title="回车发送，Shift+Enter 换行" value={input} onChange={event => setInput(event.target.value)} placeholder="输入业务描述或补充说明…（回车发送，Shift+Enter 换行）" required readOnly={!ui.available || readOnly} disabled={readOnly || (ui.available && interview.inputBlocked)} /><div className="business-dialogue-actions"><span className="muted">{interview.api ? '调用会产生实际费用' : '模拟业务分析'}</span><Button type="submit" variant="ghost" busy={interview.busy && !interview.reading} disabled={readOnly || !input.trim() || interview.sendBlocked || interview.conversation?.status === 'archived' || interview.api && (interview.modelLoading || !interview.modelQualification?.runtime_eligible)}>发送 ↗</Button></div></div>
+        <div className="business-dialogue-composer"><Textarea aria-label="补充说明" onKeyDown={submitOnEnter} title="回车发送，Shift+Enter 换行" value={input} onChange={event => setInput(event.target.value)} placeholder="输入业务描述或补充说明…（回车发送，Shift+Enter 换行）" required readOnly={!ui.available || readOnly} disabled={readOnly || (ui.available && interview.inputBlocked)} /><div className="business-dialogue-actions"><span className="muted">{interview.api ? '调用会产生实际费用' : '模拟业务分析'}</span><Button type="submit" variant="ghost" busy={interview.busy && !interview.reading} disabled={readOnly || tenantChoice || !input.trim() || interview.sendBlocked || interview.conversation?.status === 'archived' || interview.api && (interview.modelLoading || !interview.modelQualification?.runtime_eligible)}>发送 ↗</Button></div></div>
         {interview.sendBlocked && !interview.inputBlocked && <p className="muted">结果待核实，暂不能发送。可先在本页整理补充说明。</p>}
         {!readOnly && interview.canContinue && <><p className="muted">{!interview.modelId ? '请选择当前业务分析模型，再明确继续这一轮。' : '本轮说明尚未开始分析；继续将调用所选模型，不会重新提交说明。'}</p><Button type="button" disabled={!interview.modelQualification?.runtime_eligible || interview.modelLoading || interview.busy} onClick={() => void interview.continueAnalysis()}>继续本轮分析</Button></>}
         {!readOnly && interview.canStartNewRound && <Button variant="secondary" type="button" onClick={() => { if (ui.current()) setNewRoundDialog(true); }}>保留记录，开始新一轮</Button>}

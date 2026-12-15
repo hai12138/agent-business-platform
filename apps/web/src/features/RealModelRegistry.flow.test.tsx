@@ -100,7 +100,7 @@ it('keeps original environment and type values in translated options and the exa
   const choices=(tree:ReactNode,label:string)=>Children.toArray(select(tree,label).props.children).filter(isValidElement<{value:string;children:ReactNode}>).map(option=>[option.props.value,option.props.children]);
   expect(elements(node).some(element=>element.type===Field&&element.props.label==='运行环境')).toBe(false);
   expect(choices(expanded(node),'模型类型')).toEqual([['Chat','对话生成'],['Embedding','文本向量'],['Vision','视觉理解'],['Reranker','检索重排']]);
-  expect(elements(node).some(element=>element.type===Select&&element.props.value==='cloud'&&Children.toArray(element.props.children).length===2)).toBe(false);
+  expect(elements(node).some(element=>element.type===Select&&element.props.value==='cloud'&&Children.toArray(element.props.children as ReactNode).length===2)).toBe(false);
   expect(JSON.stringify(node)).toContain('保存时按地址自动判断');
   select(expanded(node),'模型类型').props.onChange?.({target:{value:'Embedding'}} as ChangeEvent<HTMLSelectElement>);
   const dimension=elements(view()).find(element=>element.type===Field&&element.props.label==='文本向量声明维度')!;expect(dimension).toBeDefined();

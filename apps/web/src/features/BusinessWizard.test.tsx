@@ -1,12 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { adaptBusiness, proposalDefinition, realBlueprint } from '../data/business-api';
 import type { BusinessVersion, Readiness } from '../data/business-modeling-contract';
 import { businessWorkspace } from '../data/business-workspace';
 import { access, accessToken } from '../data/access';
 import { platform } from '../data/service';
-import { BusinessWizard } from './BusinessWizard';
+import { BusinessWizard, DescribeStep } from './BusinessWizard';
+import { tenantSelection } from '../data/tenant-selection';
 import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, completionFactLabel, type WizardContext } from './BusinessWizardSteps';
 import { EgressSection } from './BusinessWizardEgress';
 import { HttpResponseError } from '../data/contracts';
@@ -674,4 +675,37 @@ it('sends 前往处理 for a field egress fact to step 3 and scrolls to the egre
   expect(scroll).toHaveBeenCalled();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('creating a business under "all tenants"', () => {
+  const sync = (tenants: { id: string; name: string }[]) => tenantSelection.sync({ subject_id: 'admin-1', all_tenants: true, tenants });
+  const describeStep = () => {
+    fresh();
+    const props = { interview: h.interview as never, readOnly: false, ui: h.ui as never, input: '你好', setInput: vi.fn(), goStep: vi.fn(), scroll: { current: null } };
+    return html(render(() => DescribeStep(props)));
+  };
+  const sendDisabled = (page: string) => /<button[^>]*disabled[^>]*>(?:(?!<\/button>).)*发送/s.test(page);
+  afterEach(() => tenantSelection.clear());
+
+  it('asks for one organization and blocks sending while several exist', () => {
+    h.interview = interviewState({ draft: undefined, conversation: undefined });
+    sync([{ id: 't1', name: '甲公司' }, { id: 't2', name: '乙公司' }]);
+    const page = describeStep();
+    expect(page).toContain('请先在右上角“租户”中选择一个具体组织，再执行此操作。');
+    expect(page).toContain('甲公司');
+    expect(sendDisabled(page)).toBe(true);
+  });
+
+  it('changes nothing with exactly one organization or once one is chosen', () => {
+    h.interview = interviewState({ draft: undefined, conversation: undefined });
+    sync([{ id: 't1', name: '甲公司' }]);
+    let page = describeStep();
+    expect(page).not.toContain('具体组织');
+    expect(sendDisabled(page)).toBe(false);
+    sync([{ id: 't1', name: '甲公司' }, { id: 't2', name: '乙公司' }]);
+    tenantSelection.select('t2');
+    page = describeStep();
+    expect(page).not.toContain('具体组织');
+    expect(sendDisabled(page)).toBe(false);
+  });
 });

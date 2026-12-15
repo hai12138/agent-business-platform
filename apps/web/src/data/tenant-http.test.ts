@@ -43,5 +43,5 @@ it('resets the selection on tenant_not_allowed', async () => {
 it('explains tenant_selection_required', async () => {
   const http = repository(vi.fn<typeof fetch>().mockImplementation(async () => json({ code: 'tenant_selection_required' }, 409)));
   await expect(http.request('/businesses', 'POST', {})).rejects.toMatchObject({ message: TENANT_REQUIRED_TEXT, reasonCode: 'tenant_selection_required' });
-  expect(TENANT_REQUIRED_TEXT).toBe('请先在顶部选择一个租户，再新建');
+  expect(TENANT_REQUIRED_TEXT).toBe('请先在右上角“租户”中选择一个具体组织，再执行此操作。');
 });

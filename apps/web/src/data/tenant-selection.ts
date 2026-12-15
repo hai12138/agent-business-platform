@@ -35,6 +35,10 @@ export class TenantSelection {
   onChosen = (listener: () => void) => { this.chosen.add(listener); return () => { this.chosen.delete(listener); }; };
   snapshot = () => (this.subject ?? '') + ':' + this.value;
   current(): string { return this.value; }
+  /** Organizations the current session can pick from. */
+  tenants(): TenantInfo[] { return this.session?.tenants ?? []; }
+  /** Creating a resource needs one organization: true under "all tenants" while several exist. */
+  needsChoice(): boolean { return this.value === ALL_TENANTS && this.tenants().length > 1; }
   /** Whether tenant switcher and the owning-tenant columns apply to the current session. */
   columnsVisible(): boolean { return tenantSwitcherVisible(this.session); }
   /** The `X-Tenant-Id` value; absent means every tenant the caller may see. */

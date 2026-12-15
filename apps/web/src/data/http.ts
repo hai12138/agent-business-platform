@@ -42,7 +42,7 @@ function raceCallerAbort<T>(pending:Promise<T>,signal:AbortSignal|undefined):Pro
 }
 export interface RequestOptions {timeoutMs?:number;onSlow?:()=>void}
 /** Interactive actions wait 60 s; background polling passes a longer budget and a soft slow-response hook. */
-export const TENANT_REQUIRED_TEXT='请先在顶部选择一个租户，再新建',CROSS_TENANT_TEXT='所选资源不属于当前业务所在的租户，请选择同一租户的资源';
+export const TENANT_REQUIRED_TEXT='请先在右上角“租户”中选择一个具体组织，再执行此操作。',CROSS_TENANT_TEXT='引用的资源属于其他组织，请切换到对应组织后再操作。';
 export const INTERACTIVE_TIMEOUT_MS=60000,BACKGROUND_TIMEOUT_MS=120000,SLOW_NOTICE_MS=15000;
 export type RoleModule='platform-roles'|'business-roles';
 export interface RoleAssignmentDto {id:string;role_kind:'platform'|'business';platform_user_id:string;role_id:string;status:'active'|'disabled';created_at:string;updated_at:string;revoked_at:string|null}

@@ -14,7 +14,7 @@ import { randomId } from '../data/webcrypto';
 const analyst = createAnalystWorkspace(platform);
 const configured = new ConfiguredAnalystClient(platform.http);
 const modelDefaults = new ModelDefaultsClient(platform.http);
-function httpFailure(reason: unknown): string | undefined {
+export function httpFailure(reason: unknown): string | undefined {
   if (reason instanceof HttpResponseError) {
     if (reason.status === 401) return '当前会话已失效（401），请重新登录。';
     if (reason.status === 403) {
@@ -25,6 +25,7 @@ function httpFailure(reason: unknown): string | undefined {
     if (reason.status === 404) return '请求的模型或业务记录不存在（404），请重新读取当前状态。';
     if (reason.status === 409) {
       if(reason.reasonCode==='connection_test_busy')return '已有测试正在进行，请稍后再试';
+      if(reason.reasonCode==='tenant_selection_required'||reason.reasonCode==='cross_tenant_reference')return reason.message;
       return '当前状态暂未就绪或已经变化（409），请重新读取当前状态。';
     }
     if (reason.status === 429) return '当前请求受到调用限制（429），请核对调用条件。';
