@@ -1,25 +1,16 @@
 # ruff: noqa: E501
-"""One task-scoped Public-data egress approval, through the existing durable boundary.
+"""The analyst's per-conversation selection check (CR-EGRESS-BUSINESS-OPTIONAL-20261215).
 
-CR-PLATFORM-SIMPLIFY-001 3b-3a: keyed on the approval's destination so a changed
-endpoint host yields a new deterministic row instead of conflicting with the
-retired policy.id key. Any TEST business the requester may modify is eligible;
-the propose authorization below is the modify check.
+CR-PLATFORM-SIMPLIFY-001 3b-3a made this write one Public-data Business egress rule per destination;
+that rule conflicted with every second model of a Business. A missing Business rule now means
+"inherit the platform rule", so this keeps only the checks: the requester is a human who may
+propose on the Business, and the selected model allows the business analyst.
 """
-
-from uuid import NAMESPACE_URL, uuid5
 
 from agent_platform_api.authorization.domain import AuthorizationContext, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
-from agent_platform_api.capability.egress import (
-    AnalystEgressRequest,
-    EgressPolicy,
-    decide_analyst_egress,
-)
 from agent_platform_api.persistence.connection import platform_connection
-from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
 from agent_platform_api.provider_execution.domain import ExecutionError
-from agent_platform_api.provider_execution.service import egress_denied
 
 
 def approval(probe):
@@ -44,34 +35,7 @@ def approval(probe):
             probe.access.repository.append_audit(decision)
             if not decision.allowed:
                 raise AccessDeniedError(decision)
-            repository = PostgresEgressRepository(probe.dsn)
-            destination = policy.destination.resource_id
-            desired = EgressPolicy(
-                id=uuid5(NAMESPACE_URL, f"s6-dsh-core:{destination}:{business_id}"),
-                revision=1,
-                scope="business",
-                business_id=business_id,
-                environment="TEST",
-                destinations=(destination,),
-                classifications=("Public",),
-                effect="allow",
-                enabled=True,
-            )
-            current = repository.policies()
-            previous = next((p for p in current if p.id == desired.id), None)
-            if previous is not None and previous != desired:
-                # Never override a later disable/tightening decision or silently re-enable.
-                raise egress_denied("business_policy_changed")
-            candidate = current if previous is not None else current + (desired,)
-            decision = decide_analyst_egress(
-                AnalystEgressRequest(
-                    business_id=business_id, destination_id=destination, classifications=("Public",)
-                ),
-                candidate,
-            )
-            if not decision.allowed:
-                raise egress_denied(decision.code)
-            if previous is None:
-                repository.save(desired, expected=None, actor_id=actor.id, trace_id=trace)
+            # Egress is decided at preflight and run time from the platform rule (a Business rule only
+            # tightens when someone made one); nothing is written here any more.
 
     return selected

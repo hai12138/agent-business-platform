@@ -90,7 +90,10 @@ def test_business_egress_rejection_is_synchronous_and_releases_slot(
     runtime: MemoryRuntime, threads: type[DeferredThread]
 ) -> None:
     conversation, turn = runtime.case.start_turn()
-    runtime.case.egress.rows = [p for p in runtime.case.egress.rows if p.scope == "platform"]
+    runtime.case.egress.rows = [
+        p if p.scope == "platform" else p.model_copy(update={"enabled": False})
+        for p in runtime.case.egress.rows
+    ]  # a Business rule that was switched off tightens to a refusal
     before = deepcopy(runtime.case.state.data)
     response = invoke(runtime, conversation.id, turn.id)
     assert response.status == 403 and response.body == {"code": "provider_egress_denied"}
@@ -236,7 +239,10 @@ def test_current_owner_authority_revision_and_policy_are_rechecked(
             p for p in runtime.case.security.policies if p.action != "propose"
         )
     elif change == "egress":
-        runtime.case.egress.rows = [p for p in runtime.case.egress.rows if p.scope == "platform"]
+        runtime.case.egress.rows = [
+            p if p.scope == "platform" else p.model_copy(update={"enabled": False})
+            for p in runtime.case.egress.rows
+        ]  # a Business rule that was switched off tightens to a refusal
     elif change == "revision":
         business = runtime.case.state.data["businesses"][conversation.business_id]
         runtime.case.state.data["businesses"][business.id] = business.model_copy(
@@ -288,7 +294,10 @@ def test_success_holds_slot_until_isolated_worker_and_rechecks_current_state(
     assert runtime.slot.locked() and len(threads.instances) == 1 and threads.instances[0].started
     assert runtime.case.state.data == before and runtime.wire.sent == 1
     # Revocation between 202 and worker start must still prevent admission and dispatch.
-    runtime.case.egress.rows = [p for p in runtime.case.egress.rows if p.scope == "platform"]
+    runtime.case.egress.rows = [
+        p if p.scope == "platform" else p.model_copy(update={"enabled": False})
+        for p in runtime.case.egress.rows
+    ]  # a Business rule that was switched off tightens to a refusal
     threads.instances[0].target()
     assert calls == 1 and not runtime.slot.locked()
     assert runtime.case.state.data == before and runtime.wire.sent == 1

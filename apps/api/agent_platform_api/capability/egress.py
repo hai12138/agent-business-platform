@@ -1,5 +1,5 @@
 from typing import Literal, Self
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import Field, ValidationError, model_validator
 
@@ -144,10 +144,39 @@ class AnalystEgressRequest(ContractModel):
     classifications: tuple[Classification, ...] = Field(min_length=1, max_length=200)
 
 
+def is_auto_business_policy(policy: EgressPolicy) -> bool:
+    """The per-destination Business rule that older versions created by themselves when a model was
+    first used for a Business, and only while it is still exactly that: a later edit makes it the
+    user's own rule. Identified by its derived id and its untouched content."""
+    if (
+        policy.scope != "business"
+        or policy.business_id is None
+        or policy.deployment_id is not None
+        or len(policy.destinations) != 1
+    ):
+        return False
+    destination = policy.destinations[0]
+    return (
+        policy.id == uuid5(NAMESPACE_URL, f"s6-dsh-core:{destination}:{policy.business_id}")
+        and policy.revision == 1
+        and policy.environment == "TEST"
+        and policy.effect == "allow"
+        and policy.enabled
+        and policy.classifications == ("Public",)
+    )
+
+
 def decide_analyst_egress(
-    request: AnalystEgressRequest, policies: tuple[EgressPolicy, ...]
+    request: AnalystEgressRequest,
+    policies: tuple[EgressPolicy, ...],
+    *,
+    business_optional: bool = False,
 ) -> EgressDecision:
-    """A modeling conversation has a Business, no Deployment; both actual scopes tighten."""
+    """A modeling conversation has a Business, no Deployment; both actual scopes tighten.
+
+    With `business_optional`, a missing Business rule means "inherit the platform rule": the
+    platform allow stays mandatory, a Business rule that exists still has to allow (and a deny
+    still wins). Untouched auto-created Business rules are not rules (`is_auto_business_policy`)."""
     try:
         request = AnalystEgressRequest.model_validate(request.model_dump())
         policies = tuple(EgressPolicy.model_validate(p.model_dump()) for p in policies)
@@ -155,6 +184,8 @@ def decide_analyst_egress(
         return EgressDecision(allowed=False, code="invalid_egress_facts")
     if len({p.id for p in policies}) != len(policies):
         return EgressDecision(allowed=False, code="ambiguous_egress_policy")
+    if business_optional:
+        policies = tuple(p for p in policies if not is_auto_business_policy(p))
     applicable = tuple(
         p
         for p in policies
@@ -164,7 +195,8 @@ def decide_analyst_egress(
         )
     )
     evidence = tuple((p.id, p.revision) for p in applicable)
-    if {p.scope for p in applicable if p.effect == "allow"} != {"platform", "business"}:
+    allowing = {p.scope for p in applicable if p.effect == "allow"}
+    if "platform" not in allowing if business_optional else allowing != {"platform", "business"}:
         return EgressDecision(
             allowed=False, code="missing_mandatory_policy", policy_revisions=evidence
         )

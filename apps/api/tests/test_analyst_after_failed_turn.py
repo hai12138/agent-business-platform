@@ -79,7 +79,10 @@ def test_a_refused_invocation_is_logged_with_the_failing_check(
     )
 
     conversation, turn = runtime.case.start_turn()
-    runtime.case.egress.rows = [p for p in runtime.case.egress.rows if p.scope == "platform"]
+    runtime.case.egress.rows = [
+        p if p.scope == "platform" else p.model_copy(update={"enabled": False})
+        for p in runtime.case.egress.rows
+    ]  # a Business rule that was switched off tightens to a refusal
 
     async def inline(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         return function(*args, **kwargs)
@@ -89,6 +92,6 @@ def test_a_refused_invocation_is_logged_with_the_failing_check(
         response = invoke(runtime, conversation.id, turn.id)
     assert response.status == 403 and response.body == {"code": "provider_egress_denied"}
     assert (
-        "analyst_invoke_refused stage=preflight kind=ExecutionError detail=provider_egress_denied egress=missing_mandatory_policy"
+        "analyst_invoke_refused stage=preflight kind=ExecutionError detail=provider_egress_denied egress=policy_disabled"
         in caplog.text
     )

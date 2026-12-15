@@ -399,6 +399,7 @@ class ProviderExecutionService:
                     business_id=business, destination_id=destination, classifications=("Public",)
                 ),
                 policies,
+                business_optional=True,
             )
         if not result.allowed:
             raise egress_denied(result.code)
