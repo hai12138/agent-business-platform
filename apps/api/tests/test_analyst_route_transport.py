@@ -77,7 +77,7 @@ def test_the_route_prompt_is_short_and_carries_no_schema_catalog_or_draft_body()
         ("not json", None),
         ('{"route":"other"}', None),
         ('{"route":"reply","text":""}', None),
-        ('{"route":"reply","text":"' + "字" * 301 + '"}', None),
+        ('{"route":"reply","text":"' + "字" * 801 + '"}', None),
         ('{"route":"analyze","extra":1}', None),
         ("[1]", None),
     ],
@@ -98,7 +98,7 @@ def test_the_route_call_is_streamed_quiet_json_and_bounded() -> None:
     assert result.output == {"kind": "questions", "questions": ["你好！请描述业务。"]}
 
 
-@pytest.mark.parametrize("content", ["garbage", "", '{"route":"reply","text":"' + "x" * 400 + '"}'])
+@pytest.mark.parametrize("content", ["garbage", "", '{"route":"reply","text":"' + "x" * 900 + '"}'])
 def test_an_unreadable_or_oversized_verdict_means_analyze(content: str) -> None:
     result = run(FakeGateway(content), "analyst_job", route_admission(), CONTEXT)
     assert result.output == {"kind": "analyze"} and result.content_kind == "analyst_route"

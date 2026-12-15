@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-REPLY_MAX_CHARS = 300
+REPLY_MAX_CHARS = 800
 HISTORY_MESSAGES = 6
 MESSAGE_CLIP = 1200
 
@@ -25,8 +25,9 @@ SYSTEM_PROMPT = (
     "1. 只要消息里有任何业务信息、需求、修改、补充、对上一个问题的回答、确认或同意，"
     '或者你不确定，一律输出 {"route":"analyze"}。\n'
     "2. 只有纯问候、闲聊，或询问“怎么用这个助手/现在这一步该做什么”时，才输出 "
-    '{"route":"reply","text":"…"}。text 用简洁的中文回复，不超过300字，'
-    "并引导用户描述要做的业务（例如：谁在什么场景下要办理什么事、大致经过哪些步骤）。\n"
+    '{"route":"reply","text":"…"}。text 用简洁的中文回复，尽量不超过200字，'
+    "并引导用户描述要做的业务（例如：谁在什么场景下要办理什么事、大致经过哪些步骤）。"
+    "不要声称已经修改、保存或生成了任何业务内容。\n"
     "3. 只输出一个 JSON 对象，不要 Markdown，不要解释。"
 )
 
