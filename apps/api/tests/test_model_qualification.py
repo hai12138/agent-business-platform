@@ -460,8 +460,10 @@ def test_business_specific_gate_still_denies_before_admit_or_send(
             item for item in runtime.case.security.policies if item.action != "propose"
         )
     else:
+        # a Business rule that was switched off still tightens to a refusal
         runtime.case.egress.rows = [
-            item for item in runtime.case.egress.rows if item.scope == "platform"
+            item if item.scope == "platform" else item.model_copy(update={"enabled": False})
+            for item in runtime.case.egress.rows
         ]
     assert qualification(runtime).runtime_eligible
     with pytest.raises((AccessDeniedError, ExecutionError)):

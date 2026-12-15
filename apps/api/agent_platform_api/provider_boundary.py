@@ -10,6 +10,13 @@ from pydantic import AwareDatetime, ConfigDict, Field, ValidationError, model_va
 from agent_platform_api.business.domain import Definition, ResourceReference
 
 ANALYST_EXECUTION_PROFILE = "business-analyst-max/1"
+# CR-ANALYST-CHAT-ROUTING-20261215: one light call before the analysis decides "reply" or "analyze".
+# Same analyst context, platform pool and egress/approval governance; no max reasoning.
+ANALYST_CHAT_ROUTE_EXECUTION_PROFILE = "analyst-chat-route/1"
+ANALYST_CHAT_ROUTE_TIMEOUT_SECONDS = 30
+ANALYST_CHAT_ROUTE_MAX_INPUT_BYTES = 131072
+ANALYST_CHAT_ROUTE_MAX_OUTPUT_BYTES = 16384
+ANALYST_CHAT_ROUTE_MAX_TOKENS = 600
 ReasoningMode = Literal[
     "deepseek", "qwen", "openai_effort", "glm", "vllm_template", "ollama_think", "none"
 ]
@@ -436,6 +443,7 @@ class ProviderOperatorConfiguration(Definition):
     execution_profile: (
         Literal[
             "business-analyst-max/1",
+            "analyst-chat-route/1",
             "agent-intent-classification/1",
             "routing-case-generation/1",
             "agent-instruction-repair/1",
@@ -473,6 +481,18 @@ class ProviderOperatorConfiguration(Definition):
         if self.execution_profile is None:
             if self.timeout_seconds > 600:
                 raise ValueError("provider_timeout_limit_invalid")
+        elif self.execution_profile == ANALYST_CHAT_ROUTE_EXECUTION_PROFILE:
+            if (
+                self.protocol not in ("deepseek-chat/1", "openai-compatible/1")
+                or self.evidence.pool != "platform_ai"
+                or self.evidence.task != "business_modeling"
+                or self.allowed_context != "analyst-context/1"
+                or self.timeout_seconds > ANALYST_CHAT_ROUTE_TIMEOUT_SECONDS
+                or self.max_input_bytes != ANALYST_CHAT_ROUTE_MAX_INPUT_BYTES
+                or self.max_output_bytes != ANALYST_CHAT_ROUTE_MAX_OUTPUT_BYTES
+                or chat is None
+            ):
+                raise ValueError("analyst_chat_route_execution_profile_invalid")
         elif self.execution_profile == AGENT_INTENT_EXECUTION_PROFILE:
             if (
                 self.protocol not in ("deepseek-chat/1", "openai-compatible/1")

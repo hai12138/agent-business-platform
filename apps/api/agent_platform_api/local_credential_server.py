@@ -225,6 +225,10 @@ def configured_server(
             policy_source,
             selected_transport,
         )
+        if isinstance(probe, ConfiguredModelRuntime) and os.environ.get(
+            "PLATFORM_ANALYST_CHAT_ROUTE", "1"
+        ) != "0":
+            probe.chat_route = True
         application.state.manual_connection_probe = probe
         previous = application.router.lifespan_context
 

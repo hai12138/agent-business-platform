@@ -22,6 +22,7 @@ import {
   type WizardStepId,
 } from '../data/business-wizard';
 import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, type WizardContext } from './BusinessWizardSteps';
+import { isAnalystReply } from '../data/analyst-question-answers';
 import './business-interview.css';
 import './business-wizard.css';
 
@@ -189,11 +190,11 @@ export function DescribeStep({ interview, readOnly, ui, input, setInput, goStep,
         {interview.messages.map(message => <div className={'formal-chat-bubble' + (message.role === 'user' ? ' user' : '')} key={message.id}><strong>{message.role === 'user' ? '你' : '业务分析助手'}</strong><p>{message.text}</p></div>)}
         {interview.busy && !interview.turn && <p className="business-analysis-progress" role="status"><span className="spinner" aria-hidden="true" />正在保存你的说明…</p>}
         {interview.turn?.status === 'accepted' && !automaticQueryStopped && <p className="business-analysis-progress" role="status">说明已保存，等待开始分析。</p>}
-        {interview.turn?.status === 'generating' && !automaticQueryStopped && <p className="business-analysis-progress" role="status"><span className="spinner" aria-hidden="true" />业务分析助手正在分析…</p>}
+        {interview.turn?.status === 'generating' && !automaticQueryStopped && <p className="business-analysis-progress" role="status"><span className="spinner" aria-hidden="true" />{interview.executionStatus?.phase === 'routing' ? '正在理解你的消息…' : '业务分析助手正在分析…'}</p>}
         {executionNotice && <p className="business-analysis-progress" role="status">{executionNotice}{diagnostic && diagnosticLabels[diagnostic]}</p>}
         {interview.pollingPaused && !executionNotice && !interview.readIssue && !interview.dispatchIssue && interview.waiting && <p className="business-analysis-progress" role="status">已暂停自动查询，后台结果待核实。可手动读取状态。</p>}
         <AnalystStopButton visible={!readOnly && interview.canStop} busy={interview.busy} onStop={() => ui.run(() => interview.endCurrentTurn())} />
-        {interview.turn?.status === 'questions' && <p className="muted">请继续补充说明，业务分析助手会结合前面的对话继续分析。</p>}
+        {interview.turn?.status === 'questions' && !isAnalystReply(interview.turn) && <p className="muted">请继续补充说明，业务分析助手会结合前面的对话继续分析。</p>}
         {(interview.turn?.status === 'failed' || interview.repairCancelled) && !executionNotice && (interview.repairing ? <Alert tone="blue">平台校验未通过，正在自动修正…</Alert> : <Alert tone="red">{interview.secondFailure ? '已自动修正一次仍未通过，请按以上问题补充说明后重新发送。' : '本次分析未完成，输入和历史已保留；不会自动重试。'}</Alert>)}
         {callFailure && <Alert tone="red">{callFailure}</Alert>}
         {interview.turn?.status === 'cancelled' && !interview.repairCancelled && !executionNotice && <Alert tone="amber">本轮分析已取消，输入和历史已保留。</Alert>}

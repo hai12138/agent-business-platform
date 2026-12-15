@@ -8,6 +8,7 @@ from pydantic import AwareDatetime, Field
 
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.provider_boundary import ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
 from agent_platform_api.provider_execution.domain import ExecutionError
 from agent_platform_api.provider_execution.repository import ProviderExecutionRepository
 
@@ -32,6 +33,8 @@ class AnalystExecutionStatus(Definition):
     failure_detail: str | None = Field(
         default=None, max_length=300, exclude_if=lambda value: value is None
     )
+    # The light routing call before the analysis is the turn's current job.
+    phase: Literal["routing"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ExecutionStatusConflict(ExecutionError):
@@ -126,8 +129,15 @@ def execution_status(
                 raise ExecutionStatusConflict("analyst_execution_status_not_ready")
 
     terminal = turn.status in {"questions", "proposal", "cancelled", "failed"}
+    routing = (
+        turn.status == "generating"
+        and admission.configuration.execution_profile == ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
+    )
     outcome: ExecutionState
-    if completion is not None and completion.status in {"unknown", "blocked"}:
+    if routing:
+        # A routing call never ends the turn: the analysis follows whatever it answered.
+        outcome = "pending"
+    elif completion is not None and completion.status in {"unknown", "blocked"}:
         # Closed failure accounting takes priority over a later failed/cancelled Turn.
         outcome = completion.status
     elif terminal:
@@ -139,8 +149,13 @@ def execution_status(
         turn_id=turn.id,
         turn_revision=turn.revision,
         execution_state=outcome,
-        diagnostic_code=completion.diagnostic_code if completion is not None else None,
-        completed_at=completion.completed_at if completion is not None else None,
-        failure_code=completion.failure_code if completion is not None else None,
-        failure_detail=completion.failure_detail if completion is not None else None,
+        diagnostic_code=completion.diagnostic_code
+        if completion is not None and not routing
+        else None,
+        completed_at=completion.completed_at if completion is not None and not routing else None,
+        failure_code=completion.failure_code if completion is not None and not routing else None,
+        failure_detail=(
+            completion.failure_detail if completion is not None and not routing else None
+        ),
+        phase="routing" if routing else None,
     )

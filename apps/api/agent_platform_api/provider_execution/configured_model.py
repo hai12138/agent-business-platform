@@ -39,6 +39,9 @@ from agent_platform_api.persistence.connection import (
     require_standalone_dispatch,
 )
 from agent_platform_api.provider_boundary import (
+    ANALYST_CHAT_ROUTE_EXECUTION_PROFILE,
+    ANALYST_CHAT_ROUTE_MAX_OUTPUT_BYTES,
+    ANALYST_CHAT_ROUTE_TIMEOUT_SECONDS,
     ANALYST_EXECUTION_PROFILE,
     DashScopeEmbeddingOptions,
     chat_options,
@@ -170,6 +173,10 @@ class ModelQualification(Definition):
 class ConfiguredModelRuntime(ManualConnectionProbe):
     """Requires explicit trusted ModelExecutionPolicy + the existing pinned transport."""
 
+    # CR-ANALYST-CHAT-ROUTING-20261215: one light call decides reply or analysis. The composition
+    # switches it on; a runtime built without it analyses every message exactly as before.
+    chat_route = False
+
     def _admission(
         self,
         policy: ConnectionProbePolicy,
@@ -190,9 +197,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         operator = admission.configuration
         if settings is not None:
             operator = operator.model_copy(
-                update={
-                    "timeout_seconds": min(settings.timeout_seconds, operator.timeout_seconds)
-                }
+                update={"timeout_seconds": min(settings.timeout_seconds, operator.timeout_seconds)}
             )
         options = chat_options(operator)
         if options is not None:
@@ -200,11 +205,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             # No platform output cap: the model's own maximum applies; a stored registry
             # max_output_tokens (left over from the removed model pages) is never sent.
             operator = operator.model_copy(
-                update={
-                    options_key: options.model_copy(
-                        update={"max_tokens": None}
-                    )
-                }
+                update={options_key: options.model_copy(update={"max_tokens": None})}
             )
         return ProviderAdmission.model_validate(
             admission.model_dump() | {"configuration": operator}
@@ -290,6 +291,8 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         offer: ConnectionProbeOffer,
         actor: Subject,
         trace: UUID,
+        *,
+        route: bool = False,
     ) -> ProviderAdmission:
         # Reuse the bounded quote-to-admission value builder, without confirm(), a
         # ConnectionTest or any persistence. The new Business context is bound later.
@@ -307,17 +310,16 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             policy, offer, command, identity=uuid4(), owner=custodian.owner_id, trace=trace
         )
         options = chat_options(value.configuration)
-        assert (
-            options is not None
-            and options.output_minor_units_per_million is not None
-        )
+        assert options is not None and options.output_minor_units_per_million is not None
         estimate = 1  # nominal marker only; nothing is reserved or enforced
         configuration = value.configuration.model_copy(
             update={
-                "execution_profile": ANALYST_EXECUTION_PROFILE,
-                "timeout_seconds": 600,
+                "execution_profile": (
+                    ANALYST_CHAT_ROUTE_EXECUTION_PROFILE if route else ANALYST_EXECUTION_PROFILE
+                ),
+                "timeout_seconds": ANALYST_CHAT_ROUTE_TIMEOUT_SECONDS if route else 600,
                 "max_input_bytes": 131072,
-                "max_output_bytes": 262144,
+                "max_output_bytes": ANALYST_CHAT_ROUTE_MAX_OUTPUT_BYTES if route else 262144,
                 "max_cost_minor_units": estimate,
             }
         )
@@ -377,8 +379,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             == (admission.provider_name, admission.model_name, admission.configuration.endpoint)
             and claim.id == claim.source_id == test.id
             and claim.source == "connection_test"
-            and (claim.requested_by or claim.owner_id)
-            == (saved.requested_by or saved.owner_id)
+            and (claim.requested_by or claim.owner_id) == (saved.requested_by or saved.owner_id)
             and claim.business_id is None
             and admission.business_id is None
             and claim.admission_id == admission.id
@@ -464,15 +465,11 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             # polling method additionally requires test_connection; Business proof
             # readback must not borrow permission to submit a fresh connection test.
             retained = self.credentials.repository.test(row[0])
-            if (
-                retained is None
-                or (
-                    retained.result.registry_id,
-                    retained.result.registry_revision,
-                    retained.result.credential_generation,
-                )
-                != (registry, state.registry_revision, state.generation)
-            ):
+            if retained is None or (
+                retained.result.registry_id,
+                retained.result.registry_revision,
+                retained.result.credential_generation,
+            ) != (registry, state.registry_revision, state.generation):
                 return result.model_copy(update={"runtime_blocker": "connection_unverified"})
             test = retained.result
             result = result.model_copy(update={"test": test, "evidence_kind": test.evidence_kind})
@@ -527,20 +524,29 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         actor: Subject,
         trace: UUID,
         analyst: ProviderAnalystService,
+        *,
+        route: bool = False,
+        after_route: bool = False,
     ) -> tuple[ModelExecutionPolicy, ProviderAdmission, ProviderExecutionService]:
-        """Check current authority/context and build values; never admit or resolve secrets."""
+        """Check current authority/context and build values; never admit or resolve secrets.
+
+        `route`: the admission of the light routing call (same context, own profile).
+        `after_route`: the turn already carries a finished routing job; build the analysis one."""
         conversation = analyst.repository.get(conversation_id)
         if conversation.owner_id != actor.id:
             raise CredentialError("credential_denied")
         turn = analyst.repository.turn(conversation_id, turn_id)
-        if not isinstance(turn, AnalystTurn) or turn.status != "accepted" or turn.job is not None:
+        if after_route:
+            if not isinstance(turn, ProviderAnalystTurn) or turn.status != "generating":
+                raise AnalystError("analyst_turn_not_generating")
+        elif not isinstance(turn, AnalystTurn) or turn.status != "accepted" or turn.job is not None:
             raise AnalystError("analyst_turn_not_accepted")
         if turn.owner_id != actor.id or turn.business_id != conversation.business_id:
             raise CredentialError("credential_denied")
         messages = analyst.repository.messages(conversation_id)
         if not messages or messages[-1].id != turn.message_id:
             raise AnalystError("analyst_turn_context_conflict")
-        context = analyst.context(conversation, turn_id)
+        context = analyst.context(conversation, turn_id, after_route=after_route)
         qualified = self.qualification(registry, actor, trace)
         if not qualified.runtime_eligible:
             raise CredentialError("credential_unavailable")
@@ -548,7 +554,7 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
         if not isinstance(policy, ModelExecutionPolicy) or not policy.allow_analyst:
             raise CredentialError("connection_test_unconfigured")
         offer = self._build_offer(registry, actor, trace, policy, connection_test=False)
-        values = self._business_candidate(policy, offer, actor, trace).model_dump()
+        values = self._business_candidate(policy, offer, actor, trace, route=route).model_dump()
         values.update(
             business_id=conversation.business_id,
             business_revision=context.business_revision,
@@ -591,9 +597,16 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             raise CredentialError("connection_test_busy")
         try:
             require_standalone_dispatch()
+            routed = self._routed(analyst, conversation_id, turn_id)
             with self.credentials.repository.transaction():
                 policy, admission, execution = self._analyst_candidate(
-                    registry, conversation_id, turn_id, actor, trace, analyst
+                    registry,
+                    conversation_id,
+                    turn_id,
+                    actor,
+                    trace,
+                    analyst,
+                    **({"route": True} if routed else {}),
                 )
                 self.repository.admit(admission)
             approved_hash = snapshot_hash(policy.model_dump(mode="json"))
@@ -613,7 +626,26 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
                 admissions={turn_id: admission.id},
                 eligibility=eligible,
             )
-            worker.run(conversation_id, turn_id)
+            if routed:
+                # One light call first: a greeting or a how-to question is answered at once;
+                # anything else (or any doubt, or a failure after the call) goes on to analysis.
+                if worker.run(conversation_id, turn_id, phase="route").status != "generating":
+                    return
+                with self.credentials.repository.transaction():
+                    policy, admission, execution = self._analyst_candidate(
+                        registry, conversation_id, turn_id, actor, trace, analyst, after_route=True
+                    )
+                    self.repository.admit(admission)
+                worker = ProviderAnalystWorker(
+                    analyst,
+                    self.access,
+                    execution,
+                    admissions={turn_id: admission.id},
+                    eligibility=eligible,
+                )
+                worker.run(conversation_id, turn_id, phase="analysis_after_route")
+            else:
+                worker.run(conversation_id, turn_id)
             repair_id = self._analyst_repair(analyst, conversation_id, turn_id, trace)
             if repair_id is None:
                 return
@@ -639,6 +671,15 @@ class ConfiguredModelRuntime(ManualConnectionProbe):
             worker.run(conversation_id, repair_id)
         finally:
             self.slot.release()
+
+    def _routed(
+        self, analyst: ProviderAnalystService, conversation_id: UUID, turn_id: UUID
+    ) -> bool:
+        """The routing call applies to a person's own message, not to the platform's repair turn."""
+        if not self.chat_route:
+            return False
+        turn = analyst.repository.turn(conversation_id, turn_id)
+        return not turn.request.idempotency_key.startswith("analyst-repair:")
 
     def _cancel_repair(
         self,

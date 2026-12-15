@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { accessToken } from '../data/access';
 import type { AnalystConversation, AnalystExecutionStatus, AnalystMessage, AnalystProposal, AnalystResource, AnalystTurn } from '../data/analyst-contract';
+import { isAnalystReply } from '../data/analyst-question-answers';
 import { analystDraftDefinition, createAnalystWorkspace } from '../data/analyst-workspace';
 import type { BusinessReadiness } from '../data/business-workspace';
 import { DataError, HttpResponseError, type RecordModel } from '../data/contracts';
@@ -50,7 +51,7 @@ function readResult(turn:AnalystTurn,evidence:AnalystExecutionStatus|undefined,p
   if(evidence?.execution_state==='result_pending')return '调用回执已取得，但业务结果仍待核实。';
   if(turn.status==='accepted')return '说明已保存，等待开始分析。';
   if(turn.status==='generating')return '本轮仍在处理中，尚未取得最终结果。';
-  if(turn.status==='questions')return '已取得分析问题，请继续补充说明。';
+  if(turn.status==='questions')return isAnalystReply(turn)?'助手已回复，请继续描述你要做的业务。':'已取得分析问题，请继续补充说明。';
   if(turn.status==='cancelled')return '本轮已结束，输入和历史已保留。';
   if(turn.status==='failed')return '本次分析未完成，输入和历史已保留；不会自动重试。';
   if(proposal?.status==='confirmed')return '提案已确认，已读到保存后的草稿。';

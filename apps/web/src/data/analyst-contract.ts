@@ -27,11 +27,11 @@ export type ProviderEvidenceKind='real_provider'|'synthetic_transport';
 export interface AnalystQuestionOption {id:string;label:string;description?:string}
 export interface AnalystQuestionItem {id:string;question:string;options:AnalystQuestionOption[]}
 export interface AnalystQuestionSet {schema_version:'analyst-question-set/1';items:AnalystQuestionItem[]}
-export interface ProviderAnalystResult {job_id:string;turn_id:string;context_hash:string;response:{kind:'questions';questions:string[];question_set?:AnalystQuestionSet}|{kind:'interview';interview:AnalystProposal['interview']};receipt:{claim_id:string;evidence_kind:ProviderEvidenceKind};output_canonical:string}
+export interface ProviderAnalystResult {job_id:string;turn_id:string;context_hash:string;response:{kind:'questions';questions:string[];question_set?:AnalystQuestionSet}|{kind:'interview';interview:AnalystProposal['interview']};receipt:{claim_id:string;evidence_kind:ProviderEvidenceKind};output_canonical:string;reply?:true}
 export interface ProviderAnalystTurn extends Omit<LegacyAnalystTurn,'execution_kind'|'status'|'evidence_kind'|'job'> {execution_kind:'provider_execution';status:Exclude<LegacyAnalystTurn['status'],'accepted'>;evidence_kind:ProviderEvidenceKind|null;job:ProviderAnalystJob;provider_result:ProviderAnalystResult|null;provider_result_canonical:string|null;failure?:{code:string}}
 export type AnalystTurn=LegacyAnalystTurn|ProviderAnalystTurn;
 /** Read-only execution evidence. This does not change the retained Turn or authorize a retry. */
-export interface AnalystExecutionStatus {conversation_id:string;turn_id:string;turn_revision:number;execution_state:'not_started'|'pending'|'unknown'|'blocked'|'result_pending'|'completed';diagnostic_code:null|'invalid_key'|'timeout'|'provider_rejected'|'unknown';completed_at:string|null;failure_code?:string;failure_detail?:string}
+export interface AnalystExecutionStatus {conversation_id:string;turn_id:string;turn_revision:number;execution_state:'not_started'|'pending'|'unknown'|'blocked'|'result_pending'|'completed';diagnostic_code:null|'invalid_key'|'timeout'|'provider_rejected'|'unknown';completed_at:string|null;failure_code?:string;failure_detail?:string;phase?:'routing'}
 
 export interface AnalystRepository {
  start(request:AnalystStart):Promise<AnalystConversation>;

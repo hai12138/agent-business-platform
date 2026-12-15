@@ -6,8 +6,10 @@ export type AnalystQuestionAnswers=Readonly<Record<string,AnalystQuestionAnswer|
 export type AnalystAnswerMessage={ok:true;text:string}|{ok:false;error:string};
 
 /** A projection of already decoded evidence, never a request for more model suggestions. */
+/** The light routing call answered the message itself: a reply, not a question for the person. */
+export const isAnalystReply=(turn:AnalystTurn|undefined):boolean=>turn?.execution_kind==='provider_execution'&&turn.status==='questions'&&turn.provider_result?.reply===true;
 export function analystQuestionSource(turn:AnalystTurn|undefined):AnalystQuestionSource|undefined{
- if(turn?.status!=='questions'||!turn.questions?.length)return;
+ if(turn?.status!=='questions'||!turn.questions?.length||isAnalystReply(turn))return;
  const response=turn.execution_kind==='provider_execution'?turn.provider_result?.response:undefined;
  const items=response?.kind==='questions'&&response.question_set?response.question_set.items:
   turn.questions.map((question,index)=>({id:String(index+1),question,options:[]}));

@@ -388,6 +388,8 @@ class ProviderAnalystResult(Definition):
     response: ProviderAnalystOutcome | Questions
     receipt: ProviderAnalystReceipt
     output_canonical: str = Field(min_length=1, max_length=327680)
+    # The light routing call answered the message itself (a reply, not a question to the person).
+    reply: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @field_validator("response", mode="before")
     @classmethod
@@ -400,6 +402,10 @@ class ProviderAnalystResult(Definition):
     def exact_output(self) -> Self:
         import json
 
+        if self.reply and not (
+            isinstance(self.response, Questions) and len(self.response.questions) == 1
+        ):
+            raise ValueError("analyst_reply_shape_invalid")
         expected = json.dumps(
             {"output": self.response.model_dump(mode="json")},
             sort_keys=True,

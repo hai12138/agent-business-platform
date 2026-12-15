@@ -743,3 +743,24 @@ describe('stopping a running analysis', () => {
     expect(page).toContain('结束本轮，保留记录');
   });
 });
+
+describe('the light routing call before the analysis', () => {
+  const page = (change: Record<string, unknown>) => {
+    fresh();
+    h.interview = interviewState({ draft: undefined, conversation: undefined, ...change });
+    const props = { interview: h.interview as never, readOnly: false, ui: h.ui as never, input: '', setInput: vi.fn(), goStep: vi.fn(), scroll: { current: null } };
+    return html(render(() => DescribeStep(props)));
+  };
+  const running = { turn: { id: 't1', status: 'generating' } };
+  it('says what it is doing while the routing call runs, then the analysis status', () => {
+    expect(page({ ...running, executionStatus: { phase: 'routing', execution_state: 'pending' } })).toContain('正在理解你的消息…');
+    const analysing = page({ ...running, executionStatus: { execution_state: 'pending' } });
+    expect(analysing).toContain('业务分析助手正在分析…');
+    expect(analysing).not.toContain('正在理解你的消息');
+  });
+  it('does not ask for answers after a reply, but still does after real questions', () => {
+    const reply = { id: 't2', status: 'questions', execution_kind: 'provider_execution', questions: ['你好'], provider_result: { reply: true, response: { kind: 'questions', questions: ['你好'] } } };
+    expect(page({ turn: reply })).not.toContain('请继续补充说明，业务分析助手会结合前面的对话继续分析');
+    expect(page({ turn: { id: 't3', status: 'questions', questions: ['谁审批？'] } })).toContain('请继续补充说明，业务分析助手会结合前面的对话继续分析');
+  });
+});

@@ -11,7 +11,7 @@ from agent_platform_api.agent.failure_diagnosis_domain import FailureDiagnosisOu
 from agent_platform_api.agent.instruction_repair_domain import InstructionRepairOutput
 from agent_platform_api.agent.router import IntentClassification
 from agent_platform_api.agent.routing_case_domain import RoutingCaseOutput
-from agent_platform_api.analyst.domain import ProviderAnalystOutcome
+from agent_platform_api.analyst.domain import ProviderAnalystOutcome, Questions
 from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import (
@@ -45,6 +45,7 @@ from agent_platform_api.persistence.model_governance_repository import (
 from agent_platform_api.provider_boundary import (
     AGENT_INTENT_EXECUTION_PROFILE,
     AGENT_SESSION_EXECUTION_PROFILE,
+    ANALYST_CHAT_ROUTE_EXECUTION_PROFILE,
     ANALYST_EXECUTION_PROFILE,
     ANALYTICS_MODEL_EXECUTION_PROFILE,
     DATAQA_MODEL_EXECUTION_PROFILE,
@@ -133,7 +134,10 @@ class ProviderExecutionService:
         connection_test: bool = False,
     ) -> PolicySnapshot:
         """Current common checks; a read-only candidate does not authorize dispatch."""
-        analyst_profile = admission.configuration.execution_profile == ANALYST_EXECUTION_PROFILE
+        analyst_profile = admission.configuration.execution_profile in (
+            ANALYST_EXECUTION_PROFILE,
+            ANALYST_CHAT_ROUTE_EXECUTION_PROFILE,
+        )
         agent_profile = admission.configuration.execution_profile in (
             AGENT_INTENT_EXECUTION_PROFILE,
             AGENT_SESSION_EXECUTION_PROFILE,
@@ -565,6 +569,19 @@ class ProviderExecutionService:
                     ProviderAnalystOutcome
                 ).validate_python(result.output)
                 output = validated.model_dump(mode="json")
+            elif result.content_kind == "analyst_route" and source == "analyst_job":
+                if (
+                    admission.configuration.execution_profile
+                    != ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
+                    or not isinstance(result.output, dict)
+                ):
+                    raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
+                if result.output.get("kind") == "questions":
+                    output = Questions.model_validate(result.output).model_dump(mode="json")
+                elif result.output == {"kind": "analyze"}:
+                    output = {"kind": "analyze"}
+                else:
+                    raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)
             elif result.content_kind == "agent_session_step" and source == "agent_session_step":
                 if not isinstance(result.output, dict):
                     raise ProviderBoundaryError("provider_response_unproven", outcome_unknown=True)

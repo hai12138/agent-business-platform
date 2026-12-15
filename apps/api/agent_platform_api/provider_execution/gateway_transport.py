@@ -25,6 +25,8 @@ from agent_platform_api.analytics.model_output import AnalyticsModelOutput
 from agent_platform_api.dataqa.model_output import DataQaModelOutput
 from agent_platform_api.datasets.model_output import DatasetAnalysisOutput
 from agent_platform_api.provider_boundary import (
+    ANALYST_CHAT_ROUTE_EXECUTION_PROFILE,
+    ANALYST_CHAT_ROUTE_MAX_TOKENS,
     ANALYST_EXECUTION_PROFILE,
     ANALYTICS_MODEL_EXECUTION_PROFILE,
     DATAQA_MODEL_EXECUTION_PROFILE,
@@ -38,6 +40,7 @@ from agent_platform_api.provider_boundary import (
 )
 from agent_platform_api.provider_http import ProviderUsageResult
 
+from .analyst_route import parse_route, route_messages
 from .domain import ProviderAdmission, ProviderClaim
 from .gateway import (
     ChatResult,
@@ -60,6 +63,7 @@ ContentKind = Literal[
     "dataset_analysis",
     "dataqa_model",
     "failure_diagnosis",
+    "analyst_route",
 ]
 FENCE = "```"
 
@@ -275,11 +279,14 @@ class GatewayTransport:
             return self._probe(configuration, target, resolve, cancelled)
         if target.model_type not in ("Chat", "Vision"):
             raise ProviderBoundaryError("provider_protocol_unqualified")
+        route = configuration.execution_profile == ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
         analyst = (
             configuration.execution_profile == ANALYST_EXECUTION_PROFILE or source == "analyst_job"
         )
         key = self._key(resolve)
         observe(ProviderStage.REQUEST_ENTERED)
+        if route:
+            return self._route(configuration, target, key, context, cancelled)
         if analyst:
             return self._analyst(configuration, target, key, context, cancelled)
         return self._internal(configuration, target, key, context, cancelled)
@@ -363,6 +370,37 @@ class GatewayTransport:
                 mode="json"
             )
         return self._usage_result(configuration, output, result.usage, "analyst")
+
+    def _route(
+        self,
+        configuration: ProviderOperatorConfiguration,
+        target: GatewayTarget,
+        key: SecretStr,
+        context: JsonValue,
+        cancelled: Callable[[], bool],
+    ) -> ProviderUsageResult:
+        """The light routing call: no reasoning, a short streamed JSON answer. A verdict that cannot
+        be read is "analyze": the call was made and is metered, then the analysis runs as always."""
+        if not isinstance(context, dict):
+            raise GatewayError("provider_response_unproven", outcome_unknown=True)
+        result = self.gateway.chat(
+            target,
+            key,
+            route_messages(context),
+            json_object=True,
+            max_tokens=ANALYST_CHAT_ROUTE_MAX_TOKENS,
+            stream=True,
+            quiet=True,
+            cancelled=cancelled,
+        )
+        self._bounded(configuration, result)
+        verdict = (
+            None if result.finish_reason == "length" else parse_route(strip_fence(result.content))
+        )
+        observe(ProviderStage.RESPONSE_VALIDATED)
+        return self._usage_result(
+            configuration, verdict or {"kind": "analyze"}, result.usage, "analyst_route"
+        )
 
     def _internal(
         self,

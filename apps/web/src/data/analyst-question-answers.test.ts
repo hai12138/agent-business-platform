@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {AnalystTurn} from './analyst-contract';
-import {analystAnswerMessage,analystAnswerText,analystQuestionSource,type AnalystQuestionSource} from './analyst-question-answers';
+import {analystAnswerMessage,analystAnswerText,analystQuestionSource,isAnalystReply,type AnalystQuestionSource} from './analyst-question-answers';
 
 const source:AnalystQuestionSource={turnId:'a8960000-0000-4000-8000-000000000001',revision:7,items:[
  {id:'first',question:'谁可以申请？',options:[{id:'custom',label:'全体员工',description:'仅用于展示的说明'},{id:'b',label:'指定员工'}]},
@@ -54,5 +54,19 @@ describe('question answer projection',()=>{
   expect(exact.ok).toBe(true);
   if(exact.ok){expect([...exact.text]).toHaveLength(8000);expect(exact.text.endsWith(text)).toBe(true);}
   expect(analystAnswerMessage(one,{second:{kind:'custom',text:text+'x'}})).toEqual({ok:false,error:'回答合计超过 8000 字，请精简后再提交。'});
+ });
+});
+
+describe('a reply from the light routing call',()=>{
+ const reply={...legacy,execution_kind:'provider_execution',questions:['你好！请描述你要做的业务。'],provider_result:{response:{kind:'questions',questions:['你好！请描述你要做的业务。']},reply:true}} as unknown as AnalystTurn;
+ it('is an assistant message, never a question card',()=>{
+  expect(isAnalystReply(reply)).toBe(true);
+  expect(analystQuestionSource(reply)).toBeUndefined();
+ });
+ it('leaves real questions alone',()=>{
+  expect(isAnalystReply(legacy)).toBe(false);
+  expect(isAnalystReply({...reply,provider_result:{...(reply as {provider_result:object}).provider_result,reply:undefined}} as unknown as AnalystTurn)).toBe(false);
+  expect(isAnalystReply({...reply,status:'generating'} as AnalystTurn)).toBe(false);
+  expect(isAnalystReply(undefined)).toBe(false);
  });
 });

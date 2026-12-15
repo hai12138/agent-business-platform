@@ -590,3 +590,17 @@ def test_a_connection_failure_reported_as_a_server_error_class_is_still_a_connec
     assert (mapped.code, mapped.outcome_unknown) == ("provider_connect_failed", False)
     real_5xx = lx.InternalServerError(message="upstream exploded", llm_provider="openai", model="m")
     assert map_error(real_5xx).code == "provider_service_error"
+
+
+def test_quiet_answers_without_thinking_in_the_targets_spelling_and_asks_for_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = FakeStream([chunk('{"route":"analyze"}'), chunk(usage=USAGE)])
+    recorder = install(monkeypatch, "completion", stream)
+    ModelGateway().chat(
+        target(reasoning="qwen"), KEY, [], quiet=True, json_object=True, stream=True, max_tokens=600
+    )
+    call = recorder.calls[0]
+    assert call["extra_body"] == {"enable_thinking": False}
+    assert call["response_format"] == {"type": "json_object"} and call["max_tokens"] == 600
+    assert "reasoning_effort" not in call

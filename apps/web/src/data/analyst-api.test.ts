@@ -479,3 +479,18 @@ it('reads the bounded failure code and vendor detail of a blocked call and nothi
  await expect(read({failure_code:'provider_request_rejected',failure_detail:'x'.repeat(301)})).rejects.toBeTruthy();
  await expect(read({failure_code:'provider_request_rejected',raw_error:'no'})).rejects.toBeTruthy();
 });
+
+it('reads the routing phase of a pending call and a reply flag, and nothing else',async()=>{
+ const owner=await new AnalystHttpRepository({request:async()=>conversation}).get(conversationId);
+ const observed=await new AnalystHttpRepository({request:async()=>providerTurn(null)}).turn(owner,turnId);
+ const base={conversation_id:conversationId,turn_id:turnId,turn_revision:observed.revision,execution_state:'pending',diagnostic_code:null,completed_at:null};
+ const read=(extra:Record<string,unknown>)=>new AnalystWorkspaceService(new AnalystHttpRepository(new HttpRepository('/api',async()=>Response.json({...base,...extra})))).executionStatus(owner,observed);
+ expect(await read({phase:'routing'})).toMatchObject({execution_state:'pending',phase:'routing'});
+ expect((await read({})).phase).toBeUndefined();
+ await expect(read({phase:'analysis'})).rejects.toBeTruthy();
+ const fixture=providerTurn(),result=fixture.provider_result!;
+ const flagged={...result,reply:true};
+ const turnWithReply={...fixture,provider_result:flagged,provider_result_canonical:JSON.stringify(flagged)};
+ const decoded=await new AnalystHttpRepository({request:async()=>turnWithReply}).turn(owner,turnId);
+ expect((decoded as {provider_result?:{reply?:boolean}}).provider_result?.reply).toBe(true);
+});

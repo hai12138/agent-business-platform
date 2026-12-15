@@ -70,6 +70,7 @@ class ProviderUsageResult:
         "dataqa_model",
         "failure_diagnosis",
         "agent_session_step",
+        "analyst_route",
     ] = "analyst"
     # An Embedding connection probe: the vector length the provider actually returned.
     measured_dimensions: int | None = None

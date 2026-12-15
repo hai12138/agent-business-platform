@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable, Mapping
+from typing import Literal
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -56,7 +57,17 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
             for turn in self.service.repository.pending_provider(tuple(self.admissions), limit)
         )
 
-    def run(self, conversation_id: UUID, turn_id: UUID) -> StoredAnalystTurn:
+    def run(
+        self,
+        conversation_id: UUID,
+        turn_id: UUID,
+        *,
+        phase: Literal["analysis", "route", "analysis_after_route"] = "analysis",
+    ) -> StoredAnalystTurn:
+        """`route`: the light routing call. A reply completes the turn; anything else (an "analyze"
+        verdict, an unreadable answer, or a provider failure after the claim was made) returns the
+        still-generating turn so the analysis can follow. `analysis_after_route` gives that turn its
+        analysis job first. A refusal, a stop or lost authority raises, as for any call."""
         require_standalone_dispatch()
         admission_id = self.admissions.get(turn_id)
         if admission_id is None or admission_id not in self.provider.admitted_ids:
@@ -74,9 +85,14 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                 turn = repository.turn(conversation_id, turn_id)
                 subject = self._require(conversation, turn)
                 with event_context(actor_id=subject.id, actor_kind="human", trace_id=turn.trace_id):
-                    job = self.provider_service.prepare(
-                        conversation, turn_id, admission_id, turn.trace_id
-                    )
+                    if phase == "analysis_after_route":
+                        job = self.provider_service.prepare_analysis(
+                            conversation, turn_id, admission_id, turn.trace_id
+                        )
+                    else:
+                        job = self.provider_service.prepare(
+                            conversation, turn_id, admission_id, turn.trace_id
+                        )
             try:
                 outcome = self.provider.execute(
                     admission_id,
@@ -88,6 +104,9 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                     business_id=turn.business_id,
                     eligibility=eligible,
                 )
+                if phase == "route" and outcome.output == {"kind": "analyze"}:
+                    with self.access_repository.transaction():
+                        return repository.turn(conversation_id, turn_id)
                 response: ProviderAnalystOutcome = TypeAdapter(
                     ProviderAnalystOutcome
                 ).validate_python(outcome.output)
@@ -108,11 +127,22 @@ class ProviderAnalystWorker(AnalystWorkerAuthority):
                         separators=(",", ":"),
                         ensure_ascii=False,
                     ),
+                    reply=phase == "route",
                 )
             except (ProviderResultRejected, AccessDeniedError):
                 # Actual accounting survives; lost current authority is not a model failure.
                 raise
             except Exception:
+                if phase == "route":
+                    # Fail-safe: a routing call that ran (or timed out) and could not answer never
+                    # blocks the analysis. Nothing in the ledger (a refusal before the call) is a
+                    # refusal like any other and is handled below.
+                    try:
+                        with self.access_repository.transaction():
+                            if self.provider.repository.completion(job.id) is not None:
+                                return repository.turn(conversation_id, turn_id)
+                    except Exception:  # noqa: BLE001 - unreadable receipt: do not guess
+                        raise ProviderResultRejected("provider_result_unavailable") from None
                 # A terminal unknown ledger receipt is not a proved failed model
                 # generation. Retain the cancellable Turn and never redispatch it.
                 try:

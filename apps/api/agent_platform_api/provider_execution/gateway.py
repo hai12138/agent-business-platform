@@ -125,6 +125,29 @@ _EXTRA_BODY: dict[str, dict[str, Any]] = {
 }
 
 
+_EXTRA_BODY_OFF: dict[str, dict[str, Any]] = {
+    "deepseek": {"thinking": {"type": "disabled"}},
+    "glm": {"thinking": {"type": "disabled"}},
+    "qwen": {"enable_thinking": False},
+    "vllm_template": {"chat_template_kwargs": {"enable_thinking": False}},
+    "ollama_think": {"think": False},
+}
+
+
+def thinking_off_arguments(target: GatewayTarget) -> dict[str, Any]:
+    """Answer without a thinking phase, spelled the way this target's reasoning mode spells it.
+    A target without a reasoning switch is left at its default."""
+    if target.provider == "DeepSeek":
+        return {"extra_body": dict(_EXTRA_BODY_OFF["deepseek"])}
+    if target.provider == "阿里百炼":
+        return {"extra_body": dict(_EXTRA_BODY_OFF["qwen"])}
+    if target.reasoning == "openai_effort":
+        return {"reasoning_effort": "low"}
+    if target.reasoning in _EXTRA_BODY_OFF:
+        return {"extra_body": dict(_EXTRA_BODY_OFF[target.reasoning])}
+    return {}
+
+
 def reasoning_arguments(target: GatewayTarget) -> dict[str, Any]:
     """The highest reasoning for this target. LiteLLM knows DeepSeek and 阿里百炼; for any other
     OpenAI-compatible backend the administrator's `reasoning` mode says how it is spelled."""
@@ -325,6 +348,7 @@ class ModelGateway:
         cancelled: Callable[[], bool] = lambda: False,
         temperature: float | None = None,
         thinking_off: bool = False,
+        quiet: bool = False,
         on_delta: Callable[[str], None] | None = None,
     ) -> ChatResult:
         check_destination(target)
@@ -339,7 +363,12 @@ class ModelGateway:
             kwargs["max_tokens"] = max_tokens
         if temperature is not None:
             kwargs["temperature"] = temperature
-        if max_reasoning:
+        if quiet:
+            # A short answer without a thinking phase; JSON mode as the backend supports it.
+            kwargs.update(thinking_off_arguments(target))
+            if json_object:
+                kwargs["response_format"] = {"type": "json_object"}
+        elif max_reasoning:
             kwargs.update(reasoning_arguments(target))
         elif thinking_off and target.provider == "DeepSeek":
             kwargs["extra_body"] = {"thinking": {"type": "disabled"}}

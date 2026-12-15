@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from agent_platform_api.business.errors import ModelingError, RevisionConflict
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.provider_boundary import ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
 from agent_platform_api.provider_execution.repository import ProviderExecutionRepository
 
 from .domain import (
@@ -51,10 +52,15 @@ class ProviderAnalystService:
             directory = PostgresAnalystDirectory(dsn)
         self.directory = directory
 
-    def context(self, conversation: AnalystConversation, turn_id: UUID) -> ProviderAnalystContext:
+    def context(
+        self, conversation: AnalystConversation, turn_id: UUID, *, after_route: bool = False
+    ) -> ProviderAnalystContext:
         self.analyst.active(conversation)
         turn = self.repository.turn(conversation.id, turn_id)
-        if not isinstance(turn, AnalystTurn) or turn.status != "accepted":
+        if after_route:
+            if not isinstance(turn, ProviderAnalystTurn) or turn.status != "generating":
+                raise AnalystError("analyst_turn_not_generating")
+        elif not isinstance(turn, AnalystTurn) or turn.status != "accepted":
             raise AnalystError("analyst_turn_not_accepted")
         business = self.modeling.get(conversation.business_id)
         if business.revision != turn.request.expected_business_revision:
@@ -151,6 +157,60 @@ class ProviderAnalystService:
         self.repository.save_turn(claimed, turn.revision)
         return job
 
+    def prepare_analysis(
+        self,
+        conversation: AnalystConversation,
+        turn_id: UUID,
+        admission_id: UUID,
+        trace: UUID,
+    ) -> ProviderAnalystJob:
+        """After the routing call said "analyze" (or could not say): the same turn gets its analysis
+        job. Only a turn whose current job is a finished routing call may change its job, and the
+        context must be byte-for-byte what the routing job carried."""
+        turn = self.repository.turn(conversation.id, turn_id)
+        if not isinstance(turn, ProviderAnalystTurn) or turn.status != "generating":
+            raise AnalystError("analyst_turn_not_generating")
+        routed = self.ledger.admission(turn.job.provider_admission_id)
+        if (
+            routed is None
+            or routed.configuration.execution_profile != ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
+            or self.ledger.completion(turn.job.id) is None
+        ):
+            raise AnalystError("analyst_route_not_finished")
+        context = self.context(conversation, turn_id, after_route=True)
+        digest = snapshot_hash(context.model_dump(mode="json"))
+        admission = self.ledger.admission(admission_id)
+        if (
+            digest != turn.job.context_hash
+            or admission is None
+            or admission.configuration.execution_profile == ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
+            or admission.business_id != conversation.business_id
+            or admission.business_revision != context.business_revision
+            or admission.approved_context_hash != digest
+            or admission.expires_at <= datetime.now(UTC)
+            or self.ledger.revoked(admission_id)
+        ):
+            raise AnalystError("analyst_provider_admission_conflict")
+        job = ProviderAnalystJob(
+            id=uuid4(),
+            turn_id=turn_id,
+            context_hash=digest,
+            context=context,
+            provider_admission_id=admission_id,
+            context_canonical=turn.job.context_canonical,
+        )
+        analysing = ProviderAnalystTurn.model_validate(
+            turn.model_dump()
+            | {
+                "job": job,
+                "revision": turn.revision + 1,
+                "trace_id": trace,
+                "updated_at": datetime.now(UTC),
+            }
+        )
+        self.repository.save_turn(analysing, turn.revision)
+        return job
+
     def complete(
         self,
         conversation: AnalystConversation,
@@ -195,6 +255,10 @@ class ProviderAnalystService:
             or receipt.status != "passed"
             or receipt.evidence_kind != result.receipt.evidence_kind
             or receipt.output_hash != sha256(result.output_canonical.encode()).hexdigest()
+        ):
+            raise AnalystError("analyst_provider_receipt_conflict")
+        if result.reply != (
+            admission.configuration.execution_profile == ANALYST_CHAT_ROUTE_EXECUTION_PROFILE
         ):
             raise AnalystError("analyst_provider_receipt_conflict")
         business = self.modeling.get(conversation.business_id)
