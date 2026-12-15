@@ -31,7 +31,7 @@ from .domain import (
 from .fields import phase_required_ids, validate_fields
 from .rules import evaluate_rule
 from .task_commands import TaskCommand, TaskCommandRepository
-from .task_lifecycle import OPEN, actor_relations, plan_action
+from .task_lifecycle import OPEN, actor_relations, operator_acting_user, plan_action
 from .task_service import HumanTaskService, _node_role, subject_context
 from .tasks import HumanTask, TaskActionRequest
 
@@ -171,17 +171,7 @@ class TaskActionService:
             )
             if instance.workflow_state != "running":
                 raise RuntimeConflict("instance_not_running")
-            acting = subject.id
-            is_operator = getattr(self.human.people, "test_operator", None)
-            if is_operator is not None and is_operator(
-                instance.business_id, instance.source, subject.id
-            ):
-                # The test operator acts as the node's current handler; the command stays theirs.
-                owner = next((p.user_id for p in current.participants if p.state in OPEN), None)
-                if owner is not None:
-                    acting = owner
-                elif definition.assignment.applicant:
-                    acting = instance.applicant_id
+            acting = self.acting_user(current, definition, instance, subject)
             transition = plan_action(
                 current,
                 definition,
@@ -221,6 +211,23 @@ class TaskActionService:
             )
             self.commands.reserve(receipt, command)
             return receipt
+
+    def acting_user(
+        self,
+        task: HumanTask,
+        definition: HumanTaskDefinition,
+        instance: BusinessInstance,
+        subject: Subject,
+    ) -> UUID:
+        """The user the lifecycle relations are checked for: the subject, except that a
+        publication-test operator acts as the node's current handler (command and audit stay the
+        operator's). Used by the execution path and by the action projection alike."""
+        is_operator = getattr(self.human.people, "test_operator", None)
+        if is_operator is not None and is_operator(
+            instance.business_id, instance.source, subject.id
+        ):
+            return operator_acting_user(task, definition, instance.applicant_id, subject.id)
+        return subject.id
 
     def revalidate(self, receipt: CommandReceipt) -> None:
         """Called under the worker's security transaction immediately before its one write."""

@@ -48,6 +48,24 @@ def actor_relations(
     return tuple(dict.fromkeys(relations))
 
 
+def operator_acting_user(
+    task: HumanTask, definition: HumanTaskDefinition, applicant: UUID, operator: UUID
+) -> UUID:
+    """The user a publication-test operator acts as: the node's current handler.
+
+    An open participant first; else, for a task nobody holds yet, the first designated candidate in
+    a fixed (sorted) order; else the applicant of an applicant-assigned node; else the operator.
+    The command and its audit stay the operator's; only the relation checks use this user."""
+    holder = next((p.user_id for p in task.participants if p.state in OPEN), None)
+    if holder is not None:
+        return holder
+    if task.state == "unclaimed" and task.candidate_ids:
+        return sorted(task.candidate_ids, key=str)[0]
+    if definition.assignment.applicant:
+        return applicant
+    return operator
+
+
 def plan_action(
     task: HumanTask,
     definition: HumanTaskDefinition,

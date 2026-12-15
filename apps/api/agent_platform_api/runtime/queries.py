@@ -322,6 +322,7 @@ class RuntimeQueries:
             )
             node = next(n for n in blueprint.workflow.nodes if n.id == task.node_id)
             options: list[RuntimeAction] = []
+            acting = self.actions.acting_user(task, definition, instance, subject)
             rules = {rule.id: rule for rule in blueprint.rules}
             for action in definition.actions:
                 failure = None
@@ -368,7 +369,7 @@ class RuntimeQueries:
                                     task,
                                     definition,
                                     request.model_copy(update={"target_user_id": target}),
-                                    subject.id,
+                                    acting,
                                     instance.applicant_id,
                                     eligible_targets=eligible,
                                 )
@@ -379,7 +380,7 @@ class RuntimeQueries:
                         if not targets:
                             raise RuntimeConflict("target_human_not_eligible")
                     else:
-                        plan_action(task, definition, request, subject.id, instance.applicant_id)
+                        plan_action(task, definition, request, acting, instance.applicant_id)
                 except AccessDeniedError:
                     failure = classify_failure("access_denied")
                 except RuntimeConflict as error:
