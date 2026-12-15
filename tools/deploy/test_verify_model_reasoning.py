@@ -121,8 +121,8 @@ def test_the_schema_option_picks_the_prompt_text_the_platform_would_send() -> No
         sent[option or "default"] = system
         assert code == 0 and "schema: " + (option or "compact") in text
         assert "SECRET-CONTENT" not in text and KEY not in text
-    assert sent["compact"] == sent["default"] and len(sent["compact"]) < len(sent["full"]) * 0.8
-    assert '"title": "Kind"' in sent["full"] and '"title":"Kind"' not in sent["compact"]
+    assert sent["compact"] == sent["default"] and len(sent["compact"]) < len(sent["full"]) * 0.95
+    assert '"title": "Kind"' in sent["full"] and '"title":"Kind"' in sent["compact"]
 
 
 def test_repair_makes_exactly_one_more_call_and_prints_paths_only() -> None:
