@@ -612,7 +612,15 @@ class TimeLimit(Definition):
 class HumanTaskDefinition(Definition):
     node_id: str = Field(min_length=1, max_length=160)
     assignment: TaskAssignment
-    actions: tuple[TaskActionDefinition, ...] = Field(min_length=1, max_length=12)
+    actions: tuple[TaskActionDefinition, ...] = Field(
+        min_length=1,
+        max_length=12,
+        description=(
+            "Each action name may appear at most once in one task. Express approve and reject as"
+            " the two actions approve and reject; never repeat the same action to model different"
+            " outcomes."
+        ),
+    )
     forbid_self_approval: bool
     editable_field_ids: tuple[UUID, ...] = Field(default=(), max_length=200)
     completion_notification: NodeCompletionNotification | None = Field(

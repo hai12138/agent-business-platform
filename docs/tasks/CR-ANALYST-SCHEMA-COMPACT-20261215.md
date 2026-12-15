@@ -31,3 +31,9 @@
 ## 不变的内容
 
 模式内容、提示词其余文字、解析与校验逻辑、授权与外发规则。
+
+## 补充（2026-12-15，用户批准“做”）：人工任务动作的唯一性写进模式描述
+
+`HumanTaskDefinition.actions` 的模式里新增一句 `description`：“Each action name may appear at most once in one task. Express approve and reject as the two actions approve and reject; never repeat the same action to model different outcomes.”
+原因：校验器 `unique_actions` 要求同一任务里动作名不重复，但模式里没有说明，模型第一次生成时常常重复动作名而被拒绝。校验本身不变，只是让模型在提示词里看到这条规则。
+影响：分析模式文本由 40,666 字符 / 9,539 token 增至 40,860 字符 / 9,575 token（cl100k，+36）。没有快照或黄金文件需要重新生成；相关模式、提示词与分流测试全部通过。
