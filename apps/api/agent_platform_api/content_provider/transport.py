@@ -1,6 +1,7 @@
 """Embeddings through the model gateway. No probe codec, proxy, fallback or retry."""
 
 import json
+import logging
 import math
 from collections.abc import Callable
 from typing import Protocol
@@ -18,6 +19,8 @@ from agent_platform_api.provider_execution.gateway import (
 )
 
 from .domain import BrokerError
+
+logger = logging.getLogger(__name__)
 
 
 class EmbeddingDestination(Protocol):
@@ -91,6 +94,11 @@ class GatewayEmbeddingTransport:
                 separators=(",", ":"),
             ).encode()
         except GatewayError as error:
+            logger.warning(
+                "embedding_gateway_failure code=%s outcome_unknown=%s",
+                error.code,
+                error.outcome_unknown,
+            )
             code = (
                 "content_provider_denied"
                 if error.code == "provider_destination_denied"
@@ -99,5 +107,6 @@ class GatewayEmbeddingTransport:
             raise BrokerError(code) from None
         except BrokerError:
             raise
-        except Exception:
+        except Exception as error:
+            logger.warning("embedding_transport_failure class=%s", type(error).__name__)
             raise BrokerError("content_provider_unknown") from None

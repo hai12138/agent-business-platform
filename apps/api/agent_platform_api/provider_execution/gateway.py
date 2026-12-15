@@ -57,6 +57,7 @@ litellm: Any = _LazyLiteLLM()
 
 DETAIL_LIMIT = 300
 _SUFFIXES = ("/chat/completions", "/embeddings", "/reranks", "/rerank")
+EMBED_BATCH = 10
 
 
 class GatewayError(ProviderBoundaryError):
@@ -407,21 +408,38 @@ class ModelGateway:
         *,
         dimensions: int | None = None,
     ) -> tuple[list[list[float]], GatewayUsage]:
+        """Embeddings in order, `EMBED_BATCH` inputs per call (Bailian refuses more), one dispatch
+        per chunk and no retry; a failure in any chunk fails the whole call."""
         check_destination(target)
-        kwargs = self._call_kwargs(target, api_key)
-        kwargs.pop("max_retries", None)
-        kwargs["input"] = inputs
-        if dimensions is not None:
-            kwargs["dimensions"] = dimensions
-        try:
-            response = litellm.embedding(**kwargs)
-            vectors = [list(map(float, row["embedding"])) for row in response.data]
-            usage = _usage(getattr(response, "usage", None)) or GatewayUsage(0, 0, None)
-            return vectors, GatewayUsage(usage.input_tokens, 0, None)
-        except GatewayError:
-            raise
-        except Exception as error:
-            raise map_error(error, api_key.get_secret_value()) from None
+        vectors: list[list[float]] = []
+        tokens = 0
+        started = time.monotonic()
+        for start in range(0, max(len(inputs), 1), EMBED_BATCH):
+            kwargs = self._call_kwargs(target, api_key)
+            kwargs.pop("max_retries", None)
+            # One overall deadline for all chunks.
+            remaining = target.timeout_seconds - (time.monotonic() - started)
+            if start and remaining <= 0:
+                raise GatewayError("provider_timeout", outcome_unknown=True)
+            kwargs["timeout"] = max(1.0, remaining)
+            kwargs["input"] = inputs[start : start + EMBED_BATCH]
+            if dimensions is not None:
+                if litellm_model(target).startswith("openai/"):
+                    # LiteLLM refuses a top-level `dimensions` for openai/ models it does not know;
+                    # the compatible server accepts it in the body.
+                    kwargs["extra_body"] = {"dimensions": dimensions}
+                else:
+                    kwargs["dimensions"] = dimensions
+            try:
+                response = litellm.embedding(**kwargs)
+                vectors += [list(map(float, row["embedding"])) for row in response.data]
+                usage = _usage(getattr(response, "usage", None)) or GatewayUsage(0, 0, None)
+                tokens += usage.input_tokens
+            except GatewayError:
+                raise
+            except Exception as error:
+                raise map_error(error, api_key.get_secret_value()) from None
+        return vectors, GatewayUsage(tokens, 0, None)
 
     def rerank(
         self,

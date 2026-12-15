@@ -403,3 +403,105 @@ def test_stream_deltas_reach_the_preview_callback(monkeypatch: pytest.MonkeyPatc
     seen: list[str] = []
     ModelGateway().chat(target(), KEY, [], stream=True, on_delta=seen.append)
     assert seen == ["a", "b"]
+
+
+def vectors_of(texts: list[str]) -> Any:
+    return SimpleNamespace(
+        data=[{"embedding": [float(len(t)), 1.0]} for t in texts],
+        usage=SimpleNamespace(prompt_tokens=len(texts), completion_tokens=0),
+    )
+
+
+def test_embeddings_are_sent_ten_at_a_time_in_order_and_usage_is_summed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def embedding(**kwargs: Any) -> Any:
+        calls.append(kwargs["input"])
+        return vectors_of(kwargs["input"])
+
+    monkeypatch.setattr(gw.litellm, "embedding", embedding)
+    texts = ["x" * n for n in range(1, 26)]
+    vectors, usage = ModelGateway().embed(
+        target("阿里百炼", model_id="text-embedding-v4", model_type="Embedding"),
+        KEY,
+        texts,
+        dimensions=1024,
+    )
+    assert [len(c) for c in calls] == [10, 10, 5]
+    assert [v[0] for v in vectors] == [float(n) for n in range(1, 26)]
+    assert usage.input_tokens == 25 and usage.output_tokens == 0
+
+
+def test_a_failing_chunk_fails_the_call_without_retrying_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+
+    def embedding(**kwargs: Any) -> Any:
+        seen.append(len(kwargs["input"]))
+        if len(seen) == 2:
+            raise build(lx.BadRequestError)
+        return vectors_of(kwargs["input"])
+
+    monkeypatch.setattr(gw.litellm, "embedding", embedding)
+    with pytest.raises(GatewayError) as caught:
+        ModelGateway().embed(target(model_type="Embedding"), KEY, ["a"] * 25)
+    assert caught.value.code == "provider_request_rejected" and seen == [10, 10]
+
+
+def test_dimensions_travel_in_the_body_for_openai_models_and_top_level_for_dashscope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = install(monkeypatch, "embedding", vectors_of(["a"]))
+    ModelGateway().embed(target(model_type="Embedding"), KEY, ["a"], dimensions=1024)
+    openai = recorder.calls[0]
+    assert openai["model"] == "openai/m1" and "dimensions" not in openai
+    assert openai["extra_body"] == {"dimensions": 1024}
+    ModelGateway().embed(target("阿里百炼", model_type="Embedding"), KEY, ["a"], dimensions=1024)
+    dashscope = recorder.calls[1]
+    assert dashscope["model"] == "dashscope/m1" and dashscope["dimensions"] == 1024
+    assert "extra_body" not in dashscope
+    ModelGateway().embed(target(model_type="Embedding"), KEY, ["a"])
+    assert "extra_body" not in recorder.calls[2] and "dimensions" not in recorder.calls[2]
+
+
+def test_the_two_misuse_errors_seen_on_the_server_cannot_happen_through_the_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def strict(**kwargs: Any) -> Any:
+        if kwargs["model"].startswith("openai/") and "dimensions" in kwargs:
+            raise lx.UnsupportedParamsError(
+                "openai does not support parameters: ['dimensions']",
+                model="m",
+                llm_provider="openai",
+            )
+        if len(kwargs["input"]) > 10:
+            raise build(lx.BadRequestError)
+        return vectors_of(kwargs["input"])
+
+    monkeypatch.setattr(gw.litellm, "embedding", strict)
+    gateway = ModelGateway()
+    assert (
+        len(gateway.embed(target(model_type="Embedding"), KEY, ["a"] * 16, dimensions=1024)[0])
+        == 16
+    )
+    assert (
+        len(
+            gateway.embed(
+                target("阿里百炼", model_type="Embedding"), KEY, ["a"] * 16, dimensions=1024
+            )[0]
+        )
+        == 16
+    )
+
+
+def test_all_chunks_share_one_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = iter([0.0, 0.0, 31.0, 31.0])
+    monkeypatch.setattr(gw, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    recorder = install(monkeypatch, "embedding", vectors_of(["a"] * 10))
+    with pytest.raises(GatewayError) as caught:
+        ModelGateway().embed(target(model_type="Embedding"), KEY, ["a"] * 12)
+    assert caught.value.code == "provider_timeout" and len(recorder.calls) == 1
+    assert recorder.calls[0]["timeout"] == 30.0

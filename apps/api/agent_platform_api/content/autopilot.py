@@ -14,6 +14,7 @@ import psycopg
 
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 
+from . import progress_board
 from .configuration import CaptureConfiguredGeneration
 from .execution_publication import PublishKnowledge
 from .execution_service import StartKnowledgeCommand
@@ -84,11 +85,12 @@ class KnowledgeAutopilot:
             actor = Subject(row["actor_id"], SubjectKind.HUMAN)
             asset, command = row["asset_id"], row["command_id"]
             try:
-                status = self.execution.read(asset, command, actor, uuid4()).state.status
+                engine_state = self.execution.read(asset, command, actor, uuid4()).state
+                status = engine_state.status
                 if status in FAILED:
                     self._save(asset, row["source_revision"], actor.id, state="failed",
-                               error="processing_failed", generation=row["generation_id"],
-                               command=command)  # fmt: skip
+                               error=engine_state.diagnostic_code or "processing_failed",
+                               generation=row["generation_id"], command=command)  # fmt: skip
                     advanced += 1
                     continue
                 if status not in DONE:
@@ -139,7 +141,7 @@ class KnowledgeAutopilot:
                 " WHERE asset_id = %s ORDER BY source_revision DESC LIMIT 1",
                 (asset_id,),
             ).fetchone()
-        return None if row is None else _as_dict(row)
+        return with_progress(None if row is None else _as_dict(row))
 
     def _open(self) -> list[dict[str, Any]]:
         with psycopg.connect(self._dsn) as c:
@@ -179,6 +181,17 @@ class KnowledgeAutopilot:
             "generation_id": generation, "command_id": command, "publication_id": publication,
             "state": state, "error_code": error,
         }  # fmt: skip
+
+
+def with_progress(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A processing row carries the engine progress last seen (telemetry, may be absent)."""
+    if row is None or row["state"] != "processing" or not row["command_id"]:
+        return row
+    shown = progress_board.read(row["command_id"])
+    return {
+        **row,
+        "progress": None if shown is None else {"percent": shown.percent, "stage": shown.stage},
+    }
 
 
 def _as_dict(row: Any) -> dict[str, Any]:

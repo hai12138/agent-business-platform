@@ -34,7 +34,9 @@ ASSET, GEN, CMD, PUB = (uuid.uuid4() for _ in range(4))
 ACTOR = Subject(uuid.uuid4(), SubjectKind.HUMAN)
 
 
-def services(status: str = "completed", choices: int = 1) -> tuple[Any, Any, Any, list[Any]]:
+def services(
+    status: str = "completed", choices: int = 1, diagnostic: str | None = None
+) -> tuple[Any, Any, Any, list[Any]]:
     calls: list[Any] = []
     from agent_platform_api.content.configuration import ExactConfigurationReference
 
@@ -52,7 +54,9 @@ def services(status: str = "completed", choices: int = 1) -> tuple[Any, Any, Any
         start=lambda a, body, actor, t: (
             calls.append(("start", body)) or SimpleNamespace(command=SimpleNamespace(id=CMD))
         ),
-        read=lambda a, c, actor, t: SimpleNamespace(state=SimpleNamespace(status=status)),
+        read=lambda a, c, actor, t: SimpleNamespace(
+            state=SimpleNamespace(status=status, diagnostic_code=diagnostic)
+        ),
     )
     report = SimpleNamespace(digest=lambda: "a" * 64)
 
@@ -92,6 +96,7 @@ def test_completed_processing_is_published_and_failures_are_recorded() -> None:
     failing.request(ASSET, ACTOR)
     failing.tick()
     assert failing.rows[(ASSET, 2)]["state"] == "failed"
+    assert failing.rows[(ASSET, 2)]["error_code"] == "processing_failed"
     configurations, execution, publications, _ = services(choices=0)
     assert (
         Memory(configurations, execution, publications).request(ASSET, ACTOR)["error_code"]
@@ -114,3 +119,26 @@ def test_agent_retrieval_uses_the_newest_published_revision_never_an_older_one()
     for latest, expected in ((3, 3), (None, 2), (1, 2)):
         retrieval.publication(reference)
         assert asked[-1] == expected
+
+
+def test_a_failed_command_keeps_its_specific_reason() -> None:
+    configurations, execution, publications, _ = services(
+        status="failed", diagnostic="knowledge_embedding_failed"
+    )
+    pilot = Memory(configurations, execution, publications)
+    pilot.request(ASSET, ACTOR)
+    pilot.tick()
+    assert pilot.rows[(ASSET, 2)]["error_code"] == "knowledge_embedding_failed"
+
+
+def test_a_processing_row_shows_the_progress_the_processor_last_saw() -> None:
+    from agent_platform_api.content import progress_board
+    from agent_platform_api.content.autopilot import with_progress
+
+    row = {"state": "processing", "command_id": CMD}
+    assert with_progress(row)["progress"] is None  # type: ignore[index]
+    progress_board.record(CMD, progress_board.Progress(42, "parsing"))
+    assert with_progress(row)["progress"] == {"percent": 42, "stage": "parsing"}  # type: ignore[index]
+    assert with_progress({**row, "state": "failed"}) == {**row, "state": "failed"}
+    assert with_progress(None) is None
+    progress_board.clear(CMD)

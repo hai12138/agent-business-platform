@@ -157,3 +157,11 @@ def test_a_bailian_embedding_model_reaches_the_gateway_as_an_openai_compatible_e
     assert target.api_base == "https://dashscope.aliyuncs.com/compatible-mode/v1"
     assert (target.model_type, target.location, dimensions) == ("Embedding", "cloud", 1024)
     assert litellm_model(target) == "openai/text-embedding-v4"
+
+
+def test_a_gateway_failure_is_logged_with_its_code_only(caplog: pytest.LogCaptureFixture) -> None:
+    gateway = FakeGateway(GatewayError("provider_request_rejected", detail="SECRET vendor text"))
+    with caplog.at_level("WARNING"), pytest.raises(BrokerError):
+        send(gateway)
+    assert "code=provider_request_rejected" in caplog.text
+    assert "SECRET" not in caplog.text and "synthetic-key" not in caplog.text

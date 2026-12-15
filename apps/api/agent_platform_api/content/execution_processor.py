@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from pydantic import Field, model_validator
 
 from agent_platform_api.content_provider.domain import canonical, sha
-from agent_platform_api.knowledge_engine.normal_rc2 import NormalRc2Codec
+from agent_platform_api.knowledge_engine.normal_rc2 import DocumentProgress, NormalRc2Codec
 from agent_platform_api.knowledge_engine.rc2_codec import (
     Rc2WireCodec,
     Rc2WireRequest,
@@ -18,6 +18,7 @@ from agent_platform_api.knowledge_engine.rc2_codec import (
 )
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
+from . import progress_board
 from .execution_domain import (
     DispatchPlan,
     DispatchResult,
@@ -215,6 +216,22 @@ class NormalKnowledgeProcessor:
                 "failed",
                 diagnostic_code="knowledge_dataset_insert_rejected",
             )
+
+    @staticmethod
+    def _show_progress(identity: UUID, observed: tuple[DocumentProgress, ...]) -> None:
+        known = [item.percent for item in observed if item.percent is not None]
+        if any(item.failure for item in observed):
+            progress_board.record(identity, progress_board.Progress(None, "failed"))
+            return
+        if all(item.status == "COMPLETED" for item in observed):
+            stage = "done"
+        elif any(item.status == "RUNNING" for item in observed):
+            stage = "parsing"
+        else:
+            stage = "queued"
+        total = len(observed)
+        percent = sum(known) // total if known and len(known) == total else None
+        progress_board.record(identity, progress_board.Progress(percent, stage))
 
     def _read(
         self, command: ExecutionCommand, budget: ExecutionBudget, request: Rc2WireRequest
@@ -422,24 +439,29 @@ class NormalKnowledgeProcessor:
             state = repo.state(identity)
             if state.status == "running":
                 state = repo.transition(identity, state.revision, "waiting_engine")
-        statuses = tuple(
-            self.codec.decode_status(
+        observed_documents = tuple(
+            self.codec.decode_progress(
                 dataset,
                 document,
                 self._read(command, budget, self.codec.document_status(dataset, document)),
             )
             for document in document_ids
         )
+        statuses = tuple(item.status for item in observed_documents)
+        self._show_progress(identity, observed_documents)
         if any(status not in ("COMPLETED", "FAILED", "STOPPED") for status in statuses):
             return repo.state(identity)
         if any(status in ("FAILED", "STOPPED") for status in statuses):
+            embedding = any(item.failure == "embedding" for item in observed_documents)
             with repo.transaction():
                 state = repo.state(identity)
                 return repo.transition(
                     identity,
                     state.revision,
                     "failed",
-                    diagnostic_code="knowledge_engine_processing_failed",
+                    diagnostic_code="knowledge_embedding_failed"
+                    if embedding
+                    else "knowledge_engine_processing_failed",
                 )
         sources = []
         for source, document in zip(documents, document_ids, strict=True):

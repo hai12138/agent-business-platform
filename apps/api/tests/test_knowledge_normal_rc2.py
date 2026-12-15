@@ -130,3 +130,44 @@ def test_exact_selected_rc2_task_states_are_observations(status: str) -> None:
         NormalRc2Codec().decode_status("data1", "doc1", response({"total": 1, "docs": [doc]}))
         == status
     )
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ({"ingestion_status": "RUNNING", "progress": 0.42}, ("RUNNING", 42, None)),
+        ({"ingestion_status": "RUNNING", "progress": 1.7}, ("RUNNING", 100, None)),
+        ({"ingestion_status": "RUNNING"}, ("RUNNING", None, None)),
+        ({"ingestion_status": "RUNNING", "progress": True}, ("RUNNING", None, None)),
+        ({"ingestion_status": "RUNNING", "progress": "x"}, ("RUNNING", None, None)),
+        ({"ingestion_status": "COMPLETED", "progress": 1.0}, ("COMPLETED", 100, None)),
+        ({"ingestion_status": "COMPLETED", "progress": -1}, ("COMPLETED", 100, None)),
+        ({"ingestion_status": "RUNNING", "progress": -1}, ("FAILED", None, "engine")),
+        (
+            {"ingestion_status": "FAILED", "progress": 0.1, "progress_msg": "boom"},
+            ("FAILED", 10, "engine"),
+        ),
+        (
+            {
+                "ingestion_status": "RUNNING",
+                "progress": -1,
+                "progress_msg": "Tokenizer: encode: vLLM embeddings API error: 503",
+            },
+            ("FAILED", None, "embedding"),
+        ),
+        (
+            {
+                "ingestion_status": "FAILED",
+                "progress_msg": "Generate embedding ... then parse error",
+            },
+            ("FAILED", None, "engine"),
+        ),
+    ],
+)
+def test_rc2_progress_is_read_from_its_own_fields_and_failures_are_classified(
+    record: dict[str, object], expected: tuple[str, int | None, str | None]
+) -> None:
+    doc = {"id": "doc1", "dataset_id": "data1", "status": "1", **record}
+    seen = NormalRc2Codec().decode_progress("data1", "doc1", response({"total": 1, "docs": [doc]}))
+    assert (seen.status, seen.percent, seen.failure) == expected
+    assert "boom" not in repr(seen) and "503" not in repr(seen)

@@ -106,6 +106,7 @@ class Engine:
         self.ambiguous = False
         self.parse_status = "COMPLETED"
         self.document_states: dict[int, str] = {}
+        self.document_extras: dict[int, dict[str, object]] = {}
         self.get_lost = False
         self.dataset = {
             "id": "dataset1",
@@ -127,6 +128,7 @@ class Engine:
             ),
             "chunk_method": "general",
             "chunk_count": 1,
+            **self.document_extras.get(index, {}),
         }
 
     def send(self, request: Rc2WireRequest, *, current: Callable[[], None]) -> Rc2WireResponse:
@@ -386,3 +388,32 @@ def test_absence_alone_or_other_diagnostic_cannot_resolve_unknown_create(change)
         processor.reconcile_dataset_insert_rejection(f.repo.request.id, plan.id, log)
     assert not f.repo.recoveries and f.repo.current.status == "unknown"
     assert f.engine.calls["POST /api/v1/datasets"] == 0
+
+
+def test_the_engine_progress_is_shown_while_parsing_and_never_completes_anything() -> None:
+    from agent_platform_api.content import progress_board
+
+    f = Fixture()
+    f.engine.document_states = {0: "RUNNING", 1: "RUNNING"}
+    f.engine.document_extras = {0: {"progress": 0.5}, 1: {"progress": 0.25}}
+    assert f.run().status == "waiting_engine"
+    shown = progress_board.read(f.repo.current.command_id)
+    assert shown == progress_board.Progress(37, "parsing")
+    f.engine.document_states = {0: "COMPLETED", 1: "RUNNING"}
+    f.engine.document_extras = {1: {"progress": 0.9}}
+    assert f.run().status == "waiting_engine"
+    assert progress_board.read(f.repo.current.command_id) == progress_board.Progress(95, "parsing")
+
+
+def test_a_failed_embedding_task_is_failed_with_its_own_reason_and_no_engine_text() -> None:
+    from agent_platform_api.content import progress_board
+
+    f = Fixture()
+    f.engine.document_states = {0: "RUNNING", 1: "COMPLETED"}
+    f.engine.document_extras = {
+        0: {"progress": -1, "progress_msg": "Tokenizer: vLLM embeddings API error: 503 SECRET"}
+    }
+    state = f.run()
+    assert state.status == "failed" and state.diagnostic_code == "knowledge_embedding_failed"
+    assert progress_board.read(f.repo.current.command_id) == progress_board.Progress(None, "failed")
+    assert "SECRET" not in repr(f.repo.current)

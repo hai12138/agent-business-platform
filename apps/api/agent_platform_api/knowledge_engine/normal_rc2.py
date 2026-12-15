@@ -13,6 +13,18 @@ from .rc2_codec import Rc2WireRequest, Rc2WireResponse, _data, _id, _json_reques
 
 
 @dataclass(frozen=True)
+class DocumentProgress:
+    """What rc2's document record says about one document's ingestion (no engine text)."""
+
+    status: str
+    percent: int | None
+    failure: str | None  # "embedding" | "engine" | None
+
+
+_EMBEDDING_FAILURE_MARKS = ("embeddings api error", "tokenizer")
+
+
+@dataclass(frozen=True)
 class NormalChunkPage:
     document_id: str
     dataset_id: str
@@ -166,6 +178,13 @@ class NormalRc2Codec:
         )
 
     def decode_status(self, dataset: str, document: str, response: Rc2WireResponse) -> str:
+        return self.decode_progress(dataset, document, response).status
+
+    def decode_progress(
+        self, dataset: str, document: str, response: Rc2WireResponse
+    ) -> DocumentProgress:
+        """Ingestion status plus rc2's own `progress` (0..1, negative once the task failed) and a
+        classification of `progress_msg`; the message text itself is dropped."""
         data = _data(response)
         if (
             not isinstance(data, dict)
@@ -195,7 +214,24 @@ class NormalRc2Codec:
             "STOPPED",
         ):
             raise KnowledgeEngineError("invalid_rc2_document_status")
-        return str(status)
+        raw = record.get("progress")
+        number = float(raw) if isinstance(raw, int | float) and not isinstance(raw, bool) else None
+        message = record.get("progress_msg")
+        failed = status == "FAILED" or (number is not None and number < 0 and status != "COMPLETED")
+        failure = None
+        if failed:
+            text = message.lower() if isinstance(message, str) else ""
+            failure = (
+                "embedding" if any(mark in text for mark in _EMBEDDING_FAILURE_MARKS) else "engine"
+            )
+        percent = (
+            100
+            if status == "COMPLETED"
+            else None
+            if number is None or number < 0
+            else max(0, min(100, int(number * 100)))
+        )
+        return DocumentProgress("FAILED" if failed else str(status), percent, failure)
 
     def chunks(self, dataset: str, document: str, page: int) -> Rc2WireRequest:
         if type(page) is not int or not 1 <= page <= 50:
