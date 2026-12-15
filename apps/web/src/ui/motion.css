@@ -33,6 +33,9 @@
 .badge { transition: background-color var(--motion-fast) var(--motion-standard), color var(--motion-fast) var(--motion-standard); }
 .skeleton > div { animation: skeleton-pulse var(--motion-skeleton-cycle) var(--motion-standard) infinite alternate; background: var(--line); }
 .spinner { animation-duration: var(--motion-progress-cycle); }
+/* A rotating square's bounding box counts as scrollable overflow: at the bottom edge of a scroll pane
+   it toggled the scrollbar on every frame. The status rows clip it. */
+.business-analysis-progress, .conversation-status, .progress-label { overflow: hidden; }
 .tooltip [role=tooltip] {
   display: block; opacity: 0; visibility: hidden; transform: translateY(3px);
   transition: opacity var(--motion-fast) var(--motion-standard), transform var(--motion-fast) var(--motion-standard), visibility var(--motion-fast);

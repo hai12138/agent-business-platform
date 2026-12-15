@@ -60,6 +60,7 @@ litellm: Any = _LazyLiteLLM()
 DETAIL_LIMIT = 300
 _SUFFIXES = ("/chat/completions", "/embeddings", "/reranks", "/rerank")
 EMBED_BATCH = 10
+CANCEL_CHECK_SECONDS = 1.0
 
 
 class GatewayError(ProviderBoundaryError):
@@ -386,11 +387,17 @@ class ModelGateway:
                 except Exception:  # noqa: BLE001 - closing must never replace the outcome
                     pass
 
+        last_checked = float("-inf")
         try:
             for chunk in stream:
-                if cancelled():
-                    close()
-                    raise GatewayError("provider_cancelled", outcome_unknown=True)
+                # The current-state check opens a transaction and reads authority; once a second is
+                # enough for a stop or a lost workload to end the stream.
+                moment = time.monotonic()
+                if moment - last_checked >= CANCEL_CHECK_SECONDS:
+                    last_checked = moment
+                    if cancelled():
+                        close()
+                        raise GatewayError("provider_cancelled", outcome_unknown=True)
                 if time.monotonic() - started > timeout:
                     close()
                     raise GatewayError("provider_timeout", outcome_unknown=True)

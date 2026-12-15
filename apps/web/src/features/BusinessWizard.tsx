@@ -9,6 +9,7 @@ import { useBusinessRecords } from '../data/hooks';
 import { modelExecutionMessage } from '../data/model-execution';
 import { useCurrentSubjectId } from '../data/use-current-subject';
 import { Alert, Button, Card, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
+import { AnalystStopButton } from './AnalystStopButton';
 import { callFailureText } from '../data/model-connection-status';
 import { TenantChoiceNotice, useTenantChoiceNeeded } from '../ui/TenantChoiceNotice';
 import { navigate } from '../ui/router';
@@ -191,6 +192,7 @@ export function DescribeStep({ interview, readOnly, ui, input, setInput, goStep,
         {interview.turn?.status === 'generating' && !automaticQueryStopped && <p className="business-analysis-progress" role="status"><span className="spinner" aria-hidden="true" />业务分析助手正在分析…</p>}
         {executionNotice && <p className="business-analysis-progress" role="status">{executionNotice}{diagnostic && diagnosticLabels[diagnostic]}</p>}
         {interview.pollingPaused && !executionNotice && !interview.readIssue && !interview.dispatchIssue && interview.waiting && <p className="business-analysis-progress" role="status">已暂停自动查询，后台结果待核实。可手动读取状态。</p>}
+        <AnalystStopButton visible={!readOnly && interview.canStop} busy={interview.busy} onStop={() => ui.run(() => interview.endCurrentTurn())} />
         {interview.turn?.status === 'questions' && <p className="muted">请继续补充说明，业务分析助手会结合前面的对话继续分析。</p>}
         {(interview.turn?.status === 'failed' || interview.repairCancelled) && !executionNotice && (interview.repairing ? <Alert tone="blue">平台校验未通过，正在自动修正…</Alert> : <Alert tone="red">{interview.secondFailure ? '已自动修正一次仍未通过，请按以上问题补充说明后重新发送。' : '本次分析未完成，输入和历史已保留；不会自动重试。'}</Alert>)}
         {callFailure && <Alert tone="red">{callFailure}</Alert>}

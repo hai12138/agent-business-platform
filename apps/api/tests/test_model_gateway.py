@@ -230,17 +230,48 @@ def test_a_completed_stream_without_usage_is_unknown(monkeypatch: pytest.MonkeyP
     assert (caught.value.code, caught.value.outcome_unknown) == ("provider_usage_missing", True)
 
 
-def test_cancellation_between_chunks_closes_the_stream(monkeypatch: pytest.MonkeyPatch) -> None:
-    stream = FakeStream([chunk("a"), chunk("b"), chunk(usage=USAGE)])
+class TimedStream(FakeStream):
+    """Chunks that each take `step` seconds on the fake clock."""
+
+    def __init__(self, chunks: list[Any], clock: dict[str, float], step: float) -> None:
+        super().__init__(chunks)
+        self.clock, self.step, self.delivered = clock, step, 0
+
+    def __iter__(self) -> Any:
+        for item in self.chunks:
+            self.clock["t"] += self.step
+            self.delivered += 1
+            yield item
+
+
+def test_cancellation_is_checked_at_most_once_a_second_and_closes_the_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = {"t": 0.0}
+    monkeypatch.setattr(gw, "time", SimpleNamespace(monotonic=lambda: clock["t"]))
+    stream = TimedStream([chunk("x") for _ in range(12)] + [chunk(usage=USAGE)], clock, 0.4)
     install(monkeypatch, "completion", stream)
-    seen: list[int] = []
+    checks: list[float] = []
 
     def cancelled() -> bool:
-        seen.append(1)
-        return len(seen) >= 2
+        checks.append(clock["t"])
+        return len(checks) >= 3  # the third check (after about two seconds) sees the stop
 
     with pytest.raises(GatewayError) as caught:
         ModelGateway().chat(target(), KEY, [], stream=True, cancelled=cancelled)
+    assert caught.value.code == "provider_cancelled" and caught.value.outcome_unknown is True
+    assert stream.closed
+    assert len(checks) == 3 and all(b - a >= 1.0 for a, b in zip(checks, checks[1:], strict=False))
+    assert stream.delivered < 13  # the rest of the answer was never read
+
+
+def test_the_first_chunk_is_always_checked_so_a_stop_before_the_answer_is_seen_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = FakeStream([chunk("a"), chunk(usage=USAGE)])
+    install(monkeypatch, "completion", stream)
+    with pytest.raises(GatewayError) as caught:
+        ModelGateway().chat(target(), KEY, [], stream=True, cancelled=lambda: True)
     assert caught.value.code == "provider_cancelled" and stream.closed
 
 

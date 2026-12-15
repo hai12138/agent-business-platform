@@ -398,8 +398,11 @@ it.each(['POST response lost','GET failed','GET still generating'])('keeps %s ca
  expect(state.turn?.status).toBe('cancelled');expect(state.executionStatus?.execution_state).toBe('unknown');expect(state.sendBlocked).toBe(false);
  expect(h.analyst.cancel).toHaveBeenCalledOnce();expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
 });
-it.each([['generating','pending'],['generating','result_pending'],['failed','unknown']])('does not offer unknown cancellation for %s / %s',async(status,evidence)=>{
- const state=await reopenUnknown(status,evidence);expect(state.canEndTurn).toBe(false);expect(await state.endCurrentTurn()).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();
+it.each([['failed','unknown']])('does not offer unknown cancellation for %s / %s',async(status,evidence)=>{
+ const state=await reopenUnknown(status,evidence);expect(state.canEndTurn).toBe(false);expect(state.canStop).toBe(false);expect(await state.endCurrentTurn()).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();
+});
+it.each([['generating','pending'],['generating','result_pending']])('keeps the unknown-completion end closed for %s / %s, but a running turn can still be stopped',async(status,evidence)=>{
+ const state=await reopenUnknown(status,evidence);expect(state.canEndTurn).toBe(false);expect(state.canStop).toBe(true);
 });
 it('ignores an old cancellation read after leaving and returning to the same route',async()=>{
  let state=await reopenUnknown();const original=state.turn!,href=window.location.href,cancelled={...original,status:'cancelled',revision:3};
@@ -718,4 +721,31 @@ it('does not report acceptance when the server refuses the message so the input 
   h.analyst.send.mockRejectedValue(new HttpResponseError(500,'network','refused'));
   expect(await state.send('Synthetic business','Synthetic requirement')).toBe(false);state=render();
   expect(state.acceptedInput).toBeUndefined();
+});
+
+it.each(['accepted','generating'])('offers 终止 for a %s turn, cancels once, and returns to an editable input with the history kept',async status=>{
+ let state=await reopen(status);const original=state.turn!,conversation=state.conversation!;
+ expect(state.canStop).toBe(true);expect(state.sendBlocked).toBe(true);expect(h.analyst.cancel).not.toHaveBeenCalled();
+ const cancelled={...original,status:'cancelled',revision:original.revision+1};h.analyst.cancel.mockResolvedValue(cancelled);h.analyst.turn.mockResolvedValue(cancelled);
+ const messages=state.messages.length,draft=state.draft;
+ expect(await state.endCurrentTurn()).toBe(true);
+ expect(h.analyst.cancel).toHaveBeenCalledOnce();expect(h.analyst.cancel).toHaveBeenCalledWith(conversation,original);
+ state=render();
+ expect(state.turn?.status).toBe('cancelled');expect(state.canStop).toBe(false);expect(state.sendBlocked).toBe(false);expect(state.inputBlocked).toBe(false);
+ expect(state.messages).toHaveLength(messages);expect(state.draft).toEqual(draft);
+ expect(h.request.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+});
+it.each(['questions','proposal','failed','cancelled'])('does not offer 终止 once the turn is %s',async status=>{
+ const state=await reopen(status);
+ expect(state.canStop).toBe(false);expect(await state.endCurrentTurn()).toBe(false);expect(h.analyst.cancel).not.toHaveBeenCalled();
+});
+it('keeps the unknown-completion 结束本轮 working next to 终止',async()=>{
+ const state=await reopenUnknown();
+ expect(state.canEndTurn).toBe(true);expect(state.canStop).toBe(true);
+});
+it('reports a refused stop (the turn already finished) without pretending it ended',async()=>{
+ let state=await reopen('generating');
+ h.analyst.cancel.mockRejectedValue(new HttpResponseError(409,'conflict','x'));
+ expect(await state.endCurrentTurn()).toBe(false);state=render();
+ expect(state.turn?.status).toBe('generating');expect(state.error).toContain('尚未确认本轮已经结束');expect(state.readIssue).toBe(true);
 });

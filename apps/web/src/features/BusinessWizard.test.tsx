@@ -110,7 +110,7 @@ function interviewState(overrides: Record<string, unknown> = {}) {
     models: [{ id: 'm1', configuration: { name: '业务分析模型', model_id: 'analyst-x' } }],
     modelId: 'm1', modelQualification: { runtime_eligible: true, analyst_execution_profile: 'business-analyst-max/1' },
     modelError: '', modelLoading: false,
-    sendBlocked: false, inputBlocked: false, canContinue: false, canStartNewRound: false, canEndTurn: false,
+    sendBlocked: false, inputBlocked: false, canStop: false, canContinue: false, canStartNewRound: false, canEndTurn: false,
     dispatchIssue: false, readIssue: false, pollingPaused: false, executionStatus: undefined, reading: false,
     readFeedback: undefined, historicalRoundReleased: false,
     send: vi.fn(async () => true), decide: vi.fn(async () => true), bindRole: vi.fn(),
@@ -722,4 +722,24 @@ it('shows why the model call failed, with the Ollama hint for a too-short contex
   expect(page).toContain('请求参数被模型服务拒绝。');
   expect(page).toContain('the prompt is longer than the context length');
   expect(page).toContain('OLLAMA_CONTEXT_LENGTH=32768');
+});
+
+describe('stopping a running analysis', () => {
+  const describeStep = () => {
+    fresh();
+    const props = { interview: h.interview as never, readOnly: false, ui: h.ui as never, input: '', setInput: vi.fn(), goStep: vi.fn(), scroll: { current: null } };
+    return html(render(() => DescribeStep(props)));
+  };
+  it('shows 终止 while a turn runs and not otherwise', () => {
+    h.interview = interviewState({ draft: undefined, conversation: undefined, canStop: true });
+    expect(describeStep()).toContain('>终止<');
+    h.interview = interviewState({ draft: undefined, conversation: undefined, canStop: false });
+    expect(describeStep()).not.toContain('>终止<');
+  });
+  it('keeps the unknown-completion 结束本轮 button next to it', () => {
+    h.interview = interviewState({ draft: undefined, conversation: undefined, canStop: true, canEndTurn: true });
+    const page = describeStep();
+    expect(page).toContain('>终止<');
+    expect(page).toContain('结束本轮，保留记录');
+  });
 });
