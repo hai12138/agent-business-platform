@@ -6,7 +6,7 @@ import {
 } from '../data/business-test-publication';
 import { DataError, HttpResponseError } from '../data/contracts';
 import {
-  ROW_STATUS_TEXT, dataRecord, generateTestData, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, runPublishAll, summarizePlan, testFieldIds,
+  ROW_STATUS_TEXT, recoveryHint, dataRecord, generateTestData, markPublished, planCapabilities, policyReferencesOf, rowNeedsChoice, runPublishAll, summarizePlan, testFieldIds,
   type CapabilityPlanRow, type PublishAllDeps, type RowState, type TestDatum,
 } from '../data/publish-all';
 import { BusinessPolicyRepository } from '../data/business-policy-api';
@@ -17,6 +17,7 @@ import { Alert, Button, Checkbox, Card, Input, Select, Skeleton, Table } from '.
 import { Link } from '../ui/router';
 import { actionLabels } from './RuntimeInteraction';
 import { buildTestRuntimeDriver, pollCommand } from '../data/test-runtime-driver';
+import { buildCoverage } from '../data/publish-coverage';
 import { randomId } from '../data/webcrypto';
 
 export function publishError(reason: unknown): string {
@@ -34,6 +35,7 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
   const candidates = new Map<string, BusinessTestCandidate>();
   const values = dataRecord(context.data);
   const driver = buildTestRuntimeDriver({ version, ownerId, values, wait });
+  const coverage = buildCoverage(version.blueprint);
   const { pick, testFiles, taskBody } = driver;
   const candidateOf = (id: string) => { const value = candidates.get(id); if (!value) throw new Error('候选已失效，请重试。'); return value; };
   return {
@@ -78,6 +80,7 @@ export function buildPublishAllDeps(context: PublishAllContext, onRow: (id: stri
     plainTask: (current, action, key) => driver.plainTask(current, action, key),
     openTask: instanceId => driver.openTask(instanceId),
     explainStuck: current => driver.explainStuck(current),
+    pathTo: nodeId => coverage.pathTo(nodeId),
   };
 }
 
@@ -143,7 +146,7 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
     setRunning(true); setNotice('');
     const effective = rows.map(row => ({ ...row, published: row.published || states[row.capabilityId]?.status === 'published' }));
     try {
-      const deps = buildPublishAllDeps({ version, ownerId, client: new BusinessTestPublicationClient(platform.http), data }, (id, state) => { if (mounted.current) setStates(current => ({ ...current, [id]: state })); });
+      const deps = buildPublishAllDeps({ version, ownerId, client: new BusinessTestPublicationClient(platform.http), data }, (id, state) => { if (mounted.current && (!only || only.has(id))) setStates(current => ({ ...current, [id]: state })); });
       await runPublishAll(deps, effective, only);
     } catch (reason) { if (mounted.current) setNotice(publishError(reason)); }
     finally { if (mounted.current) setRunning(false); }
@@ -168,10 +171,11 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
         : mappingText(row) },
       { key: 'state', title: '状态', render: row => {
         const state = states[row.capabilityId];
-        if (state) return <span>{ROW_STATUS_TEXT[state.status]}{state.reason ? '：' + state.reason : ''}</span>;
+        if (state) { const hint = ['failed', 'dependent'].includes(state.status) ? recoveryHint(state.reason) : ''; return <span>{ROW_STATUS_TEXT[state.status]}{state.reason ? '：' + state.reason : ''}{hint && <span className="muted"> {hint}</span>}</span>; }
         if (row.published) return <span>已发布</span>;
         return row.blocked ? <span className="business-wizard-error">无法自动发布：{row.blocked}</span> : <span className="muted">待执行</span>;
       } },
+      { key: 'retest', title: '操作', render: row => failedIds.includes(row.capabilityId) ? <Button variant="secondary" disabled={running || !confirmed} onClick={() => void run(new Set([row.capabilityId]))}>重新测试</Button> : null },
     ]} />
     {needsChoice && <Alert tone="amber">部分操作无法唯一确定对应的人工步骤，请先在上表选择。</Alert>}
 
@@ -186,12 +190,12 @@ export function PublishAllCapabilities({ businessId, versionId }: { businessId: 
       ]} /></>}
 
     <h4>执行计划</h4>
-    <p>主流程 {summary.main} 条（通过路径）+ 独立实例 {summary.rejectInstances} 条（驳回、退回、撤回、取消、转交、委派、加签各用一条测试实例），共 {summary.runnable} 项能力待发布{summary.skipped ? '，另有 ' + summary.skipped + ' 项已发布或无法自动发布' : ''}。</p>
+    <p>主流程 {summary.main} 条（通过路径）+ 独立实例 {summary.rejectInstances} 条（驳回、退回、撤回、取消、转交、委派、加签各用一条测试实例），共 {summary.runnable} 项能力待发布；主流程没有走到的步骤动作，会各自再创建一条沿路径走到该步骤的测试实例，实例数不超过这些能力的数量{summary.skipped ? '，另有 ' + summary.skipped + ' 项已发布或无法自动发布' : ''}。</p>
     <Alert tone="amber">测试流程、待办和填写的数据会保留在平台中，目前无法删除。</Alert>
     <Checkbox label="我确认按以上计划执行测试并发布这些能力" checked={confirmed} disabled={running} onChange={event => setConfirmed(event.target.checked)} />
     <div className="actions spaced">
       <Button busy={running} disabled={!canRun} onClick={() => void run()}>开始一键发布</Button>
-      {failedIds.length > 0 && <Button variant="secondary" disabled={running || !confirmed} onClick={() => void run(new Set(failedIds))}>重试失败项</Button>}
+      {failedIds.length > 0 && <Button variant="secondary" disabled={running || !confirmed} onClick={() => void run(new Set(failedIds))}>重新测试未通过的能力</Button>}
       {publishedCount > 0 && <Link href="/agents">前往装配智能体</Link>}
     </div>
   </Card>;

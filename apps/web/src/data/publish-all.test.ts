@@ -201,6 +201,11 @@ function fakeServer(options: { failTask?: (nodeName: string, action: string) => 
     plainStart: vi.fn(async () => start('plain')),
     plainTask: vi.fn(async (task, action) => { log.push('plain:' + nodeOf(task).name + ':' + action); move(task.task.id.split(':')[0], action); }),
     openTask: vi.fn(async id => view(id)),
+    pathTo: nodeId => {
+      const index = NODES.findIndex(node => node.id === nodeId);
+      if (index < 0) return undefined;
+      return NODES.slice(0, index).map(node => ({ nodeId: node.id, action: (['approve', 'complete', 'submit'] as const).find(item => node.actions.includes(item))! }));
+    },
     format: reason => reason instanceof Error ? reason.message : String(reason),
     onRow: (id, state) => { (rowStates[id] ??= []).push(state); },
   };
@@ -288,7 +293,7 @@ describe('publish-all orchestration', () => {
     expect(result[row.capabilityId].reason).toContain('目标范围内没有合格的接收人');
   });
 
-  it('retries only the failed rows on a new main instance without re-testing published ones', async () => {
+  it('retries only the failed rows on their own path instances without re-testing published ones', async () => {
     const server = fakeServer({ failTask: (node, action) => node === '初试' && action === 'approve' });
     const rows = planCapabilities(version());
     const first = await runPublishAll(server.deps, rows);
@@ -298,7 +303,8 @@ describe('publish-all orchestration', () => {
     const next = await runPublishAll(healthy.deps, rows.map(row => ({ ...row, published: first[row.capabilityId].status === 'published' })), retryIds);
     expect(statuses(next).every(status => status === 'published')).toBe(true);
     expect(healthy.deps.startTest).not.toHaveBeenCalled();
-    expect(healthy.deps.plainStart).toHaveBeenCalledTimes(1);
+    expect((healthy.deps.plainStart as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
+    expect((healthy.deps.plainStart as ReturnType<typeof vi.fn>).mock.calls.length).toBeLessThanOrEqual(retryIds.size);
     expect(healthy.deps.publish).toHaveBeenCalledTimes(retryIds.size);
     expect(healthy.deps.queryTest).not.toHaveBeenCalled();
     const retested = (healthy.deps.prepare as ReturnType<typeof vi.fn>).mock.calls.map(call => (call[0] as CapabilityPlanRow).capabilityId);
@@ -407,7 +413,7 @@ describe('tasks the engine could not assign', () => {
     (server.deps.openTask as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
     const rows = planCapabilities(version({ capabilities: [capabilities()[0], capabilities()[2]] }));
     const result = await runPublishAll(server.deps, rows);
-    expect(Object.values(result).some(state => state.reason === '测试流程已结束，但没有走到此步骤')).toBe(true);
+    expect(Object.values(result).some(state => state.reason?.includes('测试流程已结束'))).toBe(true);
   });
 });
 

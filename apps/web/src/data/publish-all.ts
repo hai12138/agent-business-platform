@@ -1,6 +1,7 @@
 import { HttpResponseError } from './contracts';
 import type { BusinessVersion, DataField } from './business-modeling-contract';
 import { publicationDeclaration, type PublicationMapping, type PublicationOperation } from './business-test-publication';
+import { UNREACHABLE_REASON, type PathStep } from './publish-coverage';
 import type { RuntimeActionName, RuntimeValue } from './workflow-runtime-contract';
 
 /* ------------------------------------------------------------------ planning (pure) */
@@ -193,6 +194,14 @@ export const ROW_STATUS_TEXT: Record<RowStatus, string> = {
 };
 export interface RowState { status: RowStatus; reason?: string }
 
+/** What the person can do about a row that did not pass; only for causes that are configuration, not transient. */
+export function recoveryHint(reason: string | undefined): string {
+  if (!reason) return '';
+  if (reason.includes('带条件的动作') || reason.includes('没有走到') || reason.includes('流程已结束')) return '请在业务设计器中检查流程，确认该步骤可由前面的动作到达。';
+  if (reason.includes('办理人') || reason.includes('没有可处理的人员') || reason.includes('处理人')) return '请在第 3 步“处理人和资源”中调整该步骤的处理人。';
+  return '';
+}
+
 export interface PublishCandidate { id: string }
 export interface OpenTask { id: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; revision: number; handlerIds?: string[] }
 export interface TaskOption { action: RuntimeActionName; enabled: boolean; eligibleTargetIds?: string[]; failure?: { code: string } | null }
@@ -243,6 +252,8 @@ export interface PublishAllDeps {
   openTask(instanceId: string): Promise<TaskView | undefined>;
   /** A readable reason when a step offers no action to advance with (optional; names the step and the handler). */
   explainStuck?(view: TaskView): Promise<string>;
+  /** The action path from the first step to a node (data/publish-coverage.ts); undefined when it cannot be walked automatically. */
+  pathTo?(nodeId: string): PathStep[] | undefined;
   format(reason: unknown): string;
   onRow(rowId: string, state: RowState): void;
 }
@@ -337,10 +348,12 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
     if (!candidate) continue;
     try { await deps.enterpriseTest(candidate, row); await passed(row, candidate); } catch (reason) { fail(row, reason); }
   }
+  const isTaskRow = (row: CapabilityPlanRow) => row.operation === 'task_action';
   const mainRows = [...todo.values()].filter(row => row.operation !== 'enterprise_query' && row.operation !== 'enterprise_action' && (!row.taskAction || !SIDE_ACTIONS.has(row.taskAction)));
-  const sideRows = [...todo.values()].filter(row => !!row.taskAction && SIDE_ACTIONS.has(row.taskAction));
+  // A run of single rows (重新测试) goes straight to their paths; the main instance is for starts and queries.
+  const needsMain = !only || mainRows.some(row => !isTaskRow(row));
 
-  if (mainRows.length) {
+  if (mainRows.length && needsMain) {
     let instanceId: string | undefined;
     const startRow = pendingFor('start', null);
     try {
@@ -374,41 +387,52 @@ export async function runPublishAll(deps: PublishAllDeps, rows: CapabilityPlanRo
         dependentOnRest('依赖的测试流程未完成：' + deps.format(reason), mainRows);
       }
     }
-    for (const row of mainRows) if (result[row.capabilityId].status === 'pending') {
-      set(row, { status: 'failed', reason: '测试流程已结束，但没有走到此步骤' });
-    }
   }
 
-  for (const row of sideRows) {
-    if (result[row.capabilityId].status !== 'pending' || !row.taskAction) continue;
-    const action = row.taskAction;
+  // Every step action the main instance did not reach gets one instance that follows its path.
+  const blockedAt = new Map<string, string>();
+  const pathOf = (row: CapabilityPlanRow) => (row.nodeId && deps.pathTo ? deps.pathTo(row.nodeId) : undefined);
+  const remaining = [...todo.values()].filter(row => isTaskRow(row) && result[row.capabilityId].status === 'pending')
+    .map((row, index) => ({ row, index, length: pathOf(row)?.length ?? Infinity }))
+    .sort((a, b) => a.length - b.length || a.index - b.index);
+  for (const { row } of remaining) {
+    if (result[row.capabilityId].status !== 'pending' || !row.taskAction || !row.nodeId) continue;
+    const action = row.taskAction, nodeId = row.nodeId;
+    const path = pathOf(row);
+    if (!path) { set(row, { status: 'failed', reason: UNREACHABLE_REASON }); continue; }
+    const blocker = path.map(step => blockedAt.get(step.nodeId)).find(Boolean);
+    if (blocker) { set(row, { status: 'failed', reason: blocker }); continue; }
+    let walked = 0;
     try {
       if (versionBlocked) throw new Error(VERSION_BLOCKED_MESSAGE);
       const { instanceId } = await deps.plainStart(deploymentId, deps.newKey());
-      let target: TaskView | undefined;
       for (let step = 0; step < MAX_STEPS; step++) {
         const view = await deps.openTask(instanceId);
-        if (!view) break;
-        if (view.task.nodeId === row.nodeId) {
-          if (view.task.state === 'unclaimed' && usable(view, 'claim')) { await deps.plainTask(view, 'claim', deps.newKey()); continue; }
-          target = view; break;
+        if (!view) throw new Error('测试流程已结束，没有走到此能力所在的步骤。');
+        const atTarget = walked >= path.length;
+        const expected = atTarget ? nodeId : path[walked].nodeId, wanted = atTarget ? action : path[walked].action;
+        if (view.task.nodeId !== expected) throw new Error('测试流程没有走到此能力所在的步骤。');
+        if (view.task.state === 'unclaimed' && wanted !== 'claim' && usable(view, 'claim')) { await stepTask(view, 'claim'); continue; }
+        const option = view.actions.find(item => item.action === action);
+        const targetUserId = TARGET_ACTIONS.has(action) ? option?.eligibleTargetIds?.[0] : undefined;
+        if (atTarget && TARGET_ACTIONS.has(action) && !targetUserId) throw new Error('目标范围内没有合格的接收人（需要除本人以外的可用对象），无法自动测试。');
+        if (!usable(view, wanted)) {
+          const reason = deps.explainStuck ? await deps.explainStuck(view) : NO_FORWARD;
+          if (!atTarget) blockedAt.set(expected, reason);
+          throw new Error(reason);
         }
-        const forward = view.task.state === 'unclaimed' && usable(view, 'claim') ? 'claim' as const : FORWARD.find(item => usable(view, item));
-        if (!forward) throw new Error(deps.explainStuck ? await deps.explainStuck(view) : NO_FORWARD);
-        await deps.plainTask(view, forward, deps.newKey());
+        if (!atTarget) { await stepTask(view, wanted); walked += 1; continue; }
+        const candidate = await prepared(row);
+        if (!candidate) break;
+        await deps.taskTest(candidate, view, action, deps.newKey(), targetUserId);
+        await passed(row, candidate);
+        break;
       }
-      if (!target) throw new Error('测试流程没有走到此能力所在的步骤。');
-      const option = target.actions.find(item => item.action === action);
-      const targetUserId = TARGET_ACTIONS.has(action) ? option?.eligibleTargetIds?.[0] : undefined;
-      if (TARGET_ACTIONS.has(action) && !targetUserId) throw new Error('目标范围内没有合格的接收人（需要除本人以外的可用对象），无法自动测试。');
-      if (!usable(target, action)) throw new Error('此步骤当前不能执行该动作。');
-      const candidate = await prepared(row);
-      if (!candidate) continue;
-      await deps.taskTest(candidate, target, action, deps.newKey(), targetUserId);
-      await passed(row, candidate);
     } catch (reason) {
       if (result[row.capabilityId].status !== 'failed') fail(row, reason);
     }
+    if (result[row.capabilityId].status === 'pending') set(row, { status: 'failed', reason: '测试流程没有走到此能力所在的步骤。' });
   }
+  for (const row of todo.values()) if (result[row.capabilityId].status === 'pending') set(row, { status: 'failed', reason: '测试流程已结束，但没有走到此步骤' });
   return result;
 }
