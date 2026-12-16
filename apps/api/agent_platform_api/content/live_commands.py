@@ -24,6 +24,7 @@ from agent_platform_api.persistence.content_live_command_repository import (
 )
 
 from .configuration import ConfiguredGeneration
+from .document_deletion import deleted_in
 from .domain import AssetRecord, ContentError, digest
 from .live_contracts import (
     Blocker,
@@ -71,7 +72,10 @@ class LiveCommandService:
             raise ContentError("configured_generation_stale")
         self.live.configurations.catalog.resolve(record.configuration.reference())
         allowed = []
+        gone = deleted_in(self.content, asset)
         for source in record.sources:
+            if source.file_id in gone:
+                continue
             try:
                 file = self.content.file(source.file_id, actor, trace)
             except (ContentError, AccessDeniedError):

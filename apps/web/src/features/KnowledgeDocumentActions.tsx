@@ -12,14 +12,21 @@ export function StopProcessingButton({ busy, onStop }: { busy: boolean; onStop: 
   </span>;
 }
 
-/** 删除文档: the document leaves the knowledge base's sources (a new draft revision); history keeps the old revisions. */
-export function DeleteDocumentDialog({ name, only, busy, onClose, onConfirm }: { name: string; only: boolean; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+/** 删除文档: not retrievable from the moment it is confirmed; deleted in the knowledge engine too, irreversibly. */
+export function DeleteDocumentDialog({ name, busy, onClose, onConfirm }: { name: string; busy: boolean; onClose: () => void; onConfirm: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
   return <Modal open title={'删除文档 · ' + name} dismissible={!busy} onClose={onClose}><div className="stack">
-    {only
-      ? <Alert tone="red">这是知识库里唯一的文档，不能单独删除。可以先上传新文档，或停用整个知识库。</Alert>
-      : <><Alert tone="amber">文档会从当前知识库移除并自动重新处理；处理完成后，智能体不再引用该文档。历史修订和审计记录保留，已移除的文档文件本身不会被清除。</Alert>
-        <Checkbox label="我已确认删除该文档" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} /></>}
-    <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button variant="danger" busy={busy} disabled={only || !confirmed} onClick={onConfirm}>删除文档</Button></footer>
+    <Alert tone="amber">删除后立即不再被检索，并从知识引擎中删除，无法恢复。文档会同时从当前知识库移除并自动重新处理；历史修订和审计记录保留。</Alert>
+    <Checkbox label="我已确认删除该文档" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />
+    <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button variant="danger" busy={busy} disabled={!confirmed} onClick={onConfirm}>删除文档</Button></footer>
   </div></Modal>;
+}
+
+/** Documents already excluded from retrieval whose deletion in the knowledge engine is not finished. */
+export function PendingDeletions({ items, busy, onRetry }: { items: readonly { file_id: string; label: string; engine_state: string }[]; busy: boolean; onRetry: (fileId: string) => void }) {
+  if (!items.length) return null;
+  return <Alert tone="amber" title="知识引擎中的删除未完成">
+    <p>以下文档已经不会再被检索，但还没有从知识引擎中删除。请重试删除，不会自动重试：</p>
+    <ul>{items.map(item => <li key={item.file_id}>{item.label}{item.engine_state === 'pending' ? '（处理中）' : ''} <Button variant="secondary" disabled={busy} onClick={() => onRetry(item.file_id)}>重试删除</Button></li>)}</ul>
+  </Alert>;
 }

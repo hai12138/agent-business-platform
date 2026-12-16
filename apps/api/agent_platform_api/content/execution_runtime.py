@@ -138,6 +138,7 @@ def install_normal_knowledge_execution(
     state.knowledge_execution_service = service
     state.knowledge_execution_publications = publications
     from .autopilot import KnowledgeAutopilot, start_ticker
+    from .document_deletion import DocumentDeletionService
 
     autopilot = KnowledgeAutopilot(
         configurations.repository.dsn,
@@ -146,6 +147,11 @@ def install_normal_knowledge_execution(
         publications,
     )
     state.knowledge_autopilot = autopilot
+    state.knowledge_document_deletion = DocumentDeletionService(
+        configurations.content,
+        lambda request, current: transport.send(request, current=current),
+        autopilot.stop,
+    )
     ticker = start_ticker(autopilot)
     application.router.add_event_handler("startup", ticker.start)
     application.router.add_event_handler("shutdown", ticker.stop)

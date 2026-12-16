@@ -9,6 +9,7 @@ from uuid import UUID
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import ResourceReference
 
+from .document_deletion import deleted_in
 from .domain import ContentError
 from .extraction import DocumentText, extract_document
 from .service import ContentService
@@ -82,7 +83,11 @@ class PlatformPublishedKnowledge:
             if coverage is None:
                 raise ContentError("knowledge_exact_publication_required")
             sources: list[PublishedSource] = []
-            for source in asset.sources:
+            gone = deleted_in(self.content, asset.id)
+            live = [source for source in asset.sources if source.file_id not in gone]
+            if not live:
+                raise ContentError("knowledge_published_source_unavailable")
+            for source in live:
                 file, raw = self.content.download(source.file_id, subject, trace_id)
                 if (
                     file.id != source.file_id

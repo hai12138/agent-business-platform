@@ -25,7 +25,7 @@ def _id(value: object) -> str:
 
 @dataclass(frozen=True)
 class Rc2WireRequest:
-    method: Literal["POST", "GET"]
+    method: Literal["POST", "GET", "DELETE"]
     path: str
     body: bytes = field(default=b"", repr=False)
     content_type: str = "application/json"

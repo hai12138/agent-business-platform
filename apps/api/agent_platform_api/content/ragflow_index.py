@@ -12,6 +12,7 @@ from agent_platform_api.model_credentials.domain import CredentialError
 from agent_platform_api.model_credentials.service import ModelCredentialService
 from agent_platform_api.persistence.connection import platform_connection
 
+from .document_deletion import deleted_in
 from .domain import AssetRecord, ContentError
 from .service import ContentService
 
@@ -297,8 +298,12 @@ class RagflowIndexService:
             observed = self._observe(asset, client)
             if not observed["ready"]:
                 raise ContentError("knowledge_index_not_ready")
-            rows = self._bindings(asset.id, asset.revision)
-            sources = {source.id: source for source in asset.sources}
+            gone = deleted_in(self.content, asset.id)
+            bound = self._bindings(asset.id, asset.revision)
+            rows = [row for row in bound if row["file_id"] not in gone]
+            sources = {s.id: s for s in asset.sources if s.file_id not in gone}
+            if not sources:
+                return {"revision": asset.revision, "hits": []}
             labels: dict[str, str] = {}
             datasets: set[str] = set()
             mapped_sources: set[UUID] = set()

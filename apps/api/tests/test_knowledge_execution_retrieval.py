@@ -197,3 +197,83 @@ def test_unknown_query_has_no_fabricated_readback_or_second_engine_send() -> Non
         with pytest.raises(ExecutionError, match="unknown"):
             service.advance(f.repo.request.id)
     assert len(calls) == 1 and f.repo.current.status == "unknown"
+
+
+def retrieval_service(f, report, completed, deleted, empty=False):
+    """The normal retrieval service over the in-memory fixture; returns (service, requests sent)."""
+    original = f.repo.request
+    publication = SimpleNamespace(id=uuid4(), command_id=original.id)
+    f.repo.budget_value = f.repo.budget_value.model_copy(update={"kind": "retrieve"})
+    f.repo.request = original.model_copy(
+        update={
+            "id": uuid4(),
+            "kind": "retrieve",
+            "query": "谁处理？",
+            "publication_id": publication.id,
+            "idempotency_key": uuid4(),
+        }
+    )
+    f.repo.current = ExecutionState(
+        command_id=f.repo.request.id, revision=1, status="queued", created_at=f.repo.now()
+    )
+    state = f.repo.state
+    f.repo.state = lambda identity: completed if identity == original.id else state(identity)
+    publications = SimpleNamespace(
+        repository=f.repo, require=lambda command: None, by_id=lambda identity: publication
+    )
+    sent = []
+
+    class Transport:
+        def send(self, request, *, current):
+            current()
+            sent.append(request)
+            body = (
+                {"total": 0, "chunks": []}
+                if empty
+                else data(report, f.authority.documents[0].text.replace("\n", ""))
+            )
+            return Rc2WireResponse(200, canonical({"code": 0, "data": body}))
+
+    processor = NormalKnowledgeProcessor(
+        cast(PostgresKnowledgeExecution, f.repo),
+        f.authority,
+        Transport(),
+        tenant_model="normal-installed",
+    )
+    service = NormalKnowledgeRetrieval(
+        processor, cast(NormalKnowledgePublications, publications), deleted=lambda asset: deleted
+    )
+    return service, sent
+
+
+def test_a_deleted_document_is_filtered_even_when_the_engine_still_returns_its_chunks() -> None:
+    f = Fixture()
+    completed = f.run()
+    report = ProcessingReport.model_validate(completed.result)
+    source = report.sources[0]
+    text = f.authority.documents[0].text.replace("\n", "")
+    wire = Rc2WireResponse(200, canonical({"code": 0, "data": data(report, text)}))
+    assert len(retrieval_hits(report, 5, wire)) == 1
+    assert retrieval_hits(report, 5, wire, frozenset({source.document_id})) == ()
+
+
+def test_all_documents_deleted_returns_no_knowledge_and_makes_no_engine_call() -> None:
+    f = Fixture()
+    completed = f.run()
+    report = ProcessingReport.model_validate(completed.result)
+    gone = frozenset(s.file_id for s in report.sources)
+    service, sent = retrieval_service(f, report, completed, gone)
+    result = service.advance(f.repo.request.id)
+    assert result.status == "completed"
+    assert KnowledgeRetrieval.model_validate(result.result).hits == ()
+    assert sent == []
+
+
+def test_a_live_document_is_still_retrieved_and_only_live_documents_are_asked_for() -> None:
+    f = Fixture()
+    completed = f.run()
+    report = ProcessingReport.model_validate(completed.result)
+    service, sent = retrieval_service(f, report, completed, frozenset({uuid4()}))
+    result = service.advance(f.repo.request.id)
+    assert len(KnowledgeRetrieval.model_validate(result.result).hits) == 1
+    assert report.sources[0].document_id.encode() in sent[0].body

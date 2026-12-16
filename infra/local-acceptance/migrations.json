@@ -625,6 +625,10 @@
     {
       "path": "migrations/platform/0163_agent_soft_delete.up.sql",
       "sha256": "e82b17223ae207eb84b22327738e3d0160f25acb0b33b73f51898c2400e4eddf"
+    },
+    {
+      "path": "migrations/platform/0164_knowledge_document_deletion.up.sql",
+      "sha256": "589bb6df5f0c792c56d94dee5e7f1a1f028403d28d6ddf47f9f0d9a47fcaf205"
     }
   ],
   "chain": [
@@ -1338,6 +1342,10 @@
     {
       "path": "migrations/platform/0163_agent_soft_delete.up.sql",
       "sha256": "e82b17223ae207eb84b22327738e3d0160f25acb0b33b73f51898c2400e4eddf"
+    },
+    {
+      "path": "migrations/platform/0164_knowledge_document_deletion.up.sql",
+      "sha256": "589bb6df5f0c792c56d94dee5e7f1a1f028403d28d6ddf47f9f0d9a47fcaf205"
     }
   ],
   "excluded": [

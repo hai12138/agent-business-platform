@@ -45,6 +45,13 @@ def normal_request_allowed(request: Rc2WireRequest) -> bool:
             and request.content_type == "application/json"
             and normal_read_allowed(request.path)
         )
+    if request.method == "DELETE":
+        # One shape only: remove one document from one dataset (CR-KNOWLEDGE-DOCUMENT-DELETE).
+        return (
+            request.content_type == "application/json"
+            and re.fullmatch(rf"/api/v1/datasets/{_ID}/documents", request.path) is not None
+            and re.fullmatch(rb'\{"ids":\["' + _ID.encode() + rb'"\]\}', request.body) is not None
+        )
     if request.method != "POST":
         return False
     if request.content_type == "application/json":

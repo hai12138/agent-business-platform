@@ -16,7 +16,7 @@ vi.mock('react', async original => ({
   useId: () => 'test-id',
 }));
 
-import { DeleteDocumentDialog, StopProcessingButton } from './KnowledgeDocumentActions';
+import { DeleteDocumentDialog, PendingDeletions, StopProcessingButton } from './KnowledgeDocumentActions';
 
 const render = (tree: () => ReactNode) => { h.cursor = 0; return renderToStaticMarkup(<>{tree()}</>); };
 
@@ -36,19 +36,31 @@ describe('终止处理', () => {
 });
 
 describe('删除文档', () => {
-  it('asks for a clear confirmation and keeps the delete disabled until it is given', () => {
+  it('states that deletion is immediate and irreversible, and keeps the delete disabled until confirmed', () => {
     h.slots = [];
-    const html = render(() => <DeleteDocumentDialog name="合同.pdf" only={false} busy={false} onClose={vi.fn()} onConfirm={vi.fn()} />);
+    const html = render(() => <DeleteDocumentDialog name="合同.pdf" busy={false} onClose={vi.fn()} onConfirm={vi.fn()} />);
     expect(html).toContain('删除文档 · 合同.pdf');
-    expect(html).toContain('历史修订和审计记录保留');
+    expect(html).toContain('删除后立即不再被检索，并从知识引擎中删除，无法恢复。');
     expect(html).toContain('我已确认删除该文档');
     expect(html).toMatch(/<button[^>]*disabled[^>]*>删除文档/);
   });
-  it('refuses to delete the only document of a knowledge base', () => {
+  it('enables the delete after the confirmation, also for the last document', () => {
     h.slots = [];
-    const html = render(() => <DeleteDocumentDialog name="合同.pdf" only busy={false} onClose={vi.fn()} onConfirm={vi.fn()} />);
-    expect(html).toContain('唯一的文档');
-    expect(html).not.toContain('我已确认删除该文档');
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>删除文档/);
+    const element = () => <DeleteDocumentDialog name="合同.pdf" busy={false} onClose={vi.fn()} onConfirm={vi.fn()} />;
+    render(element);
+    h.slots[0] = true;
+    expect(render(element)).not.toMatch(/<button[^>]*disabled[^>]*>删除文档/);
+  });
+});
+
+describe('知识引擎中的删除未完成', () => {
+  it('lists unfinished deletions with an explicit retry and shows nothing when all are done', () => {
+    expect(render(() => <PendingDeletions items={[]} busy={false} onRetry={vi.fn()} />)).toBe('');
+    const html = render(() => <PendingDeletions items={[{ file_id: 'f1', label: '合同.pdf', engine_state: 'failed' }]} busy={false} onRetry={vi.fn()} />);
+    expect(html).toContain('知识引擎中的删除未完成');
+    expect(html).toContain('合同.pdf');
+    expect(html).toContain('重试删除');
+    expect(html).toContain('已经不会再被检索');
+    expect(render(() => <PendingDeletions items={[{ file_id: 'f1', label: 'a', engine_state: 'failed' }]} busy onRetry={vi.fn()} />)).toMatch(/<button[^>]*disabled[^>]*>重试删除/);
   });
 });

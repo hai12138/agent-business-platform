@@ -1,6 +1,7 @@
 """Exact published normal-index retrieval; no-hit and original citations are retained results."""
 
 import math
+from collections.abc import Callable
 from uuid import UUID
 
 from pydantic import Field
@@ -16,6 +17,7 @@ from agent_platform_api.knowledge_engine.rc2_codec import (
 )
 from agent_platform_api.persistence.connection import require_standalone_dispatch
 
+from .document_deletion import deleted_files
 from .execution_domain import ExecutionError, ExecutionState, Hash, Value
 from .execution_processor import NormalKnowledgeProcessor, ProcessingReport
 from .execution_publication import NormalKnowledgePublications
@@ -67,7 +69,10 @@ def retrieval_request(report: ProcessingReport, query: str, limit: int) -> Rc2Wi
 
 
 def retrieval_hits(
-    report: ProcessingReport, limit: int, response: Rc2WireResponse
+    report: ProcessingReport,
+    limit: int,
+    response: Rc2WireResponse,
+    deleted_documents: frozenset[str] = frozenset(),
 ) -> tuple[KnowledgeHit, ...]:
     data = _data(response)
     if (
@@ -96,6 +101,8 @@ def retrieval_hits(
             _id(chunk.get("id")),
             chunk.get("content"),
         )
+        if document in deleted_documents:
+            continue  # a deleted document never comes back, whatever the engine still returns
         citation = citations.get((document, identity))
         similarity = chunk.get("similarity")
         if (
@@ -126,11 +133,18 @@ def retrieval_hits(
 
 class NormalKnowledgeRetrieval:
     def __init__(
-        self, execution: NormalKnowledgeProcessor, publications: NormalKnowledgePublications
+        self,
+        execution: NormalKnowledgeProcessor,
+        publications: NormalKnowledgePublications,
+        deleted: Callable[[UUID], frozenset[UUID]] | None = None,
     ) -> None:
         if execution.repository is not publications.repository:
             raise ValueError("cross_repository_knowledge_retrieval")
         self.execution, self.publications = execution, publications
+        dsn = getattr(execution.repository, "dsn", None)
+        self.deleted = deleted or (
+            (lambda asset: deleted_files(dsn, asset)) if dsn else (lambda asset: frozenset())
+        )
 
     def advance(self, identity: UUID) -> ExecutionState:
         require_standalone_dispatch()
@@ -148,6 +162,7 @@ class NormalKnowledgeRetrieval:
             self.publications.require(command)
             publication = self.publications.by_id(command.publication_id)
             report = ProcessingReport.model_validate(repo.state(publication.command_id).result)
+            gone = self.deleted(command.asset_id)
             state = repo.state(identity)
             if state.status in ("completed", "failed"):
                 return state
@@ -159,12 +174,33 @@ class NormalKnowledgeRetrieval:
             # as original readback or silently buy a new embedding after a lost provider response.
             raise ExecutionError("knowledge_original_query_unknown")
 
+        # Deleted documents are out of the request and out of the answer, before any republish.
+        live = report.model_copy(
+            update={"sources": tuple(s for s in report.sources if s.file_id not in gone)}
+        )
+        dropped = frozenset(s.document_id for s in report.sources if s.file_id in gone)
+        if not live.sources:
+            # Nothing left to retrieve from: no knowledge, and no engine call.
+            result = KnowledgeRetrieval(
+                command_id=command.id,
+                publication_id=publication.id,
+                generation_id=command.generation_id,
+                query=command.query,
+                response_sha256=sha(b""),
+                hits=(),
+            )
+            with repo.transaction():
+                engine._current(command, budget)
+                state = repo.state(command.id)
+                return repo.transition(
+                    command.id, state.revision, "completed", result=result.model_dump(mode="json")
+                )
         response = engine._write(
             command,
             budget,
             "retrieve",
-            retrieval_request(report, command.query, command.limit),
-            lambda r: retrieval_hits(report, command.limit, r),
+            retrieval_request(live, command.query, command.limit),
+            lambda r: retrieval_hits(live, command.limit, r, dropped),
             unknown_query,
         )
         result = KnowledgeRetrieval(
@@ -173,7 +209,7 @@ class NormalKnowledgeRetrieval:
             generation_id=command.generation_id,
             query=command.query,
             response_sha256=sha(response.body),
-            hits=retrieval_hits(report, command.limit, response),
+            hits=retrieval_hits(live, command.limit, response, dropped),
         )
         with repo.transaction():
             engine._current(command, budget)
