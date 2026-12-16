@@ -37,7 +37,7 @@ describe('问数 targets of routing cases', () => {
     expect(merged.added).toBe(1);
     expect(merged.skipped).toBe(2);
     expect(merged.cases[1]).toEqual({ utterance: '各区域合计', expectedPublicationId: null, expectedDataQaModelId: model, source: 'published_example' });
-    const full: EvaluationCase[] = Array.from({ length: 50 }, (_, index) => ({ utterance: 'q' + index, expectedPublicationId: id }));
+    const full: EvaluationCase[] = Array.from({ length: 1000 }, (_, index) => ({ utterance: 'q' + index, expectedPublicationId: id }));
     expect(mergeAutoCases(full, auto)).toMatchObject({ added: 0, skipped: 3 });
   });
   it('reads the automatic positives from the route and refuses malformed bodies', async () => {

@@ -11,7 +11,8 @@ from agent_platform_api.business.domain import Definition
 
 from .domain import AssembledCapability
 
-MAX_GENERATED_CASES = 50
+# One model call; a larger test set is generated in several requests, each its own call and claim.
+MAX_CASES_PER_CALL = 50
 UTTERANCE_MIN, UTTERANCE_MAX = 2, 200
 
 type RoutingCaseOperation = Literal[
@@ -85,7 +86,7 @@ class AgentRoutingCaseGenerationResult(Definition):
     id: UUID
     generation_id: UUID
     generation_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    positives: tuple[GeneratedPositive, ...] = Field(default=(), max_length=MAX_GENERATED_CASES)
+    positives: tuple[GeneratedPositive, ...] = Field(default=(), max_length=MAX_CASES_PER_CALL)
     negatives: tuple[str, ...] = Field(default=(), max_length=10)
     error_code: str | None = Field(default=None, min_length=1, max_length=120)
     actor_id: UUID
@@ -119,9 +120,9 @@ class RoutingCaseOutput(Definition):
     """Provider output structure; platform validation follows in `validate_generated`."""
 
     positives: tuple[RoutingCaseOutputPositive, ...] = Field(
-        default=(), max_length=MAX_GENERATED_CASES
+        default=(), max_length=MAX_CASES_PER_CALL
     )
-    negatives: tuple[str, ...] = Field(default=(), max_length=MAX_GENERATED_CASES)
+    negatives: tuple[str, ...] = Field(default=(), max_length=MAX_CASES_PER_CALL)
 
 
 class RoutingCaseModels(Protocol):

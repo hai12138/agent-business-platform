@@ -13,7 +13,8 @@ class AgentMigrationRunner:
         self._execute("0031_agent_assembly.up.sql")
         self._deletions(
             "CREATE TABLE IF NOT EXISTS platform_agent.deletions ("
-            "agent_id uuid PRIMARY KEY REFERENCES platform_agent.agents(id) ON DELETE RESTRICT, "
+            "agent_id uuid PRIMARY KEY "
+            "REFERENCES platform_agent.agents(id) ON DELETE RESTRICT, "
             "actor_id uuid NOT NULL, trace_id uuid NOT NULL, "
             "deleted_at timestamptz NOT NULL DEFAULT now())"
         )
@@ -24,7 +25,7 @@ class AgentMigrationRunner:
         self._execute("0031_agent_assembly.down.sql")
 
     def _deletions(self, statement: str) -> None:
-        """The fixture schema stands in for migration 0163's table (its triggers need later schemas)."""
+        """Fixture stand-in for migration 0163's table (its triggers need later schemas)."""
         with psycopg.connect(self._dsn) as connection:
             connection.execute(statement)
 

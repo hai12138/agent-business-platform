@@ -7,7 +7,8 @@ import type { AgentTestConfiguration } from './agent-runtime-test';
 export interface PollOptions { timeoutMs?: number; onSlow?: () => void }
 interface Transport { request(path: string, method?: string, body?: unknown, responseType?: 'json', signal?: AbortSignal, options?: PollOptions): Promise<unknown> }
 
-export const MAX_EVALUATION_CASES = 50;
+/** A test set may hold up to 1000 cases (CR-ROUTING-EVAL-LIMIT-20261216). */
+export const MAX_EVALUATION_CASES = 1000;
 export type EvaluationVerdict = 'passed' | 'passed_after_follow_up' | 'failed' | 'error';
 export type EffectiveVerdict = EvaluationVerdict | 'manual_passed';
 export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';

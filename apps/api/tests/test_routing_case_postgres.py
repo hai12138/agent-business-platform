@@ -195,7 +195,7 @@ def test_request_admission_counts_model_idempotency_and_owner_only_read(
         )
     models.model = model()
     monkeypatch.setattr(
-        "agent_platform_api.agent.routing_case_generation.MAX_GENERATED_CASES", capabilities * 2
+        "agent_platform_api.agent.routing_case_generation.MAX_CASES_PER_CALL", capabilities * 2
     )
     with pytest.raises(AgentError, match="routing_case_generation_count_invalid"):
         service.request(

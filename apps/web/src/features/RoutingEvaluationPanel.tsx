@@ -10,7 +10,7 @@ import {
   CATEGORY_TEXT, type RepairRollbackResult, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
 } from '../data/routing-evaluation';
 import {
-  NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, fittingPositives, generationCountValid, generationErrorText, generationRequestError, generationTotal,
+  MAX_CASES_PER_CALL, NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, fittingPositives, generateInCalls, generationCountValid, generationRequestError, generationTotal, planGenerationCalls,
 } from '../data/routing-case-generation';
 import { platform } from '../data/service';
 import { access } from '../data/access';
@@ -32,10 +32,11 @@ import { ALL_UNSTABLE_TEXT, RETEST_COST, UNSTABLE_NOTE, buildRetestCases, classi
 import { CLASS_ORDER, CLASS_TEXT, DISCLOSURE, FailureDiagnosisClient, REPAIR_STEPS, StopError, applyFailureRepair, diagnosisErrorText, diagnosisRequestError, environmentOnly, groupFailures, hasFailure, loadEntries, preparationEntries, saveEntries, type DiagnosisReadback, type PreparationEntry, type RepairProgress, type RepairReport } from '../data/failure-repair';
 import { buildRepairDeps } from '../data/failure-repair-deps';
 import { buildTestRuntimeDriver, listExistingTasks } from '../data/test-runtime-driver';
-import { Alert, Button, Checkbox, Field, Input, Select, Skeleton, Status, Table } from '../ui/components';
+import { Alert, Button, Checkbox, Field, Input, Pagination, Select, Skeleton, Status, Table } from '../ui/components';
 import { randomId } from '../data/webcrypto';
 
 const POLL_MS = 2000;
+const CASE_PAGE = 50;
 const VERDICT_TEXT = { passed: '通过', passed_after_follow_up: '补充后通过', manual_passed: '人工通过', failed: '未通过', error: '出错' } as const;
 const BACKGROUND = { timeoutMs: BACKGROUND_TIMEOUT_MS };
 const STALL_MS = 300000;
@@ -69,6 +70,8 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [generationConfirmed, setGenerationConfirmed] = useState(false);
   const [regenerateAsk, setRegenerateAsk] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [generationCalls, setGenerationCalls] = useState<{ done: number; total: number }>();
+  const [casePage, setCasePage] = useState(1), [resultPage, setResultPage] = useState(1);
   const [generationNotice, setGenerationNotice] = useState<{ tone: 'green' | 'red'; text: string } | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -200,28 +203,6 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     void tick();
   }, [client, refreshList, finish]);
 
-  const followGeneration = useCallback((id: string, value: AgentTestConfiguration) => {
-    clearTimeout(generationPolling.current);
-    const tick = async () => {
-      try {
-        const readback = await generator.read(id, value);
-        if (!mounted.current) return;
-        if (readback.state === 'completed' && readback.cases) {
-          const generated = casesFromGeneration(readback.cases);
-          setCases(generated); setConfirmed(false); setGenerating(false); setGenerationConfirmed(false);
-          setGenerationNotice({ tone: 'green', text: '已生成 ' + generated.length + ' 条用例，可以修改后再运行自动测试' });
-          return;
-        }
-        if (readback.state === 'failed') { setGenerating(false); setGenerationConfirmed(false); setGenerationNotice({ tone: 'red', text: generationErrorText(readback.errorCode) }); return; }
-      } catch (reason) {
-        if (!mounted.current) return;
-        setGenerationNotice({ tone: 'red', text: reason instanceof Error ? reason.message : '读取生成进度失败' });
-      }
-      generationPolling.current = setTimeout(() => void tick(), POLL_MS);
-    };
-    void tick();
-  }, [generator]);
-
   if (configuration === undefined) return <Skeleton />;
   if (!configuration) return <Alert tone="blue">这个智能体版本还没有配置测试入口。请先在本页上方「对话测试」中点击「配置测试入口」，保存后刷新本页即可运行自动测试。{error && ' ' + error}</Alert>;
 
@@ -291,7 +272,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const shownProgress: ProgressInfo | undefined = progress
     ?? (busy && active && active.state !== 'completed' ? { stage: '运行评估', done: active.summary.total - active.summary.pending, total: active.summary.total }
       : busy ? { stage: phase || '提交自动测试' }
-      : generating ? { stage: '正在由模型生成用例' }
+      : generating ? { stage: generationCalls && generationCalls.total > 1 ? '正在由模型生成用例（第 ' + Math.min(generationCalls.done + 1, generationCalls.total) + ' / ' + generationCalls.total + ' 次调用）' : '正在由模型生成用例', ...(generationCalls && generationCalls.total > 1 ? { done: generationCalls.done, total: generationCalls.total } : {}) }
       : repairBusy ? { stage: '正在生成修复方案' }
       : applying ? { stage: '应用修复', done: applyResults.filter(item => item.ok).length, total: REPAIR_STEPS.length }
       : phase ? { stage: phase } : undefined);
@@ -362,12 +343,28 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   };
   const targetCount = capabilities.length + dataQaIds.length;
   const generationValid = generationCountValid(targetCount, perCapability, negativeCount);
+  const generationPlan = planGenerationCalls(targetCount, perCapability, negativeCount);
+  const callsText = generationPlan.length > 1 ? ' ' + generationPlan.length + ' 次' : '一次';
   const generate = async () => {
-    setGenerating(true); setGenerationNotice(undefined); setRegenerateAsk(false);
+    setGenerating(true); setGenerationNotice(undefined); setRegenerateAsk(false); setGenerationCalls(undefined);
+    const channel = testChannels(configuration.channels)[0] ?? 'web';
     try {
-      const run = await generator.request(configuration, testChannels(configuration.channels)[0] ?? 'web', perCapability, negativeCount, 'routing-cases:' + randomId());
-      followGeneration(run.id, configuration);
-    } catch (reason) { if (mounted.current) { setGenerationNotice({ tone: 'red', text: generationRequestError(reason) }); setGenerating(false); setGenerationConfirmed(false); } }
+      const outcome = await generateInCalls({
+        request: (positives, negatives, key) => generator.request(configuration, channel, positives, negatives, key),
+        read: id => generator.read(id, configuration),
+        wait: () => new Promise(resolve => { generationPolling.current = setTimeout(resolve, POLL_MS); }),
+        progress: (done, total) => { if (mounted.current) setGenerationCalls({ done, total }); },
+        cancelled: () => !mounted.current,
+      }, targetCount, perCapability, negativeCount, 'routing-cases:' + randomId());
+      if (!mounted.current) return;
+      const generated = casesFromGeneration(outcome.cases);
+      if (generated.length) { setCases(generated); setConfirmed(false); setCasePage(1); }
+      setGenerationNotice(outcome.failure
+        ? { tone: 'red', text: (generated.length ? '已生成 ' + generated.length + ' 条用例并保留；' : '') + '第 ' + outcome.failure.call + ' / ' + outcome.calls + ' 次调用失败，已停止，不会自动重试：' + outcome.failure.text }
+        : { tone: 'green', text: '已生成 ' + generated.length + ' 条用例，可以修改后再运行自动测试' });
+    } catch (reason) {
+      if (mounted.current) setGenerationNotice({ tone: 'red', text: generationRequestError(reason) });
+    } finally { if (mounted.current) { setGenerating(false); setGenerationConfirmed(false); setGenerationCalls(undefined); } }
   };
   const open = async (id: string) => {
     setError('');
@@ -383,20 +380,20 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     <div className="stack">
       <h4>由模型生成用例</h4>
       <div className="actions">
-        <Field label="每个能力的正例数（1–5）"><Input type="number" aria-label="每个能力的正例数" min={POSITIVES_RANGE.min} max={POSITIVES_RANGE.max} value={perCapability} onChange={event => setPerCapability(Number(event.target.value))} /></Field>
-        <Field label="反例数（0–10）"><Input type="number" aria-label="反例数" min={NEGATIVES_RANGE.min} max={NEGATIVES_RANGE.max} value={negativeCount} onChange={event => setNegativeCount(Number(event.target.value))} /></Field>
+        <Field label={'每个能力的正例数（1–' + POSITIVES_RANGE.max + '）'}><Input type="number" aria-label="每个能力的正例数" min={POSITIVES_RANGE.min} max={POSITIVES_RANGE.max} value={perCapability} onChange={event => setPerCapability(Number(event.target.value))} /></Field>
+        <Field label={'反例数（0–' + NEGATIVES_RANGE.max + '）'}><Input type="number" aria-label="反例数" min={NEGATIVES_RANGE.min} max={NEGATIVES_RANGE.max} value={negativeCount} onChange={event => setNegativeCount(Number(event.target.value))} /></Field>
       </div>
-      <p>将生成 {generationTotal(targetCount, perCapability, negativeCount)} 条用例{generationValid ? '' : '（需不超过 ' + MAX_EVALUATION_CASES + ' 条，且数量在允许范围内）'}。将调用一次业务分析模型（产生费用），生成结果会替换下面的用例表，仍可修改。</p>
-      <Checkbox label="我确认调用一次业务分析模型并接受产生的费用" checked={generationConfirmed} onChange={event => setGenerationConfirmed(event.target.checked)} />
+      <p>将生成 {generationTotal(targetCount, perCapability, negativeCount)} 条用例{generationValid ? '' : '（需不超过 ' + MAX_EVALUATION_CASES + ' 条，且数量在允许范围内）'}。将调用{callsText}业务分析模型{generationPlan.length > 1 ? '（每次最多 ' + MAX_CASES_PER_CALL + ' 条，依次进行，失败即停止，已生成的用例会保留）' : ''}（产生费用），生成结果会替换下面的用例表，仍可修改。</p>
+      <Checkbox label={'我确认调用' + callsText + '业务分析模型并接受产生的费用'} checked={generationConfirmed} onChange={event => setGenerationConfirmed(event.target.checked)} />
       {!generationValid && <Alert tone="amber">当前设置共 {generationTotal(targetCount, perCapability, negativeCount)} 条，超过 {MAX_EVALUATION_CASES} 条上限（共 {targetCount} 个能力）。请调低每个能力的正例数或反例数。</Alert>}
       <Button variant="secondary" busy={generating} disabled={!generationConfirmed || !generationValid || anyRunning || regenerateAsk} onClick={() => setRegenerateAsk(true)}>{generating ? '生成中…' : cases.length ? '重新生成用例' : '由模型生成用例'}</Button>
       {regenerateAsk && !generating && <Alert tone="amber" title="确认重新生成">
-        <p>将用新生成的用例替换当前用例表（当前的修改会丢失），并调用一次业务分析模型。</p>
+        <p>将用新生成的用例替换当前用例表（当前的修改会丢失），并调用{callsText}业务分析模型。</p>
         <div className="actions"><Button disabled={anyRunning} onClick={() => void generate()}>确认替换并生成</Button><Button variant="secondary" onClick={() => setRegenerateAsk(false)}>取消</Button></div>
       </Alert>}
       {generationNotice && <Alert tone={generationNotice.tone === 'green' ? 'green' : 'red'}>{generationNotice.text}</Alert>}
     </div>
-    <Table caption="自动测试用例" rows={cases.map((item, index) => ({ ...item, index }))} rowKey={row => String(row.index)} columns={[
+    <Table caption="自动测试用例" rows={cases.map((item, index) => ({ ...item, index })).slice((Math.min(casePage, Math.max(1, Math.ceil(cases.length / CASE_PAGE))) - 1) * CASE_PAGE, Math.min(casePage, Math.max(1, Math.ceil(cases.length / CASE_PAGE))) * CASE_PAGE)} rowKey={row => String(row.index)} columns={[
       { key: 'utterance', title: '用户话术', render: row => <Input aria-label={'话术 ' + (row.index + 1)} value={row.utterance} maxLength={2000} onChange={event => update(row.index, { utterance: event.target.value })} /> },
       { key: 'followUp', title: '补充（追问时发送）', render: row => <Input aria-label={'补充 ' + (row.index + 1)} value={row.followUp ?? ''} maxLength={2000} disabled={row.expectedPublicationId === null} onChange={event => update(row.index, { followUp: event.target.value || undefined })} /> },
       { key: 'source', title: '来源', render: row => sourceLabel(row) || '手写或生成' },
@@ -404,6 +401,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         {capabilities.map(item => <option key={item.publicationId} value={item.publicationId}>{item.name}</option>)}{dataQaIds.map(id => <option key={id} value={DATA_QA_PREFIX + id}>{dataQaLabel(dataQaNames.get(id) ?? '问数模型')}</option>)}<option value={NONE}>不应匹配任何能力</option></Select> },
       { key: 'remove', title: '操作', render: row => <Button variant="secondary" onClick={() => setCases(list => list.filter((_, position) => position !== row.index))}>删除</Button> },
     ]} />
+    {cases.length > CASE_PAGE && <Pagination page={Math.min(casePage, Math.ceil(cases.length / CASE_PAGE))} count={cases.length} pageSize={CASE_PAGE} onChange={setCasePage} />}
     <div className="actions">
       <Button variant="secondary" disabled={cases.length >= MAX_EVALUATION_CASES} onClick={() => setCases(list => [...list, { utterance: '', expectedPublicationId: capabilities[0]?.publicationId ?? null }])}>添加用例</Button>
       <Button variant="secondary" onClick={() => setCases(seedCases(businessName, capabilities))}>恢复模板用例</Button>
@@ -477,7 +475,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
           <Button disabled={anyRunning} onClick={() => void applyAndRerun()}>{applying ? '应用中…' : applyResults.some(item => !item.ok) ? '重试应用并重跑' : '应用并重跑'}</Button>
         </div>}
       </div>}
-      {resultRows.length > 0 && <Table caption="全部用例结果" rows={resultRows} rowKey={row => String(row.caseIndex)} columns={[
+      {resultRows.length > 0 && <Table caption="全部用例结果" rows={resultRows.slice((Math.min(resultPage, Math.ceil(resultRows.length / CASE_PAGE)) - 1) * CASE_PAGE, Math.min(resultPage, Math.ceil(resultRows.length / CASE_PAGE)) * CASE_PAGE)} rowKey={row => String(row.caseIndex)} columns={[
         { key: 'utterance', title: '用户话术', className: 'case-cell case-wide', render: row => active.run.cases[row.caseIndex].utterance },
         { key: 'verdict', title: '判定', className: 'case-cell case-verdict', render: row => <Status value={VERDICT_TEXT[effectiveVerdict(row)]} /> },
         { key: 'expected', title: '预期', className: 'case-cell', render: row => caseLabel(active.run.cases[row.caseIndex]) },
@@ -488,6 +486,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         } },
         { key: 'chat', title: '操作', className: 'case-cell case-sticky', render: row => <Button variant="secondary" onClick={() => setViewing(row.caseIndex)}>查看对话</Button> },
       ]} />}
+      {resultRows.length > CASE_PAGE && <Pagination page={Math.min(resultPage, Math.ceil(resultRows.length / CASE_PAGE))} count={resultRows.length} pageSize={CASE_PAGE} onChange={setResultPage} />}
     </div>}
     {previous.length > 0 && <Table caption="历史自动测试" rows={previous} rowKey={row => row.run.id} columns={[
       { key: 'time', title: '时间', render: row => formatTime(row.run.createdAt) },

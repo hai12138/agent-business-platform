@@ -48,6 +48,8 @@ from .errors import (
 
 _REQUEST_LIMIT = 1_048_576
 _RESPONSE_LIMIT = 8_388_608
+# A test set of up to 1000 cases (CR-ROUTING-EVAL-LIMIT-20261216).
+_ROUTING_EVALUATION_REQUEST_LIMIT = 8_388_608
 _CREDENTIAL_REQUEST_LIMIT = 16_384
 _PRIVATE_HEADERS = [(b"cache-control", b"no-store"), (b"pragma", b"no-cache")]
 _ENTRY_LIMITER: RunVar[CapacityLimiter] = RunVar("access_transaction_entry_limiter")
@@ -211,6 +213,11 @@ class AccessMiddleware:
                     else (
                         self.content_request_limit
                         if scope["method"] == "POST" and path == "/v1/files"
+                        else _ROUTING_EVALUATION_REQUEST_LIMIT
+                        if scope["method"] == "POST"
+                        and re.fullmatch(
+                            r"/v1/agent-runtime-configurations/[^/]+/routing-evaluations", path
+                        )
                         else _REQUEST_LIMIT
                     ),
                 )

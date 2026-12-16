@@ -12,7 +12,7 @@ from agent_platform_api.business.domain import Definition
 from .domain import AssembledCapability
 from .model_policy import AgentTestModelEvidence
 
-MAX_CASES = 50
+MAX_CASES = 1000
 
 type RoutingOutcome = Literal["single_match", "ambiguous", "no_match", "clarification_required"]
 type RoutingVerdict = Literal["passed", "passed_after_follow_up", "failed", "error"]

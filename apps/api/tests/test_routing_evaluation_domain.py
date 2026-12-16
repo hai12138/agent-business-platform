@@ -49,10 +49,18 @@ def test_request_bounds_and_canonical_text() -> None:
     base = {"expected_configuration_revision": 1, "channel": "web", "idempotency_key": "k"}
     with pytest.raises(ValidationError):
         AgentRoutingEvaluationRequest(**base, cases=())
+    for count in (51, 1000):  # a test set of up to 1000 cases (was 50)
+        accepted = AgentRoutingEvaluationRequest(
+            **base, cases=tuple(AgentRoutingEvaluationCase(utterance=str(i)) for i in range(count))
+        )
+        assert len(accepted.cases) == count
     with pytest.raises(ValidationError):
         AgentRoutingEvaluationRequest(
-            **base, cases=tuple(AgentRoutingEvaluationCase(utterance=str(i)) for i in range(51))
+            **base, cases=tuple(AgentRoutingEvaluationCase(utterance=str(i)) for i in range(1001))
         )
+    assert AgentRoutingEvaluationCase(utterance="x", source_case_index=999).source_case_index == 999
+    with pytest.raises(ValidationError):
+        AgentRoutingEvaluationCase(utterance="x", source_case_index=1000)
     with pytest.raises(ValidationError):
         AgentRoutingEvaluationRequest(**{**base, "idempotency_key": "bad key"}, cases=(case,))
     with pytest.raises(ValidationError):

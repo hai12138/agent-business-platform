@@ -49,7 +49,7 @@ it.each([
   ['foreign capability', [{ utterance: 'a', expectedPublicationId: u(99) }]],
   ['blank', [{ utterance: '  ', expectedPublicationId: u(10) }]],
   ['too long', [{ utterance: 'x'.repeat(2001), expectedPublicationId: u(10) }]],
-  ['too many', Array.from({ length: 51 }, (_, index) => ({ utterance: 'u' + index, expectedPublicationId: u(10) }))],
+  ['too many', Array.from({ length: 1001 }, (_, index) => ({ utterance: 'u' + index, expectedPublicationId: u(10) }))],
 ])('refuses to send %s cases', async (_name, cases) => {
   let sent = 0;
   const client = new RoutingEvaluationClient({ request: async () => { sent++; return run(); } });
@@ -164,4 +164,24 @@ it('decodes the server release gate of a listed run and rejects a malformed one'
   await expect(bad.list(configuration)).rejects.toBeInstanceOf(DataError);
   const none = new RoutingEvaluationClient({ request: async () => [item(undefined)] });
   expect((await none.list(configuration))[0].gate).toBeUndefined();
+});
+
+it.each([51, 1000])('sends a test set of %i cases', async count => {
+  const sent: unknown[] = [];
+  const client = new RoutingEvaluationClient({ request: async (_path, _method, body) => { sent.push(body); return run(); } });
+  const cases = Array.from({ length: count }, (_, index) => ({ utterance: 'u' + index, expectedPublicationId: u(10) }));
+  await client.request(configuration, 'web', cases, 'k').catch(() => undefined);
+  expect((sent[0] as { cases: unknown[] }).cases).toHaveLength(count);
+});
+
+it('reads the progress and results of a 1000-case run, and refuses a result index beyond the run', async () => {
+  const cases = Array.from({ length: 1000 }, (_, index) => ({ utterance: 'u' + index, expected_publication_id: u(10) }));
+  const results = Array.from({ length: 120 }, (_, index) => ({ case_index: index, verdict: 'passed', outcome: 'single_match', selected_publication_ids: [u(10)], error_code: null, presented_publication_ids: [u(10)], category: 'passed' }));
+  const body = { run: run(cases), state: 'running', results, summary: summary({ total: 1000, passed: 120, pending: 880, by_capability: [{ publication_id: u(10), total: 1000, passed: 120 }] }) };
+  const readback = await new RoutingEvaluationClient({ request: async () => body }).read(u(50));
+  expect(readback.run.cases).toHaveLength(1000);
+  expect(readback.results).toHaveLength(120);
+  expect(readback.summary.total - readback.summary.pending).toBe(120);
+  const beyond = { ...body, results: [{ ...results[0], case_index: 1000 }] };
+  await expect(new RoutingEvaluationClient({ request: async () => beyond }).read(u(50))).rejects.toBeInstanceOf(DataError);
 });

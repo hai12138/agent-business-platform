@@ -19,7 +19,7 @@ from .errors import AgentError
 from .knowledge import AgentKnowledge
 from .publication import BusinessPublicationService
 from .routing_case_domain import (
-    MAX_GENERATED_CASES,
+    MAX_CASES_PER_CALL,
     AgentRoutingCaseGeneration,
     AgentRoutingCaseGenerationReadback,
     AgentRoutingCaseGenerationRequest,
@@ -116,7 +116,7 @@ class AgentRoutingCaseGenerations:
                 return previous
             if (
                 len(version.capabilities) + len(data_qa_models)
-            ) * request.positives_per_capability + request.negative_count > MAX_GENERATED_CASES:
+            ) * request.positives_per_capability + request.negative_count > MAX_CASES_PER_CALL:
                 raise AgentError("routing_case_generation_count_invalid")
             model = self.models.current() if self.models is not None else None
             if model is None:
