@@ -1,4 +1,5 @@
 import { FORWARD_ACTIONS, type TaskView } from './publish-all';
+import { UNREACHABLE_REASON, type PathStep } from './publish-coverage';
 import type { EvaluationCase, SeedCapability, TaskActionKind } from './routing-evaluation';
 import type { RuntimeActionName } from './workflow-runtime-contract';
 
@@ -14,7 +15,7 @@ export const preparationCode = (reason: unknown): string => {
   const code = (reason as { interventionCode?: unknown } | null)?.interventionCode;
   if (typeof code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(code)) return 'intervention:' + code;
   const message = reason instanceof Error ? reason.message : '';
-  if (/没有走到|没有可执行的前进动作|推进步骤过多|没有产生下一个待办/.test(message)) return 'step_unreachable';
+  if (/没有走到|没有可执行的前进动作|推进步骤过多|没有产生下一个待办|无法自动走到/.test(message)) return 'step_unreachable';
   return 'environment';
 };
 export interface ExistingTask { taskId: string; nodeId: string; state: 'unclaimed' | 'assigned' | 'in_progress'; mine: boolean; enabledActions: string[] }
@@ -68,6 +69,8 @@ export interface PreparationDeps {
   start(deploymentId: string, key: string): Promise<{ instanceId: string }>;
   openTask(instanceId: string): Promise<TaskView | undefined>;
   explainStuck?(view: TaskView): Promise<string>;
+  /** The action path from the first step to a node (data/publish-coverage.ts); undefined when it cannot be walked automatically. */
+  pathTo?(nodeId: string): PathStep[] | undefined;
   act(view: TaskView, action: RuntimeActionName, key: string): Promise<void>;
   interaction(taskId: string): Promise<TaskView>;
   newKey(): string;
@@ -88,11 +91,25 @@ function checkActions(need: TaskContextNeed, view: TaskView): UnresolvedCapabili
 
 /** Drive one new instance to the need's node; stops before claiming for an unclaimed need. */
 async function drive(deps: PreparationDeps, deploymentId: string, need: TaskContextNeed, created: string[]): Promise<TaskView> {
+  // With the workflow's action paths, follow the one leading to the step (e.g. 驳回 then 补充并重新提交) instead of always moving forward.
+  const path = deps.pathTo ? deps.pathTo(need.nodeId) : undefined;
+  if (deps.pathTo && !path) throw new Error('「' + need.stepName + '」' + UNREACHABLE_REASON);
   const { instanceId } = await deps.start(deploymentId, deps.newKey());
   created.push(instanceId);
+  let walked = 0;
   for (let step = 0; step < MAX_STEPS; step++) {
     const view = await deps.openTask(instanceId);
     if (!view) throw new Error('测试流程已结束，没有走到「' + need.stepName + '」。');
+    if (path && walked < path.length) {
+      const { nodeId, action } = path[walked];
+      if (view.task.nodeId !== nodeId) throw new Error('测试流程没有按预期路线走到「' + need.stepName + '」。');
+      if (view.task.state === 'unclaimed' && usable(view, 'claim')) { await deps.act(view, 'claim', deps.newKey()); continue; }
+      if (!usable(view, action)) throw new Error(deps.explainStuck ? await deps.explainStuck(view) : '「' + view.task.nodeId + '」当前不能执行路线上的动作，测试流程无法继续。');
+      await deps.act(view, action, deps.newKey());
+      walked += 1;
+      continue;
+    }
+    if (path && view.task.nodeId !== need.nodeId) throw new Error('测试流程没有按预期路线走到「' + need.stepName + '」。');
     if (view.task.nodeId === need.nodeId) {
       if (need.state === 'unclaimed') return view;
       if (view.task.state === 'unclaimed') {

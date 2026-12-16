@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskView } from './publish-all';
 import { planPreparation, planSummaryText, planTaskContexts, runPreparation, stateForAction, suitable, type ExistingTask, type PreparationDeps } from './routing-preparation';
+import type { PathStep } from './publish-coverage';
 import { CATEGORY_TEXT, TASK_TEMPLATES, parseTaskCapabilityName, seedCapabilities, seedCases, type SeedCapability } from './routing-evaluation';
 
 const cap = (id: string, name: string, step: string | null, action: SeedCapability['taskAction']): SeedCapability =>
@@ -185,5 +186,51 @@ describe('task templates and names', () => {
       expect(CATEGORY_TEXT[category].suggestion).toMatch(/[\u4e00-\u9fff]/);
     }
     expect(CATEGORY_TEXT.capability_unavailable.suggestion).toContain('待办准备');
+  });
+});
+
+describe('preparation follows the workflow path to a branch step', () => {
+  // 提交 (A) → 审批 (B): approve → 签收 (C), reject → 补充并重新提交 (R) → submit → B
+  const edges: Record<string, Record<string, string>> = { A: { submit: 'B' }, B: { approve: 'C', reject: 'R' }, R: { submit: 'B' }, C: { approve: 'END' } };
+  const view = (nodeId: string, state: TaskView['task']['state']): TaskView => ({
+    task: { id: 't-' + nodeId, nodeId, state, revision: 1 }, editableFieldIds: [], instanceId: 'i1',
+    actions: (state === 'unclaimed' ? ['claim'] : Object.keys(edges[nodeId])).map(action => ({ action: action as never, enabled: true })),
+  });
+  function machine(pathTo?: PreparationDeps['pathTo']): PreparationDeps & { acts: string[] } {
+    let node = 'A', state: TaskView['task']['state'] = 'assigned';
+    const acts: string[] = [];
+    return {
+      acts, newKey: () => 'k', ensureDeployment: async () => 'dep', start: async () => ({ instanceId: 'inst' }), pathTo,
+      openTask: async () => node === 'END' ? undefined : view(node, state),
+      act: async (current, action) => {
+        acts.push(current.task.nodeId + ':' + action);
+        if (action === 'claim') { state = 'assigned'; return; }
+        node = edges[node][action]; state = node === 'R' ? 'unclaimed' : 'assigned';
+      },
+      interaction: async () => view('A', 'assigned'),
+    };
+  }
+  const need = { key: 'R:mine', nodeId: 'R', stepName: '补充并重新提交', state: 'mine' as const, actions: ['submit' as never], publicationIds: ['p-r'] };
+  const paths: Record<string, PathStep[]> = { A: [], B: [{ nodeId: 'A', action: 'submit' }], R: [{ nodeId: 'A', action: 'submit' }, { nodeId: 'B', action: 'reject' }] };
+
+  it('walks 驳回 to reach the resubmission step instead of always approving', async () => {
+    const d = machine(nodeId => paths[nodeId]);
+    const result = await runPreparation(d, { reuse: [], create: [need] }, reason => (reason as Error).message);
+    expect(d.acts).toEqual(['A:submit', 'B:reject', 'R:claim']);
+    expect(result).toMatchObject({ ready: 1, unavailable: [] });
+  });
+
+  it('without paths the forward walk never reaches the branch (the previous behaviour)', async () => {
+    const d = machine();
+    const result = await runPreparation(d, { reuse: [], create: [need] }, reason => (reason as Error).message);
+    expect(result.unavailable[0].reason).toContain('没有走到「补充并重新提交」');
+  });
+
+  it('a step no unconditional action leads to is reported as unreachable without starting an instance', async () => {
+    const d = machine(() => undefined);
+    const result = await runPreparation(d, { reuse: [], create: [need] }, reason => (reason as Error).message);
+    expect(result.createdInstanceIds).toEqual([]);
+    expect(result.unavailable[0]).toMatchObject({ code: 'step_unreachable' });
+    expect(result.unavailable[0].reason).toContain('请在业务设计器中检查流程');
   });
 });
