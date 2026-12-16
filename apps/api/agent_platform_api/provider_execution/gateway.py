@@ -57,6 +57,22 @@ class _LazyLiteLLM:
 
 litellm: Any = _LazyLiteLLM()
 
+
+def warm_up() -> None:
+    """Import litellm in the background at start-up, so the first embedding or chat call of a fresh
+    process does not spend 10+ seconds importing it inside its own deadline."""
+
+    def load() -> None:
+        try:
+            litellm._load()
+        except Exception:  # noqa: BLE001 - the first real call reports it
+            pass
+
+    import threading
+
+    threading.Thread(target=load, name="litellm-warm-up", daemon=True).start()
+
+
 DETAIL_LIMIT = 300
 _SUFFIXES = ("/chat/completions", "/embeddings", "/reranks", "/rerank")
 EMBED_BATCH = 10

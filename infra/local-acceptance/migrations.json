@@ -633,6 +633,10 @@
     {
       "path": "migrations/platform/0165_knowledge_abandoned_command.up.sql",
       "sha256": "9d3a52167e17f38022a93aced9a98e9ba3865215230edb6d01a304c40a8d7059"
+    },
+    {
+      "path": "migrations/platform/0166_knowledge_embedding_origin_first_wins.up.sql",
+      "sha256": "873d6224056fdf5a27f233661f8748c775b15b95e08db532c9ecba8bc63a4e98"
     }
   ],
   "chain": [
@@ -1354,6 +1358,10 @@
     {
       "path": "migrations/platform/0165_knowledge_abandoned_command.up.sql",
       "sha256": "9d3a52167e17f38022a93aced9a98e9ba3865215230edb6d01a304c40a8d7059"
+    },
+    {
+      "path": "migrations/platform/0166_knowledge_embedding_origin_first_wins.up.sql",
+      "sha256": "873d6224056fdf5a27f233661f8748c775b15b95e08db532c9ecba8bc63a4e98"
     }
   ],
   "excluded": [

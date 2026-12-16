@@ -1,5 +1,6 @@
 """Repeatable embedding workloads using normal budget/command records and one possible send."""
 
+import logging
 from collections.abc import Callable
 from hmac import compare_digest
 from typing import Protocol
@@ -20,6 +21,8 @@ from .execution_domain import (
     ExecutionError,
 )
 from .execution_repository import PostgresKnowledgeExecution
+
+logger = logging.getLogger(__name__)
 
 
 class ExecutionAuthority(Protocol):
@@ -109,6 +112,7 @@ class NormalKnowledgeBroker:
         try:
             return self._execute(raw)
         except ExecutionError as error:
+            logger.warning("knowledge_embedding_refused code=%s", error.code)
             code = (
                 "content_provider_unknown" if "unknown" in error.code else "content_provider_denied"
             )
@@ -184,7 +188,12 @@ class NormalKnowledgeBroker:
                 items=len(inputs),
                 cost=budget.model.cost,
             )
-        except Exception:
+        except Exception as failure:
+            logger.warning(
+                "knowledge_embedding_outcome_unknown class=%s code=%s",
+                type(failure).__name__,
+                getattr(failure, "code", ""),
+            )
             with repo.transaction():
                 repo.finish(
                     DispatchResult(

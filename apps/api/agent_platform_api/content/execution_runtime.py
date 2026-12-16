@@ -20,6 +20,7 @@ from agent_platform_api.content_provider.http import create_broker_app
 from agent_platform_api.content_provider.transport import GatewayEmbeddingTransport
 from agent_platform_api.knowledge_engine.normal_rc2_transport import NormalRc2Transport
 from agent_platform_api.knowledge_engine.rc2_transport import LocalRc2HttpsTransport
+from agent_platform_api.provider_execution.gateway import warm_up
 
 from .agent_retrieval import AgentKnowledgeRetrieval
 from .execution_authority import InstalledKnowledgeExecution, NormalExecutionAuthority
@@ -131,6 +132,7 @@ def install_normal_knowledge_execution(
     runtime = NormalKnowledgeRuntime(service, publications, process, retrieval, broker, worker)
     combined = CombinedKnowledgeBroker(broker, retained.composition.broker)
     application.router.add_event_handler("startup", worker.start)
+    application.router.add_event_handler("startup", warm_up)
     application.router.add_event_handler("shutdown", worker.stop)
     state.content_live_runtime = replace(
         retained, normal_broker_app=create_broker_app(combined, combined)

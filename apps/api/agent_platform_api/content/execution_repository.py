@@ -326,12 +326,19 @@ class PostgresKnowledgeExecution:
     def embedding_origin(
         self, command: ExecutionCommand, budget: ExecutionBudget, request_digest: str
     ) -> DispatchPlan | None:
+        """The earliest SUCCEEDED dispatch of this exact input (engine, model, digest) in any
+        command. An unknown or failed one is never reusable and must not shut the input out for
+        ever: a later, explicit command dispatches it afresh (its own claim and charge)."""
         with platform_connection(self.dsn) as c:
             row = c.execute(
-                f"SELECT d.payload FROM {SCHEMA}.embedding_origin o "
-                f"JOIN {SCHEMA}.dispatch d ON d.id=o.dispatch_id "
-                "WHERE o.engine_id=%s AND o.model=%s AND o.request_digest=%s",
-                (command.engine_id, Jsonb(budget.model.model_dump(mode="json")), request_digest),
+                f"SELECT d.payload FROM {SCHEMA}.dispatch d "
+                f"JOIN {SCHEMA}.command k ON k.id=d.command_id "
+                f"JOIN {SCHEMA}.budget b ON b.id=k.budget_id "
+                f"JOIN {SCHEMA}.result r ON r.dispatch_id=d.id "
+                "WHERE d.kind='embedding' AND d.request_digest=%s AND k.engine_id=%s "
+                "AND b.payload->'model'=%s AND r.payload->>'disposition'='succeeded' "
+                "ORDER BY d.payload->>'created_at', d.id LIMIT 1",
+                (request_digest, command.engine_id, Jsonb(budget.model.model_dump(mode="json"))),
             ).fetchone()
         return DispatchPlan.model_validate(row[0]) if row else None
 

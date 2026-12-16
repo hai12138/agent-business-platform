@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -24,7 +25,18 @@ from tools.local_runtime import serve
 ORIGIN = os.environ.get("ABP_PLATFORM_ORIGIN", "https://platform:19444")
 
 
+def configure_logging() -> None:
+    """Platform warnings (sanitized codes, class names) go to stderr, so `docker logs` shows them."""
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        stream=sys.stderr,
+    )
+    logging.getLogger("agent_platform_api").setLevel(logging.INFO)
+
+
 def main(argv: list[str] | None = None) -> int:
+    configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("candidate", "worker"))
     parser.add_argument(
