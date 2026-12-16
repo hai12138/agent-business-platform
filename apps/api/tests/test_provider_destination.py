@@ -487,3 +487,25 @@ def test_a_connection_is_not_retried_after_the_request_started(
         assert opened == ["127.0.0.1"]
     finally:
         deadline.close()
+
+
+def test_a_public_plain_http_destination_needs_the_owner_acknowledgement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def admission(flag: bool) -> Any:
+        value = _admission("http://203.0.114.98:20090/v1", ("203.0.114.98",), "openai-compatible/1")
+        value.configuration.openai_compatible = SimpleNamespace(allow_plaintext_public_http=flag)
+        return value
+
+    _resolves(monkeypatch, "203.0.114.98")
+    deadline = NetworkDeadline(1)
+    try:
+        with pytest.raises(ExecutionError, match="provider_destination_denied"):
+            resolve_destination(admission(False), deadline)
+        found = resolve_destination(admission(True), deadline)
+        assert found == ("203.0.114.98", 20090, ("203.0.114.98",))
+        _resolves(monkeypatch, "192.168.1.5")
+        with pytest.raises(ExecutionError, match="provider_destination_denied"):
+            resolve_destination(admission(True), deadline)  # the public host turned private
+    finally:
+        deadline.close()

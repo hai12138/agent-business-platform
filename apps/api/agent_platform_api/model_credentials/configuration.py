@@ -104,7 +104,12 @@ class ModelConfigurationService:
             config = command.configuration
             config = config.model_copy(
                 update={
-                    "location": location_for_save(config.endpoint, config.provider, config.location)
+                    "location": location_for_save(
+                        config.endpoint,
+                        config.provider,
+                        config.location,
+                        config.allow_plaintext_public_http,
+                    )
                 }
             )
             if identity is not None:

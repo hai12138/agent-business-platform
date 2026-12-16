@@ -133,11 +133,14 @@ class ProviderAdmission(Definition):
             self.configuration.protocol == "openai-compatible/1"
             and openai_compatible_local_http(self.configuration.endpoint)
         )
+        options = self.configuration.openai_compatible
+        plaintext = options is not None and options.allow_plaintext_public_http
         for value in self.allowed_addresses:
             address = ip_address(value)
             if (
                 str(address) != value
-                or model_destination_location("http" if local else "https", (value,)) is None
+                or model_destination_location("http" if local else "https", (value,), plaintext)
+                is None
             ):
                 raise ValueError("provider_destination_invalid")
         return self

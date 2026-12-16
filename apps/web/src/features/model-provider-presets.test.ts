@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {modelEndpointWarnings,applyModelProviderPreset,applyModelType,autoModelName,detectModelType,reasoningConfigurable,followAutoName,initialModelConfiguration,modelProtocolLabel,presetPrefill,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning} from './model-provider-presets';
+import {modelEndpointWarnings,applyModelProviderPreset,applyModelType,autoModelName,detectModelType,reasoningConfigurable,followAutoName,initialModelConfiguration,modelProtocolLabel,presetPrefill,customModelProvider,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets,presetReasoning,plaintextPublicHttpIssue,plaintextRiskApplicable,withGuessedLocation} from './model-provider-presets';
 
 const config:ModelConfiguration={name:'Example model',provider:'OpenAI-compatible',model_id:'my-chat-model',endpoint:'https://api.example.com/v1',type:'Chat',location:'cloud',environment:'TEST',credential_reference:null};
 describe('model connection form validation',()=>{
@@ -71,7 +71,7 @@ describe('model connection form validation',()=>{
   it('localizes provider and address feedback without changing validation or exposing supplied secrets',()=>{
     expect(modelConnectionIssues({...config,provider:''})).toEqual(['供应商 / 兼容协议须填写 1–80 个字符']);
     expect(modelConnectionIssues({...config,model_id:''})).toEqual(['模型 ID须填写 1–200 个字符']);
-    expect(modelConnectionIssues({...config,endpoint:'https://user:secret@api.example.com'})).toEqual(['API 地址须为有效 HTTPS 地址，不能含账号、密码、查询参数或片段；HTTP 地址仅限位置为“本地”的模型，且须是回环或内网地址']);
+    expect(modelConnectionIssues({...config,endpoint:'https://user:secret@api.example.com'})).toEqual(['API 地址须为有效的 http:// 或 https:// 地址，不能含账号、密码、查询参数或片段']);
     for(const endpoint of ['http://host.docker.internal:18099/v1','http://192.168.1.20:8000/v1','http://10.0.0.5/v1'])expect(modelConnectionIssues({...config,provider:'OpenAI-compatible-local',location:'local',endpoint})).toEqual([]);
     for(const endpoint of ['http://169.254.169.254/v1','http://8.8.8.8/v1','http://127.1:8000/v1'])expect(modelConnectionIssues({...config,provider:'OpenAI-compatible-local',location:'local',endpoint})).toHaveLength(1);
     // where an address resolves is the server's call: the page only judges its shape
@@ -174,5 +174,27 @@ describe('local model address hints',()=>{
   });
   it('offers the host address as the preset example',()=>{
     expect(modelProviderHelp('OpenAI-compatible-local').hint).toContain('OLLAMA_HOST=0.0.0.0');
+  });
+});
+describe('plain http to a public address (CR-MODEL-PUBLIC-HTTP-20261216)',()=>{
+  const local:ModelConfiguration={...config,provider:'OpenAI-compatible-local',location:'local',endpoint:'http://203.0.114.98:20090/v1'};
+  it('names the clear-text risk instead of a removed location choice, and saves once acknowledged',()=>{
+    expect(modelConnectionIssues(local)).toEqual([plaintextPublicHttpIssue]);
+    expect(plaintextPublicHttpIssue).not.toContain('位置');
+    expect(modelConnectionIssues({...local,allow_plaintext_public_http:true})).toEqual([]);
+    expect(modelConnectionIssues({...local,endpoint:'http://169.254.169.254/v1',allow_plaintext_public_http:true})).toHaveLength(1);
+  });
+  it('offers the acknowledgement only for generic providers over http to a public IP or a name',()=>{
+    expect(plaintextRiskApplicable(local)).toBe(true);
+    expect(plaintextRiskApplicable({...local,endpoint:'http://models.example.test/v1'})).toBe(true);
+    for(const endpoint of ['http://192.168.1.20:8000/v1','http://host.docker.internal:11434/v1'.replace('host.docker.internal','10.0.0.5'),'https://203.0.114.98/v1'])expect(plaintextRiskApplicable({...local,endpoint})).toBe(false);
+    expect(plaintextRiskApplicable({...local,provider:'DeepSeek'})).toBe(false);
+  });
+  it('records a public http literal as cloud and drops the acknowledgement when it no longer applies',()=>{
+    expect(withGuessedLocation({...local,allow_plaintext_public_http:true})).toEqual({...local,location:'cloud',allow_plaintext_public_http:true});
+    expect(withGuessedLocation({...local,endpoint:'http://models.example.test/v1'}).location).toBe('local');
+    const switched=withGuessedLocation({...local,endpoint:'https://203.0.114.98/v1',allow_plaintext_public_http:true});
+    expect('allow_plaintext_public_http' in switched).toBe(false);
+    expect('allow_plaintext_public_http' in withGuessedLocation({...local,allow_plaintext_public_http:false})).toBe(false);
   });
 });

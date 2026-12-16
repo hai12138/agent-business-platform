@@ -41,7 +41,7 @@ export function openaiCompatibleConfigured(config:ModelConfiguration){
     // url.hostname is normalized (127.1 becomes 127.0.0.1); judge the raw authority.
     const authority=config.endpoint.match(/^https?:\/\/([^/?#]+)/i)?.[1]??'';
     const host=authority.replace(/:\d+$/,'').toLowerCase();
-    return modelEndpointShapeAllowed(url.protocol,host);
+    return modelEndpointShapeAllowed(url.protocol,host,config.allow_plaintext_public_http===true);
   }catch{return false;}
 }
 export function openaiOperation(config:ModelConfiguration){

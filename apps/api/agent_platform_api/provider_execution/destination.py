@@ -35,7 +35,7 @@ def ordered_addresses(addresses: Iterable[str]) -> tuple[str, ...]:
 
 
 def permitted_destination(
-    scheme: str, resolved: Iterable[str], approved: Iterable[str]
+    scheme: str, resolved: Iterable[str], approved: Iterable[str], plaintext_public: bool = False
 ) -> tuple[str, ...]:
     """The addresses a call may use, in connection order; ValueError when not allowed.
 
@@ -45,12 +45,15 @@ def permitted_destination(
     found = set(resolved)
     if not found:
         raise ValueError("no address")
-    approved_location = model_destination_location(scheme, approved)
+    approved_location = model_destination_location(scheme, approved, plaintext_public)
     if approved_location == "local":
-        if not found <= set(approved) or model_destination_location(scheme, found) is None:
+        if (
+            not found <= set(approved)
+            or model_destination_location(scheme, found, plaintext_public) is None
+        ):
             raise ValueError("local destination changed")
     elif approved_location == "cloud":
-        if model_destination_location(scheme, found) != "cloud":
+        if model_destination_location(scheme, found, plaintext_public) != "cloud":
             raise ValueError("cloud destination is not public")
     else:
         raise ValueError("approved destination not allowed")
@@ -69,7 +72,11 @@ def resolve_destination(
     try:
         answers = deadline.resolve(lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
         addresses = {str(ipaddress.ip_address(row[4][0])) for row in answers}
-        ordered = permitted_destination(target.scheme, addresses, admission.allowed_addresses)
+        options = getattr(admission.configuration, "openai_compatible", None)
+        plaintext = local and bool(getattr(options, "allow_plaintext_public_http", False))
+        ordered = permitted_destination(
+            target.scheme, addresses, admission.allowed_addresses, plaintext
+        )
     except Exception:
         raise ExecutionError("provider_destination_denied") from None
     return host, port, ordered

@@ -22,7 +22,10 @@ Location = Literal["cloud", "local"]
 CACHE_SECONDS = 30.0
 
 MESSAGES = {
-    "endpoint_http_requires_private": "HTTP 地址只能用于内网或本机的模型服务；公网地址请使用 HTTPS",
+    "endpoint_http_requires_private": (
+        "公网 HTTP 地址会以明文传输 API 密钥和对话内容；请改用 HTTPS，"
+        "或在模型配置里勾选“我了解风险，仍使用 HTTP”后保存"
+    ),
     "endpoint_mixed_addresses": "该地址同时解析到公网和内网地址，无法判断部署位置",
     "endpoint_unresolvable": "无法解析模型地址",
     "endpoint_not_allowed": "该地址解析到不允许的地址（链路本地、保留地址或平台自己的容器网络）",
@@ -113,7 +116,9 @@ def effective_location(endpoint: str, stored: str) -> Location:
         return "local" if stored == "local" else "cloud"
 
 
-def location_for_save(endpoint: str, provider: str, stored: str) -> Location:
+def location_for_save(
+    endpoint: str, provider: str, stored: str, allow_plaintext: bool = False
+) -> Location:
     """The location to record when saving: derived for a generic address; DeepSeek and Bailian keep
     their fixed cloud rules; unchanged when the address cannot be derived or plain http would be
     recorded as public (the model stays saveable; approval and readiness name the problem)."""
@@ -124,17 +129,17 @@ def location_for_save(endpoint: str, provider: str, stored: str) -> Location:
         derived = derive_location(endpoint)
     except LocationError:
         return fallback
-    if derived == "cloud" and urlsplit(endpoint).scheme == "http":
+    if derived == "cloud" and urlsplit(endpoint).scheme == "http" and not allow_plaintext:
         return fallback
     return derived
 
 
-def endpoint_problem(endpoint: str) -> LocationError | None:
+def endpoint_problem(endpoint: str, allow_plaintext: bool = False) -> LocationError | None:
     """Why a generic (non-DeepSeek, non-Bailian) address cannot be used, or None."""
     try:
         location = derive_location(endpoint)
     except LocationError as error:
         return error
-    if location == "cloud" and urlsplit(endpoint).scheme == "http":
+    if location == "cloud" and urlsplit(endpoint).scheme == "http" and not allow_plaintext:
         return LocationError("endpoint_http_requires_private", urlsplit(endpoint).hostname or "")
     return None

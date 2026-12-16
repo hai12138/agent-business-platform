@@ -2,7 +2,7 @@ import {Children,isValidElement,type ChangeEvent,type ReactElement,type ReactNod
 import {renderToStaticMarkup} from 'react-dom/server';
 import {expect,it,vi} from 'vitest';
 import type {ModelConfiguration} from '../data/model-governance';
-import {Input,Select} from '../ui/components';
+import {Checkbox,Input,Select} from '../ui/components';
 import {ModelConnectionFields} from './RealModelRegistry';
 import {customModelProvider} from './model-provider-presets';
 
@@ -64,4 +64,15 @@ it('follows the model ID for the type on a new model until the type is picked by
   (select.props.onChange as (event:ChangeEvent<HTMLSelectElement>)=>void)({target:{value:'Reranker'}} as ChangeEvent<HTMLSelectElement>);
   expect(manual).toHaveBeenCalledOnce();expect(onChange.mock.calls[0][0].type).toBe('Reranker');
   expect(renderToStaticMarkup(element)).toContain('模型类型');
+});
+it('asks for the clear-text risk on a public http address and records the acknowledgement on the form',()=>{
+  const plain:ModelConfiguration={...form,type:'Chat',provider:'OpenAI-compatible-local',endpoint:'http://203.0.114.98:20090/v1',embedding_dimensions:undefined,location:'cloud'};
+  delete plain.embedding_dimensions;
+  const onChange=vi.fn(),element=ModelConnectionFields({form:plain,onChange});
+  const markup=renderToStaticMarkup(element);
+  expect(markup).toContain('该地址是公网 HTTP');expect(markup).toContain('我了解风险，仍使用 HTTP');expect(markup).not.toContain('位置为“本地”');
+  const box=elements(element).find(child=>child.type===Checkbox)!;
+  (box.props.onChange as (event:ChangeEvent<HTMLInputElement>)=>void)({target:{checked:true}} as ChangeEvent<HTMLInputElement>);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({...plain,allow_plaintext_public_http:true});
+  for(const endpoint of ['http://192.168.1.20:8000/v1','https://203.0.114.98/v1'])expect(renderToStaticMarkup(<ModelConnectionFields form={{...plain,endpoint}} onChange={vi.fn()}/>)).not.toContain('我了解风险');
 });

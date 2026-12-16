@@ -50,7 +50,9 @@ def ensure(
 def applied(scenario: ApprovalScenario, monkeypatch: pytest.MonkeyPatch) -> ApprovalScenario:  # noqa: F811
     with psycopg.connect(scenario.dsn, autocommit=True) as connection:
         connection.execute(UP)
-    monkeypatch.setattr(scenario.approvals, "_resolved", lambda endpoint, location=None: ADDRESS)
+    monkeypatch.setattr(
+        scenario.approvals, "_resolved", lambda endpoint, location=None, plaintext=False: ADDRESS
+    )
     return scenario
 
 
@@ -135,11 +137,15 @@ def test_nothing_is_recorded_without_an_address_or_permission_and_nothing_raises
     row = registry(applied)
     stranger = Subject(uuid4(), SubjectKind.HUMAN)
     assert ensure(applied, row.id, who=stranger) is None
-    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ())
+    monkeypatch.setattr(
+        applied.approvals, "_resolved", lambda endpoint, location=None, plaintext=False: ()
+    )
     assert ensure(applied, row.id) is None
     assert applied.approvals.get(row.id, applied.manager, uuid4()).status == "none"
     # a later retry (the connection test start) succeeds once the address resolves
-    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ADDRESS)
+    monkeypatch.setattr(
+        applied.approvals, "_resolved", lambda endpoint, location=None, plaintext=False: ADDRESS
+    )
     retried = ensure(applied, row.id)
     assert retried is not None and retried.status == "active"
 
@@ -439,12 +445,16 @@ def test_blocked_reasons_name_the_cause_and_only_appear_when_not_active(
     with applied.secured.access.authenticated("reader-token"):
         none = applied.approvals.get(row.id, applied.manager, uuid4())
     assert none.status == "none" and none.blocked_reason is None
-    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ())
+    monkeypatch.setattr(
+        applied.approvals, "_resolved", lambda endpoint, location=None, plaintext=False: ()
+    )
     with applied.secured.access.authenticated("reader-token"):
         blocked = applied.approvals.get(row.id, applied.manager, uuid4())
     assert blocked.blocked_reason == "approval_address_unresolved"
     assert blocked.blocked_detail == "api.deepseek.com"
-    monkeypatch.setattr(applied.approvals, "_resolved", lambda endpoint, location=None: ADDRESS)
+    monkeypatch.setattr(
+        applied.approvals, "_resolved", lambda endpoint, location=None, plaintext=False: ADDRESS
+    )
     stranger = Subject(uuid4(), SubjectKind.HUMAN)
     record = applied.governance.repository.get("registry", row.id)
     assert applied.approvals._preflight(row.id, record, stranger, uuid4()) == (
@@ -592,3 +602,13 @@ def test_the_openai_options_accept_a_colon_and_the_deepseek_options_do_not() -> 
             price_reference=price,
             price_valid_until=valid,
         )
+
+
+def test_migration_0168_allows_the_plaintext_acknowledgement_in_admitted_options() -> None:
+    up = (ROOT / "migrations/platform/0168_plaintext_public_http.up.sql").read_text()
+    down = (ROOT / "migrations/platform/0168_plaintext_public_http.down.sql").read_text()
+    old = "price-ARRAY['model_type','model','max_tokens','reasoning','dimensions',"
+    new = "price-ARRAY['model_type','model','max_tokens','reasoning','dimensions','allow_plaintext_public_http',"
+    assert f"$a${old}$a$" in up and f"$b${new}$b$" in up
+    assert f"$a${new}$a$" in down and f"$b${old}$b$" in down
+    assert "RAISE EXCEPTION" in up and "RAISE EXCEPTION" in down

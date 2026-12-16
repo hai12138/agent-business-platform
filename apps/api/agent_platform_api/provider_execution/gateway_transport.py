@@ -197,7 +197,8 @@ def target_of(admission: ProviderAdmission) -> GatewayTarget:
             raise ProviderBoundaryError("provider_configuration_invalid")
     scheme = urlsplit(configuration.endpoint).scheme
     location: Literal["cloud", "local"] = "cloud"
-    if model_destination_location(scheme, admission.allowed_addresses) == "local":
+    plaintext = bool(getattr(configuration.openai_compatible, "allow_plaintext_public_http", False))
+    if model_destination_location(scheme, admission.allowed_addresses, plaintext) == "local":
         location = "local"
     return GatewayTarget(
         provider=admission.provider_name,
@@ -208,6 +209,7 @@ def target_of(admission: ProviderAdmission) -> GatewayTarget:
         reasoning=reasoning,
         timeout_seconds=configuration.timeout_seconds,
         approved_addresses=admission.allowed_addresses,
+        allow_plaintext_public_http=plaintext and scheme == "http",
     )
 
 

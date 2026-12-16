@@ -51,6 +51,11 @@ serializes as absent. A change is a new configuration revision (usage approval f
 The official DeepSeek route ignores it. Reference replacement uses the existing PUT/revision/reason/current authorization and
 retains old revisions; no secret rotation, credential resolution or consumer rebinding.
 Endpoints/references are metadata only: no DNS, network, lookup or secret read.
+CR-MODEL-PUBLIC-HTTP-20261216 (approved 2026-12-16): optional `allow_plaintext_public_http` (boolean; absent means
+false and serializes as absent). Only for an http endpoint of a generic (non-DeepSeek, non-Bailian) provider, else
+`plaintext_public_http_not_applicable`; an unacknowledged public numeric http host rejects with
+`endpoint_http_requires_private`. When true, a public http destination is a `cloud` destination for approval,
+admission and dispatch (still pinned to resolved public addresses). A change is a new configuration revision.
 Cloud requires HTTPS; HTTP is limited to a local loopback draft. Embedded userinfo,
 query, fragment and secret-value fields reject. A local draft is not local-model admission.
 

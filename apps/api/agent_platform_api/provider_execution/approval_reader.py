@@ -130,6 +130,7 @@ class ModelApprovalReader:
                 json_mode=True,
                 reasoning=config.reasoning if config.type == "Chat" else None,
                 dimensions=config.embedding_dimensions if wire_type == "Embedding" else None,
+                allow_plaintext_public_http=config.allow_plaintext_public_http,
             )
         else:
             return None

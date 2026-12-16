@@ -21,6 +21,16 @@ export function localLiteralAllowed(host: string): boolean {
   return false; // shorthand numeric forms such as 127.1 are never accepted
 }
 
+/** A public (globally routable) IPv4 literal; mirrors ip.is_global for the ranges a model address can hit. */
+export function publicLiteralAllowed(host: string): boolean {
+  const octets = v4(host);
+  if (!octets || host !== octets.join('.')) return false;
+  const [a, b, c] = octets;
+  if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)) return false;
+  if ((a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19))) return false;
+  return !((a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113));
+}
+
 export const isNumericHost = (host: string): boolean => {
   const plain = host.replace(/^\[|\]$/g, '');
   return v4(plain) !== null || plain.includes(':') || /^[\d.]+$/.test(plain) || /^0x/i.test(plain);
@@ -28,11 +38,21 @@ export const isNumericHost = (host: string): boolean => {
 
 /** The shape the page can judge; where the address resolves (public or private) is the server's call.
  * https: any host (a numeric host must be a canonical IP literal); http: a name, or a private / loopback literal. */
-export function modelEndpointShapeAllowed(protocol: string, host: string): boolean {
+export function modelEndpointShapeAllowed(protocol: string, host: string, plaintextPublic = false): boolean {
   if (protocol !== 'https:' && protocol !== 'http:') return false;
   const numeric = isNumericHost(host);
   if (numeric && !(/^\d{1,3}(\.\d{1,3}){3}$/.test(host) && v4(host) !== null) && !host.replace(/^\[|\]$/g, '').includes(':')) return false;
-  return protocol === 'https:' || !numeric || localLiteralAllowed(host);
+  return protocol === 'https:' || !numeric || localLiteralAllowed(host) || (plaintextPublic && publicLiteralAllowed(host));
+}
+
+/** Plain http that may leave the private network: `public` for a public numeric host, `name` for a host name
+ * (only the server can tell where it resolves), null for https or a private / loopback literal. */
+export function plaintextRisk(endpoint: string): 'public' | 'name' | null {
+  if (!/^http:\/\//i.test(endpoint)) return null;
+  const host = (endpoint.match(/^https?:\/\/([^/?#]+)/i)?.[1] ?? '').replace(/:\d+$/, '').toLowerCase();
+  if (!host) return null;
+  if (!isNumericHost(host)) return 'name';
+  return publicLiteralAllowed(host) ? 'public' : null;
 }
 
 /** The location the page records with a draft; the server derives the real one from the resolved address when saving. */

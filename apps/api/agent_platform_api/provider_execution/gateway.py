@@ -97,6 +97,7 @@ class GatewayTarget:
     reasoning: ReasoningMode | None
     timeout_seconds: int
     approved_addresses: tuple[str, ...] = ()
+    allow_plaintext_public_http: bool = False
 
 
 @dataclass(frozen=True)
@@ -281,7 +282,8 @@ def check_destination(target: GatewayTarget) -> None:
     parsed = urlsplit(target.api_base)
     host = parsed.hostname
     local = target.location == "local" and parsed.scheme == "http"
-    if host is None or (parsed.scheme != "https" and not local):
+    plaintext = target.allow_plaintext_public_http and parsed.scheme == "http"
+    if host is None or (parsed.scheme != "https" and not local and not plaintext):
         raise GatewayError("provider_destination_denied")
     port = parsed.port or (80 if parsed.scheme == "http" else 443)
     deadline = NetworkDeadline(min(float(target.timeout_seconds), 15.0))
@@ -293,11 +295,11 @@ def check_destination(target: GatewayTarget) -> None:
             # No recorded set: only a cloud target, resolving to public addresses.
             if (
                 target.location != "cloud"
-                or model_destination_location(parsed.scheme, addresses) != "cloud"
+                or model_destination_location(parsed.scheme, addresses, plaintext) != "cloud"
             ):
                 raise ValueError("destination not allowed")
             approved = tuple(addresses)
-        permitted_destination(parsed.scheme, addresses, approved)
+        permitted_destination(parsed.scheme, addresses, approved, plaintext)
     except Exception:
         raise GatewayError("provider_destination_denied") from None
     finally:

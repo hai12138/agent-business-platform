@@ -127,6 +127,7 @@ def approval_protocol(
         if config.type in ("Chat", "Vision", "Embedding", "Reranker") and (
             not openai_compatible_local_http(config.endpoint)
             or effective_location(config.endpoint, config.location) == "local"
+            or config.allow_plaintext_public_http
         ):
             return "openai-compatible/1"
     return None
@@ -136,7 +137,7 @@ def unsupported_code(record: MetadataRecord) -> str:
     """Why a model has no test adapter: an address problem is named, a combination is generic."""
     c = record.configuration
     if isinstance(c, ModelConfiguration) and openai_compatible_endpoint(c.endpoint):
-        problem = endpoint_problem(c.endpoint)
+        problem = endpoint_problem(c.endpoint, c.allow_plaintext_public_http)
         if problem is not None:
             return problem.code
     return "provider_profile_unsupported"

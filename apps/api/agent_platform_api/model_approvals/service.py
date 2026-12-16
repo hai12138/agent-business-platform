@@ -145,7 +145,9 @@ class ModelApprovalService:
         except MetadataError as error:
             raise ApprovalError("model_approval_not_found") from error
 
-    def _resolved(self, endpoint: str, location: str | None = None) -> tuple[str, ...]:
+    def _resolved(
+        self, endpoint: str, location: str | None = None, plaintext_public: bool = False
+    ) -> tuple[str, ...]:
         parts = _endpoint_parts(endpoint)
         if parts is None:
             return ()
@@ -155,7 +157,7 @@ class ModelApprovalService:
         derived = effective_location(
             endpoint, location or ("local" if scheme == "http" else "cloud")
         )
-        if not model_scheme_allowed(scheme, derived):
+        if not model_scheme_allowed(scheme, derived, plaintext_public):
             return ()
         return _resolve_addresses(host, port, local=derived == "local")
 
@@ -268,7 +270,11 @@ class ModelApprovalService:
         record = self._registry(registry_id, subject, trace)
         row = self.repository.get(registry_id)
         endpoint = row["endpoint"] if row is not None else self._endpoint(record)
-        resolved = self._resolved(endpoint, self._location(record)) if endpoint else ()
+        resolved = (
+            self._resolved(endpoint, self._location(record), self._plaintext(record))
+            if endpoint
+            else ()
+        )
         item = self._item(registry_id, row, record, resolved, trace)
         if item.status == "active":
             return item
@@ -283,10 +289,14 @@ class ModelApprovalService:
         endpoint = self._endpoint(record)
         if endpoint is None:
             raise ApprovalError("model_approval_protocol_unsupported")
-        resolved = self._resolved(endpoint, self._location(record))
+        resolved = self._resolved(endpoint, self._location(record), self._plaintext(record))
         if not resolved:
             raise ApprovalError("model_approval_addresses_changed")
         return resolved
+
+    @staticmethod
+    def _plaintext(record: MetadataRecord) -> bool:
+        return bool(getattr(record.configuration, "allow_plaintext_public_http", False))
 
     @staticmethod
     def _location(record: MetadataRecord) -> str | None:
@@ -413,12 +423,16 @@ class ModelApprovalService:
                 raise ApprovalError("model_approval_invalid")
             if not is_chat and body.output_minor_units_per_million is not None:
                 raise ApprovalError("model_approval_invalid")
-            resolved = self._resolved(config.endpoint, config.location)
+            resolved = self._resolved(
+                config.endpoint, config.location, config.allow_plaintext_public_http
+            )
             if not resolved:
                 raise ApprovalError("model_approval_addresses_changed")
             # A cloud destination rotates (CDN); only a local one must resolve to what is approved.
             if model_destination_location(
-                urlsplit(config.endpoint).scheme, body.allowed_addresses
+                urlsplit(config.endpoint).scheme,
+                body.allowed_addresses,
+                config.allow_plaintext_public_http,
             ) != "cloud" and not set(body.allowed_addresses) <= set(resolved):
                 raise ApprovalError("model_approval_addresses_changed")
             parts = _endpoint_parts(config.endpoint)
@@ -465,7 +479,7 @@ class ModelApprovalService:
         config = record.configuration
         if isinstance(config, ModelConfiguration):
             problem = (
-                endpoint_problem(config.endpoint)
+                endpoint_problem(config.endpoint, config.allow_plaintext_public_http)
                 if openai_compatible_endpoint(config.endpoint)
                 else None
             )
@@ -475,7 +489,7 @@ class ModelApprovalService:
             return "approval_protocol_unsupported", None
         if record.disabled:
             return None, None
-        if not self._resolved(config.endpoint, config.location):
+        if not self._resolved(config.endpoint, config.location, config.allow_plaintext_public_http):
             host = (urlsplit(config.endpoint).hostname or config.endpoint)[:120]
             return "approval_address_unresolved", host
         policies = [
@@ -523,7 +537,9 @@ class ModelApprovalService:
                     return None
                 row = self.repository.get(registry_id)
                 revision = int(record.revision)
-                resolved = self._resolved(config.endpoint, config.location)
+                resolved = self._resolved(
+                    config.endpoint, config.location, config.allow_plaintext_public_http
+                )
                 if pricing is None and row is not None:
                     current = self._item(registry_id, row, record, resolved, trace)
                     if current.status == "active":
@@ -625,6 +641,6 @@ class ModelApprovalService:
             registry_id,
             updated,
             record,
-            self._resolved(updated["endpoint"], self._location(record)),
+            self._resolved(updated["endpoint"], self._location(record), self._plaintext(record)),
             trace,
         )

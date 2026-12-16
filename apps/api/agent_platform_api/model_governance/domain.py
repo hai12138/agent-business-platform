@@ -64,6 +64,9 @@ class ModelConfiguration(Definition):
         Literal["deepseek", "qwen", "openai_effort", "glm", "vllm_template", "ollama_think", "none"]
         | None
     ) = Field(default=None, exclude_if=lambda value: value is None)
+    # Plain http to a PUBLIC address is refused unless the owner accepts that the API key and the
+    # content then travel in clear text. Absent means false (historical payload digests unchanged).
+    allow_plaintext_public_http: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def metadata_only(self) -> Self:
@@ -72,6 +75,15 @@ class ModelConfiguration(Definition):
         if self.reasoning is not None and self.type != "Chat":
             raise ValueError("reasoning_requires_chat_type")
         endpoint = urlsplit(self.endpoint)
+        if (
+            endpoint.scheme == "http"
+            and endpoint.hostname
+            and not self.allow_plaintext_public_http
+            and model_literal_host_allowed(endpoint.hostname, "cloud")
+            and not model_literal_host_allowed(endpoint.hostname, "local")
+        ):
+            # A numeric public address over plain http: name the rule instead of a generic error.
+            raise ValueError("endpoint_http_requires_private")
         if (
             endpoint.scheme not in ("https", "http")
             or not endpoint.hostname
@@ -83,10 +95,16 @@ class ModelConfiguration(Definition):
             or "#" in self.endpoint
             or "\\" in self.endpoint
             or any(c.isspace() for c in self.endpoint)
-            or not model_scheme_allowed(endpoint.scheme, self.location)
+            or not model_scheme_allowed(
+                endpoint.scheme, self.location, self.allow_plaintext_public_http
+            )
             or not model_literal_host_allowed(endpoint.hostname, self.location)
         ):
             raise ValueError("invalid_metadata_endpoint")
+        if self.allow_plaintext_public_http and (
+            endpoint.scheme != "http" or self.provider in ("DeepSeek", "阿里百炼")
+        ):
+            raise ValueError("plaintext_public_http_not_applicable")
         _ = endpoint.port
         return self
 

@@ -154,9 +154,11 @@ class ConnectionProbePolicy(Definition):
                 )
                 and config.model_id == options.model
                 and config.endpoint == self.endpoint
+                and options.allow_plaintext_public_http == config.allow_plaintext_public_http
                 and (
                     not openai_compatible_local_http(config.endpoint)
                     or effective_location(config.endpoint, config.location) == "local"
+                    or config.allow_plaintext_public_http
                 )
             )
         assert self.deepseek is not None

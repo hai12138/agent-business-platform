@@ -1,4 +1,4 @@
-import {guessedLocation,modelEndpointShapeAllowed} from '../data/model-address';
+import {guessedLocation,modelEndpointShapeAllowed,plaintextRisk} from '../data/model-address';
 import {openaiCompatibleConfigured} from './ManualModelProbe';
 import {defaultModelCallSettings,type ModelConfiguration,type ModelReasoning} from '../data/model-governance';
 
@@ -83,11 +83,18 @@ export function modelConnectionIssues(value:ModelConfiguration):string[]{
     const url=new URL(value.endpoint),authority=value.endpoint.match(/^https?:\/\/([^/]+)/i)?.[1];
     if(!authority||!url.hostname||!['https:','http:'].includes(url.protocol)||value.endpoint.length>2048||/[\s\\?#]/.test(value.endpoint)||authority.includes('@'))throw new Error();
     // Do not accept URL-normalized aliases (127.1, integer/hex hosts) as loopback drafts.
-    if(!modelEndpointShapeAllowed(url.protocol,authority.replace(/:\d+$/,'').toLowerCase()))throw new Error();
+    if(!modelEndpointShapeAllowed(url.protocol,authority.replace(/:\d+$/,'').toLowerCase(),true))throw new Error();
   }catch{
-    issues.push('API 地址须为有效 HTTPS 地址，不能含账号、密码、查询参数或片段；HTTP 地址仅限位置为“本地”的模型，且须是回环或内网地址');
+    issues.push('API 地址须为有效的 http:// 或 https:// 地址，不能含账号、密码、查询参数或片段');
+    return issues;
   }
+  if(plaintextRisk(value.endpoint)==='public'&&value.allow_plaintext_public_http!==true)issues.push(plaintextPublicHttpIssue);
   return issues;
+}
+export const plaintextPublicHttpIssue='公网 HTTP 地址会以明文传输 API 密钥和对话内容；请改用 HTTPS，或在模型配置里勾选“我了解风险，仍使用 HTTP”后保存';
+/** Whether the form offers the plain-http risk acknowledgement: generic providers over http to a public IP or a name. */
+export function plaintextRiskApplicable(form:Pick<ModelConfiguration,'provider'|'endpoint'>):boolean{
+  return form.provider!=='DeepSeek'&&form.provider!=='阿里百炼'&&plaintextRisk(form.endpoint)!==null;
 }
 
 // Public documentation examples only, never operator admission or a verified model claim.
@@ -96,9 +103,11 @@ export function initialModelConfiguration():ModelConfiguration{return {name:'Dee
 /** The location recorded with a draft: DeepSeek / Bailian are public services; any other address follows its
  * form (http means a private server, a private IP literal too); the server derives the final value on save. */
 export function withGuessedLocation(form:ModelConfiguration):ModelConfiguration{
-  const location=form.provider==='DeepSeek'||form.provider==='阿里百炼'?'cloud':guessedLocation(form.endpoint,form.location);
-  return location===form.location?form:{...form,location};
+  const location=form.provider==='DeepSeek'||form.provider==='阿里百炼'?'cloud':plaintextRisk(form.endpoint)==='public'?'cloud':plaintextRisk(form.endpoint)==='name'?'local':guessedLocation(form.endpoint,form.location);
+  const next=location===form.location?form:{...form,location};
+  return next.allow_plaintext_public_http!=null&&!(next.allow_plaintext_public_http&&plaintextRiskApplicable(next))?withoutPlaintextAcknowledgement(next):next;
 }
+export function withoutPlaintextAcknowledgement(form:ModelConfiguration):ModelConfiguration{const next={...form};delete next.allow_plaintext_public_http;return next;}
 export const initialModelReason='创建模型配置草稿';
 export function applyModelProviderPreset(form:ModelConfiguration,provider:string):ModelConfiguration{
   if(provider===customModelProvider)return {...form,provider:''};

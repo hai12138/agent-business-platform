@@ -16,6 +16,8 @@ export interface ModelConfiguration {
   embedding_dimensions?:number|null;
   call_settings?:ModelCallSettings|null;
   reasoning?:ModelReasoning|null;
+  /** The owner accepted that a public plain-http address carries the key and content in clear text. */
+  allow_plaintext_public_http?:boolean;
 }
 export type ModelReasoning='deepseek'|'qwen'|'openai_effort'|'glm'|'vllm_template'|'ollama_think'|'none';
 /** Highest-reasoning wire switch per vendor; the business analyst always uses it. */
@@ -79,6 +81,7 @@ export function modelConfigurationIssues(value:ModelConfiguration):string[]{
   const settings=value.call_settings;
   if(settings!=null&&(typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).sort().join(',')!=='max_output_tokens,retry_limit,stream,timeout_seconds'||!Number.isSafeInteger(settings.timeout_seconds)||settings.timeout_seconds<1||settings.timeout_seconds>600||settings.max_output_tokens!==null&&(!Number.isSafeInteger(settings.max_output_tokens)||settings.max_output_tokens<1||settings.max_output_tokens>393216)||settings.stream!==false||settings.retry_limit!==0))issues.push('调用参数须包含有效超时；输出上限可为空或 1–393216 的整数；当前适配器不支持流式或自动重试');
   if(value.credential_reference!==null&&(value.credential_reference.length>200||!/^credential:\/\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value.credential_reference)))issues.push('只接受非秘密 credential:// 引用标识；不要填写密钥');
+  if(value.allow_plaintext_public_http!=null&&value.allow_plaintext_public_http!==true)issues.push('明文 HTTP 确认只能为勾选状态');
   if(value.reasoning!=null&&(value.type!=='Chat'||!modelReasoningModes.includes(value.reasoning)))issues.push('推理参数仅适用于对话模型，且须为列表中的取值');
   if(value.embedding_dimensions!=null&&(value.type!=='Embedding'||!Number.isInteger(value.embedding_dimensions)||value.embedding_dimensions<1||value.embedding_dimensions>65536))issues.push('声明维度仅适用于文本向量模型，须为 1–65536 的整数');
   return issues;
@@ -93,7 +96,7 @@ export function readMetadata(value:unknown,kind:Kind):MetadataRecord {
   const config=object(row.configuration);
   if(typeof config.name!=='string'||!['TEST'].includes(String(config.environment)))throw invalid();
   if(kind==='model-registry'){
-    closed(config,['name','provider','model_id','endpoint','type','location','environment','credential_reference','embedding_dimensions','call_settings','reasoning']);
+    closed(config,['name','provider','model_id','endpoint','type','location','environment','credential_reference','embedding_dimensions','call_settings','reasoning','allow_plaintext_public_http']);
     for(const key of ['provider','model_id','endpoint'])if(typeof config[key]!=='string')throw invalid();
     if(!['Chat','Embedding','Vision','Reranker'].includes(String(config.type))||!['local','cloud'].includes(String(config.location))||config.credential_reference!==null&&typeof config.credential_reference!=='string')throw invalid();
     if(modelConfigurationIssues(config as unknown as ModelConfiguration).length)throw invalid();

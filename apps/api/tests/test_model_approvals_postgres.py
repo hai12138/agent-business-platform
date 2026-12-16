@@ -565,3 +565,27 @@ def test_an_address_problem_is_named_instead_of_a_generic_protocol_refusal(
     credential(scenario, row)
     item = scenario.approvals.get(row.id, scenario.manager, uuid4())
     assert item.status == "none" and item.blocked_reason == reason
+
+
+def test_a_public_plain_http_model_is_approved_only_with_the_owner_acknowledgement(
+    scenario: ApprovalScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CR-MODEL-PUBLIC-HTTP-20261216."""
+    _resolve_to(monkeypatch, "93.184.216.34")
+    plain = registry(
+        scenario, provider="OpenAI-compatible-local", location="local", model_id="m",
+        endpoint="http://models.example.test:20090/v1",
+    )  # fmt: skip
+    credential(scenario, plain)
+    refused = scenario.approvals.get(plain.id, scenario.manager, uuid4())
+    assert refused.status == "none" and refused.blocked_reason == "endpoint_http_requires_private"
+    row = registry(
+        scenario, provider="OpenAI-compatible-local", location="cloud", model_id="m",
+        endpoint="http://93.184.216.34:20090/v1", allow_plaintext_public_http=True,
+    )  # fmt: skip
+    credential(scenario, row)
+    item = approve(scenario, row.id, body(allowed_addresses=["93.184.216.34"]))
+    assert item.status == "active" and item.protocol == "openai-compatible/1"
+    policy = ModelApprovalReader(scenario.dsn).read(row.id)
+    assert policy is not None and policy.openai_compatible is not None
+    assert policy.openai_compatible.allow_plaintext_public_http is True

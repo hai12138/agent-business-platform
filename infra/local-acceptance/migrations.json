@@ -641,6 +641,10 @@
     {
       "path": "migrations/platform/0167_routing_evaluation_case_limit.up.sql",
       "sha256": "ce0be175d99dcbd08190754479a1774745d3f68117bf82d4213119106d58b458"
+    },
+    {
+      "path": "migrations/platform/0168_plaintext_public_http.up.sql",
+      "sha256": "fae7d43800e5ccdace704e5ea06dd296cf4a97ec4dc0afee5fe7c90befa8b4c9"
     }
   ],
   "chain": [
@@ -1370,6 +1374,10 @@
     {
       "path": "migrations/platform/0167_routing_evaluation_case_limit.up.sql",
       "sha256": "ce0be175d99dcbd08190754479a1774745d3f68117bf82d4213119106d58b458"
+    },
+    {
+      "path": "migrations/platform/0168_plaintext_public_http.up.sql",
+      "sha256": "fae7d43800e5ccdace704e5ea06dd296cf4a97ec4dc0afee5fe7c90befa8b4c9"
     }
   ],
   "excluded": [

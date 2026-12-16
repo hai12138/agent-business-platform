@@ -5,9 +5,10 @@ import {DataError,HttpResponseError,type RecordModel} from '../data/contracts';
 import {modelDeleteRefusals} from '../data/model-display';
 import {PLAIN_HTTP_KEY_WARNING,plainHttpInstallation,secretEntryAllowed,ModelGovernanceClient,modelConfigurationIssues,defaultModelCallSettings,modelReasoningLabels,modelReasoningModes,type MetadataRecord,type ModelConfiguration,type ModelReasoning} from '../data/model-governance';
 import {platform} from '../data/service';
+import {plaintextRisk} from '../data/model-address';
 import {credentialTargetAllows} from '../data/model-credentials';
 import {readModelConnectionStatuses,type ModelConnectionStatus} from '../data/model-connection-status';
-import {Alert,Button,Card,Disclosure,ErrorState,Field,Input,Modal,PageHeader,Select,Skeleton,Textarea} from '../ui/components';
+import {Alert,Button,Card,Checkbox,Disclosure,ErrorState,Field,Input,Modal,PageHeader,Select,Skeleton,Textarea} from '../ui/components';
 import {navigate,useLocation} from '../ui/router';
 import {ModelRegistryView} from './ModelRegistryView';
 import {ModelApprovalStatus} from './ModelApprovalStatus';
@@ -18,7 +19,7 @@ import {KnowledgeSetupCard} from './KnowledgeSetupCard';
 import {ModelFormConnection,unresolvedModelConnection} from './ModelFormConnection';
 import {SavedModelKey} from './SavedModelKey';
 import {useRuntimeRead} from './RuntimeInteraction';
-import {withGuessedLocation,modelEndpointWarnings,applyModelProviderPreset,applyModelType,customModelProvider,detectModelType,reasoningConfigurable,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
+import {withGuessedLocation,withoutPlaintextAcknowledgement,modelEndpointWarnings,plaintextRiskApplicable,applyModelProviderPreset,applyModelType,customModelProvider,detectModelType,reasoningConfigurable,followAutoName,modelProtocolLabel,initialModelConfiguration,initialModelReason,modelConnectionFieldErrors,modelConnectionIssues,modelProviderChoice,modelProviderHelp,modelProviderPresets} from './model-provider-presets';
 
 const client=new ModelGovernanceClient(platform.http);
 import './real-model-form.css';
@@ -155,7 +156,7 @@ export function RegistrySession({id,generation}:{id?:string;generation:number}){
         <Disclosure title="高级设置">
           <div className="grid-2">
             
-            <Field label="部署位置" hint="保存时按地址解析到的是公网还是内网自动判断，无需选择。"><p className="muted">{editing?modelDisplay(form.location)+'（'+(editing.configuration.location===form.location?'已按地址判断':'保存时重新判断')+'）':'保存时按地址自动判断'}</p></Field>
+            <Field label="部署位置" hint="平台按地址解析到的是公网还是内网自动判断，无需选择；内网或本机地址可以用 HTTP。"><p className="muted">{editing&&editing.configuration.endpoint===form.endpoint?modelDisplay(editing.configuration.location)+'（已按地址判断）':'保存时按地址自动判断'}{form.allow_plaintext_public_http?' · 明文 HTTP（已确认风险）':''}</p></Field>
             {reasoningConfigurable(form)&&<Field label="推理参数（业务分析助手使用最高推理）" hint="业务分析助手调用时按此打开该模型的最高推理；选厂商预设会自动填写。未选择按“不支持推理”处理，业务分析的产出质量可能下降。"><Select value={form.reasoning??''} onChange={e=>{const next={...form};if(e.target.value==='')delete next.reasoning;else next.reasoning=e.target.value as ModelReasoning;setForm(next);}}><option value="">未选择（视为不支持推理）</option>{modelReasoningModes.map(mode=><option key={mode} value={mode}>{modelReasoningLabels[mode]}</option>)}</Select></Field>}
           </div>
           <p className="muted">接口协议：{modelProtocolLabel(form)}</p>
@@ -200,6 +201,7 @@ export function ModelConnectionFields({form,onChange:apply,errors={},onBlur=()=>
     <Field label="模型类型" hint="新建时按模型 ID 自动识别，可手动修改。"><Select value={form.type} onChange={event=>{onTypeManual();const next=applyModelType(form,event.target.value as ModelConfiguration['type']);apply(followName?followAutoName(form,next):next);}}>{(['Chat','Embedding','Vision','Reranker'] as const).map(type=><option key={type} value={type}>{modelDisplay(type)}</option>)}</Select></Field>
     <Field label="显示名称" required error={errors.name}><Input maxLength={160} value={form.name} onBlur={()=>onBlur('name')} onChange={event=>onChange({...form,name:event.target.value})}/></Field>
     <Field label="API 地址" required hint={help.hint} error={errors.endpoint}><Input type="url" maxLength={2048} autoComplete="off" placeholder={help.endpointExample} value={form.endpoint} onBlur={()=>onBlur('endpoint')} onChange={event=>onChange({...form,endpoint:event.target.value})}/></Field>
+    {plaintextRiskApplicable(form)&&<Alert tone="amber">{plaintextRisk(form.endpoint)==='public'?'该地址是公网 HTTP：API 密钥和对话内容会以明文在公网上传输。':'HTTP 地址：若它在保存时解析到公网地址，API 密钥和对话内容会以明文在公网上传输；解析到内网地址时无需勾选。'}建议改用 HTTPS；确实无法提供 HTTPS 时，勾选下方确认后可以保存使用，确认会记入修订历史。<Checkbox label="我了解风险，仍使用 HTTP" checked={form.allow_plaintext_public_http===true} onChange={event=>onChange(event.target.checked?{...form,allow_plaintext_public_http:true}:withoutPlaintextAcknowledgement(form))}/></Alert>}
     <details className="model-config-help"><summary>如何确认型号和地址？</summary><p>型号以供应商文档为准；地址请勿包含凭据或查询参数。</p></details>
   </>;
 }

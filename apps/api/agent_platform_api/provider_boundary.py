@@ -234,16 +234,23 @@ def model_addresses_allowed(
     )
 
 
-def model_scheme_allowed(scheme: str, location: str) -> bool:
-    """`cloud`: https. `local`: http or https."""
-    return scheme == "https" or (scheme == "http" and location == "local")
+def model_scheme_allowed(scheme: str, location: str, plaintext_public: bool = False) -> bool:
+    """`cloud`: https (plain http only for a model whose owner accepted the risk). `local`: http or
+    https."""
+    return scheme == "https" or (
+        scheme == "http" and (location == "local" or (plaintext_public and location == "cloud"))
+    )
 
 
-def model_destination_location(scheme: str, addresses: Iterable[str]) -> str | None:
+def model_destination_location(
+    scheme: str, addresses: Iterable[str], plaintext_public: bool = False
+) -> str | None:
     """`cloud` or `local` when the scheme and every resolved address fit one location, else None."""
     found = tuple(addresses)
     for location in ("cloud", "local"):
-        if model_scheme_allowed(scheme, location) and model_addresses_allowed(found, location):
+        if model_scheme_allowed(scheme, location, plaintext_public) and model_addresses_allowed(
+            found, location
+        ):
             return location
     return None
 
@@ -382,6 +389,8 @@ class OpenAICompatibleOptions(Definition):
     )
     # Part of the admitted configuration: a changed setting is a new registry revision.
     reasoning: ReasoningMode | None = Field(default=None, exclude_if=lambda value: value is None)
+    # The owner accepted that a public plain-http address carries the key and content in clear text.
+    allow_plaintext_public_http: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def exact_fields(self) -> Self:
@@ -644,8 +653,16 @@ class ProviderOperatorConfiguration(Definition):
             and bool(target.hostname)
             and model_literal_host_allowed(target.hostname or "", "local")
         )
+        plaintext_public = (
+            self.protocol == "openai-compatible/1"
+            and self.openai_compatible is not None
+            and self.openai_compatible.allow_plaintext_public_http
+            and target.scheme == "http"
+            and bool(target.hostname)
+            and model_literal_host_allowed(target.hostname or "", "cloud")
+        )
         if (
-            (target.scheme != "https" and not local_http)
+            (target.scheme != "https" and not local_http and not plaintext_public)
             or not target.hostname
             or target.username is not None
             or target.password is not None

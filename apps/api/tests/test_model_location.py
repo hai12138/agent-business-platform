@@ -241,3 +241,128 @@ def test_the_gateway_calls_a_public_tunnel_as_a_cloud_target_and_a_private_one_a
     with pytest.raises(GatewayError):
         check_destination(private)
     assert gw.SecretStr is SecretStr
+
+
+# --- CR-MODEL-PUBLIC-HTTP-20261216: a public plain-http model only with an explicit risk flag ---------
+
+PUBLIC_HTTP = f"http://{PUBLIC}:20090/v1"
+
+
+def flagged(endpoint: str = PUBLIC_HTTP, **changes: Any) -> ModelConfiguration:
+    raw: dict[str, Any] = {
+        "name": "m", "provider": "OpenAI-compatible-local", "model_id": "mimo-v2.6:9b",
+        "endpoint": endpoint, "type": "Chat", "location": "cloud", "environment": "TEST",
+        "credential_reference": None,
+    }  # fmt: skip
+    raw.update(changes)
+    return ModelConfiguration.model_validate(raw)
+
+
+def test_public_http_is_refused_without_the_flag_and_accepted_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolves(monkeypatch, PUBLIC)
+    refused = endpoint_problem(PUBLIC_HTTP)
+    assert refused is not None and refused.code == "endpoint_http_requires_private"
+    assert endpoint_problem(PUBLIC_HTTP, True) is None
+    assert endpoint_problem(TUNNEL, True) is None  # https never needs it
+    assert (
+        location_for_save(PUBLIC_HTTP, "OpenAI-compatible-local", "local") == "local"
+    )  # old fallback
+    assert location_for_save(PUBLIC_HTTP, "OpenAI-compatible-local", "local", True) == "cloud"
+    assert effective_location(PUBLIC_HTTP, "local") == "cloud"
+
+
+def test_the_flag_makes_a_public_http_model_approvable_and_is_part_of_its_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolves(monkeypatch, PUBLIC)
+    with pytest.raises(ValueError, match="endpoint_http_requires_private"):
+        config(PUBLIC_HTTP)  # a numeric public http address cannot even be stored without the flag
+    assert approval_protocol(config("http://models.example.test/v1")) is None
+    model = flagged(allow_plaintext_public_http=True)
+    assert approval_protocol(model) == "openai-compatible/1"
+    assert model.model_dump()["allow_plaintext_public_http"] is True
+    from agent_platform_api.business.version import snapshot_hash
+
+    named = "http://models.example.test/v1"  # a name: the address is only judged at save
+    changed = flagged(named, allow_plaintext_public_http=True, location="local")
+    unchanged = flagged(named, allow_plaintext_public_http=False, location="local")
+    assert snapshot_hash(changed.model_dump(mode="json")) != snapshot_hash(
+        unchanged.model_dump(mode="json")
+    )
+    # an unflagged configuration does not carry the key, so historical digests stay as they were
+    assert "allow_plaintext_public_http" not in unchanged.model_dump(mode="json")
+
+
+def test_the_flag_is_only_for_plain_http_generic_models() -> None:
+    with pytest.raises(ValueError, match="plaintext_public_http_not_applicable"):
+        flagged(TUNNEL, allow_plaintext_public_http=True)
+    with pytest.raises(ValueError, match="plaintext_public_http_not_applicable"):
+        flagged(PUBLIC_HTTP, allow_plaintext_public_http=True, provider="DeepSeek")
+    with pytest.raises(ValueError, match="endpoint_http_requires_private"):
+        flagged(PUBLIC_HTTP)  # plain http to a public address without the flag
+
+
+def test_private_and_https_models_ignore_the_flag_question(monkeypatch: pytest.MonkeyPatch) -> None:
+    resolves(monkeypatch, PRIVATE)
+    assert endpoint_problem("http://host.docker.internal:11434/v1") is None
+    assert (
+        location_for_save(
+            "http://host.docker.internal:11434/v1", "OpenAI-compatible-local", "local"
+        )
+        == "local"
+    )
+    clear_cache()
+    resolves(monkeypatch, PUBLIC)
+    assert location_for_save(TUNNEL, "OpenAI-compatible-local", "local") == "cloud"
+
+
+def test_the_gateway_reaches_a_flagged_public_http_address_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolves(monkeypatch, PUBLIC)
+
+    def target(**changes: Any) -> GatewayTarget:
+        raw: dict[str, Any] = dict(
+            provider="OpenAI-compatible-local", model_id="m", api_base=PUBLIC_HTTP, model_type="Chat",
+            location="cloud", reasoning=None, timeout_seconds=30, approved_addresses=(PUBLIC,),
+        )  # fmt: skip
+        raw.update(changes)
+        return GatewayTarget(**raw)
+
+    with pytest.raises(GatewayError):
+        check_destination(target())  # plain http to a public address, no flag
+    check_destination(target(allow_plaintext_public_http=True))
+    resolves(monkeypatch, PRIVATE)
+    with pytest.raises(GatewayError):
+        check_destination(
+            target(allow_plaintext_public_http=True)
+        )  # the address changed to a private one
+    resolves(monkeypatch, "169.254.169.254")
+    with pytest.raises(GatewayError):
+        check_destination(
+            target(allow_plaintext_public_http=True, approved_addresses=("169.254.169.254",))
+        )
+
+
+def test_the_flag_travels_from_the_admission_to_the_gateway_target() -> None:
+    from types import SimpleNamespace
+
+    from agent_platform_api.provider_execution.gateway_transport import target_of
+
+    def admission(flag: bool) -> Any:
+        return SimpleNamespace(
+            configuration=SimpleNamespace(
+                deepseek=None,
+                openai_compatible=SimpleNamespace(
+                    model="m", model_type="Chat", reasoning=None, allow_plaintext_public_http=flag
+                ),
+                embedding=None, endpoint=PUBLIC_HTTP, timeout_seconds=30,
+            ),
+            model_name="m", provider_name="OpenAI-compatible-local", allowed_addresses=(PUBLIC,),
+        )  # fmt: skip
+
+    assert target_of(admission(True)).allow_plaintext_public_http is True
+    assert target_of(admission(False)).allow_plaintext_public_http is False
+    assert target_of(admission(True)).location == "cloud"
