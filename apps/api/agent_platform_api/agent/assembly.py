@@ -16,6 +16,7 @@ from .domain import (
     AgentConfiguration,
     AgentRepository,
     AgentRevision,
+    AgentUsage,
     AgentVersion,
     AssembledCapability,
 )
@@ -102,6 +103,28 @@ class AgentAssemblyService:
                 visible.append(agent)
             return tuple(visible)
 
+    def usages(self, agent_id: UUID, *, subject: Subject, trace_id: UUID) -> tuple[AgentUsage, ...]:
+        with self.repository.transaction():
+            self.authority.require_platform(subject, "agent_definition", "read", agent_id, trace_id)
+            self.repository.get(agent_id)
+            return self.repository.usages(agent_id)
+
+    def delete(self, agent_id: UUID, *, subject: Subject, trace_id: UUID) -> None:
+        """Soft delete: same authority as updating; refused while the agent is still in use."""
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            self.repository.transaction(),
+        ):
+            self.authority.require_platform(
+                subject, "agent_definition", "update", agent_id, trace_id
+            )
+            self.repository.get(agent_id)
+            if self.repository.deleted(agent_id):
+                return
+            if self.repository.usages(agent_id):
+                raise AgentError("agent_in_use")
+            self.repository.delete(agent_id, subject.id, trace_id)
+
     def update(
         self,
         agent_id: UUID,
@@ -118,6 +141,8 @@ class AgentAssemblyService:
             self.authority.require_platform(
                 subject, "agent_definition", "update", agent_id, trace_id
             )
+            if self.repository.deleted(agent_id):
+                raise AgentError("agent_deleted")
             if self.references is not None:
                 owner = self.references.tenants.tenants_of("agent", (agent_id,)).get(agent_id)
                 self._require_tenant(owner, config)
@@ -173,6 +198,8 @@ class AgentAssemblyService:
                 subject, "agent_definition", "freeze", agent_id, trace_id
             )
             current = self.repository.get(agent_id)
+            if self.repository.deleted(agent_id):
+                raise AgentError("agent_deleted")
             if current.revision != expected:
                 raise AgentError("agent_revision_conflict")
             config = current.configuration

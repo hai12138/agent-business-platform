@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import Field
 
 from agent_platform_api.authorization.api import get_access
@@ -10,7 +10,7 @@ from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
 
 from .assembly import AgentAssemblyService
-from .domain import Agent, AgentConfiguration, AgentRevision, AgentVersion
+from .domain import Agent, AgentConfiguration, AgentRevision, AgentUsage, AgentVersion
 from .errors import AgentError
 from .knowledge_options import KnowledgeOption, knowledge_options
 
@@ -131,6 +131,17 @@ def update(agent_id: UUID, body: UpdateAgent, service: Service, actor: Actor) ->
     return service.update(
         agent_id, body.expected_revision, body.configuration, subject=actor, trace_id=uuid4()
     )
+
+
+@router.get("/{agent_id}/usages", response_model=tuple[AgentUsage, ...])
+def usages(agent_id: UUID, service: Service, actor: Actor) -> tuple[AgentUsage, ...]:
+    return service.usages(agent_id, subject=actor, trace_id=uuid4())
+
+
+@router.delete("/{agent_id}", status_code=204)
+def delete(agent_id: UUID, service: Service, actor: Actor) -> Response:
+    service.delete(agent_id, subject=actor, trace_id=uuid4())
+    return Response(status_code=204)
 
 
 @router.get("/{agent_id}/revisions", response_model=tuple[AgentRevision, ...])

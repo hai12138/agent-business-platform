@@ -621,6 +621,10 @@
     {
       "path": "migrations/platform/0162_analyst_chat_route_job_swap.up.sql",
       "sha256": "8c45c6c6bd21016cae2cb07e83ebc9c607a83d178e86a3c40acad88276e39dfc"
+    },
+    {
+      "path": "migrations/platform/0163_agent_soft_delete.up.sql",
+      "sha256": "e82b17223ae207eb84b22327738e3d0160f25acb0b33b73f51898c2400e4eddf"
     }
   ],
   "chain": [
@@ -1330,6 +1334,10 @@
     {
       "path": "migrations/platform/0162_analyst_chat_route_job_swap.up.sql",
       "sha256": "8c45c6c6bd21016cae2cb07e83ebc9c607a83d178e86a3c40acad88276e39dfc"
+    },
+    {
+      "path": "migrations/platform/0163_agent_soft_delete.up.sql",
+      "sha256": "e82b17223ae207eb84b22327738e3d0160f25acb0b33b73f51898c2400e4eddf"
     }
   ],
   "excluded": [

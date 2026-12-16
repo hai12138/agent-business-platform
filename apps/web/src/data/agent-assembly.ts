@@ -27,6 +27,9 @@ export interface AssembledCapability {
   business_id: string; business_version_id: string; business_hash: string;
   capability_id: string; capability_version: string;
 }
+/** Where an agent is still published or switched on; deletion needs each one ended first. */
+export interface AgentUsage { kind: 'release_deployment' | 'release_channel' | 'runtime_availability' | 'wechat_binding' | 'wechat_enrollment'; label: string }
+const USAGE_KINDS = ['release_deployment', 'release_channel', 'runtime_availability', 'wechat_binding', 'wechat_enrollment'];
 export interface FrozenAgentVersion {
   id: string; agent_id: string; revision: number; configuration: AgentConfiguration;
   capabilities: AssembledCapability[]; integrity_hash: string;
@@ -180,6 +183,17 @@ export class AgentAssemblyClient {
     return result;
   }
   /** Published knowledge the person may select; the server resolves the exact published version. */
+  async usages(id: string): Promise<AgentUsage[]> {
+    return array(await this.transport.request('/agents/' + platformId(id) + '/usages'), value => {
+      const row = object(value);
+      if (typeof row.label !== 'string' || !row.label || row.label.length > 200 || typeof row.kind !== 'string' || !USAGE_KINDS.includes(row.kind)) throw new DataError('validation', '智能体使用情况响应无效');
+      return { kind: row.kind as AgentUsage['kind'], label: row.label };
+    }, 100);
+  }
+  /** Soft delete: the agent leaves lists; versions, conversations and audit stay. */
+  async remove(id: string): Promise<void> {
+    await this.transport.request('/agents/' + platformId(id), 'DELETE');
+  }
   async knowledgeOptions(): Promise<KnowledgeOption[]> {
     return array(await this.transport.request('/agents/knowledge-options'), item => {
       const row = object(item);

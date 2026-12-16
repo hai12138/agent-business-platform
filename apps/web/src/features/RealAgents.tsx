@@ -7,6 +7,7 @@ import { AgentAssemblyClient, type AgentBusinessGroup, type AgentDraft, type Fro
 import { ConversationRuntimeClient } from '../data/conversation-runtime';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { platform } from '../data/service';
+import { DeleteAgentDialog } from './DeleteAgentDialog';
 import { Alert, Button, Card, Empty, ErrorState, Field, Input, Modal, PageHeader, Skeleton, Status, Tabs } from '../ui/components';
 import { navigate } from '../ui/router';
 import { useAccountLabels } from '../ui/use-account-labels';
@@ -28,7 +29,7 @@ function AgentCentreSession({ generation }: { generation: number }) {
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [sequence, setSequence] = useState(0);
   const [create, setCreate] = useState(() => new URLSearchParams(location.search).get('create') === '1');
   const [name, setName] = useState(''), [purpose, setPurpose] = useState(''), [createError, setCreateError] = useState('');
-  const [busy, setBusy] = useState(false), [unknownCreate, setUnknownCreate] = useState(false);
+  const [busy, setBusy] = useState(false), [unknownCreate, setUnknownCreate] = useState(false), [removing, setRemoving] = useState(false);
   const [versions, setVersions] = useState<FrozenAgentVersion[]>([]), [groups, setGroups] = useState<AgentBusinessGroup[]>([]);
   const [factsLoading, setFactsLoading] = useState(true), [factsError, setFactsError] = useState('');
   const [factsId, setFactsId] = useState('');
@@ -96,8 +97,9 @@ function AgentCentreSession({ generation }: { generation: number }) {
       {factsError && factsId === agent.id ? <Alert tone="amber">{factsError}</Alert> : !factsReady ? <Skeleton /> : tab === 'overview' ? <><Card title="智能体依赖关系" className="spaced"><div className="formal-map">{actualGroups.map(group => <article key={group.key}><h3>{group.name}</h3><p>固定版本 {group.versionId}</p></article>)}</div><div className="projection-root">{agent.configuration.name}</div></Card><div className="grid-2 spaced"><Card title="版本快照">{versions.length ? versions.map(version => <p key={version.id}>固定版本 {version.id} · 修订 {version.revision}</p>) : <p>尚无已冻结智能体版本</p>}</Card><Card title="健康状态"><p>运行状态未读取</p></Card></div></> : <Card className="spaced" title={tab === 'business' ? '关联的已发布业务' : tab === 'capability' ? '已发布业务能力' : tab === 'knowledge' ? '固定知识版本' : tab === 'testing' ? '测试与评估' : '部署与渠道'}>
         {tab === 'business' ? actualGroups.map(group => <p key={group.key}>{group.name} / {group.versionId}</p>) : tab === 'capability' ? actualGroups.flatMap(group => group.capabilities.filter(cap => agent.configuration.publication_ids.includes(cap.publicationId)).map(cap => <p key={cap.publicationId}>{cap.name} / {cap.version}</p>)) : tab === 'knowledge' ? agent.configuration.extra_knowledge.map(ref => <p key={ref.resource_id + ':' + ref.version}>{ref.resource_id} / {ref.version}</p>) : <Button variant="secondary" onClick={() => navigate(tab === 'testing' ? '/testing?agent=' + agent.id : '/agents/' + agent.id + '/versions')}>读取该智能体的精确上下文</Button>}
       </Card>}
-      <div className="actions spaced"><Button variant="secondary" onClick={() => navigate('/agents/' + agent.id + '/builder')}>编辑装配</Button><Button variant="secondary" onClick={() => navigate('/agents/' + agent.id + '/model-policy')}>查看模型策略</Button><Button onClick={() => navigate('/agents/' + agent.id + '/testing')}>进入测试</Button></div>
+      <div className="actions spaced"><Button variant="secondary" onClick={() => navigate('/agents/' + agent.id + '/builder')}>编辑装配</Button><Button variant="danger" onClick={() => setRemoving(true)}>删除智能体</Button><Button variant="secondary" onClick={() => navigate('/agents/' + agent.id + '/model-policy')}>查看模型策略</Button><Button onClick={() => navigate('/agents/' + agent.id + '/testing')}>进入测试</Button></div>
     </Card> : <Empty title="暂无匹配的智能体" />}</div>
+    {removing && agent && <DeleteAgentDialog client={client} agentId={agent.id} name={agent.configuration.name} onClose={() => setRemoving(false)} onDeleted={() => { setRemoving(false); setSelected(''); setSequence(value => value + 1); }} />}
     <Modal open={create} title="创建业务智能体" dismissible={!busy} onClose={() => setCreate(false)} footer={<><Button variant="secondary" disabled={busy} onClick={() => setCreate(false)}>取消</Button><Button busy={busy} disabled={unknownCreate} onClick={() => void submit()}>创建并进入装配</Button></>}>
       <p className="muted">填写基本信息后，继续装配业务能力。</p>
       <div className="form-layout agent-create-form">

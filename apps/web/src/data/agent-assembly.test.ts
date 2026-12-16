@@ -223,3 +223,17 @@ it('treats an assembled 问数 model as a published capability for the freeze ch
   expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: [] })).toEqual(['请选择至少一个已发布业务能力或问数能力']);
   expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: undefined })).toEqual(['请选择至少一个已发布业务能力或问数能力']);
 });
+
+it('reads where an agent is used and deletes it with one DELETE, rejecting a malformed usage list', async () => {
+  const calls: { url: string; method: string }[] = [];
+  const respond = (body: unknown, status = 200) => new HttpRepository('/api', async (input, init) => {
+    calls.push({ url: String(input), method: init?.method ?? 'GET' });
+    return status === 204 ? new Response(null, { status }) : Response.json(body, { status });
+  });
+  const used = [{ kind: 'release_channel', label: '发布渠道：web（TEST）' }];
+  expect(await new AgentAssemblyClient(respond(used)).usages(id)).toEqual(used);
+  expect(calls[0]).toEqual({ url: '/api/v1/agents/' + id + '/usages', method: 'GET' });
+  await expect(new AgentAssemblyClient(respond([{ kind: 'other', label: 'x' }])).usages(id)).rejects.toBeInstanceOf(DataError);
+  await new AgentAssemblyClient(respond(null, 204)).remove(id);
+  expect(calls.at(-1)).toEqual({ url: '/api/v1/agents/' + id, method: 'DELETE' });
+});

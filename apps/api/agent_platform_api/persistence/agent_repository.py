@@ -10,6 +10,7 @@ from agent_platform_api.agent.domain import (
     AgentConfiguration,
     AgentEvent,
     AgentRevision,
+    AgentUsage,
     AgentVersion,
 )
 from agent_platform_api.agent.errors import AgentError
@@ -71,10 +72,83 @@ class PostgresAgentRepository:
             rows = connection.execute(
                 "SELECT payload FROM platform_agent.agents "
                 "WHERE (%s::uuid[] IS NULL OR tenant_id = ANY(%s::uuid[])) "
+                "AND NOT EXISTS (SELECT 1 FROM platform_agent.deletions d "
+                "WHERE d.agent_id = agents.id) "
                 "ORDER BY id LIMIT %s OFFSET %s",
                 (view_ids(), view_ids(), limit, offset),
             ).fetchall()
         return tuple(Agent.model_validate(row[0]) for row in rows)
+
+    def deleted(self, agent_id: UUID) -> bool:
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM platform_agent.deletions WHERE agent_id=%s", (agent_id,)
+            ).fetchone()
+        return row is not None
+
+    def delete(self, agent_id: UUID, actor_id: UUID, trace_id: UUID) -> None:
+        with platform_connection(self._dsn) as connection:
+            self.get(agent_id)
+            connection.execute(
+                "INSERT INTO platform_agent.deletions (agent_id,actor_id,trace_id) "
+                "VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+                (agent_id, actor_id, trace_id),
+            )
+            self._event(agent_id, "agent.deleted", actor_id, trace_id)
+
+    def usages(self, agent_id: UUID) -> tuple[AgentUsage, ...]:
+        """Everything that still routes people or messages to this agent."""
+        found: list[AgentUsage] = []
+        with platform_connection(self._dsn) as connection:
+            for environment, state in connection.execute(
+                "SELECT environment,state FROM platform_release.deployment "
+                "WHERE agent_id=%s AND state IN ('active','paused') ORDER BY environment",
+                (agent_id,),
+            ).fetchall():
+                found.append(
+                    AgentUsage(
+                        kind="release_deployment",
+                        label=f"发布与运行：{environment} 部署（{state}）",
+                    )
+                )
+            for kind, environment in connection.execute(
+                "SELECT c.kind,c.environment FROM platform_release.channel c "
+                "JOIN platform_release.deployment d ON d.id=c.deployment_id "
+                "WHERE c.agent_id=%s AND d.state IN ('active','paused') ORDER BY c.kind",
+                (agent_id,),
+            ).fetchall():
+                found.append(
+                    AgentUsage(kind="release_channel", label=f"发布渠道：{kind}（{environment}）")
+                )
+            if connection.execute(
+                "SELECT 1 FROM platform_agent.runtime_availability "
+                "WHERE agent_id=%s AND enabled LIMIT 1",
+                (agent_id,),
+            ).fetchone():
+                found.append(AgentUsage(kind="runtime_availability", label="测试运行：已启用"))
+            row = connection.execute(
+                "SELECT count(*) FROM platform_channel_wechat.bindings "
+                "WHERE current_agent_id=%s AND state='active'",
+                (agent_id,),
+            ).fetchone()
+            if row and row[0]:
+                found.append(
+                    AgentUsage(
+                        kind="wechat_binding", label=f"微信 ClawBot：{row[0]} 个绑定正在使用"
+                    )
+                )
+            row = connection.execute(
+                "SELECT count(*) FROM platform_channel_wechat.enrollment_links "
+                "WHERE agent_id=%s AND revoked_at IS NULL AND expires_at>now()",
+                (agent_id,),
+            ).fetchone()
+            if row and row[0]:
+                found.append(
+                    AgentUsage(
+                        kind="wechat_enrollment", label=f"微信 ClawBot 开通码：{row[0]} 个有效"
+                    )
+                )
+        return tuple(found)
 
     def update(
         self,

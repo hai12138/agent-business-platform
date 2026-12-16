@@ -100,6 +100,19 @@ class AgentVersion(Definition):
     frozen_at: datetime
 
 
+class AgentUsage(Definition):
+    """Where an agent is still published or switched on; each must end before it is deleted."""
+
+    kind: Literal[
+        "release_deployment",
+        "release_channel",
+        "runtime_availability",
+        "wechat_binding",
+        "wechat_enrollment",
+    ]
+    label: str = Field(min_length=1, max_length=200)
+
+
 class AgentEvent(Definition):
     id: UUID
     aggregate_id: UUID
@@ -127,3 +140,6 @@ class AgentRepository(Protocol):
     def version(self, agent_id: UUID, version_id: UUID) -> AgentVersion: ...
     def store_version(self, version: AgentVersion) -> None: ...
     def events(self, agent_id: UUID) -> tuple[AgentEvent, ...]: ...
+    def deleted(self, agent_id: UUID) -> bool: ...
+    def delete(self, agent_id: UUID, actor_id: UUID, trace_id: UUID) -> None: ...
+    def usages(self, agent_id: UUID) -> tuple[AgentUsage, ...]: ...
