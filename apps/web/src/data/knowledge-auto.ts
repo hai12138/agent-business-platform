@@ -20,9 +20,12 @@ const decode = (value: unknown): AutoProcess | null => {
   return { source_revision: row.source_revision, state: row.state as AutoProcess['state'], error_code: typeof row.error_code === 'string' ? row.error_code : null, publication_id: typeof row.publication_id === 'string' ? row.publication_id : null, progress: decodeProgress(row.progress) };
 };
 const path = (asset: string) => '/knowledge-assets/' + platformId(asset) + '/auto-process';
+/** 终止处理: the platform stops waiting for this run and never publishes it. */
+export const stopAutoProcess = async (asset: string): Promise<AutoProcess | null> => decode(await platform.http.request(path(asset) + '/stop', 'POST', {}));
 export const requestAutoProcess = async (asset: string): Promise<AutoProcess | null> => decode(await platform.http.request(path(asset), 'POST', {}));
 export const loadAutoProcess = async (asset: string): Promise<AutoProcess | null> => decode(await platform.http.request(path(asset)));
 
+export const STOPPED_CODE = 'stopped_by_user';
 const ERRORS: Record<string, string> = {
   no_configuration: '知识库没有可用的模型配置',
   processing_failed: '解析或建立索引失败',
@@ -43,5 +46,6 @@ export function autoLabel(auto: AutoProcess | null, revision: number, hasSources
   if (!auto || auto.source_revision !== revision) return '等待处理';
   if (auto.state === 'processing') return '处理中';
   if (auto.state === 'published') return '可用';
+  if (auto.error_code === STOPPED_CODE) return '已终止';
   return '处理失败（' + (auto.error_code ? ERRORS[auto.error_code] ?? auto.error_code : '原因未知') + '）';
 }

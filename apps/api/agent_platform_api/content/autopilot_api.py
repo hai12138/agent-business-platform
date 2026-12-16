@@ -39,6 +39,11 @@ def request_processing(asset_id: UUID, autopilot: Autopilot, actor: Actor) -> An
     return _view(autopilot.request(asset_id, actor))
 
 
+@router.post("/stop", response_model=None)
+def stop_processing(asset_id: UUID, autopilot: Autopilot, actor: Actor) -> Any:
+    return _view(autopilot.stop(asset_id, actor))
+
+
 @router.get("", response_model=None)
 def latest(asset_id: UUID, autopilot: Autopilot, actor: Actor) -> Any:
     autopilot.authorize(asset_id, actor)

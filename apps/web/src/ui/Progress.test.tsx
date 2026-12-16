@@ -6,6 +6,7 @@ it('shows stage, counter and a determinate bar', () => {
   const html = renderToStaticMarkup(<ProgressBlock stage="准备待办" done={3} total={10} />);
   expect(html).toContain('准备待办');
   expect(html).toContain('3 / 10');
+  expect(html).toContain('30%');
   expect(html).toContain('width:30%');
   expect(html).toContain('aria-valuenow="3"');
   expect(html).toContain('class="spinner"');

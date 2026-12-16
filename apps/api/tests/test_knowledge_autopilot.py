@@ -142,3 +142,46 @@ def test_a_processing_row_shows_the_progress_the_processor_last_saw() -> None:
     assert with_progress({**row, "state": "failed"}) == {**row, "state": "failed"}
     assert with_progress(None) is None
     progress_board.clear(CMD)
+
+
+class Latest(Memory):
+    def latest(self, asset_id: Any) -> Any:
+        rows = [r for (a, _), r in self.rows.items() if a == asset_id]
+        return max(rows, key=lambda r: r["source_revision"]) if rows else None
+
+
+def test_stopping_a_processing_run_is_recorded_never_published_and_restartable() -> None:
+    configurations, execution, publications, calls = services()
+    pilot = Latest(configurations, execution, publications)
+    pilot.request(ASSET, ACTOR)
+    stopped = pilot.stop(ASSET, ACTOR)
+    assert stopped is not None and stopped["state"] == "failed"
+    assert stopped["error_code"] == "stopped_by_user" and stopped["command_id"] == CMD
+    assert pilot.tick() == 0 and not [k for k, _ in calls if k == "publish"]
+    again = pilot.request(ASSET, ACTOR)
+    assert again["state"] == "processing" and len([k for k, _ in calls if k == "start"]) == 2
+
+
+def test_stopping_changes_nothing_that_is_not_processing_and_needs_read_authority() -> None:
+    configurations, execution, publications, _ = services()
+    pilot = Latest(configurations, execution, publications)
+    assert pilot.stop(ASSET, ACTOR) is None
+    pilot.request(ASSET, ACTOR)
+    pilot.tick()
+    published = pilot.stop(ASSET, ACTOR)
+    assert published is not None and published["state"] == "published"
+
+    def denied(*_args: Any) -> Any:
+        raise PermissionError("denied")
+
+    configurations, execution, publications, _ = services()
+    configurations.options = denied
+    guarded = Latest(configurations, execution, publications)
+    guarded.rows[(ASSET, 2)] = {"state": "processing", "source_revision": 2}
+    try:
+        guarded.stop(ASSET, ACTOR)
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError("stop must authorize first")
+    assert guarded.rows[(ASSET, 2)]["state"] == "processing"

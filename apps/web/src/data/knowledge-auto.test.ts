@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { autoLabel, autoProgress, loadAutoProcess, type AutoProcess } from './knowledge-auto';
+import { autoLabel, autoProgress, loadAutoProcess, stopAutoProcess, type AutoProcess } from './knowledge-auto';
 import { platform } from './service';
 import { ProcessingProgress } from '../features/KnowledgeWorkspace';
 
@@ -56,4 +56,13 @@ it('renders a percent bar with the stage text, and an unknown-percent bar withou
   expect(unknown).not.toContain('aria-valuenow');
   expect(unknown).toContain('处理中');
   expect(ProcessingProgress({ progress: null })).toBeNull();
+});
+
+it('shows a stopped run as 已终止 (restartable), and stops through one POST', async () => {
+  expect(autoLabel(row('failed', 'stopped_by_user'), 2, true)).toBe('已终止');
+  const request = vi.spyOn(platform.http, 'request').mockResolvedValue({ source_revision: 2, state: 'failed', error_code: 'stopped_by_user', publication_id: null });
+  const id = 'a1100000-0000-4000-8000-000000000001';
+  expect(await stopAutoProcess(id)).toMatchObject({ state: 'failed', error_code: 'stopped_by_user' });
+  expect(request).toHaveBeenCalledWith('/knowledge-assets/' + id + '/auto-process/stop', 'POST', {});
+  request.mockRestore();
 });

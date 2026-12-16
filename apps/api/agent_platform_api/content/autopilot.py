@@ -21,6 +21,7 @@ from .execution_service import StartKnowledgeCommand
 
 logger = logging.getLogger(__name__)
 
+STOPPED = "stopped_by_user"
 DONE = ("completed",)
 FAILED = ("failed",)
 
@@ -76,6 +77,19 @@ class KnowledgeAutopilot:
         return self._save(
             asset_id, revision, actor.id, state="processing",
             generation=generation.id, command=receipt.command.id,
+        )  # fmt: skip
+
+    def stop(self, asset_id: UUID, actor: Subject) -> dict[str, Any] | None:
+        """终止处理: the platform stops waiting for and publishing this run. It is recorded as a
+        failed run coded `stopped_by_user`, so 重新处理 starts a fresh one. The engine is not told:
+        what it already accepted may still finish, and its result is never published."""
+        self.authorize(asset_id, actor)
+        row = self.latest(asset_id)
+        if row is None or row["state"] != "processing":
+            return row
+        return self._save(
+            asset_id, row["source_revision"], actor.id, state="failed", error=STOPPED,
+            generation=row["generation_id"], command=row["command_id"],
         )  # fmt: skip
 
     def tick(self) -> int:
