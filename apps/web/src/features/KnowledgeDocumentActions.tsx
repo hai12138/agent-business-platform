@@ -13,11 +13,12 @@ export function StopProcessingButton({ busy, onStop }: { busy: boolean; onStop: 
 }
 
 /** 删除文档: not retrievable from the moment it is confirmed; deleted in the knowledge engine too, irreversibly. */
-export function DeleteDocumentDialog({ name, busy, onClose, onConfirm }: { name: string; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+export function DeleteDocumentDialog({ name, busy, error, onClose, onConfirm }: { name: string; busy: boolean; error?: string; onClose: () => void; onConfirm: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
   return <Modal open title={'删除文档 · ' + name} dismissible={!busy} onClose={onClose}><div className="stack">
     <Alert tone="amber">删除后立即不再被检索，并从知识引擎中删除，无法恢复。文档会同时从当前知识库移除并自动重新处理；历史修订和审计记录保留。</Alert>
     <Checkbox label="我已确认删除该文档" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />
+    {error && <Alert tone="red">{error}</Alert>}
     <footer className="modal-footer"><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button variant="danger" busy={busy} disabled={!confirmed} onClick={onConfirm}>删除文档</Button></footer>
   </div></Modal>;
 }

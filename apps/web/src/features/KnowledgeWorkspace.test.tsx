@@ -6,7 +6,8 @@ import {ModelGovernanceClient} from '../data/model-governance';
 import {HttpResponseError,type Module,type RecordModel} from '../data/contracts';
 import {platform} from '../data/service';
 import * as resources from '../data/resources';
-import {Button,Field,Input,Select,Textarea} from '../ui/components';
+import {Button,Field,Input,Select,Table,Textarea} from '../ui/components';
+import {PendingDeletions,StopProcessingButton} from './KnowledgeDocumentActions';
 import {Knowledge,KnowledgeDetail,NewKnowledge,Retrieval} from './KnowledgeWorkspace';
 import {KnowledgeSources} from './KnowledgeSources';
 import {KnowledgeExecutionClient} from '../data/knowledge-execution';
@@ -200,4 +201,39 @@ it('shows the 向量模型 banner only while knowledge processing is not availab
  };
  expect(await page(false)).toContain(banner);
  expect(await page(true)).not.toContain(banner);
+});
+
+it('keeps the page and shows the error inline when stopping or retrying a deletion is refused (403)',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');
+ const processing={source_revision:3,state:'processing',error_code:null,publication_id:null,progress:null};
+ const failed={file_id:other,label:'合同.pdf',engine_state:'failed',engine_code:'knowledge_engine_delete_failed',attempts:1};
+ vi.spyOn(platform.http,'request').mockImplementation(async(path:string,method?:string)=>{
+  if(path.endsWith('/auto-process')&&!method)return processing;
+  if(path.endsWith('/document-deletions'))return [failed];
+  throw new HttpResponseError(403,'permission','denied');
+ });
+ const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);await mount(view);await mount(view);
+ const documents=find<{rows:{id:string}[];columns:{key:string;render:(row:never)=>ReactNode}[]}>(view(),Table,props=>props.columns.some(column=>column.key==='remove'));
+ const cell=documents.props.columns.find(column=>column.key==='state')!.render(documents.props.rows[0] as never);
+ const stop=find<Parameters<typeof StopProcessingButton>[0]>(cell,StopProcessingButton);
+ await (stop.props.onStop() as Promise<unknown>);await flush();
+ const after=view();
+ expect(renderToStaticMarkup(after)).toContain('没有权限执行此操作');
+ expect(renderToStaticMarkup(after)).not.toContain('知识库不可用');
+ const pending=find<Parameters<typeof PendingDeletions>[0]>(after,PendingDeletions);
+ pending.props.onRetry(other);await flush();
+ expect(find<Parameters<typeof PendingDeletions>[0]>(view(),PendingDeletions).props.items).toHaveLength(1);
+ expect(renderToStaticMarkup(view())).toContain('没有权限执行此操作');
+});
+it('degrades to a small notice when the document deletion states cannot be read',async()=>{
+ vi.mocked(platform.modeFor).mockReturnValue('api');
+ vi.spyOn(platform.http,'request').mockImplementation(async(path:string)=>{
+  if(path.endsWith('/document-deletions'))throw new HttpResponseError(403,'permission','denied');
+  return null;
+ });
+ const view=()=>workspace(()=>KnowledgeDetail({id}));await mount(view);await mount(view);await mount(view);
+ const html=renderToStaticMarkup(view());
+ expect(html).toContain('暂时无法读取文档删除状态');
+ expect(html).toContain(asset.name);
+ expect(html).not.toContain('知识库不可用');
 });

@@ -116,3 +116,43 @@ def test_agent_http_uses_closed_configuration_and_current_independent_grants(
     assert app.state.agent_assembly.repository.get(UUID(identifier)) == before
     schemas = app.openapi()["components"]["schemas"]
     assert schemas["AgentConfiguration"]["additionalProperties"] is False
+
+
+def test_agent_delete_and_usages_pass_the_middleware_and_follow_the_update_and_read_grants(
+    agent_database: str,
+) -> None:
+    scenario = publication_scenario(agent_database)
+    authority = scenario.services.publications.authority
+    app = create_app(
+        access_application=AccessApplication(
+            authority.repository,
+            authority.directory,
+            SyntheticVerifier(),
+            authority.authorization,
+        )
+    )
+    service = assembly_service(agent_database, scenario)
+    service.repository.usages = lambda agent_id: ()  # type: ignore[method-assign]
+    app.state.agent_assembly = service
+    from agent_platform_api.agent.domain import AgentConfiguration
+    from agent_platform_api.business.domain import ResourceReference
+
+    created = service.repository.create(
+        AgentConfiguration(
+            name="To delete",
+            model_policy=ResourceReference(resource_id=uuid4(), version="test-policy/1"),
+        ),
+        scenario.subject.id,
+        uuid4(),
+    )
+    base = "/v1/agents/" + str(created.id)
+    headers = bearer("reader-token")
+    assert access_request(app, "DELETE", base)[0] == 401
+    assert access_request(app, "GET", base + "/usages", headers=headers)[0] == 403
+    assert access_request(app, "DELETE", base, headers=headers)[0] == 403
+    grant_agent_authoring(agent_database, scenario)
+    assert access_request(app, "GET", base + "/usages", headers=headers) == (200, [])
+    assert access_request(app, "DELETE", base, headers=headers)[0] == 204
+    assert access_request(app, "DELETE", base, headers=headers)[0] == 204
+    assert access_request(app, "GET", "/v1/agents", headers=headers) == (200, [])
+    assert access_request(app, "GET", base, headers=headers)[0] == 200

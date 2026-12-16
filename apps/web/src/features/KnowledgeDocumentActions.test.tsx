@@ -53,6 +53,15 @@ describe('删除文档', () => {
   });
 });
 
+describe('删除被拒绝', () => {
+  it('keeps the dialog open and shows the refusal inside it', () => {
+    h.slots = [];
+    const html = render(() => <DeleteDocumentDialog name="合同.pdf" busy={false} error="没有权限执行此操作，页面上的内容保持不变。" onClose={vi.fn()} onConfirm={vi.fn()} />);
+    expect(html).toContain('没有权限执行此操作');
+    expect(html).toContain('删除文档 · 合同.pdf');
+  });
+});
+
 describe('知识引擎中的删除未完成', () => {
   it('lists unfinished deletions with an explicit retry and shows nothing when all are done', () => {
     expect(render(() => <PendingDeletions items={[]} busy={false} onRetry={vi.fn()} />)).toBe('');

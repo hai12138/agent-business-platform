@@ -657,6 +657,15 @@ def _knowledge_execution_route(method: str, path: str) -> bool:
         is not None
         or method in ("GET", "POST")
         and re.fullmatch(r"/v1/knowledge-assets/[^/]+/auto-process", path) is not None
+        or method == "POST"
+        and re.fullmatch(r"/v1/knowledge-assets/[^/]+/auto-process/stop", path) is not None
+        or method == "GET"
+        and re.fullmatch(r"/v1/knowledge-assets/[^/]+/document-deletions", path) is not None
+        or method == "POST"
+        and re.fullmatch(
+            r"/v1/knowledge-assets/[^/]+/documents/[^/]+/deletion(?:/retry)?", path
+        )
+        is not None
     )
 
 
@@ -1137,6 +1146,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if method == "GET" and re.fullmatch(
         r"/v1/agents/[^/]+(?:/(?:revisions|versions)(?:/[^/]+)?)?", path
     ):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/agents/[^/]+/usages", path):
+        return _Route(None)
+    if method == "DELETE" and re.fullmatch(r"/v1/agents/[^/]+", path):
         return _Route(None)
     if method == "PUT" and re.fullmatch(r"/v1/agents/[^/]+/draft", path):
         return _Route(None)
