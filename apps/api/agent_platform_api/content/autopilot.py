@@ -52,6 +52,8 @@ class KnowledgeAutopilot:
         existing = self._row(asset_id, revision)
         if existing is not None and existing["state"] in ("processing", "published"):
             return existing
+        if existing is not None:  # a new run replaces the failed one: nothing of it may linger
+            self._release(existing["command_id"], existing["error_code"] or "run_replaced")
         if not choices:
             return self._save(
                 asset_id, revision, actor.id, state="failed", error="no_configuration"
@@ -87,20 +89,92 @@ class KnowledgeAutopilot:
         row = self.latest(asset_id)
         if row is None or row["state"] != "processing":
             return row
-        return self._save(
+        saved = self._save(
             asset_id, row["source_revision"], actor.id, state="failed", error=STOPPED,
             generation=row["generation_id"], command=row["command_id"],
         )  # fmt: skip
+        self._release(row["command_id"], STOPPED)
+        return saved
+
+    def _release(self, command: UUID | None, code: str) -> None:
+        """A command nobody waits for any more must not hold the engine lane or run later.
+
+        It is recorded as abandoned (which lets the command guard accept a lost dispatch outcome as
+        given up on, nothing about the dispatch is rewritten) and marked failed with the code. Its
+        result is never published."""
+        repo = getattr(self.execution, "repository", None)
+        if command is None or repo is None:
+            return
+        try:
+            with repo.transaction():
+                state = repo.state(command)
+                if state.status in ("completed", "failed"):
+                    return
+                repo.abandon(command, code)
+                repo.transition(command, state.revision, "failed", diagnostic_code=code)
+        except Exception as error:  # noqa: BLE001 - retried on the next tick
+            logger.warning("knowledge command release failed: %s", type(error).__name__)
+
+    def _unreleased(self) -> list[tuple[UUID, str]]:
+        """Commands of failed or stopped runs that are not finished yet."""
+        with psycopg.connect(self._dsn) as c:
+            present = c.execute(
+                "SELECT to_regclass('platform_content.abandoned_knowledge_command') IS NOT NULL"
+            ).fetchone()
+            if not present or not present[0]:
+                return []
+            rows = c.execute(
+                "SELECT ap.command_id, COALESCE(ap.error_code, 'run_failed')"
+                " FROM platform_content.auto_process ap"
+                " JOIN platform_knowledge_execution.command k ON k.id = ap.command_id"
+                " WHERE ap.state = 'failed' AND k.status NOT IN ('completed', 'failed') LIMIT 50"
+            ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    def waiting(self, row: dict[str, Any]) -> str | None:
+        """'queued' (next in line) or 'lane_busy' (another document is being processed)."""
+        repo = getattr(self.execution, "repository", None)
+        if repo is None or row["state"] != "processing" or not row["command_id"]:
+            return None
+        try:
+            with repo.transaction():
+                state = repo.state(row["command_id"])
+                if state.status != "queued":
+                    return None
+                active = repo.active(repo.command(row["command_id"]).engine_id)
+                return (
+                    "lane_busy"
+                    if active is not None and active.id != row["command_id"]
+                    else "queued"
+                )
+        except Exception:  # noqa: BLE001 - advisory
+            return None
 
     def tick(self) -> int:
         """Publish completed processing; record failures. Returns rows advanced."""
         advanced = 0
+        try:  # self-heal: stopped / failed runs never keep a command that could block or run later
+            for command, code in self._unreleased():
+                self._release(command, code)
+        except Exception as error:  # noqa: BLE001 - advisory, retried next tick
+            logger.warning("knowledge lane release scan failed: %s", type(error).__name__)
         for row in self._open():
             actor = Subject(row["actor_id"], SubjectKind.HUMAN)
             asset, command = row["asset_id"], row["command_id"]
             try:
                 engine_state = self.execution.read(asset, command, actor, uuid4()).state
                 status = engine_state.status
+                if status == "unknown":
+                    # The outcome of the engine or embedding call was lost: the run is over, the
+                    # lane is freed and the person decides (重新处理). Never published.
+                    code = engine_state.diagnostic_code or "knowledge_execution_unknown"
+                    self._save(
+                        asset, row["source_revision"], actor.id, state="failed", error=code,
+                        generation=row["generation_id"], command=command,
+                    )  # fmt: skip
+                    self._release(command, code)
+                    advanced += 1
+                    continue
                 if status in FAILED:
                     self._save(asset, row["source_revision"], actor.id, state="failed",
                                error=engine_state.diagnostic_code or "processing_failed",
@@ -155,7 +229,10 @@ class KnowledgeAutopilot:
                 " WHERE asset_id = %s ORDER BY source_revision DESC LIMIT 1",
                 (asset_id,),
             ).fetchone()
-        return with_progress(None if row is None else _as_dict(row))
+        shown = with_progress(None if row is None else _as_dict(row))
+        if shown is not None:
+            shown = {**shown, "queue": self.waiting(shown)}
+        return shown
 
     def _open(self) -> list[dict[str, Any]]:
         with psycopg.connect(self._dsn) as c:

@@ -29,7 +29,7 @@ it('shows progress only while the current revision is processing', () => {
   const processing: AutoProcess = { ...row('processing'), progress: { percent: 42, stage: 'parsing' } };
   expect(autoProgress(processing, 2)).toEqual({ percent: 42, text: '解析并向量化' });
   expect(autoProgress({ ...processing, progress: null }, 2)).toEqual({ percent: null, text: '处理中' });
-  expect(autoProgress({ ...processing, progress: { percent: null, stage: 'queued' } }, 2)).toEqual({ percent: null, text: '排队等待解析' });
+  expect(autoProgress({ ...processing, progress: { percent: null, stage: 'queued' } }, 2)).toEqual({ percent: null, text: '排队中' });
   expect(autoProgress(processing, 3)).toBeNull();
   expect(autoProgress(row('published'), 2)).toBeNull();
   expect(autoProgress(null, 2)).toBeNull();
@@ -65,4 +65,14 @@ it('shows a stopped run as 已终止 (restartable), and stops through one POST',
   expect(await stopAutoProcess(id)).toMatchObject({ state: 'failed', error_code: 'stopped_by_user' });
   expect(request).toHaveBeenCalledWith('/knowledge-assets/' + id + '/auto-process/stop', 'POST', {});
   request.mockRestore();
+});
+
+it('says who is waiting for whom, and explains an unconfirmed embedding with the retry hint', () => {
+  const waiting = (queue: 'queued' | 'lane_busy'): AutoProcess => ({ ...row('processing'), progress: null, queue });
+  expect(autoProgress(waiting('queued'), 2)).toEqual({ percent: null, text: '排队中' });
+  expect(autoProgress(waiting('lane_busy'), 2)).toEqual({ percent: null, text: '等待前一个文档处理完成' });
+  expect(autoProgress({ ...waiting('lane_busy'), progress: { percent: 40, stage: 'parsing' }, queue: null }, 2)).toEqual({ percent: 40, text: '解析并向量化' });
+  const label = autoLabel(row('failed', 'embedding_outcome_unknown'), 2, true);
+  expect(label).toContain('向量化结果未确认');
+  expect(label).toContain('重新处理');
 });

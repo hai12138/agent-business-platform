@@ -24,6 +24,7 @@ from .execution_domain import (
 )
 
 SCHEMA = "platform_knowledge_execution"
+ABANDONED = "platform_content.abandoned_knowledge_command"
 
 
 class PostgresKnowledgeExecution:
@@ -211,6 +212,16 @@ class PostgresKnowledgeExecution:
             ).fetchone()
         return ExecutionCommand.model_validate(row[0]) if row else None
 
+    def abandon(self, identity: UUID, reason: str) -> None:
+        """Record that nobody waits for this command again (idempotent). It lets the command be
+        marked failed although a dispatch outcome is unknown; the dispatch facts are not touched."""
+        with platform_connection(self.dsn) as c:
+            c.execute(
+                f"INSERT INTO {ABANDONED} (command_id,reason) VALUES (%s,%s) "
+                "ON CONFLICT DO NOTHING",
+                (identity, reason),
+            )
+
     def next_queued(self, engine_id: UUID) -> ExecutionCommand | None:
         with platform_connection(self.dsn) as c:
             row = c.execute(
@@ -239,13 +250,20 @@ class PostgresKnowledgeExecution:
                 if active and active.id != identity:
                     raise ExecutionError("knowledge_engine_busy")
             if status in ("completed", "failed") or before.status == "unknown":
+                kept = c.execute("SELECT to_regclass(%s) IS NOT NULL", (ABANDONED,)).fetchone()
+                given_up = (
+                    f"AND NOT EXISTS (SELECT 1 FROM {ABANDONED} ab "
+                    "WHERE ab.command_id=d.command_id) "
+                    if kept and kept[0]
+                    else ""
+                )
                 unresolved = c.execute(
                     f"SELECT 1 FROM {SCHEMA}.dispatch d "
                     f"JOIN {SCHEMA}.claim cl ON cl.dispatch_id=d.id "
                     f"LEFT JOIN {SCHEMA}.result r ON r.dispatch_id=d.id WHERE d.command_id=%s "
                     "AND (r.dispatch_id IS NULL OR r.payload->>'disposition'='unknown') "
                     f"AND NOT EXISTS (SELECT 1 FROM {SCHEMA}.engine_recovery er "
-                    "WHERE er.dispatch_id=d.id) LIMIT 1",
+                    "WHERE er.dispatch_id=d.id) " + given_up + "LIMIT 1",
                     (identity,),
                 ).fetchone()
                 if unresolved:
