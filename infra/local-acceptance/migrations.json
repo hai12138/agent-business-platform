@@ -645,6 +645,10 @@
     {
       "path": "migrations/platform/0168_plaintext_public_http.up.sql",
       "sha256": "fae7d43800e5ccdace704e5ea06dd296cf4a97ec4dc0afee5fe7c90befa8b4c9"
+    },
+    {
+      "path": "migrations/platform/0169_agent_scheduled_tasks.up.sql",
+      "sha256": "216631ccf69e09f105fdc85633f4e76d297193d6bd74a11c60320898a8b65836"
     }
   ],
   "chain": [
@@ -1378,6 +1382,10 @@
     {
       "path": "migrations/platform/0168_plaintext_public_http.up.sql",
       "sha256": "fae7d43800e5ccdace704e5ea06dd296cf4a97ec4dc0afee5fe7c90befa8b4c9"
+    },
+    {
+      "path": "migrations/platform/0169_agent_scheduled_tasks.up.sql",
+      "sha256": "216631ccf69e09f105fdc85633f4e76d297193d6bd74a11c60320898a8b65836"
     }
   ],
   "excluded": [

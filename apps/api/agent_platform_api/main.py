@@ -223,6 +223,8 @@ from .runtime.service import RuntimeService
 from .runtime.task_action_service import TaskActionService
 from .runtime.task_knowledge_api import router as task_knowledge_router
 from .runtime.task_service import HumanTaskService
+from .schedules.api import router as scheduled_tasks_router
+from .schedules.store import ScheduledTasks
 from .security_directory.api import router as security_directory_router
 from .security_directory.service import SecurityDirectory
 from .security_maintenance.api import router as security_maintenance_router
@@ -400,6 +402,7 @@ def create_app(
     application.include_router(wechat_clawbot_router)
     application.include_router(browser_takeover_router)
     application.include_router(browser_grants_router)
+    application.include_router(scheduled_tasks_router)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
@@ -506,6 +509,7 @@ def create_app(
             application.state.browser_pending = PendingActions(database_url, site_key.discover())
             application.state.browser_takeovers = Takeovers(database_url, site_key.discover())
             application.state.browser_grants = TaskGrants(database_url)
+            application.state.scheduled_tasks = ScheduledTasks(database_url)
             discovered_key = site_key.discover()
             if discovered_key is not None:
                 application.state.site_accounts = SiteAccountStore(database_url, discovered_key)

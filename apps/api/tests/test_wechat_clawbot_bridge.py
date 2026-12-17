@@ -392,3 +392,92 @@ def test_unexpected_errors_never_escape() -> None:
 
     w.ports.send = boom  # type: ignore[method-assign]
     assert w.say("你好") == b.FAILED
+
+
+class FakeSchedules:
+    """Shaped like ScheduledTasks for the proposal / confirmation path."""
+
+    def __init__(self) -> None:
+        self.rows: dict[UUID, dict[str, Any]] = {}
+        self.decided: list[tuple[str, UUID]] = []
+
+    def add(self) -> UUID:
+        identity = uuid4()
+        self.rows[identity] = {
+            "id": identity, "state": "proposed", "title": "每日采购情况", "instruction": "汇总采购业务",
+            "recurrence": {"kind": "daily", "time": "08:00"}, "end_date": None, "anchor_at": None, "next_run_at": None,
+        }  # fmt: skip
+        return identity
+
+    def get(self, identity: UUID, owner: UUID | None = None) -> dict[str, Any] | None:
+        return self.rows.get(identity)
+
+    def confirm(self, identity: UUID, owner: UUID) -> dict[str, Any]:
+        from agent_platform_api.schedules.store import ScheduleError
+
+        row = self.rows[identity]
+        if row["state"] != "proposed":
+            raise ScheduleError("schedule_not_open")
+        self.decided.append(("confirm", identity))
+        row |= {"state": "active", "next_run_at": datetime(2026, 12, 18, 0, 0, tzinfo=UTC)}
+        return row
+
+    def decline(self, identity: UUID, owner: UUID) -> dict[str, Any]:
+        self.decided.append(("decline", identity))
+        self.rows[identity]["state"] = "declined"
+        return self.rows[identity]
+
+
+def schedule_world() -> tuple[World, FakeSchedules]:
+    w, schedules = World(), FakeSchedules()
+    pending: dict[tuple[UUID, UUID], UUID | None] = {}
+    w.store.pending_schedule = lambda binding, agent: pending.get((binding, agent))  # type: ignore[attr-defined]
+    w.store.set_pending_schedule = lambda binding, agent, task: pending.__setitem__(
+        (binding, agent), task
+    )  # type: ignore[attr-defined]
+    w.handler._schedules = schedules  # type: ignore[assignment]  # noqa: SLF001
+    return w, schedules
+
+
+def test_a_scheduled_task_proposal_is_confirmed_by_replying_confirm() -> None:
+    w, schedules = schedule_world()
+    task = schedules.add()
+    w.ports.items = [
+        {"kind": "text", "text": "已为你生成定时任务提议。"},
+        {
+            "kind": "tool",
+            "tool_name": "schedule_task_propose",
+            "result": {"proposal_id": str(task), "state": "proposed"},
+        },
+    ]
+    reply = w.say("每天早上8点推送采购情况")
+    assert (
+        reply is not None
+        and "待确认的定时任务：每日采购情况" in reply
+        and "时间：每天 08:00" in reply
+    )
+    assert "回复「确认」创建" in reply
+    sent = len(w.ports.sent)
+    confirmed = w.say("确认")
+    assert confirmed is not None and confirmed.startswith(
+        "已创建定时任务「每日采购情况」：每天 08:00"
+    )
+    assert (
+        schedules.decided == [("confirm", task)] and len(w.ports.sent) == sent
+    )  # never reached the agent
+    w.ports.items = [{"kind": "text", "text": "好的"}]
+    assert w.say("确认") == "好的"  # nothing pending any more: an ordinary message
+
+
+def test_a_scheduled_task_proposal_is_declined_by_replying_cancel() -> None:
+    w, schedules = schedule_world()
+    task = schedules.add()
+    w.ports.items = [
+        {
+            "kind": "tool",
+            "tool_name": "schedule_task_propose",
+            "result": {"proposal_id": str(task), "state": "proposed"},
+        }
+    ]
+    w.say("每天8点提醒我")
+    assert w.say("取消") == "已放弃这个定时任务。" and schedules.decided == [("decline", task)]

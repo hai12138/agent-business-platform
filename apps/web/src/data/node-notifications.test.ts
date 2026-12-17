@@ -24,6 +24,13 @@ describe('native node notifications', () => {
     expect(() => decodeNodeNotifications({ items: [item({ kind: 'other' })], unread: 0 })).toThrow();
     expect(() => decodeNodeNotifications({ items: [item({ wechat: 'maybe' })], unread: 0 })).toThrow();
   });
+  it('decodes a scheduled-task row: no work order, its conversation and agent instead', () => {
+    const page = decodeNodeNotifications({ items: [item({ kind: 'scheduled_task', instance_id: null, task_id: null, conversation_id: id, agent_id: id, business_name: '采购助手', node_name: '每日采购情况' })], unread: 1 });
+    expect(page.items[0]).toMatchObject({ kind: 'scheduled_task', instance_id: null, task_id: null, conversation_id: id, agent_id: id });
+    expect(KIND_LABELS.scheduled_task).toBe('定时任务');
+    expect(() => decodeNodeNotifications({ items: [item({ kind: 'scheduled_task', instance_id: null, task_id: null })], unread: 0 })).toThrow();
+    expect(() => decodeNodeNotifications({ items: [item({ instance_id: null })], unread: 0 })).toThrow();
+  });
   it('lists and marks read through the native routes', async () => {
     const request = vi.fn(async () => ({ items: [item()], unread: 1 }));
     const client = new NodeNotificationClient({ request } as never);

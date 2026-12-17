@@ -427,6 +427,23 @@ class ClawbotStore:
                 (offer_id, binding_id, agent_id),
             )
 
+    def pending_schedule(self, binding_id: UUID, agent_id: UUID) -> UUID | None:
+        with self._connect() as c:
+            row = c.execute(
+                "SELECT pending_schedule_id FROM platform_channel_wechat.conversations "
+                "WHERE binding_id = %s AND agent_id = %s",
+                (binding_id, agent_id),
+            ).fetchone()
+        return None if row is None else row["pending_schedule_id"]
+
+    def set_pending_schedule(self, binding_id: UUID, agent_id: UUID, task_id: UUID | None) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.conversations SET pending_schedule_id = %s, updated_at = now() "
+                "WHERE binding_id = %s AND agent_id = %s",
+                (task_id, binding_id, agent_id),
+            )
+
     def link_message(self, message_id: UUID, conversation_id: UUID, turn_id: UUID | None) -> None:
         with self._connect() as c:
             c.execute(
@@ -443,9 +460,10 @@ class ClawbotStore:
                 "SELECT n.id AS notification_id, b.id AS binding_id, n.message, coalesce(d.attempts, 0) AS attempts "
                 "FROM platform_runtime.node_notifications n "
                 "JOIN platform_channel_wechat.bindings b ON b.platform_user_id = n.recipient_id AND b.state = 'active' "
-                "JOIN platform_runtime.instances i ON i.id = n.instance_id AND i.source <> 'admin_test' "
+                "LEFT JOIN platform_runtime.instances i ON i.id = n.instance_id "
                 "LEFT JOIN platform_channel_wechat.reminder_deliveries d ON d.notification_id = n.id AND d.binding_id = b.id "
-                "WHERE ((d.notification_id IS NULL AND n.created_at >= b.created_at AND n.created_at > %s - interval '2 days') "
+                "WHERE (i.source <> 'admin_test' OR (n.kind = 'scheduled_task' AND n.instance_id IS NULL)) "
+                "AND ((d.notification_id IS NULL AND n.created_at >= b.created_at AND n.created_at > %s - interval '2 days') "
                 "OR (d.status = 'retry' AND d.next_attempt_at <= %s)) "
                 "ORDER BY n.created_at, n.id LIMIT %s",
                 (now, now, limit),

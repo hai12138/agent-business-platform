@@ -43,6 +43,14 @@ from agent_platform_api.provider_boundary import AGENT_SESSION_TIMEOUT_SECONDS
 from agent_platform_api.provider_execution.domain import PRE_SEND_FAILURE_CODE, ExecutionError
 from agent_platform_api.provider_execution.dsh_session import parse_sse, tool_schema
 from agent_platform_api.provider_execution.stream_preview import CURRENT_TURN, TEST_CONVERSATION
+from agent_platform_api.schedules.tools import (
+    PROPOSE as PROPOSE_SCHEDULE,
+)
+from agent_platform_api.schedules.tools import (
+    SCHEDULE_LINE,
+    SCHEDULE_TOOL_NAMES,
+    ScheduleTools,
+)
 from agent_platform_api.visitor.scope import turn_scope
 
 from .action_confirmation_domain import (
@@ -223,8 +231,10 @@ class DshAgentSessionWorker:
         business_names: Callable[[tuple[UUID, ...]], dict[UUID, str]] | None = None,
         browser: BrowserTools | None = None,
         data_qa: DataQaTools | None = None,
+        schedules: ScheduleTools | None = None,
     ) -> None:
         self.data_qa = data_qa
+        self.schedules = schedules
         self.analytics, self.business_names = analytics, business_names
         self.browser = browser
         self.turn_end = turn_end
@@ -352,6 +362,7 @@ class DshAgentSessionWorker:
                             offered_analytics,
                             self.browser is not None,
                             offered_data_qa[1],
+                            schedules=self.schedules is not None,
                         ),
                     ),
                     "trace_id": str(accepted.trace_id),
@@ -371,6 +382,7 @@ class DshAgentSessionWorker:
                 offered_analytics,
                 self.browser is not None,
                 offered_data_qa[1],
+                schedules=self.schedules is not None,
             )
         )
         state: dict[str, Any] = {
@@ -511,6 +523,7 @@ class DshAgentSessionWorker:
             state["analytics"],
             self.browser is not None,
             state["data_qa"],
+            schedules=self.schedules is not None,
         )
         start = {
             "session_id": str(run_id),
@@ -525,6 +538,7 @@ class DshAgentSessionWorker:
             + (KNOWLEDGE_LINE if KNOWLEDGE_TOOL_NAME in offered else "")
             + (ANALYTICS_LINE if QUERY_TOOL_NAME in offered else "")
             + (BROWSER_LINE if OPEN_TOOL in offered else "")
+            + (SCHEDULE_LINE if PROPOSE_SCHEDULE in offered else "")
             + (
                 self.browser.task_note(conversation_id, subject.id)
                 if OPEN_TOOL in offered and self.browser is not None
@@ -540,6 +554,7 @@ class DshAgentSessionWorker:
                     state["analytics"],
                     self.browser is not None,
                     state["data_qa"],
+                    schedules=self.schedules is not None,
                 )
             ),
             "seed": [],
@@ -709,6 +724,18 @@ class DshAgentSessionWorker:
                     state.get("policy"),
                 )
                 kept = ledger
+            elif name in SCHEDULE_TOOL_NAMES:
+                if self.schedules is None:
+                    raise AgentError("session_tool_input_invalid")
+                result = self.schedules.run(
+                    name,
+                    args,
+                    conversation_id=conversation_id,
+                    turn_id=turn_id,
+                    run_id=run_id,
+                    owner_id=subject.id,
+                    evaluation=bool(state["evaluation"]),
+                )
             elif name in BROWSER_TOOL_NAMES:
                 if self.browser is None:
                     raise AgentError("session_tool_input_invalid")
@@ -785,6 +812,7 @@ class DshAgentSessionWorker:
             state["analytics"],
             self.browser is not None,
             state["data_qa"],
+            schedules=self.schedules is not None,
         ):
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state

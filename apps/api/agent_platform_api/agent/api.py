@@ -19,7 +19,14 @@ catalog_router = APIRouter(prefix="/v1", tags=["agents"])
 
 
 class BaseCapability(Definition):
-    id: Literal["current_time", "attachments", "knowledge_search", "process_analytics", "browser"]
+    id: Literal[
+        "current_time",
+        "attachments",
+        "knowledge_search",
+        "process_analytics",
+        "browser",
+        "scheduled_tasks",
+    ]
     name: str
     description: str
     requires: Literal["knowledge", "business"] | None
@@ -59,6 +66,15 @@ BASE_CAPABILITY_CATALOG: tuple[BaseCapability, ...] = (
         description=(
             "让智能体在隔离的浏览器里打开公网网页、读取内容、跟随链接、滚动和输入文字（只填写、"
             "不提交）；网页内容一律视为不可信，内网和本机地址不可访问。"
+        ),
+        requires=None,
+    ),
+    BaseCapability(
+        id="scheduled_tasks",
+        name="定时任务",
+        description=(
+            "让用户在对话中设定定时或周期性的任务（如每天 8 点推送某业务情况），确认后到点由智能体"
+            "以用户身份自动执行并推送到站内通知和微信；办理类操作仍需用户确认后才执行。"
         ),
         requires=None,
     ),

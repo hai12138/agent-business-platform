@@ -46,10 +46,21 @@ def list_node_notifications(
             if wechat and wechat[0]
             else "NULL::text"
         )
+        scheduled = connection.execute(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = "
+            "'platform_runtime' AND table_name = 'node_notifications' AND column_name = 'agent_id')"
+        ).fetchone()
+        links = (
+            "n.conversation_id, n.agent_id"
+            if scheduled and scheduled[0]
+            else "NULL::uuid, NULL::uuid"
+        )
         rows = connection.execute(
             "SELECT n.id, n.instance_id, n.task_id, n.business_name, n.node_name, n.message, "
             "n.created_at, n.read_at, n.kind, "
             + delivery
+            + ", "
+            + links
             + " FROM platform_runtime.node_notifications n WHERE n.recipient_id = %s "
             "ORDER BY n.created_at DESC, n.id LIMIT %s",
             (actor.id, limit),
@@ -61,14 +72,16 @@ def list_node_notifications(
     items = [
         {
             "id": str(r[0]),
-            "instance_id": str(r[1]),
-            "task_id": str(r[2]),
+            "instance_id": None if r[1] is None else str(r[1]),
+            "task_id": None if r[2] is None else str(r[2]),
             "business_name": r[3],
             "node_name": r[4],
             "message": r[5],
             "created_at": r[6].isoformat(),
             "read_at": r[7].isoformat() if r[7] else None,
             "kind": r[8],
+            "conversation_id": None if r[10] is None else str(r[10]),
+            "agent_id": None if r[11] is None else str(r[11]),
             "wechat": r[9]
             if r[9] in ("sent", "pending", "failed")
             else ("pending" if r[9] == "retry" else None),

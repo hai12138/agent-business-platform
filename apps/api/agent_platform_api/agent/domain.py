@@ -15,7 +15,12 @@ class RouterConfiguration(Definition):
 
 
 BaseCapabilityId = Literal[
-    "current_time", "attachments", "knowledge_search", "process_analytics", "browser"
+    "current_time",
+    "attachments",
+    "knowledge_search",
+    "process_analytics",
+    "browser",
+    "scheduled_tasks",
 ]
 
 

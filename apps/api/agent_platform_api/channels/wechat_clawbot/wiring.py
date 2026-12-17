@@ -12,6 +12,7 @@ from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.browser import site_key
+from agent_platform_api.schedules.store import ScheduledTasks
 
 from .bridge import CHANNEL, BridgeHandler
 from .client import ILinkClient
@@ -82,7 +83,12 @@ def install_wechat_clawbot(application: FastAPI, dsn: str, *, start_poller: bool
         on_unbound=unbound,
         link_admin=link_admin,
     )
-    handler = BridgeHandler(store, ports, public_base_url=os.environ.get(PUBLIC_BASE_URL))
+    handler = BridgeHandler(
+        store,
+        ports,
+        public_base_url=os.environ.get(PUBLIC_BASE_URL),
+        schedules=ScheduledTasks(dsn),
+    )
     base = os.environ.get(PUBLIC_BASE_URL)
     delivery = ReminderDelivery(store, service, base)
     poller = ClawbotPoller(store, service, ILinkClient, handler, delivery=delivery)

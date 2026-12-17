@@ -13,6 +13,13 @@ from uuid import UUID
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
+from agent_platform_api.schedules.store import (
+    ScheduledTasks,
+    ScheduleError,
+    schedule_first_run,
+    schedule_text,
+)
+from agent_platform_api.schedules.tools import local_text
 
 from .domain import Binding, InboundMessage
 from .repository import ClawbotStore
@@ -73,8 +80,10 @@ class BridgeHandler:
         turn_timeout: float = 600.0,
         receipt_timeout: float = 120.0,
         interval: float = 1.5,
+        schedules: ScheduledTasks | None = None,
     ) -> None:
         self._store, self._ports = store, ports
+        self._schedules = schedules
         self._base = (public_base_url or "").rstrip("/") or None
         self._sleep, self._clock = sleep, clock
         self._turn_timeout, self._receipt_timeout, self._interval = (
@@ -112,6 +121,17 @@ class BridgeHandler:
         if agent_id is None:
             return NO_AGENT
         conversation_id, row = self._conversation(current, agent_id, subject)
+        scheduled = (
+            self._store.pending_schedule(current.id, agent_id)
+            if self._schedules is not None
+            else None
+        )
+        if scheduled is not None:
+            self._store.set_pending_schedule(current.id, agent_id, None)
+            if text in CONFIRM_WORDS:
+                return self._confirm_schedule(scheduled, subject)
+            if text in CANCEL_WORDS:
+                return self._decline_schedule(scheduled, subject)
         pending = row.get("pending_offer_id") if row else None
         if pending is not None:
             if text in CONFIRM_WORDS:
@@ -210,6 +230,14 @@ class BridgeHandler:
         ]
         if offers:
             parts.append(self._offer(binding, agent_id, offers[-1], subject))
+        proposals = [
+            i
+            for i in items
+            if i.get("tool_name") == "schedule_task_propose"
+            and (i.get("result") or {}).get("state") == "proposed"
+        ]
+        if proposals and self._schedules is not None:
+            parts.append(self._proposal(binding, agent_id, proposals[-1], subject))
         return "\n\n".join(p for p in parts if p) or "（智能体没有给出文字回复）"
 
     # -- offers ---------------------------------------------------------------------------------
@@ -266,6 +294,46 @@ class BridgeHandler:
             if self._clock() >= deadline:
                 return f"已提交：{name}，处理中，请稍后在网页端查看结果。"
             self._sleep(self._interval)
+
+    # -- scheduled tasks ------------------------------------------------------------------------
+    def _proposal(
+        self, binding: Binding, agent_id: UUID, item: dict[str, Any], subject: Subject
+    ) -> str:
+        assert self._schedules is not None
+        row = self._schedules.get(UUID(str(item["result"]["proposal_id"])), subject.id)
+        if row is None or row["state"] != "proposed":
+            return ""
+        self._store.set_pending_schedule(binding.id, agent_id, row["id"])
+        first = schedule_first_run(row)
+        return "\n".join(
+            (
+                f"待确认的定时任务：{row['title']}",
+                f"时间：{schedule_text(row)}",
+                *((f"首次执行：{first}",) if first else ()),
+                f"内容：{row['instruction'][:300]}",
+                "回复「确认」创建，回复「取消」放弃。",
+            )
+        )
+
+    def _confirm_schedule(self, task_id: UUID, subject: Subject) -> str:
+        assert self._schedules is not None
+        try:
+            row = self._schedules.confirm(task_id, subject.id)
+        except ScheduleError as error:
+            logger.warning("clawbot schedule confirm refused: %s", error.code)
+            return "这个定时任务已不能确认，请重新发起。"
+        return (
+            f"已创建定时任务「{row['title']}」：{schedule_text(row)}，"
+            f"下次执行 {local_text(row['next_run_at'])}。结果会推送到这里和站内通知。"
+        )
+
+    def _decline_schedule(self, task_id: UUID, subject: Subject) -> str:
+        assert self._schedules is not None
+        try:
+            self._schedules.decline(task_id, subject.id)
+        except ScheduleError:
+            pass
+        return "已放弃这个定时任务。"
 
     def _capability_name(self, offer: Any, subject: Subject) -> str:
         try:

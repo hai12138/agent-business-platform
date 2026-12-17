@@ -513,6 +513,37 @@ class PostgresAgentSessionRepository:
                     "offer_state": None,
                 },
             )
+        with platform_connection(self._dsn) as connection:
+            has_schedules = connection.execute(
+                "SELECT to_regclass('platform_agent.scheduled_tasks')"
+            ).fetchone()
+            proposals = (
+                []
+                if not has_schedules or has_schedules[0] is None
+                else connection.execute(
+                    "SELECT id, state, title, created_at FROM platform_agent.scheduled_tasks"
+                    " WHERE source_run_id=%s ORDER BY created_at, id",
+                    (run[0],),
+                ).fetchall()
+            )
+        for identity, state, title, created in proposals:
+            position = sum(1 for stamp in stamps if stamp <= created)
+            stamps.insert(position, created)
+            items.insert(
+                position,
+                {
+                    "kind": "tool",
+                    "tool_name": "schedule_task_propose",
+                    "tool_kind": "Action",
+                    "capability_id": None,
+                    "capability_name": "定时任务",
+                    "status": "ok",
+                    "result": {"proposal_id": str(identity), "state": state, "title": title},
+                    "error_code": None,
+                    "offer_id": None,
+                    "offer_state": None,
+                },
+            )
         return {
             "is_session": True,
             "run_status": run[1] or "running",

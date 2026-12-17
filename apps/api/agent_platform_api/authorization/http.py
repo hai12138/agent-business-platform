@@ -1264,6 +1264,11 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[1])
         return _Route(None)
+    if (match := re.fullmatch(r"/v1/scheduled-tasks/([^/]+)(?:/(confirm|decline))?", path)) and (
+        method == ("POST" if match[2] else "GET")
+    ):
+        _uuid(match[1])
+        return _Route(None)
     if (
         (path in ("/v1/wechat-clawbot/login", "/v1/wechat-clawbot/binding/current-agent"))
         and method == ("POST" if path.endswith("login") else "PUT")

@@ -31,6 +31,9 @@ from agent_platform_api.integrations.settings import IntegrationSettings
 from agent_platform_api.provider_execution.analytics_model import RealAnalyticsModelProvider
 from agent_platform_api.provider_execution.dataqa_model import RealDataQaModelProvider
 from agent_platform_api.provider_execution.dataset_analysis import RealDatasetAnalysisProvider
+from agent_platform_api.schedules.store import ScheduledTasks
+from agent_platform_api.schedules.tools import ScheduleTools
+from agent_platform_api.schedules.worker import ScheduleWorker
 
 Event = Callable[..., None]
 Finite = Callable[[Exception], str]
@@ -90,6 +93,25 @@ def start_worker_extras(app: FastAPI, dsn: str, event: Event, finite: Finite) ->
     _start_dataset_worker(app, dsn, event, finite)
     _start_sync_worker(app, dsn, event, finite)
     _start_dataqa_worker(app, event, finite)
+    _start_schedule_worker(app, dsn, event, finite)
+
+
+def _start_schedule_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
+    services = getattr(getattr(app, "state", None), "agent_runtime_services", None)
+    worker = (
+        ScheduleWorker(ScheduledTasks(dsn), services.turns)
+        if services is not None and getattr(services, "turns", None) is not None
+        else None
+    )
+    event("schedule_worker", "init", "enabled" if worker is not None else "disabled")
+    if worker is not None:
+        runner = worker
+
+        def schedule_step() -> None:
+            if handled := runner.run_once():
+                event("schedule_worker", "tick", "ok", handled=handled)
+
+        _loop("schedule_worker", schedule_step, event, finite)
 
 
 def _start_dataset_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> None:
@@ -145,6 +167,7 @@ def session_extras(app: FastAPI, egress: object | None, dsn: str, event: Event) 
     arguments = analytics_session_args(app, egress)
     arguments.update(browser_session_args(dsn))
     event("browser_sandbox", "init", "enabled" if "browser" in arguments else "disabled")
+    arguments["schedules"] = ScheduleTools(ScheduledTasks(dsn))
     return arguments
 
 

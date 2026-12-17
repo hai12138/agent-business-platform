@@ -109,7 +109,24 @@ def test_catalog_lists_the_base_capabilities_with_chinese_names() -> None:
         ("knowledge_search", "检索知识库", "knowledge"),
         ("process_analytics", "流程数据分析", "business"),
         ("browser", "浏览器操作", None),
+        ("scheduled_tasks", "定时任务", None),
     ]
+
+
+def test_scheduled_task_tools_are_offered_only_when_listed_and_wired() -> None:
+    from agent_platform_api.agent.agent_session import offered_fixed_tool_names
+    from agent_platform_api.schedules.tools import SCHEDULE_TOOL_NAMES
+
+    listed = offered_fixed_tool_names(False, False, ("scheduled_tasks",), schedules=True)
+    assert set(SCHEDULE_TOOL_NAMES) <= listed
+    legacy = offered_fixed_tool_names(False, False, None, schedules=True)
+    assert not set(SCHEDULE_TOOL_NAMES) & legacy
+    assert not set(SCHEDULE_TOOL_NAMES) & offered_fixed_tool_names(
+        False, False, ("scheduled_tasks",), schedules=False
+    )
+    assert not set(SCHEDULE_TOOL_NAMES) & offered_fixed_tool_names(
+        False, False, ("current_time",), schedules=True
+    )
 
 
 def test_catalog_route_needs_only_authentication() -> None:
