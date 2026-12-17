@@ -185,6 +185,18 @@ def test_request_admission_idempotency_validation_and_owner_only_read(
                 subject=owner,
                 trace_id=uuid4(),
             )
+    # A retest repeats each failed case of its source run: repeated (and negative-only) utterances
+    # pass the ordinary set rules; here it stops at the source run that is still running.
+    retest = AgentRoutingEvaluationRequest(
+        expected_configuration_revision=setup.revision, channel="web", idempotency_key="retest-1",
+        cases=tuple(
+            AgentRoutingEvaluationCase(utterance="今天天气怎么样", source_case_index=1)
+            for _ in range(2)
+        ),
+        purpose="retest", retest_of=run.id,
+    )  # fmt: skip
+    with pytest.raises(AgentError, match="routing_evaluation_in_progress"):
+        service.request(setup.configuration_id, retest, subject=owner, trace_id=uuid4())
     stale = request.model_copy(update={"expected_configuration_revision": setup.revision + 1})
     with pytest.raises(AgentError, match="agent_runtime_revision_conflict"):
         service.request(

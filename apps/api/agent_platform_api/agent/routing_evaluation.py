@@ -73,9 +73,12 @@ class AgentRoutingEvaluations:
         trace_id: UUID,
     ) -> AgentRoutingEvaluationRun:
         request = AgentRoutingEvaluationRequest.model_validate(request.model_dump(mode="json"))
-        if len({item.utterance for item in request.cases}) != len(request.cases):
+        # A retest repeats each failed case of its source run (twice), so its utterances repeat and
+        # it may hold only negative cases; both rules are for an ordinary test set.
+        retest = request.purpose == "retest"
+        if not retest and len({item.utterance for item in request.cases}) != len(request.cases):
             raise AgentError("routing_evaluation_duplicate_utterance")
-        if all(
+        if not retest and all(
             item.expected_publication_id is None and item.expected_data_qa_model_id is None
             for item in request.cases
         ):

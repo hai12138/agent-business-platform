@@ -93,6 +93,9 @@ describe('diagnosis client', () => {
     await expect(client.read(u(5), u(2))).rejects.toThrow();
     expect(() => decodeDiagnosis({ diagnosis, state: 'completed', result: null })).toThrow();
     expect(diagnosisRequestError(Object.assign(new Error('x'), { reasonCode: 'failure_diagnosis_in_progress' }))).toContain('已有一次诊断正在进行');
+    // the retest before the diagnosis is a test run: its refusal is named, an unknown one stays generic
+    expect(diagnosisRequestError(Object.assign(new Error('x'), { reasonCode: 'routing_evaluation_in_progress' }))).toContain('已有一次自动测试正在进行');
+    expect(diagnosisRequestError(new Error('x'))).toBe('失败诊断未能提交，请稍后重试');
   });
 });
 

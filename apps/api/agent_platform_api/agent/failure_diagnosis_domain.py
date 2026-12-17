@@ -11,6 +11,7 @@ from pydantic import ConfigDict, Field, JsonValue, StringConstraints, field_vali
 from agent_platform_api.business.domain import Definition
 
 from .domain import AssembledCapability
+from .routing_evaluation_domain import MAX_CASES
 
 INSTRUCTION_MAX = 4000
 DESCRIPTION_MAX = 2000
@@ -34,7 +35,7 @@ def is_flow_code(code: str) -> bool:
 
 
 class PreparationEntry(Definition):
-    case_index: int = Field(ge=0, lt=50)
+    case_index: int = Field(ge=0, lt=MAX_CASES)
     code: str = Field(min_length=1, max_length=80)
 
     @field_validator("code")
@@ -47,10 +48,10 @@ class PreparationEntry(Definition):
 
 class AgentFailureDiagnosisRequest(Definition):
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
-    preparation: tuple[PreparationEntry, ...] = Field(default=(), max_length=50)
+    preparation: tuple[PreparationEntry, ...] = Field(default=(), max_length=MAX_CASES)
     # The stable failures after the platform retests; absent means every failure is diagnosed.
     case_indexes: tuple[int, ...] | None = Field(
-        default=None, max_length=50, exclude_if=lambda value: value is None
+        default=None, max_length=MAX_CASES, exclude_if=lambda value: value is None
     )
 
 
@@ -76,12 +77,12 @@ class AgentFailureDiagnosis(Definition):
     capabilities: tuple[AssembledCapability, ...] = Field(max_length=100)
     current_instruction: str = Field(max_length=16000)
     environment: Literal["TEST"] = "TEST"
-    preparation: tuple[PreparationEntry, ...] = Field(default=(), max_length=50)
-    to_classify: tuple[int, ...] = Field(default=(), max_length=50)
-    platform_flow: tuple[int, ...] = Field(default=(), max_length=50)
-    environment_cases: tuple[int, ...] = Field(default=(), max_length=50)
+    preparation: tuple[PreparationEntry, ...] = Field(default=(), max_length=MAX_CASES)
+    to_classify: tuple[int, ...] = Field(default=(), max_length=MAX_CASES)
+    platform_flow: tuple[int, ...] = Field(default=(), max_length=MAX_CASES)
+    environment_cases: tuple[int, ...] = Field(default=(), max_length=MAX_CASES)
     unstable_case_indexes: tuple[int, ...] = Field(
-        default=(), max_length=50, exclude_if=lambda value: not value
+        default=(), max_length=MAX_CASES, exclude_if=lambda value: not value
     )
     model: FailureDiagnosisModel | None = None
     idempotency_key: str = Field(min_length=1, max_length=160, pattern="^[A-Za-z0-9.:-]+$")
@@ -92,7 +93,7 @@ class AgentFailureDiagnosis(Definition):
 
 
 class CaseClassification(Definition):
-    case_index: int = Field(ge=0, lt=50)
+    case_index: int = Field(ge=0, lt=MAX_CASES)
     klass: DiagnosisClass = Field(alias="class")
     reason: str = Field(default="", max_length=REASON_MAX)
 
@@ -102,7 +103,7 @@ class CaseClassification(Definition):
 
 
 class CorpusFix(Definition):
-    case_index: int = Field(ge=0, lt=50)
+    case_index: int = Field(ge=0, lt=MAX_CASES)
     utterance: str = Field(min_length=UTTERANCE_MIN, max_length=UTTERANCE_MAX)
     expected_publication_id: UUID | None = None
     reason: str = Field(default="", max_length=REASON_MAX)
@@ -123,8 +124,8 @@ class AgentFailureDiagnosisResult(Definition):
     id: UUID
     diagnosis_id: UUID
     diagnosis_hash: str = Field(pattern="^[a-f0-9]{64}$")
-    cases: tuple[CaseClassification, ...] = Field(default=(), max_length=50)
-    corpus_fixes: tuple[CorpusFix, ...] = Field(default=(), max_length=50)
+    cases: tuple[CaseClassification, ...] = Field(default=(), max_length=MAX_CASES)
+    corpus_fixes: tuple[CorpusFix, ...] = Field(default=(), max_length=MAX_CASES)
     instruction: str | None = Field(default=None, min_length=1, max_length=INSTRUCTION_MAX)
     capability_fixes: tuple[CapabilityFix, ...] = Field(default=(), max_length=100)
     flow_request: str | None = Field(default=None, min_length=1, max_length=FLOW_REQUEST_MAX)
@@ -175,8 +176,8 @@ class OutputCapabilityFix(Definition):
 class FailureDiagnosisOutput(Definition):
     """Provider output structure; platform validation follows in `validate_diagnosis`."""
 
-    cases: tuple[OutputCase, ...] = Field(default=(), max_length=50)
-    corpus_fixes: tuple[OutputCorpusFix, ...] = Field(default=(), max_length=50)
+    cases: tuple[OutputCase, ...] = Field(default=(), max_length=MAX_CASES)
+    corpus_fixes: tuple[OutputCorpusFix, ...] = Field(default=(), max_length=MAX_CASES)
     instruction: str | None = Field(default=None, max_length=40000)
     capability_fixes: tuple[OutputCapabilityFix, ...] = Field(default=(), max_length=100)
     flow_request: str | None = Field(default=None, max_length=20000)

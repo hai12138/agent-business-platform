@@ -707,3 +707,16 @@ def test_a_retest_run_request_carries_its_source_and_each_case_index() -> None:
             expected_configuration_revision=1, channel="web",
             cases=(AgentRoutingEvaluationCase(utterance="x"),), idempotency_key="r", purpose="retest", retest_of=run,
         )  # fmt: skip
+
+
+def test_a_diagnosis_request_covers_a_test_set_of_up_to_1000_cases() -> None:
+    """CR-ROUTING-EVAL-LIMIT-20261216: the diagnosis follows the test-set limit (was 50)."""
+    from agent_platform_api.agent.failure_diagnosis_domain import PreparationEntry
+
+    entries = tuple(PreparationEntry(case_index=index, code="prepared") for index in range(1000))
+    request = AgentFailureDiagnosisRequest(
+        idempotency_key="k", preparation=entries, case_indexes=tuple(range(60))
+    )
+    assert len(request.preparation) == 1000 and request.case_indexes == tuple(range(60))
+    with pytest.raises(ValueError):
+        PreparationEntry(case_index=1000, code="prepared")

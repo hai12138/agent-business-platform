@@ -185,3 +185,11 @@ it('reads the progress and results of a 1000-case run, and refuses a result inde
   const beyond = { ...body, results: [{ ...results[0], case_index: 1000 }] };
   await expect(new RoutingEvaluationClient({ request: async () => beyond }).read(u(50))).rejects.toBeInstanceOf(DataError);
 });
+
+it('sends a retest whose cases repeat and may all be negative (it repeats failures of its source run)', async () => {
+  const bodies: unknown[] = [];
+  const repeated = [{ utterance: '天气', expectedPublicationId: null, sourceCaseIndex: 4 }, { utterance: '天气', expectedPublicationId: null, sourceCaseIndex: 4 }];
+  const client = new RoutingEvaluationClient({ request: async (_path, _method, body) => { bodies.push(body); return run([{ utterance: '天气', expected_publication_id: null }, { utterance: '天气', expected_publication_id: null }]); } });
+  await client.request(configuration, 'web', repeated, 'retest:k', {}, u(50));
+  expect(bodies[0]).toMatchObject({ purpose: 'retest', retest_of: u(50), cases: [{ source_case_index: 4 }, { source_case_index: 4 }] });
+});

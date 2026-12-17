@@ -3,7 +3,7 @@ import { platformId } from './access';
 import type { AgentDraft, FrozenAgentVersion } from './agent-assembly';
 import type { AgentTestConfiguration } from './agent-runtime-test';
 import { DataError } from './contracts';
-import { effectiveVerdict, type EvaluationCase, type EvaluationCategory, type EvaluationReadback, type EvaluationResult } from './routing-evaluation';
+import { effectiveVerdict, evaluationRequestError, type EvaluationCase, type EvaluationCategory, type EvaluationReadback, type EvaluationResult } from './routing-evaluation';
 
 const isPassing = (result: EvaluationResult) => effectiveVerdict(result) !== 'failed' && effectiveVerdict(result) !== 'error';
 import { REPAIRABLE } from './instruction-repair';
@@ -84,7 +84,10 @@ export const diagnosisRequestError = (reason: unknown) => {
   if (reasonCode && reasonCode in ERROR_TEXT) return ERROR_TEXT[reasonCode];
   const message = reason instanceof Error ? reason.message : String(reason);
   const code = Object.keys(ERROR_TEXT).find(key => message.includes(key));
-  return code ? ERROR_TEXT[code] : '失败诊断未能提交，请稍后重试';
+  if (code) return ERROR_TEXT[code];
+  // The retest before the diagnosis is an ordinary test run: name its refusal instead of a generic one.
+  const evaluation = evaluationRequestError(reason);
+  return evaluation === '自动测试未能提交，请稍后重试' ? '失败诊断未能提交，请稍后重试' : evaluation;
 };
 
 /** Closed code per case: the preparation outcome of the expected capability, `prepared` otherwise. */

@@ -140,7 +140,7 @@ export class RoutingEvaluationClient {
       (retestOf !== undefined && cases.some(item => item.sourceCaseIndex === undefined)) ||
       cases.some(item => item.expectedPublicationId !== null && !allowed.has(item.expectedPublicationId)) ||
       cases.some(item => item.expectedDataQaModelId !== undefined && (item.expectedPublicationId !== null || !(configuration.version.configuration.data_qa_models ?? []).includes(item.expectedDataQaModelId))) ||
-      cases.every(item => item.expectedPublicationId === null && item.expectedDataQaModelId === undefined)) throw invalid();
+      (retestOf === undefined && cases.every(item => item.expectedPublicationId === null && item.expectedDataQaModelId === undefined))) throw invalid();
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
       ...(retestOf ? { purpose: 'retest', retest_of: platformId(retestOf) } : {}),

@@ -41,6 +41,7 @@ from .routing_case_domain import (
     AgentRoutingCaseGenerationRequest,
 )
 from .routing_evaluation_domain import (
+    MAX_CASES,
     AgentRoutingEvaluationCaseConversation,
     AgentRoutingEvaluationChatTurn,
     AgentRoutingEvaluationListItem,
@@ -226,7 +227,10 @@ def read_routing_evaluation(
     response_model=AgentRoutingEvaluationCaseConversation,
 )
 def read_case_conversation(
-    identifier: UUID, index: Annotated[int, Path(ge=0, lt=50)], services: Services, actor: Actor
+    identifier: UUID,
+    index: Annotated[int, Path(ge=0, lt=MAX_CASES)],
+    services: Services,
+    actor: Actor,
 ) -> AgentRoutingEvaluationCaseConversation:
     return services.routing_evaluations.case_conversation(
         identifier, index, subject=actor, trace_id=uuid4()
@@ -240,7 +244,7 @@ def read_case_conversation(
 )
 def post_case_message(
     identifier: UUID,
-    index: Annotated[int, Path(ge=0, lt=50)],
+    index: Annotated[int, Path(ge=0, lt=MAX_CASES)],
     body: CaseMessageRequest,
     services: Services,
     actor: Actor,
@@ -257,7 +261,7 @@ def post_case_message(
 )
 def override_case(
     identifier: UUID,
-    index: Annotated[int, Path(ge=0, lt=50)],
+    index: Annotated[int, Path(ge=0, lt=MAX_CASES)],
     body: CaseOverrideRequest,
     services: Services,
     actor: Actor,
