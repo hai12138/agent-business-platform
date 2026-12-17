@@ -83,6 +83,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [preparation, setPreparation] = useState<PreparationResult>();
   const [phase, setPhase] = useState('');
   const [progress, setProgress] = useState<ProgressInfo>();
+  const [repairStage, setRepairStage] = useState<ProgressInfo>();
   const [prepFailed, setPrepFailed] = useState<PreparationResult>();
   const [slowReply, setSlowReply] = useState(false);
   const [viewing, setViewing] = useState<number>();
@@ -275,7 +276,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     ?? (busy && active && active.state !== 'completed' ? { stage: '运行评估', done: active.summary.total - active.summary.pending, total: active.summary.total }
       : busy ? { stage: phase || '提交自动测试' }
       : generating ? { stage: generationCalls && generationCalls.total > 1 ? '正在由模型生成用例（第 ' + Math.min(generationCalls.done + 1, generationCalls.total) + ' / ' + generationCalls.total + ' 次调用）' : '正在由模型生成用例', ...(generationCalls && generationCalls.total > 1 ? { done: generationCalls.done, total: generationCalls.total } : {}) }
-      : repairBusy ? { stage: '正在生成修复方案' }
+      : repairBusy ? (repairStage ?? { stage: '正在生成修复方案' })
       : applying ? { stage: '应用修复', done: applyResults.filter(item => item.ok).length, total: REPAIR_STEPS.length }
       : phase ? { stage: phase } : undefined);
   const submit = () => execute(configuration, cases);
@@ -283,19 +284,23 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const requestRepair = async () => {
     if (!active) return;
     setRepair(undefined); setRepairError(''); setApplyResults([]); setStop(undefined); applyProgress.current = {};
-    setStable([]); setUnstable([]); setRetestNote('');
+    setStable([]); setUnstable([]); setRetestNote(''); setRepairStage({ stage: '第 1 / 2 步：提交复测' });
     if (environmentOnly(active, entries)) { setBaseline(active); await execute(configuration, active.run.cases); return; }
     setRepairBusy(true);
     const runId = active.run.id;
     try {
       const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
       const retestRun = await client.request(configuration, active.run.channel, buildRetestCases(active.run.cases, failedIndexes(active)), 'retest:' + randomId(), fieldValues, runId);
+      const retestStage = (readback: EvaluationReadback) => setRepairStage({ stage: '第 1 / 2 步：复测失败用例', done: readback.summary.total - readback.summary.pending, total: readback.summary.total });
       let retest = await client.read(retestRun.id);
+      retestStage(retest);
       while (retest.state !== 'completed') {
         await new Promise(resolve => setTimeout(resolve, POLL_MS));
         if (!mounted.current) return;
         retest = await client.read(retestRun.id);
+        if (mounted.current) retestStage(retest);
       }
+      setRepairStage({ stage: '第 2 / 2 步：模型诊断失败原因并生成修复方案' });
       const verdict = classifyRetests(active, retest);
       setStable(verdict.stable); setUnstable(verdict.unstable);
       if (!verdict.stable.length) { setRetestNote(ALL_UNSTABLE_TEXT); setRepairBusy(false); return; }

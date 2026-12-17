@@ -522,6 +522,20 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
             return [row[0] for row in db.execute(sql[kind]).fetchall()]
 
     seen: dict[str, set] = {kind: set(pending(kind)) for kind in sql}
+    # A routing evaluation that never started a case (no result, no case conversation) made no model
+    # call, so it is safe to run after a restart; one left over would block the owner's next run.
+    with psycopg.connect(dsn) as db:
+        db.execute("SET TRANSACTION READ ONLY")
+        never_started = {
+            row[0]
+            for row in db.execute(
+                "SELECT r.id FROM platform_agent.routing_evaluation_runs r WHERE NOT EXISTS "
+                "(SELECT 1 FROM platform_agent.routing_evaluation_results x WHERE x.run_id=r.id) "
+                "AND NOT EXISTS (SELECT 1 FROM platform_agent.routing_evaluation_conversations c "
+                "WHERE c.run_id=r.id)"
+            ).fetchall()
+        }
+    seen["routing_eval"] -= never_started
     seen["turn"] = set()
     event("loop", "start", "ok", **{k: len(v) for k, v in seen.items()})
     agent_sessions = None

@@ -61,7 +61,18 @@ class AgentRoutingEvaluationWorker:
 
     def run(self, identifier: UUID) -> tuple[AgentRoutingEvaluationResult, ...]:
         require_standalone_dispatch()
-        run = self.evaluations.admit(identifier)
+        try:
+            run = self.evaluations.admit(identifier)
+        except AgentError as error:
+            # Refused before any case started (no model call): every case records the refusal,
+            # so the run ends instead of staying incomplete and blocking the next test run.
+            stored = self.repository.run(identifier)
+            recorded = {item.case_index for item in self.repository.results(stored.id)}
+            code = (str(error) or _FAILED)[:120]
+            for index in range(len(stored.cases)):
+                if index not in recorded:
+                    self._record(stored, index, verdict="error", error_code=code)
+            return self.repository.results(stored.id)
         self.capability_cache = CapabilityLayerCache()
         if self.sessions is not None:
             self.sessions.routing.router.capability_cache = self.capability_cache

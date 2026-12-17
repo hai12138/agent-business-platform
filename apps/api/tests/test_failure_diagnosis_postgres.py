@@ -535,3 +535,30 @@ def test_a_diagnosis_of_a_data_qa_only_agent_needs_migration_0143(diagnosis_data
         with pytest.raises(psycopg.Error, match="without capabilities"):
             connection.execute(DOWN_0143)  # append-only evidence blocks the rollback
         connection.rollback()
+
+
+def test_a_diagnosis_of_the_stable_failures_is_admitted_by_the_worker(
+    diagnosis_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    """Requested with the stable case indexes (the others were unstable on retest): the worker
+    replays it with those indexes instead of refusing it as an idempotency conflict."""
+    models, generator = FakeModels(model()), FakeGenerator()
+    configured, services, intent, _app = build(
+        diagnosis_database, entry_authority, models, generator
+    )
+    owner = entry_authority.assembly.source.subject
+    failing = completed_run(
+        services,
+        intent,
+        entry_authority,
+        configured,
+        [("我要查", True, True), ("没人懂", True, False), ("boom", True, False)],
+    )
+    diagnoses = services.failure_diagnoses
+    request = ask("stable-1", (2, "environment")).model_copy(update={"case_indexes": (1,)})
+    diagnosis = diagnoses.request(failing.id, request, subject=owner, trace_id=uuid4())
+    assert diagnosis.unstable_case_indexes == (2,)
+    assert diagnoses.admit(diagnosis.id) == diagnosis
+    generator.output = instruction_output(1)
+    result = AgentFailureDiagnosisWorker(diagnoses).run(diagnosis.id)
+    assert result.error_code is None and [c.case_index for c in result.cases] == [1]

@@ -304,6 +304,8 @@ class AgentRoutingEvaluations:
                     cases=run.cases,
                     idempotency_key=run.idempotency_key,
                     field_values=run.field_values,
+                    purpose=run.purpose,
+                    retest_of=run.retest_of,
                 ),
                 subject=Subject(run.actor_id, SubjectKind.HUMAN),
                 trace_id=run.trace_id,

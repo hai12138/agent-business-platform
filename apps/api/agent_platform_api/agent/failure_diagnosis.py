@@ -293,10 +293,17 @@ class AgentFailureDiagnoses:
         """Trusted worker replay admission derives the Human from the retained request."""
         with self.repository.transaction():
             diagnosis = self.repository.diagnosis(identifier)
+            # A diagnosis of the stable failures (some were unstable on retest) was requested with
+            # their indexes: every failing case is in exactly one of the three groups.
+            stable = sorted(
+                {*diagnosis.to_classify, *diagnosis.platform_flow, *diagnosis.environment_cases}
+            )
             current = self.request(
                 diagnosis.run_id,
                 AgentFailureDiagnosisRequest(
-                    idempotency_key=diagnosis.idempotency_key, preparation=diagnosis.preparation
+                    idempotency_key=diagnosis.idempotency_key,
+                    preparation=diagnosis.preparation,
+                    case_indexes=tuple(stable) if diagnosis.unstable_case_indexes else None,
                 ),
                 subject=Subject(diagnosis.actor_id, SubjectKind.HUMAN),
                 trace_id=diagnosis.trace_id,

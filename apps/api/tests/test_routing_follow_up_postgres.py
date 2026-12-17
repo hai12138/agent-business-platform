@@ -402,12 +402,14 @@ def test_case_endpoints_are_owner_bound_and_return_the_documented_shapes(
             access_request(setup.app, method, base + suffix, body, headers=bearer("admin-token"))[0]
             == 403
         )  # type: ignore[arg-type]
-    assert (
-        access_request(
-            setup.app,
-            "GET",
-            f"/v1/routing-evaluations/{run.id}/cases/99/conversation",
-            headers=bearer("reader-token"),
-        )[0]
-        == 422
-    )  # type: ignore[arg-type]
+    # an index beyond the 1000-case limit is malformed; one inside it but past this run is not found
+    for index, status in ((1000, 422), (99, 404)):
+        assert (
+            access_request(
+                setup.app,
+                "GET",
+                f"/v1/routing-evaluations/{run.id}/cases/{index}/conversation",
+                headers=bearer("reader-token"),
+            )[0]
+            == status
+        )  # type: ignore[arg-type]

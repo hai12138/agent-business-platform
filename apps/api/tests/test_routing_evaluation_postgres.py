@@ -390,3 +390,38 @@ def test_a_new_run_is_allowed_after_the_previous_one_completed_and_replay_never_
         trace_id=uuid4(),
     )
     assert second.id != run.id
+
+
+def test_a_retest_with_repeated_utterances_is_admitted_by_the_worker_and_completes(
+    routing_evaluation_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    """The worker replays a retest as a retest: before, it was replayed as an ordinary set and
+    refused (repeated utterances), leaving the run incomplete and blocking the next run."""
+    setup = build(routing_evaluation_database, entry_authority)
+    owner = entry_authority.assembly.source.subject
+    service = setup.services.routing_evaluations
+    first = setup.publications[0]
+    worker = AgentRoutingEvaluationWorker(service, setup.services.invocations.routing)
+    source = service.request(
+        setup.configuration_id,
+        request_for(setup, [("没人懂", first), ("天气", None)], "eval-source"),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    worker.run(source.id)
+    retest = AgentRoutingEvaluationRequest(
+        expected_configuration_revision=setup.revision, channel="web", idempotency_key="retest-a",
+        cases=tuple(
+            AgentRoutingEvaluationCase(
+                utterance="没人懂", expected_publication_id=first, source_case_index=0
+            )
+            for _ in range(2)
+        ),
+        purpose="retest", retest_of=source.id,
+    )  # fmt: skip
+    run = service.request(setup.configuration_id, retest, subject=owner, trace_id=uuid4())
+    assert service.admit(run.id) == run
+    results = worker.run(run.id)
+    assert [item.case_index for item in results] == [0, 1]
+    assert all(item.error_code != "routing_evaluation_duplicate_utterance" for item in results)
+    assert not service.repository.has_incomplete(setup.configuration_id, owner.id)
