@@ -156,3 +156,31 @@ def test_category_is_derived_from_presented_capabilities_and_outcome(
         result_category(expected, _category_result(verdict, outcome, selected), presented)
         == category
     )
+
+
+def test_a_repair_lineage_is_only_for_an_ordinary_run() -> None:
+    from uuid import uuid4
+
+    import pytest
+
+    from agent_platform_api.agent.routing_evaluation_domain import (
+        AgentRoutingEvaluationCase,
+        AgentRoutingEvaluationRequest,
+        RepairLineage,
+    )
+
+    lineage = RepairLineage(
+        diagnosis_id=uuid4(), base_run_id=uuid4(), base_agent_version_id=uuid4()
+    )
+    case = AgentRoutingEvaluationCase(utterance="办理我的待办", source_case_index=0)
+    plain = AgentRoutingEvaluationRequest(
+        expected_configuration_revision=1, channel="web", cases=(case,), idempotency_key="k",
+        repair=lineage,
+    )  # fmt: skip
+    assert plain.model_dump(mode="json")["repair"]["base_run_id"] == str(lineage.base_run_id)
+    assert "repair" not in plain.model_copy(update={"repair": None}).model_dump(mode="json")
+    with pytest.raises(ValueError, match="routing_repair_lineage_invalid"):
+        AgentRoutingEvaluationRequest(
+            expected_configuration_revision=1, channel="web", cases=(case,), idempotency_key="k",
+            purpose="retest", retest_of=uuid4(), repair=lineage,
+        )  # fmt: skip

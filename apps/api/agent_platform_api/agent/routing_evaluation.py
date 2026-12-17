@@ -33,6 +33,7 @@ from .routing_evaluation_domain import (
     CaseConversationItem,
     CaseMessageRequest,
     CaseOverrideRequest,
+    RepairSource,
     active_overrides,
     effective_verdict,
     evaluation_state,
@@ -154,6 +155,7 @@ class AgentRoutingEvaluations:
                     or previous.field_values != request.field_values
                     or previous.purpose != request.purpose
                     or previous.retest_of != request.retest_of
+                    or previous.repair != request.repair
                 ):
                     raise AgentError("routing_evaluation_idempotency_conflict")
                 return previous
@@ -171,6 +173,19 @@ class AgentRoutingEvaluations:
                     )
                 ):
                     raise AgentError("routing_retest_source_invalid")
+            if request.repair is not None:
+                lineage = request.repair
+                base = self.repository.run(lineage.base_run_id)
+                diagnosed = self.repository.diagnosis_source(lineage.diagnosis_id)
+                if (
+                    base.actor_id != subject.id
+                    or base.agent_id != version.agent_id
+                    or base.agent_version_id != lineage.base_agent_version_id
+                    or base.agent_version_id == version.id
+                    or base.purpose is not None
+                    or diagnosed != (base.id, subject.id)
+                ):
+                    raise AgentError("routing_repair_lineage_invalid")
             if self.repository.has_incomplete(configuration.id, subject.id):
                 raise AgentError("routing_evaluation_in_progress")
             run = AgentRoutingEvaluationRun(
@@ -191,6 +206,7 @@ class AgentRoutingEvaluations:
                 field_values=request.field_values,
                 purpose=request.purpose,
                 retest_of=request.retest_of,
+                repair=request.repair,
                 actor_id=subject.id,
                 trace_id=trace_id,
                 created_at=datetime.now(UTC),
@@ -306,6 +322,7 @@ class AgentRoutingEvaluations:
                     field_values=run.field_values,
                     purpose=run.purpose,
                     retest_of=run.retest_of,
+                    repair=run.repair,
                 ),
                 subject=Subject(run.actor_id, SubjectKind.HUMAN),
                 trace_id=run.trace_id,
@@ -313,6 +330,25 @@ class AgentRoutingEvaluations:
             if current != run:
                 raise AgentError("routing_evaluation_source_mismatch")
             return run
+
+    def repair_source(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> RepairSource:
+        """The recorded repair of a run, or for a run recorded before lineage existed the latest
+        completed diagnosis of the same agent and person before it (only for the first run of
+        a newer agent version)."""
+        with self.repository.transaction():
+            run = self._owned(identifier, subject=subject, trace_id=trace_id)
+            if run.repair is not None:
+                return RepairSource(**run.repair.model_dump(), inferred=False)
+            found = self.repository.inferred_repair(run)
+            if found is None:
+                raise AgentError("repair_source_not_found")
+            diagnosis_id, base_run_id, base_version = found
+            return RepairSource(
+                diagnosis_id=diagnosis_id,
+                base_run_id=base_run_id,
+                base_agent_version_id=base_version,
+                inferred=True,
+            )
 
     def _owned(
         self, identifier: UUID, *, subject: Subject, trace_id: UUID

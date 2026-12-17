@@ -150,7 +150,7 @@ const fakeDeps = () => ({
   wizardLink: '/businesses/x', isConversationOwner: vi.fn(async () => true), sendFlow: vi.fn(async () => ({ kind: 'unchanged' as const })),
   capabilityExists: vi.fn(async () => true), saveCapabilityDescriptions: vi.fn(async () => 0), readiness: vi.fn(async () => ({ ready: true, gaps: [] })),
   freezeBusiness: vi.fn(async () => 'bv'), publishAll: vi.fn(async () => new Map()), terminateLeftovers: vi.fn(async () => undefined),
-  updateAgent: vi.fn(async () => ({ draft: { id: u(4), revision: 5 }, version: { id: u(30), revision: 2 }, configuration: { id: u(31), revision: 1, version: { id: u(30), capabilities: version.capabilities, configuration: baseConfig }, channels: ['web'], digest } })),
+  updateAgent: vi.fn(async () => ({ draft: { id: u(4), revision: 5 }, version: { id: u(30), revision: 2, agent_id: version.agent_id, capabilities: version.capabilities, configuration: baseConfig }, configuration: { id: u(31), revision: 1, version: { id: u(30), capabilities: version.capabilities, configuration: baseConfig }, channels: ['web'], digest } })),
 });
 
 it('retests first and stops without a diagnosis when every failure passes on retest', async () => {

@@ -7,7 +7,7 @@ import { AgentRuntimeTestClient, testChannels, type AgentTestConfiguration } fro
 import type { CapabilityResultRow } from '../data/business-testing';
 import {
   MAX_EVALUATION_CASES, RoutingEvaluationClient, evaluationErrorText, evaluationRequestError, passRate, effectiveVerdict, seedCapabilities, seedCases,
-  CATEGORY_TEXT, type RepairRollbackResult, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
+  CATEGORY_TEXT, type RepairRollbackResult, type RepairLineage, type EvaluationCase, type EvaluationListItem, type EvaluationOutcome, type EvaluationReadback,
 } from '../data/routing-evaluation';
 import {
   MAX_CASES_PER_CALL, NEGATIVES_RANGE, POSITIVES_RANGE, RoutingCaseGenerationClient, casesFromGeneration, fittingPositives, generateInCalls, generationCountValid, generationRequestError, generationTotal, planGenerationCalls,
@@ -31,7 +31,10 @@ import { runtimeClient } from '../data/runtime-client';
 import { compareRuns } from '../data/instruction-repair';
 import { ALL_UNSTABLE_TEXT, RETEST_COST, UNSTABLE_NOTE, buildRetestCases, classifyRetests, failedIndexes, repairEffect } from '../data/retest';
 import { CLASS_ORDER, CLASS_TEXT, DISCLOSURE, FailureDiagnosisClient, REPAIR_STEPS, StopError, applyFailureRepair, diagnosisErrorText, diagnosisRequestError, environmentOnly, groupFailures, hasFailure, loadEntries, preparationEntries, saveEntries, type DiagnosisReadback, type PreparationEntry, type RepairProgress, type RepairReport } from '../data/failure-repair';
-import { buildRepairDeps } from '../data/failure-repair-deps';
+import { buildRepairDeps, restoreBusinessDraft } from '../data/failure-repair-deps';
+import { AgentAssemblyClient } from '../data/agent-assembly';
+import { loadRoutingContext, planForScope, type RoutingContext } from '../data/routing-context';
+import { regression, undoRepair as undoRepairRun, type RepairSourceView } from '../data/repair-undo';
 import { buildTestRuntimeDriver, listExistingTasks } from '../data/test-runtime-driver';
 import { Alert, Button, Checkbox, Field, Input, Pagination, Select, Skeleton, Status, Table } from '../ui/components';
 import { randomId } from '../data/webcrypto';
@@ -47,13 +50,28 @@ const OUTCOME_TEXT: Record<EvaluationOutcome, string> = {
 };
 const formatTime = formatDateTime;
 
+/** A run that checks a one-click repair: what it is compared with and how it is undone when it is worse. */
+interface RepairWatch { baseline: EvaluationReadback; agentId: string; repairedVersionId: string; lineage: RepairLineage }
+/** Test values for a business version, keeping the values already entered for the same fields. */
+const testDataFor = (target: BusinessVersion, current: readonly TestDatum[]): TestDatum[] => {
+  const kept = new Map(current.map(item => [item.fieldId, item]));
+  return generateTestData(target, target.blueprint.fields.map(field => field.id)).map(item => kept.get(item.fieldId) ?? item);
+};
 const followRounds = (readback: EvaluationReadback, caseIndex: number) => (readback.followUps ?? []).filter(item => item.caseIndex === caseIndex).sort((a, b) => a.round - b.round);
 
-export function RoutingEvaluationPanel({ businessName, version, rows, businessVersion }: { businessName: string; version: FrozenAgentVersion; rows: readonly CapabilityResultRow[]; businessVersion?: BusinessVersion }) {
+export function RoutingEvaluationPanel({ businessName, version: initialVersion, rows: initialRows, businessVersion: initialBusinessVersion }: { businessName: string; version: FrozenAgentVersion; rows: readonly CapabilityResultRow[]; businessVersion?: BusinessVersion }) {
+  // The test context moves with a repair: the repaired agent version, its capabilities and the business version
+  // its todos must be prepared in. Every preparation, label and run below reads it, never the original props.
+  const [context, setContext] = useState<RoutingContext>(() => ({ version: initialVersion, rows: [...initialRows], businessVersion: initialBusinessVersion }));
+  const { version, rows, businessVersion } = context;
   const tests = useMemo(() => new AgentRuntimeTestClient(platform.http), []);
   const client = useMemo(() => new RoutingEvaluationClient(platform.http), []);
   const capabilities = useMemo(() => seedCapabilities(version, rows), [version, rows]);
-  const names = useMemo(() => new Map(capabilities.map(item => [item.publicationId, item.name])), [capabilities]);
+  const seenNames = useRef(new Map<string, string>());
+  const names = useMemo(() => {
+    for (const item of capabilities) seenNames.current.set(item.publicationId, item.name);
+    return new Map(seenNames.current);
+  }, [capabilities]);
   const dataQaIds = useMemo(() => version.configuration.data_qa_models ?? [], [version]);
   const [dataQaNames, setDataQaNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [autoNote, setAutoNote] = useState('');
@@ -90,7 +108,15 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const [stalledRun, setStalledRun] = useState<string>();
   const progressMark = useRef<{ count: number; at: number }>({ count: -1, at: 0 });
   const [data, setData] = useState<TestDatum[]>(() => businessVersion?.blueprint.fields ? generateTestData(businessVersion, businessVersion.blueprint.fields.map(field => field.id)) : []);
-  const pendingRun = useRef<{ target: AgentTestConfiguration; runCases: EvaluationCase[] } | undefined>(undefined);
+  useEffect(() => {
+    if (!businessVersion) return;
+    setData(current => testDataFor(businessVersion, current));
+  }, [businessVersion]);
+  const pendingRun = useRef<{ target: AgentTestConfiguration; runCases: EvaluationCase[]; watch?: RepairWatch } | undefined>(undefined);
+  const repairWatch = useRef<(RepairWatch & { runId: string }) | undefined>(undefined);
+  const [source, setSource] = useState<RepairSourceView>();
+  const [autoUndo, setAutoUndo] = useState<{ state: 'running' | 'done' | 'failed'; before: number; after: number; restored?: number; message?: string }>();
+  const [undone, setUndone] = useState<{ restored: number }>();
   const [cleanup, setCleanup] = useState<BatchResult[]>([]);
   const created = useRef<string[]>([]);
   const repairClient = useMemo(() => new FailureDiagnosisClient(platform.http), []);
@@ -122,7 +148,6 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     if (viewTick > 0) resultsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [viewTick]);
 
-  const coverage = useMemo(() => businessVersion ? buildCoverage(businessVersion.blueprint) : undefined, [businessVersion]);
   const nodeIdOf = useCallback((stepName: string) => businessVersion?.blueprint.workflow?.nodes.find(node => node.name === stepName)?.id ?? null, [businessVersion]);
   const needsPlan = useMemo(() => businessVersion ? planTaskContexts(cases, capabilities, nodeIdOf) : { needs: [], unresolved: [] }, [businessVersion, cases, capabilities, nodeIdOf]);
   const needKey = needsPlan.needs.map(need => need.key).join(',');
@@ -141,6 +166,41 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     return () => { live = false; };
   }, [businessVersion, needKey]);
   const preparationPlan = useMemo(() => existing ? planPreparation(needsPlan.needs, existing) : undefined, [existing, needsPlan]);
+
+  /** Undo a repair completely (agent and business draft) and continue on the restored agent version. */
+  const revertRepair = async (runId: string, repairedVersionId: string, agentId: string, baseAgentVersionId: string) => {
+    const assembly = new AgentAssemblyClient(platform.http);
+    const outcome = await undoRepairRun({ versions: id => assembly.versions(id), rollback: (run, base, key) => client.rollbackRepair(run, base, key), restoreDraft: restoreBusinessDraft },
+      { id: runId, agentVersionId: repairedVersionId }, agentId, baseAgentVersionId);
+    if (mounted.current) { setRollback(outcome.rollback); setCases(outcome.rollback.cases); }
+    const restored = (await assembly.versions(agentId)).find(item => item.id === outcome.rollback.agentVersionId);
+    if (restored && mounted.current) {
+      const scope = await loadRoutingContext(restored);
+      if (mounted.current) setContext(scope);
+    }
+    return outcome;
+  };
+  // Acceptance gate: a repair that makes fewer cases pass is undone at once, agent and business draft alike.
+  useEffect(() => {
+    const watch = repairWatch.current;
+    if (!watch || !active || active.run.id !== watch.runId || active.state !== 'completed') return;
+    repairWatch.current = undefined;
+    const worse = regression(watch.baseline, active);
+    if (!worse) return;
+    setAutoUndo({ state: 'running', before: worse.before, after: worse.after });
+    void revertRepair(active.run.id, watch.repairedVersionId, watch.agentId, watch.lineage.baseAgentVersionId).then(
+      outcome => { if (mounted.current) setAutoUndo({ state: 'done', before: worse.before, after: worse.after, restored: outcome.restoredBusinesses }); },
+      reason => { if (mounted.current) setAutoUndo({ state: 'failed', before: worse.before, after: worse.after, message: caseConversationError(reason, '自动撤销失败') }); },
+    );
+  }, [active]);
+  // The repair a completed run checks, recorded or inferred: it can be undone later too, after a reload.
+  useEffect(() => {
+    setSource(undefined);
+    if (!active || active.state !== 'completed' || active.run.purpose === 'retest' || !active.run.agentVersionId) return;
+    let live = true;
+    client.repairSource(active.run.id).then(found => { if (live && mounted.current) setSource(found); }, () => undefined);
+    return () => { live = false; };
+  }, [active?.run.id, active?.state, client]);
 
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
     const items = await client.list(value, 10, BACKGROUND).catch(() => undefined);
@@ -220,38 +280,47 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     } catch (reason) { setAutoNote(reason instanceof Error ? reason.message : '读取示例用例失败'); }
   };
   const update = (index: number, patch: Partial<EvaluationCase>) => setCases(list => list.map((item, position) => position === index ? { ...item, ...patch } : item));
-  const execute = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
+  /** Runs `runCases` in `scope`: the todos are planned from these very cases and prepared in the scope's business
+   * version, so a run after a repair prepares in the repaired business version, not the one the page opened with. */
+  const execute = async (target: AgentTestConfiguration, runCases: EvaluationCase[], scope: RoutingContext = context, watch?: RepairWatch) => {
     setBusy(true); setError(''); setActive(undefined); setCleanup([]); setPreparation(undefined);
     try {
-      if (needsPlan.needs.length && preparationPlan && driver && businessVersion) {
+      const scopeVersion = scope.businessVersion;
+      const plan = planForScope(scope, runCases);
+      if (plan.needs.length && scopeVersion) {
         setPhase('正在准备待办…');
+        const owner = ownerId || (await access.session()).subject_id;
+        const values = scopeVersion.id === businessVersion?.id ? data : testDataFor(scopeVersion, data);
+        const runDriver = buildTestRuntimeDriver({ version: scopeVersion, ownerId: owner, values: dataRecord(values), comment: '自动测试待办准备', keyPrefix: 'routing-prep' });
+        const runCoverage = buildCoverage(scopeVersion.blueprint);
         // Tasks may have been ended since the page read them (e.g. cleaned up from the 未结束 card): plan again from now.
-        const fresh = await listExistingTasks(driver, businessVersion, ownerId, needsPlan.needs.map(need => need.nodeId)).catch(() => existing ?? []);
-        const livePlan = planPreparation(needsPlan.needs, fresh);
-        if (mounted.current) setExisting(fresh);
+        const fresh = await listExistingTasks(runDriver, scopeVersion, owner, plan.needs.map(need => need.nodeId)).catch(() => []);
+        const livePlan = planPreparation(plan.needs, fresh);
+        if (mounted.current && scopeVersion.id === businessVersion?.id) setExisting(fresh);
         setProgress({ stage: '准备待办', done: 0, total: livePlan.reuse.length + livePlan.create.length });
         const format = (reason: unknown) => reason instanceof Error ? reason.message : '操作失败';
         const outcome = await runPreparation({
-          ensureDeployment: () => driver.ensureDeployment(), start: async (deploymentId, key) => { const started = await driver.plainStart(deploymentId, key); if (businessVersion) addLeftover(ownerId, businessVersion.business_id, started.instanceId); return started; }, openTask: instanceId => driver.openTask(instanceId), explainStuck: current => driver.explainStuck(current), pathTo: coverage?.initial ? nodeId => coverage.pathTo(nodeId) : undefined,
-          act: (view, action, key) => driver.plainTask(view, action, key), interaction: taskId => driver.view(taskId), newKey: () => 'routing-prep-' + randomId(),
+          ensureDeployment: () => runDriver.ensureDeployment(), start: async (deploymentId, key) => { const started = await runDriver.plainStart(deploymentId, key); addLeftover(owner, scopeVersion.business_id, started.instanceId); return started; }, openTask: instanceId => runDriver.openTask(instanceId), explainStuck: current => runDriver.explainStuck(current), pathTo: runCoverage.initial ? nodeId => runCoverage.pathTo(nodeId) : undefined,
+          act: (view, action, key) => runDriver.plainTask(view, action, key), interaction: taskId => runDriver.view(taskId), newKey: () => 'routing-prep-' + randomId(),
         }, livePlan, format, (done, total) => { if (mounted.current) setProgress({ stage: '准备待办', done, total }); });
         created.current = outcome.createdInstanceIds;
         entriesRef.current = preparationEntries(runCases, outcome.unavailable);
         if (mounted.current) { setPreparation(outcome); setPhase(''); setProgress(undefined); }
         if (outcome.unavailable.length) {
-          pendingRun.current = { target, runCases };
+          pendingRun.current = { target, runCases, watch };
           if (mounted.current) { setPrepFailed(outcome); setBusy(false); }
           return;
         }
       }
       else entriesRef.current = preparationEntries(runCases, []);
-      await startEvaluation(target, runCases);
+      await startEvaluation(target, runCases, watch);
     } catch (reason) { if (mounted.current) { setError(evaluationRequestError(reason)); setBusy(false); setPhase(''); setProgress(undefined); } await finish(); }
   };
-  const startEvaluation = async (target: AgentTestConfiguration, runCases: EvaluationCase[]) => {
+  const startEvaluation = async (target: AgentTestConfiguration, runCases: EvaluationCase[], watch?: RepairWatch) => {
     const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
-    const run = await client.request(target, testChannels(target.channels)[0] ?? 'web', runCases, 'routing-eval:' + randomId(), fieldValues);
+    const run = await client.request(target, testChannels(target.channels)[0] ?? 'web', runCases, 'routing-eval:' + randomId(), fieldValues, undefined, watch?.lineage);
     saveEntries(run.id, entriesRef.current.length ? entriesRef.current : preparationEntries(runCases, []));
+    repairWatch.current = watch ? { ...watch, runId: run.id } : undefined;
     follow(run.id, target);
   };
   const stopAfterPreparationFailure = async () => {
@@ -262,7 +331,7 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
     const pending = pendingRun.current;
     if (!pending) return;
     pendingRun.current = undefined; setPrepFailed(undefined); setBusy(true); setError('');
-    try { await startEvaluation(pending.target, pending.runCases); }
+    try { await startEvaluation(pending.target, pending.runCases, pending.watch); }
     catch (reason) { if (mounted.current) { setError(evaluationRequestError(reason)); setBusy(false); } await finish(); }
   };
   const setValue = (datum: TestDatum, raw: string) => setData(current => current.map(item => {
@@ -331,7 +400,15 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
         item => setApplyResults(list => [...list.filter(entry => entry.step !== item.step), item]), reason => reason instanceof Error ? reason.message : '操作失败');
       if (!mounted.current) return;
       setBaseline(before);
-      await execute(progress.configuration ?? configuration, progress.cases ?? before.run.cases);
+      let scope = context;
+      let watch: RepairWatch | undefined;
+      if (progress.version && progress.version.id !== version.id) {
+        scope = await loadRoutingContext(progress.version);
+        if (!mounted.current) return;
+        setContext(scope);
+        if (before.run.agentVersionId) watch = { baseline: before, agentId: version.agent_id, repairedVersionId: progress.version.id, lineage: { diagnosisId: repair.id, baseRunId: before.run.id, baseAgentVersionId: before.run.agentVersionId } };
+      }
+      await execute(progress.configuration ?? configuration, progress.cases ?? before.run.cases, scope, watch);
     } catch (reason) {
       if (mounted.current) setStop(reason instanceof StopError ? { message: reason.message, link: reason.link } : { message: reason instanceof Error ? reason.message : '应用修复失败' });
     } finally { if (mounted.current) setApplying(false); }
@@ -339,12 +416,12 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
   const effect = baseline && active && active.state === 'completed' && active.run.id !== baseline.run.id && stable.length ? repairEffect(baseline, active, stable, !!repair && (repair.instruction !== null || repair.capabilityFixes.length > 0)) : undefined;
   const comparison = baseline && active && active.state === 'completed' && active.run.id !== baseline.run.id ? compareRuns(baseline, active) : undefined;
   const undoRepair = async () => {
-    if (!baseline || !active || !baseline.run.agentVersionId || rollingBack) return;
+    if (!active?.run.agentVersionId || !source || rollingBack) return;
     setRollingBack(true); setRollbackError('');
     try {
-      const result = await client.rollbackRepair(active.run.id, baseline.run.agentVersionId, 'repair-rollback:' + active.run.id);
+      const outcome = await revertRepair(active.run.id, active.run.agentVersionId, version.agent_id, source.baseAgentVersionId);
       if (!mounted.current) return;
-      setRollback(result); setCases(result.cases);
+      setUndone({ restored: outcome.restoredBusinesses });
     } catch (reason) { if (mounted.current) setRollbackError(caseConversationError(reason, '撤销失败，请稍后重试')); }
     finally { if (mounted.current) setRollingBack(false); }
   };
@@ -446,14 +523,20 @@ export function RoutingEvaluationPanel({ businessName, version, rows, businessVe
       <p>通过率：{comparison.before.rate}% → {comparison.after.rate}%</p>
       {Object.keys({ ...comparison.before.byCategory, ...comparison.after.byCategory }).filter(key => key !== 'passed').map(key => <p key={key}>{CATEGORY_TEXT[key as keyof typeof CATEGORY_TEXT].reason}：{comparison.before.byCategory[key] ?? 0} → {comparison.after.byCategory[key] ?? 0}</p>)}
       <p>新版本已冻结，尚未发布；发布前请刷新页面并选择新版本。</p>
-      {comparison.after.rate < comparison.before.rate && <p>修复后通过率下降，可撤销本次修复。</p>}
-      {baseline?.run.agentVersionId && <Button variant="secondary" disabled={rollingBack || !!rollback} onClick={() => void undoRepair()}>{rollingBack ? '撤销中…' : '撤销本次修复'}</Button>}
+    </Alert>}
+    {autoUndo && <Alert tone={autoUndo.state === 'failed' ? 'red' : 'amber'} title="修复使结果变差">
+      <p>修复后通过的用例由 {autoUndo.before} 条降到 {autoUndo.after} 条，{autoUndo.state === 'running' ? '正在自动撤销本次修复…' : autoUndo.state === 'done' ? '已自动撤销本次修复。' : '自动撤销没有完成：' + (autoUndo.message ?? '') + '，请点下方“撤销这次修复”。'}</p>
+    </Alert>}
+    {source && !rollback && autoUndo?.state !== 'running' && <Alert tone="blue" title="这次测试的智能体来自一键修复">
+      <p>撤销会把智能体恢复为修复前的说明与能力，并把被修复改动过的业务草稿恢复为修复前的内容。{source.inferred ? '（修复来源按诊断记录推断。）' : ''}</p>
+      <Button variant="secondary" disabled={rollingBack || anyRunning} onClick={() => void undoRepair()}>{rollingBack ? '撤销中…' : '撤销这次修复'}</Button>
       {rollbackError && <Alert tone="red">{rollbackError}</Alert>}
     </Alert>}
     {rollback && <Alert tone="green" title="已撤销本次修复">
       <p>已以修复前的说明与能力生成新的智能体版本（第 {rollback.agentRevision} 版）和测试入口{rollback.reused ? '（沿用已有版本）' : ''}；{rollback.restoredCaseIndexes.length} 条被改写的用例已恢复为原话（改写记录保留）。</p>
-      {rollback.leftUnreverted.length > 0 ? <><p>以下修改未自动回退，请人工处理：</p><ul>{rollback.leftUnreverted.map((item, position) => <li key={position}>{item.kind === 'capability_added' ? '新增能力发布 ' + label(item.publicationId) : item.kind === 'capability_removed' ? '移除能力发布 ' + label(item.publicationId) : '业务版本已变更：' + item.businessVersionId}</li>)}</ul></> : <p>修复没有改动业务或能力，无需人工处理。</p>}
-      <p>请刷新页面并选择新版本后重新运行自动测试。</p>
+      {(undone?.restored ?? autoUndo?.restored ?? 0) > 0 && <p>业务草稿已恢复为修复前的内容；修复期间冻结和发布的新业务版本仍保留，但智能体已不再使用。</p>}
+      {rollback.leftUnreverted.some(item => item.kind !== 'business_version_changed') && <><p>以下能力发布的变化未自动回退：</p><ul>{rollback.leftUnreverted.filter(item => item.kind !== 'business_version_changed').map((item, position) => <li key={position}>{item.kind === 'capability_added' ? '新增能力发布 ' + label(item.publicationId) : '移除能力发布 ' + label(item.publicationId)}</li>)}</ul></>}
+      <p>本页已切换到恢复后的版本，可以直接重新运行自动测试。</p>
     </Alert>}
     {active && viewing !== undefined && active.results.some(item => item.caseIndex === viewing) && <EvaluationCaseConversation client={client} runId={active.run.id} caseIndex={viewing} utterance={active.run.cases[viewing].utterance} result={active.results.find(item => item.caseIndex === viewing)!} onClose={() => setViewing(undefined)} onChanged={() => void open(active.run.id)} />}
     {active && <div ref={resultsRef}>

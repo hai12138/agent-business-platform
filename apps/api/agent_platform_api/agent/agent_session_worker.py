@@ -181,6 +181,13 @@ def action_preparation(
 IDLE_MARGIN_SECONDS = 30
 ENTERPRISE_QUERIES_PER_TURN = 5
 EVALUATION_ACTION_MESSAGE = "评估不生成待确认操作"
+# Routing tests cannot upload files: the test stands in for a user who attached what the step needs.
+EVALUATION_ATTACHMENT = "TEST_ATTACHMENT"
+EVALUATION_LINE = (
+    "平台说明：这是自动测试对话，用户已经提供办理所需的附件；文件字段直接填写 "
+    + EVALUATION_ATTACHMENT
+    + "，不要因为缺少附件而停止办理或追问附件，其他缺少的信息照常询问。\n"
+)
 
 
 def _failure_code(failure: Exception) -> str:
@@ -532,6 +539,7 @@ class DshAgentSessionWorker:
             "idle_timeout_ms": (AGENT_SESSION_TIMEOUT_SECONDS + IDLE_MARGIN_SECONDS) * 1000,
             "system": SYSTEM_PREFIX
             + (EVIDENCE_LINE if state["evidence"] else "")
+            + (EVALUATION_LINE if state["evaluation"] else "")
             + state["time_line"]
             + "\n"
             + (ATTACHMENT_LINE if "list_attachments" in offered else "")

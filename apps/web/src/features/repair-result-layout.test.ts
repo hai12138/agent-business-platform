@@ -9,12 +9,14 @@ describe('repair result layout', () => {
 });
 
 describe('repair rollback and follow-up display', () => {
-  it('offers the rollback, hints at it when the pass rate drops and shows follow-up rounds', () => {
-    expect(panel).toContain('撤销本次修复');
-    expect(panel).toContain('comparison.after.rate < comparison.before.rate');
-    expect(panel).toContain('修复后通过率下降，可撤销本次修复');
+  it('undoes a repair that makes things worse at once, offers the undo for any repaired run and shows follow-up rounds', () => {
+    expect(panel).toContain('regression(watch.baseline, active)');
+    expect(panel).toContain('修复后通过的用例由');
+    expect(panel).toContain('撤销这次修复');
+    expect(panel).toContain('client.repairSource(active.run.id)');
     expect(panel).toContain("'；追问 '");
-    expect(panel).toContain('以下修改未自动回退，请人工处理');
+    expect(panel).toContain('以下能力发布的变化未自动回退');
+    expect(panel).toContain('业务草稿已恢复为修复前的内容');
   });
 });
 

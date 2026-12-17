@@ -22,6 +22,7 @@ import { assignMissingRoles, readRoleStates } from './test-runtime-driver';
 import { buildPublishAllDeps } from '../features/PublishAllCapabilities';
 import { requiredNodeRoles } from './publish-all';
 import { randomId } from './webcrypto';
+import { relaxedRules } from './repair-safety';
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const FLOW_POLLS = 90;
@@ -69,6 +70,16 @@ export async function runFlowRequest(env: FlowEnv, request: string): Promise<Flo
     await env.wait();
   }
   throw new Error('等待业务分析超时，请到向导查看');
+}
+
+/** The draft of a business back to the blueprint of one of its frozen versions; false when it already was. */
+export async function restoreBusinessDraft(businessId: string, versionId: string): Promise<boolean> {
+  const base = (await platform.http.businesses.versions(businessId)).find(item => item.id === versionId);
+  if (!base) throw new Error('没有找到修复前的业务版本');
+  const draft = await platform.http.businesses.get(businessId);
+  if (JSON.stringify(realBlueprint(draft)) === JSON.stringify(base.blueprint)) return false;
+  await platform.http.businesses.save(draft, base.blueprint);
+  return true;
 }
 
 export interface RepairContext { businessId: string; ownerId: string; version: FrozenAgentVersion; configuration: AgentTestConfiguration; wizardLink: string }
@@ -149,6 +160,17 @@ export function buildRepairDeps(context: RepairContext): RepairDeps {
     async terminateLeftovers() {
       const open = (await runtimeClient.instances(businessId)).filter(item => isOpenInstance(item) && !openBefore.has(item.id));
       if (open.length) await terminateAll(open, '一键修复发布后自动清理', () => undefined);
+    },
+    async relaxedRules() {
+      const baseVersionId = version.capabilities.find(item => item.business_id === businessId)?.business_version_id;
+      const base = baseVersionId ? (await platform.http.businesses.versions(businessId)).find(item => item.id === baseVersionId) : undefined;
+      if (!base) throw new Error('没有找到修复前的业务版本，无法核对流程修改');
+      return relaxedRules(base.blueprint, realBlueprint(await platform.http.businesses.get(businessId)));
+    },
+    async restoreDraft() {
+      const baseVersionId = version.capabilities.find(item => item.business_id === businessId)?.business_version_id;
+      if (!baseVersionId) throw new Error('没有找到修复前的业务版本');
+      await restoreBusinessDraft(businessId, baseVersionId);
     },
     async updateAgent(instruction, mapping) {
       const draft = await assembly.get(version.agent_id);

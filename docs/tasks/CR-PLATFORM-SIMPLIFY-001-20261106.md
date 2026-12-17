@@ -372,7 +372,12 @@ TEST 业务执行该五项操作。其余约束不变（仅 TEST、仅人员、�
     > capability; flow when the workflow cannot support the request, for example a step is unreachable, an
     > action is missing at a step, or role assignment prevents handling. Cases in platform_flow_cases are
     > already classified as flow by the platform. Every case in cases_to_classify failed again on each
-    > platform retest, so it is a stable failure, not chance. Give a reason of at most 40 characters per classified
+    > platform retest, so it is a stable failure, not chance. The test conversation supplies attachments and
+    > field values when the assistant asks for them, so a missing attachment or field value is never a workflow
+    > problem. A flow request must never relax business rules: never make a required field or attachment optional
+    > and never remove a step, an action, an approval or a role requirement; when only such a change would make a
+    > case pass, classify the case by its real cause and do not request that change. Give a reason of at most 40
+    > characters per classified
     > case. Keep the whole answer compact, well under 900 output tokens; the answer is cut off and
     > discarded above the limit. Then propose only the fixes the classes need: for each corpus case a
     > rewritten utterance with its expected publication_id, or null when no capability should match; a

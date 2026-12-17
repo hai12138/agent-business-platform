@@ -1,5 +1,5 @@
 import { platformId } from './access';
-import { DataError } from './contracts';
+import { DataError, HttpResponseError } from './contracts';
 import type { AssembledCapability } from './agent-assembly';
 import type { CapabilityResultRow } from './business-testing';
 import type { AgentTestConfiguration } from './agent-runtime-test';
@@ -14,6 +14,7 @@ export type EffectiveVerdict = EvaluationVerdict | 'manual_passed';
 export type EvaluationOutcome = 'single_match' | 'ambiguous' | 'no_match' | 'clarification_required';
 export type EvaluationState = 'pending' | 'running' | 'completed';
 export type EvaluationCategory = 'passed' | 'capability_unavailable' | 'not_recognized' | 'clarification' | 'wrong_capability' | 'data_qa_mismatch' | 'negative_matched' | 'error';
+export interface RepairLineage { diagnosisId: string; baseRunId: string; baseAgentVersionId: string }
 export interface EvaluationCase { utterance: string; expectedPublicationId: string | null; expectedDataQaModelId?: string; source?: 'published_example'; rewrittenFrom?: string; followUp?: string; sourceCaseIndex?: number }
 export interface EvaluationOverride { id: string; caseIndex: number; reason: string; createdAt: string; actorId: string }
 export interface EvaluationResult {
@@ -132,7 +133,7 @@ function decodeGate(value: unknown): RoutingGateView | undefined {
 
 export class RoutingEvaluationClient {
   constructor(private readonly transport: Transport) {}
-  async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string, fieldValues: Readonly<Record<string, string>> = {}, retestOf?: string): Promise<EvaluationRun> {
+  async request(configuration: AgentTestConfiguration, channel: 'web' | 'h5', cases: readonly EvaluationCase[], key: string, fieldValues: Readonly<Record<string, string>> = {}, retestOf?: string, repair?: RepairLineage): Promise<EvaluationRun> {
     const allowed = new Set(configuration.version.configuration.publication_ids);
     const texts = cases.map(item => item.utterance.trim());
     if (!configuration.channels.includes(channel) || !cases.length || cases.length > MAX_EVALUATION_CASES || !/^[A-Za-z0-9.:-]{1,160}$/.test(key) ||
@@ -144,6 +145,7 @@ export class RoutingEvaluationClient {
     const run = decodeRun(await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations', 'POST', {
       expected_configuration_revision: configuration.revision, channel, idempotency_key: key,
       ...(retestOf ? { purpose: 'retest', retest_of: platformId(retestOf) } : {}),
+      ...(repair ? { repair: { diagnosis_id: platformId(repair.diagnosisId), base_run_id: platformId(repair.baseRunId), base_agent_version_id: platformId(repair.baseAgentVersionId) } } : {}),
       ...(Object.keys(fieldValues).length ? { field_values: fieldValues } : {}),
       cases: cases.map((item, index) => ({ utterance: texts[index], expected_publication_id: item.expectedPublicationId, ...(item.expectedDataQaModelId ? { expected_data_qa_model_id: item.expectedDataQaModelId } : {}), ...(item.source ? { source: item.source } : {}), ...(item.rewrittenFrom ? { rewritten_from: item.rewrittenFrom } : {}), ...(item.followUp?.trim() ? { follow_up: item.followUp.trim() } : {}), ...(retestOf && item.sourceCaseIndex !== undefined ? { source_case_index: item.sourceCaseIndex } : {}) })),
     }));
@@ -164,6 +166,16 @@ export class RoutingEvaluationClient {
       return { caseIndex: count(entry.case_index), round: count(entry.round), kind: entry.kind as FollowUpRound['kind'], text: entry.text };
     });
     return { run, results, summary, state: decodeState(row.state), followUps, gate: decodeGate(row.gate) };
+  }
+  /** The repair a run checks (recorded, or inferred for a run before lineage was recorded); undefined when none. */
+  async repairSource(runId: string): Promise<{ diagnosisId: string; baseRunId: string; baseAgentVersionId: string; inferred: boolean } | undefined> {
+    try {
+      const row = object(await this.transport.request('/routing-evaluations/' + platformId(runId) + '/repair-source'));
+      return { diagnosisId: platformId(row.diagnosis_id), baseRunId: platformId(row.base_run_id), baseAgentVersionId: platformId(row.base_agent_version_id), inferred: row.inferred === true };
+    } catch (reason) {
+      if (reason instanceof HttpResponseError && reason.status === 404) return undefined;
+      throw reason;
+    }
   }
   async rollbackRepair(runId: string, baseAgentVersionId: string, key: string): Promise<RepairRollbackResult> {
     if (!/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw invalid();

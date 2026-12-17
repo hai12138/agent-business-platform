@@ -7,7 +7,7 @@ from uuid import UUID
 
 MAX_FOLLOW_UP_ROUNDS = 3
 SEPARATOR = "；"
-FILE_ANSWER = "附件使用测试附件"
+FILE_ANSWER = "附件已上传（文件字段填写 TEST_ATTACHMENT）"
 _UPDATED = " · 更新"
 
 type FollowUpKind = Literal["candidate_choice", "supplement", "field_values", "action_choice"]

@@ -136,15 +136,22 @@ export const REPAIRABLE_CATEGORIES: readonly EvaluationCategory[] = REPAIRABLE;
 
 export const DISCLOSURE = '将调用业务分析模型诊断失败原因（产生费用）。如涉及流程或能力，将自动修改业务、生成新业务版本、一键发布全部能力（产生测试数据，结束后自动终止）、生成智能体新版本，并用修复后的用例重跑（每条用例一次调用）。';
 
-/** Cases for the rerun: corpus fixes replace cases (old utterance kept), expected ids follow the capability mapping. */
+/** Cases for the rerun: every case keeps all it carries (its supplement and source too); a corpus fix replaces
+ * the utterance and target (the old utterance kept); expected ids follow the capability mapping. */
 export function mapCases(cases: readonly EvaluationCase[], fixes: readonly CorpusFix[], mapping: ReadonlyMap<string, string>): EvaluationCase[] {
   const fixed = new Map(fixes.map(item => [item.caseIndex, item]));
   const map = (id: string | null) => id === null ? null : (mapping.get(id) ?? id);
   return cases.map((item, index) => {
     const fix = fixed.get(index);
+    const kept: EvaluationCase = { ...item };
+    delete kept.sourceCaseIndex;
     // 问数 expectations are model ids, never remapped publication ids
-    if (fix) return { utterance: fix.utterance, expectedPublicationId: map(fix.expectedPublicationId), ...(fix.expectedDataQaModelId ? { expectedDataQaModelId: fix.expectedDataQaModelId } : {}), rewrittenFrom: item.utterance };
-    return { utterance: item.utterance, expectedPublicationId: map(item.expectedPublicationId), ...(item.expectedDataQaModelId ? { expectedDataQaModelId: item.expectedDataQaModelId } : {}), ...(item.rewrittenFrom ? { rewrittenFrom: item.rewrittenFrom } : {}) };
+    if (fix) {
+      const rewritten: EvaluationCase = { ...kept, utterance: fix.utterance, expectedPublicationId: map(fix.expectedPublicationId), rewrittenFrom: item.utterance };
+      if (fix.expectedDataQaModelId) rewritten.expectedDataQaModelId = fix.expectedDataQaModelId; else delete rewritten.expectedDataQaModelId;
+      return rewritten;
+    }
+    return { ...kept, expectedPublicationId: map(item.expectedPublicationId) };
   });
 }
 
@@ -154,6 +161,7 @@ export const REPAIR_STEPS: readonly { step: RepairStep; label: string }[] = [
   { step: 'freeze', label: '冻结新业务版本' }, { step: 'publish', label: '一键发布全部能力' }, { step: 'cleanup', label: '终止发布遗留的测试流程' },
   { step: 'agent', label: '更新智能体并冻结、复制测试入口' }, { step: 'cases', label: '准备修复后的用例' },
 ];
+export const RELAXED_TEXT = '流程修改会放宽业务规则，自动修复不允许这样改：';
 export class StopError extends Error { constructor(message: string, readonly link?: { href: string; label: string }) { super(message); this.name = 'StopError'; } }
 export interface RepairProgress {
   flowDone?: boolean; capabilitiesDone?: boolean; changed?: boolean; readinessDone?: boolean; businessVersionId?: string;
@@ -170,6 +178,10 @@ export interface RepairDeps {
   publishAll(businessVersionId: string): Promise<Map<string, string>>;
   terminateLeftovers(): Promise<void>;
   updateAgent(instruction: string | null, mapping: ReadonlyMap<string, string>): Promise<{ draft: AgentDraft; version: FrozenAgentVersion; configuration: AgentTestConfiguration }>;
+  /** Business rules the analyst's flow change relaxed, compared with the version under test. */
+  relaxedRules(): Promise<string[]>;
+  /** The business draft back to the blueprint of the version under test. */
+  restoreDraft(): Promise<void>;
   wizardLink: string;
 }
 export interface RepairInput { diagnosis: DiagnosisReadback; cases: readonly EvaluationCase[]; currentCapabilities: ReadonlySet<string> }
@@ -187,7 +199,15 @@ export async function applyFailureRepair(deps: RepairDeps, input: RepairInput, p
       if (!(await deps.isConversationOwner())) throw new StopError('需要由业务分析对话的创建人执行流程修复', { href: deps.wizardLink, label: '打开业务分析对话' });
       const outcome = await deps.sendFlow(diagnosis.flowRequest as string);
       if (outcome.kind === 'question') throw new StopError('业务分析追问：' + (outcome.question ?? '需要补充信息'), { href: deps.wizardLink, label: '到向导回答' });
-      if (outcome.kind === 'changed') progress.changed = true;
+      if (outcome.kind === 'changed') {
+        // An automatic repair never relaxes a business rule: undo the change and stop before any version is frozen.
+        const relaxed = await deps.relaxedRules();
+        if (relaxed.length) {
+          await deps.restoreDraft();
+          throw new StopError(RELAXED_TEXT + relaxed.join('；') + '。业务草稿已恢复为修复前的内容，没有生成新版本。', { href: deps.wizardLink, label: '到业务向导查看' });
+        }
+        progress.changed = true;
+      }
       progress.flowDone = true;
     });
   } else if (diagnosis.flowRequest) report({ step: 'flow', ok: true });

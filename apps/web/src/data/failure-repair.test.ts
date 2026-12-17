@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CLASS_ORDER, DISCLOSURE, FailureDiagnosisClient, StopError, applyFailureRepair, decodeDiagnosis, diagnosisRequestError, environmentOnly,
-  groupFailures, hasFailure, loadEntries, mapCases, preparationEntries, saveEntries, type DiagnosisReadback, type RepairDeps, type RepairReport,
+  groupFailures, hasFailure, loadEntries, mapCases, preparationEntries, saveEntries, RELAXED_TEXT, type DiagnosisReadback, type RepairDeps, type RepairReport,
 } from './failure-repair';
 import type { EvaluationCategory, EvaluationReadback } from './routing-evaluation';
 import { preparationCode } from './routing-preparation';
@@ -71,6 +71,14 @@ describe('case mapping', () => {
     const mapped = mapCases([{ utterance: '甲', expectedPublicationId: u(10), rewrittenFrom: '原' }, cases[1]], [{ caseIndex: 1, utterance: '乙乙', expectedPublicationId: null, reason: 'r' }], new Map());
     expect(mapped).toEqual([{ utterance: '甲', expectedPublicationId: u(10), rewrittenFrom: '原' }, { utterance: '乙乙', expectedPublicationId: null, rewrittenFrom: '乙' }]);
   });
+  it('keeps each case\'s supplement and source, rewritten or not, and never carries a retest index over', () => {
+    const rich = [{ utterance: '甲', expectedPublicationId: u(10), followUp: '「审批」这一步我要批准', source: 'published_example' as const, sourceCaseIndex: 3 }, { utterance: '乙', expectedPublicationId: u(11), followUp: '我要提交' }];
+    const mapped = mapCases(rich, [{ caseIndex: 1, utterance: '乙乙', expectedPublicationId: u(11), reason: 'r' }], new Map([[u(10), u(20)], [u(11), u(21)]]));
+    expect(mapped).toEqual([
+      { utterance: '甲', expectedPublicationId: u(20), followUp: '「审批」这一步我要批准', source: 'published_example' },
+      { utterance: '乙乙', expectedPublicationId: u(21), followUp: '我要提交', rewrittenFrom: '乙' },
+    ]);
+  });
   it('keeps 问数 expectations on untouched and rewritten cases', () => {
     const qa = [{ utterance: '上海一厂多少台', expectedPublicationId: null, expectedDataQaModelId: u(30) }, { utterance: '设备几台', expectedPublicationId: null, expectedDataQaModelId: u(30) }];
     const mapped = mapCases(qa, [{ caseIndex: 1, utterance: '在用设备有多少台', expectedPublicationId: null, reason: 'r', expectedDataQaModelId: u(30) }], new Map([[u(30), u(99)]]));
@@ -107,6 +115,7 @@ describe('applying a repair', () => {
     capabilityExists: vi.fn(async (id: string) => id !== u(99)), saveCapabilityDescriptions: vi.fn(async (fixes: readonly unknown[]) => fixes.length),
     readiness: vi.fn(async () => ({ ready: true, gaps: [] })), freezeBusiness: vi.fn(async () => 'bv2'), publishAll: vi.fn(async () => new Map([[u(10), u(20)]])),
     terminateLeftovers: vi.fn(async () => undefined), updateAgent: vi.fn(async () => ({ draft: { id: 'd' }, version: { id: 'v' }, configuration: { id: 'c' } }) as never),
+    relaxedRules: vi.fn(async () => [] as string[]), restoreDraft: vi.fn(async () => undefined),
   }) as unknown as Fakes;
   const input = (diagnosis: DiagnosisReadback) => ({ diagnosis, cases: [{ utterance: '甲', expectedPublicationId: u(10) }], currentCapabilities: new Set([u(10)]) });
   const format = (reason: unknown) => (reason as Error).message;
@@ -119,6 +128,17 @@ describe('applying a repair', () => {
     expect(d.updateAgent).toHaveBeenCalledWith('新说明', new Map([[u(10), u(20)]]));
     expect(progress.cases).toEqual([{ utterance: '甲', expectedPublicationId: u(20) }]);
     expect(reports.filter(r => r.ok).map(r => r.step)).toEqual(['flow', 'capabilities', 'readiness', 'freeze', 'publish', 'cleanup', 'agent', 'cases']);
+  });
+  it('a flow change that relaxes a business rule is undone and nothing is frozen, published or switched', async () => {
+    const d = deps(), reports: RepairReport[] = [];
+    d.relaxedRules.mockResolvedValue(['「发票」由必填改为可选', '「签收单」由必填改为可选']);
+    const failed = await applyFailureRepair(d, input(base({ flowRequest: '把附件改为可选', instruction: '新说明' })), {}, r => reports.push(r), format).catch(reason => reason);
+    expect(failed).toBeInstanceOf(StopError);
+    expect(failed.message).toContain(RELAXED_TEXT + '「发票」由必填改为可选；「签收单」由必填改为可选');
+    expect(failed.message).toContain('业务草稿已恢复为修复前的内容');
+    expect(d.restoreDraft).toHaveBeenCalledTimes(1);
+    expect(order(d)).toEqual(['sendFlow']);
+    expect(reports).toEqual([expect.objectContaining({ step: 'flow', ok: false })]);
   });
   it('instruction-only skips the business steps and corpus-only touches nothing but the cases', async () => {
     const only = deps();

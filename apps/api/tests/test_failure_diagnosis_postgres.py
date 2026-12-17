@@ -562,3 +562,89 @@ def test_a_diagnosis_of_the_stable_failures_is_admitted_by_the_worker(
     generator.output = instruction_output(1)
     result = AgentFailureDiagnosisWorker(diagnoses).run(diagnosis.id)
     assert result.error_code is None and [c.case_index for c in result.cases] == [1]
+
+
+def test_the_run_after_a_repair_records_what_it_checks_and_can_be_traced_back_for_undo(
+    diagnosis_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    """The rerun after a one-click repair carries its lineage (diagnosis, base run, base agent
+    version); a run recorded before lineage is traced back to the latest completed diagnosis."""
+    from agent_platform_api.agent.routing_evaluation_domain import (
+        AgentRoutingEvaluationCase,
+        AgentRoutingEvaluationRequest,
+        RepairLineage,
+    )
+
+    models, generator = FakeModels(model()), FakeGenerator()
+    configured, services, intent, _app = build(
+        diagnosis_database, entry_authority, models, generator
+    )
+    owner = entry_authority.assembly.source.subject
+    base = completed_run(
+        services,
+        intent,
+        entry_authority,
+        configured,
+        [("我要查", True, True), ("没人懂", True, False)],
+    )
+    diagnoses = services.failure_diagnoses
+    diagnosis = diagnoses.request(base.id, ask("lineage-1"), subject=owner, trace_id=uuid4())
+    generator.output = instruction_output(1)
+    AgentFailureDiagnosisWorker(diagnoses).run(diagnosis.id)
+    evaluations = services.routing_evaluations
+    assert evaluations.repository.inferred_repair(base) is None  # the first version has no repair
+    with pytest.raises(AgentError, match="repair_source_not_found"):
+        evaluations.repair_source(base.id, subject=owner, trace_id=uuid4())
+
+    assembly, frozen = entry_authority.assembly.service, entry_authority.assembly.frozen
+    draft = assembly.get(frozen.agent_id, subject=owner, trace_id=uuid4())
+    saved = assembly.update(
+        frozen.agent_id,
+        draft.revision,
+        draft.configuration.model_copy(update={"instruction": "新的说明"}),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    repaired = assembly.freeze(frozen.agent_id, saved.revision, subject=owner, trace_id=uuid4())
+    second = entry_authority.administration.configure(
+        frozen.agent_id, repaired.id, 0, configured.policy, subject=owner, trace_id=uuid4()
+    )
+    lineage = RepairLineage(
+        diagnosis_id=diagnosis.id, base_run_id=base.id, base_agent_version_id=frozen.id
+    )
+    publication = frozen.configuration.publication_ids[0]
+
+    def rerun(key: str, repair: RepairLineage | None) -> AgentRoutingEvaluationRequest:
+        return AgentRoutingEvaluationRequest(
+            expected_configuration_revision=second.revision, channel="web", idempotency_key=key,
+            cases=(
+                AgentRoutingEvaluationCase(utterance="我要查", expected_publication_id=publication),
+            ),
+            repair=repair,
+        )  # fmt: skip
+
+    # a run recorded without lineage, the first on the repaired version: traced to the diagnosis
+    legacy = evaluations.request(second.id, rerun("legacy", None), subject=owner, trace_id=uuid4())
+    assert evaluations.repository.inferred_repair(legacy) == (diagnosis.id, base.id, frozen.id)
+    inferred = evaluations.repair_source(legacy.id, subject=owner, trace_id=uuid4())
+    assert (inferred.base_agent_version_id, inferred.inferred) == (frozen.id, True)
+    worker = AgentRoutingEvaluationWorker(evaluations, services.invocations.routing)
+    worker.run(legacy.id)
+    with pytest.raises(AgentError, match="routing_repair_lineage_invalid"):
+        evaluations.request(
+            second.id,
+            rerun("bad", lineage.model_copy(update={"diagnosis_id": uuid4()})),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+    checked = evaluations.request(second.id, rerun("ok", lineage), subject=owner, trace_id=uuid4())
+    assert checked.repair == lineage and evaluations.admit(checked.id) == checked
+    source = evaluations.repair_source(checked.id, subject=owner, trace_id=uuid4())
+    assert (source.diagnosis_id, source.base_agent_version_id, source.inferred) == (
+        diagnosis.id,
+        frozen.id,
+        False,
+    )
+    worker.run(checked.id)
+    later = evaluations.request(second.id, rerun("later", None), subject=owner, trace_id=uuid4())
+    assert evaluations.repository.inferred_repair(later) is None  # no longer the first run

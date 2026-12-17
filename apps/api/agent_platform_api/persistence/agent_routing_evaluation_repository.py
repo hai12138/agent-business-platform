@@ -94,6 +94,48 @@ class PostgresAgentRoutingEvaluationRepository:
             ).fetchone()
         return bool(row and row[0])
 
+    def diagnosis_source(self, diagnosis_id: UUID) -> tuple[UUID, UUID] | None:
+        """(run, person) of a completed failure diagnosis, or None."""
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT d.run_id,d.actor_id FROM platform_agent.failure_diagnoses d "
+                "JOIN platform_agent.failure_diagnosis_results x ON x.diagnosis_id=d.id "
+                "WHERE d.id=%s AND x.error_code IS NULL",
+                (diagnosis_id,),
+            ).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def inferred_repair(self, run: AgentRoutingEvaluationRun) -> tuple[UUID, UUID, UUID] | None:
+        """For a run recorded before repair lineage: the latest completed diagnosis of the same
+        agent and person before it, on an older agent version, when this run is the first
+        ordinary run of its agent version."""
+        if run.purpose is not None:
+            return None
+        with platform_connection(self._dsn) as connection:
+            row = connection.execute(
+                "SELECT d.id,d.run_id,b.agent_version_id FROM platform_agent.failure_diagnoses d "
+                "JOIN platform_agent.failure_diagnosis_results x "
+                "ON x.diagnosis_id=d.id AND x.error_code IS NULL "
+                "JOIN platform_agent.routing_evaluation_runs b ON b.id=d.run_id "
+                "JOIN platform_agent.versions bv ON bv.id=b.agent_version_id "
+                "JOIN platform_agent.versions rv ON rv.id=%s "
+                "WHERE d.actor_id=%s AND d.agent_id=%s AND d.created_at<%s "
+                "AND bv.agent_id=rv.agent_id AND bv.revision<rv.revision "
+                "AND NOT EXISTS (SELECT 1 FROM platform_agent.routing_evaluation_runs e "
+                "WHERE e.agent_version_id=%s AND e.created_at<%s "
+                "AND e.payload->>'purpose' IS NULL) "
+                "ORDER BY d.created_at DESC LIMIT 1",
+                (
+                    run.agent_version_id,
+                    run.actor_id,
+                    run.agent_id,
+                    run.created_at,
+                    run.agent_version_id,
+                    run.created_at,
+                ),
+            ).fetchone()
+        return (row[0], row[1], row[2]) if row else None
+
     def latest_completed(
         self, agent_version_id: UUID, agent_hash: str
     ) -> AgentRoutingEvaluationRun | None:

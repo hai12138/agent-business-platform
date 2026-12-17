@@ -51,6 +51,7 @@ from .routing_evaluation_domain import (
     AgentRoutingEvaluationRun,
     CaseMessageRequest,
     CaseOverrideRequest,
+    RepairSource,
 )
 from .runtime_composition import AgentRuntimeServices
 from .runtime_evidence_domain import AgentRuntimeTestClaim, AgentRuntimeTestRequest
@@ -325,6 +326,14 @@ def list_instruction_repairs(
     return services.instruction_repairs.list(
         identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
     )
+
+
+@router.get(
+    "/v1/routing-evaluations/{identifier}/repair-source",
+    response_model=RepairSource,
+)
+def read_repair_source(identifier: UUID, services: Services, actor: Actor) -> RepairSource:
+    return services.routing_evaluations.repair_source(identifier, subject=actor, trace_id=uuid4())
 
 
 @router.post(

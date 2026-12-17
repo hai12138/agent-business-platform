@@ -90,6 +90,23 @@ class AgentRoutingEvaluationCase(Definition):
         return self
 
 
+class RepairLineage(Definition):
+    """The run that checks a one-click repair: the diagnosis it applied and the run before it."""
+
+    diagnosis_id: UUID
+    base_run_id: UUID
+    base_agent_version_id: UUID
+
+
+class RepairSource(Definition):
+    """Where a run's agent version came from, for undoing the repair (owner only)."""
+
+    diagnosis_id: UUID
+    base_run_id: UUID
+    base_agent_version_id: UUID
+    inferred: bool
+
+
 class AgentRoutingEvaluationRequest(Definition):
     model_config = ConfigDict(str_strip_whitespace=False)
 
@@ -101,11 +118,15 @@ class AgentRoutingEvaluationRequest(Definition):
     # A retest repeats failures of `retest_of`; it never counts for the publication gate.
     purpose: Literal["retest"] | None = Field(default=None, exclude_if=lambda value: value is None)
     retest_of: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    # The run after a one-click repair names the repair it checks (absent before 1.2.23).
+    repair: RepairLineage | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _retest_pair(self) -> "AgentRoutingEvaluationRequest":
         if (self.purpose == "retest") != (self.retest_of is not None):
             raise ValueError("routing_retest_invalid")
+        if self.repair is not None and self.purpose is not None:
+            raise ValueError("routing_repair_lineage_invalid")
         if self.purpose == "retest" and any(c.source_case_index is None for c in self.cases):
             raise ValueError("routing_retest_invalid")
         return self
@@ -132,6 +153,7 @@ class AgentRoutingEvaluationRun(Definition):
     field_values: FieldValues = Field(default_factory=dict, exclude_if=lambda value: not value)
     purpose: Literal["retest"] | None = Field(default=None, exclude_if=lambda value: value is None)
     retest_of: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    repair: RepairLineage | None = Field(default=None, exclude_if=lambda value: value is None)
     actor_id: UUID
     trace_id: UUID
     created_at: datetime
@@ -505,6 +527,8 @@ class AgentRoutingEvaluationRepository(Protocol):
         self, agent_version_id: UUID, agent_hash: str
     ) -> AgentRoutingEvaluationRun | None: ...
     def has_incomplete(self, configuration_id: UUID, actor_id: UUID) -> bool: ...
+    def diagnosis_source(self, diagnosis_id: UUID) -> tuple[UUID, UUID] | None: ...
+    def inferred_repair(self, run: AgentRoutingEvaluationRun) -> tuple[UUID, UUID, UUID] | None: ...
     def results(self, run_id: UUID) -> tuple[AgentRoutingEvaluationResult, ...]: ...
     def add_result(self, result: AgentRoutingEvaluationResult) -> None: ...
     def overrides(self, run_id: UUID) -> tuple[AgentRoutingEvaluationOverride, ...]: ...
