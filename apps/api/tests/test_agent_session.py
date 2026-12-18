@@ -1181,3 +1181,243 @@ def test_a_failed_retry_fails_the_step_without_a_third_attempt() -> None:
     turns, records, seen = run_with_steps(steps)
     assert len(seen) == 2 and turns.saved[-1] != "completed"
     assert records.rows["add_ending"][0]["status"] == "failed"
+
+
+# --- keyword lookup of an older visible instance (CR-AGENT-TARGET-LOOKUP item 2) ---
+
+
+def _targeted_query(count: int = 1) -> tuple[Any, tuple[Any, ...]]:
+    query = _real_query_capability()
+    runtime = tuple(
+        SimpleNamespace(
+            publication_id=query.reference.publication_id,
+            projection=SimpleNamespace(
+                task=SimpleNamespace(id=uuid4()), summary=stamped(day=10 + index), node_name="初试"
+            ),
+        )
+        for index in range(count)
+    )
+    return query, runtime
+
+
+def test_a_targeted_query_tool_offers_target_id_or_keyword_and_requires_neither() -> None:
+    query, runtime = _targeted_query()
+    action = capability("Action")
+    tools = build_tools(context([query, action], list(runtime)))
+    parameters: Any = tools[0].parameters
+    assert set(parameters["properties"]) == {"target_id", "keyword"}
+    assert parameters["required"] == [] and parameters["additionalProperties"] is False
+    keyword = parameters["properties"]["keyword"]
+    assert (keyword["type"], keyword["minLength"], keyword["maxLength"]) == ("string", 1, 100)
+    assert "target_id 二选一" in keyword["description"]
+    untargeted = build_tools(context([capability("Query")], []))[0].parameters
+    assert untargeted["properties"] == {} and untargeted["required"] == []
+
+
+def test_resolve_tool_takes_exactly_one_of_target_id_and_keyword() -> None:
+    query, runtime = _targeted_query()
+    tools = build_tools(context([query], list(runtime)))
+    offered = tools[0].parameters["properties"]["target_id"]["enum"][0]  # type: ignore[index]
+    assert resolve_tool(tools, "query_1", {"keyword": " 采购申请 "}) == (tools[0], None)
+    assert resolve_tool(tools, "query_1", {"target_id": offered})[1] == UUID(offered)
+    for bad in (
+        {},
+        {"target_id": offered, "keyword": "x"},
+        {"keyword": ""},
+        {"keyword": "   "},
+        {"keyword": "x" * 101},
+        {"keyword": "a\x00b"},
+        {"keyword": 5},
+        {"keyword": "x", "extra": 1},
+    ):
+        with pytest.raises(AgentError, match="session_tool_input_invalid"):
+            resolve_tool(tools, "query_1", bad)
+    assert resolve_tool(tools, "query_1", {"keyword": "x" * 100})[1] is None
+
+
+def test_a_found_id_is_accepted_only_for_its_own_tool() -> None:
+    query, runtime = _targeted_query()
+    tools = build_tools(context([query], list(runtime)))
+    outside = str(uuid4())
+    with pytest.raises(AgentError, match="session_tool_target_unavailable"):
+        resolve_tool(tools, "query_1", {"target_id": outside})
+    assert resolve_tool(
+        tools, "query_1", {"target_id": outside}, {"query_1": frozenset({outside})}
+    )[1] == UUID(outside)
+    with pytest.raises(AgentError, match="session_tool_target_unavailable"):
+        resolve_tool(tools, "query_1", {"target_id": outside}, {"query_2": frozenset({outside})})
+
+
+class _Projection:
+    def __init__(self, identifier: UUID, **data: Any) -> None:
+        self.identifier, self.data = identifier, {"id": str(identifier), **data}
+        self.summary = stamped()
+        self.summary.id = identifier
+
+    def model_dump(self, mode: str = "json") -> dict[str, Any]:
+        return dict(self.data)
+
+
+def _keyword_worker(
+    frames: list[dict[str, Any]], matches: dict[UUID, dict[str, Any]], *, egress: Any = None
+) -> tuple[Any, Any, Any, list[Any], list[Any]]:
+    """A worker whose lookup sees `matches` (id -> projection data); returns the queries it ran."""
+    query, runtime = _targeted_query(1)
+    executed: list[Any] = []
+    searches: list[str] = []
+    invocation = SimpleNamespace(id=uuid4())
+    invocations = SimpleNamespace(
+        prepare_session_query=lambda conversation, call, request, **_: (
+            executed.append((call, request)) or invocation
+        ),
+        receipt=lambda *_a, **_k: SimpleNamespace(
+            result=SimpleNamespace(model_dump=lambda mode="json": {"data": {"found": "ok"}})
+        ),
+    )
+    worker, turns, records = make_worker(
+        ScriptedHost(frames),
+        lambda *_a, **_k: reply("x"),
+        invocations,
+        query=query,
+        runtime=runtime,
+    )
+    if egress is not None:
+        worker.egress = egress
+
+    def search(reference: Any, keyword: str, *, matches: Any, **_: Any) -> Any:
+        searches.append(keyword)
+        found = tuple(
+            (identifier, "办理中 · 更新 2026-11-10 06:05")
+            for identifier, data in matches_data.items()
+            if matches(_Projection(identifier, **data))
+        )
+        return TargetSearch(matches=found, scanned=len(matches_data), more=False)
+
+    matches_data = matches
+    worker.routing.router.search_targets = search
+    return worker, turns, records, executed, searches
+
+
+from agent_platform_api.agent.router import TargetSearch  # noqa: E402
+
+
+def test_one_keyword_match_runs_the_governed_query_on_that_target() -> None:
+    wanted, other = uuid4(), uuid4()
+    worker, turns, records, executed, searches = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {
+                "type": "tool_request",
+                "id": "t1",
+                "name": "query_1",
+                "args": {"keyword": "采购-0042"},
+            },
+        ],
+        {wanted: {"单号": "采购-0042"}, other: {"单号": "采购-0001"}},
+    )
+    worker.run(turns.turn.id)
+    assert searches == ["采购-0042"]
+    call, request = executed[0]
+    assert request.target_id == wanted
+    stored = records.rows["add_tool_call"][0]
+    assert stored.target_id == wanted and stored.input == {"keyword": "采购-0042"}
+    result = records.rows["add_tool_result"][0]
+    assert (
+        result["status"] == "ok"
+        and result["result"] == {"found": "ok"}
+        and "invocation_id" in result
+    )
+
+
+def test_several_matches_return_candidates_usable_in_the_same_turn_only() -> None:
+    first, second = uuid4(), uuid4()
+    data = {first: {"申请人": "张三"}, second: {"申请人": "张三丰"}}
+    worker, turns, records, executed, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "张三"}},
+            {
+                "type": "tool_request",
+                "id": "t2",
+                "name": "query_1",
+                "args": {"target_id": str(second)},
+            },
+        ],
+        data,
+    )
+    worker.run(turns.turn.id)
+    listing = records.rows["add_tool_result"][0]
+    assert listing["status"] == "ok" and "invocation_id" not in listing
+    assert [item["target_id"] for item in listing["result"]["matches"]] == [str(first), str(second)]
+    assert listing["result"]["scanned"] == 2 and listing["result"]["more"] is False
+    assert records.rows["add_tool_call"][0].target_id is None
+    assert executed[0][1].target_id == second  # the found id worked in this turn
+    # a new turn starts with nothing found: the same id is refused
+    worker2, turns2, records2, executed2, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {
+                "type": "tool_request",
+                "id": "t1",
+                "name": "query_1",
+                "args": {"target_id": str(second)},
+            },
+        ],
+        data,
+    )
+    worker2.run(turns2.turn.id)
+    assert not executed2 and "add_tool_call" not in records2.rows
+
+
+def test_no_match_returns_an_empty_list_with_scanned_and_more() -> None:
+    worker, turns, records, executed, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "不存在"}},
+        ],
+        {uuid4(): {"单号": "采购-1"}},
+    )
+    worker.run(turns.turn.id)
+    result = records.rows["add_tool_result"][0]
+    assert result["result"] == {"matches": [], "scanned": 1, "more": False}
+    assert not executed
+
+
+def test_a_value_only_in_an_egress_removed_field_never_matches() -> None:
+    hidden, shown = uuid4(), uuid4()
+
+    def egress(data: Any, _tool: Any, _policy: Any) -> Any:
+        return {key: value for key, value in data.items() if key != "身份证"}
+
+    worker, turns, records, executed, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "110101"}},
+        ],
+        {hidden: {"身份证": "110101199001011234"}, shown: {"备注": "普通"}},
+        egress=egress,
+    )
+    worker.run(turns.turn.id)
+    assert records.rows["add_tool_result"][0]["result"]["matches"] == []
+    assert not executed
+
+
+def test_a_failing_search_is_recorded_as_an_error_result() -> None:
+    worker, turns, records, executed, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "x"}},
+        ],
+        {},
+    )
+
+    def broken(*_a: Any, **_k: Any) -> Any:
+        raise AgentError("router_capability_source_mismatch")
+
+    worker.routing.router.search_targets = broken
+    worker.run(turns.turn.id)
+    result = records.rows["add_tool_result"][0]
+    assert (
+        result["status"] == "error" and result["error_code"] == "router_capability_source_mismatch"
+    )
+    assert not executed

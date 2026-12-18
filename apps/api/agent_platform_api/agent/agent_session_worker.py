@@ -7,7 +7,7 @@ list and re-authorized live.
 """
 
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -71,6 +71,7 @@ from .agent_session import (
     filter_result,
     fixed_tools,
     host_tool_list,
+    keyword_of,
     neutral_transcript,
     offered_fixed_tool_names,
     resolve_tool,
@@ -88,6 +89,7 @@ from .invocation_domain import (
 )
 from .invocations import AgentInvocationService
 from .knowledge import AgentKnowledge
+from .router import TargetSearch
 from .routing import ConversationRouting
 from .session_egress import QueryResultEgress
 from .session_time import now_line, time_line
@@ -200,6 +202,22 @@ def _failure_code(failure: Exception) -> str:
 def next_seq(state: dict[str, Any]) -> int:
     state["seq"] += 1
     return int(state["seq"])
+
+
+def _values(data: Any) -> Iterator[str]:
+    """Every string and number VALUE of a JSON document (never the keys)."""
+    if isinstance(data, str):
+        yield data
+    elif isinstance(data, bool) or data is None:
+        return
+    elif isinstance(data, int | float):
+        yield str(data)
+    elif isinstance(data, dict):
+        for value in data.values():
+            yield from _values(value)
+    elif isinstance(data, list | tuple):
+        for value in data:
+            yield from _values(value)
 
 
 def _stored_input(name: str, args: Any) -> dict[str, Any]:
@@ -825,7 +843,28 @@ class DshAgentSessionWorker:
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state
             )
-        tool, target = resolve_tool(tools, frame["name"], frame["args"])
+        found: dict[str, set[str]] = state.setdefault("found", {})
+        tool, target = resolve_tool(
+            tools,
+            frame["name"],
+            frame["args"],
+            {name: frozenset(ids) for name, ids in found.items()},
+        )
+        lookup = tool.kind == "Query" and tool.targeted and target is None
+        keyword = keyword_of(frame["args"]) if lookup else ""
+        search: TargetSearch | None = None
+        search_failure: str | None = None
+        if lookup:
+            try:
+                search = self._search(tool, keyword, subject, trace, state)
+            except Exception as failure:  # noqa: BLE001 -- finite code only
+                search_failure = (
+                    str(failure)[:120]
+                    if isinstance(failure, AgentError)
+                    else _failure_code(failure)
+                )
+            if search is not None and len(search.matches) == 1:
+                target = search.matches[0][0]
         state["calls"] += 1
         state["seq"] += 1
         now = datetime.now(UTC)
@@ -879,6 +918,66 @@ class DshAgentSessionWorker:
             return self._enterprise_tool(
                 call, tool, dict(frame["args"]), conversation_id, turn_id, subject, trace, state
             )
+        result: dict[str, Any] = {
+            "tool_call_id": str(call.id),
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        if lookup and target is None:
+            if search is None:
+                result |= {
+                    "status": "error",
+                    "error_code": search_failure or "session_search_failed",
+                }
+                self.repository.add_tool_result(result)
+                return {"error": result["error_code"]}
+            found.setdefault(tool.name, set()).update(str(item) for item, _ in search.matches)
+            listing = {
+                "matches": [
+                    {"target_id": str(item), "label": label} for item, label in search.matches
+                ],
+                "scanned": search.scanned,
+                "more": search.more,
+            }
+            result |= {"status": "ok", "result": listing}
+            self.repository.add_tool_result(result)
+            return {"result": listing}
+        return self._governed_query(
+            call, tool, target, result, conversation_id, subject, trace, state
+        )
+
+    def _search(
+        self, tool: SessionTool, keyword: str, subject: Subject, trace: UUID, state: dict[str, Any]
+    ) -> TargetSearch:
+        """Keyword lookup over the instances the user can see. A projection matches only through
+        the same egress filter every query result passes, so removed fields never match."""
+        needle = keyword.casefold()
+
+        def matches(projection: Any) -> bool:
+            data = filter_result(
+                projection.model_dump(mode="json"), tool, state["policy"], self.egress
+            )
+            return any(needle in text.casefold() for text in _values(data))
+
+        with platform_shared_latch():
+            return self.routing.router.search_targets(
+                tool.capability.reference,
+                keyword,
+                subject=subject,
+                trace_id=trace,
+                matches=matches,
+            )
+
+    def _governed_query(
+        self,
+        call: SessionToolCall,
+        tool: SessionTool,
+        target: UUID | None,
+        result: dict[str, Any],
+        conversation_id: UUID,
+        subject: Subject,
+        trace: UUID,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
         request: QueryInvocationRequest = (
             TargetedQueryInvocationRequest(
                 publication_id=call.capability.publication_id,
@@ -890,10 +989,6 @@ class DshAgentSessionWorker:
                 publication_id=call.capability.publication_id, idempotency_key=f"session:{call.id}"
             )
         )
-        result: dict[str, Any] = {
-            "tool_call_id": str(call.id),
-            "created_at": datetime.now(UTC).isoformat(),
-        }
         try:
             invocation = self.invocations.prepare_session_query(
                 conversation_id, call, request, subject=subject, trace_id=trace

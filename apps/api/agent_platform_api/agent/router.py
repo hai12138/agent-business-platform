@@ -1,6 +1,7 @@
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol, Self
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from .action_projection import (
     StartTarget,
     TaskTarget,
 )
+from .agent_session import projection_rows
 from .capability_queries import BusinessCapabilityQueries, QueryInput
 from .context import (
     IN_PROGRESS_STATES,
@@ -99,6 +101,16 @@ def _recency(item: Any) -> float:
     """Sort key: newest update (or creation) first; an item without a time sorts last."""
     stamp = getattr(item, "updated_at", None) or getattr(item, "created_at", None)
     return -stamp.timestamp() if stamp is not None else 0.0
+
+
+@dataclass(frozen=True)
+class TargetSearch:
+    """Targets of one keyword lookup: (id, label) pairs, how many were checked, and whether the
+    population had more than was checked. Labels carry status and times, never field values."""
+
+    matches: tuple[tuple[UUID, str], ...]
+    scanned: int
+    more: bool
 
 
 class AgentRouter:
@@ -288,26 +300,8 @@ class AgentRouter:
             if only is not None and reference.publication_id not in only:
                 continue
             try:
-                candidate = self.queries.publications.resolve_available(reference.publication_id)
+                candidate = self._verified_candidate(reference)
                 mapping = candidate.mapping
-                if (
-                    candidate.id,
-                    candidate.digest,
-                    candidate.business_hash,
-                    mapping.business_id,
-                    mapping.business_version_id,
-                    candidate.declaration.id,
-                    candidate.declaration.version,
-                ) != (
-                    reference.candidate_id,
-                    reference.digest,
-                    reference.business_hash,
-                    reference.business_id,
-                    reference.business_version_id,
-                    reference.capability_id,
-                    reference.capability_version,
-                ):
-                    raise AgentError("router_capability_source_mismatch")
                 projections: tuple[RuntimeContext, ...]
                 enterprise: dict[str, JsonValue] | None = None
                 if (
@@ -391,6 +385,29 @@ class AgentRouter:
             grouped.append(projections)
         return tuple(capabilities), self._bounded(grouped)
 
+    def _verified_candidate(self, reference: Any) -> Any:
+        candidate = self.queries.publications.resolve_available(reference.publication_id)
+        mapping = candidate.mapping
+        if (
+            candidate.id,
+            candidate.digest,
+            candidate.business_hash,
+            mapping.business_id,
+            mapping.business_version_id,
+            candidate.declaration.id,
+            candidate.declaration.version,
+        ) != (
+            reference.candidate_id,
+            reference.digest,
+            reference.business_hash,
+            reference.business_id,
+            reference.business_version_id,
+            reference.capability_id,
+            reference.capability_version,
+        ):
+            raise AgentError("router_capability_source_mismatch")
+        return candidate
+
     @staticmethod
     def _bounded(grouped: list[tuple[RuntimeContext, ...]]) -> tuple[RuntimeContext, ...]:
         """The runtime layer holds at most 100 items. Beyond that, capabilities take turns by rank
@@ -431,18 +448,18 @@ class AgentRouter:
             listings[key] = tuple(items)
         return listings[key]
 
-    def _query_targets(
+    def _population(
         self,
-        publication_id: UUID,
         business_id: UUID,
         version_id: UUID,
         operation: str,
         node_id: str | None,
         subject: Subject,
-        trace_id: UUID,
         listings: dict[tuple[str, UUID], tuple[Any, ...]],
-    ) -> tuple[RuntimeContext, ...]:
-        contexts: list[RuntimeContext] = []
+        limit: int,
+    ) -> tuple[UUID, ...]:
+        """The visible targets of an instance or task query, in-progress first then newest, at
+        most `limit` of them."""
         if operation == "instance":
             items = self._listing(
                 listings,
@@ -458,23 +475,104 @@ class AgentRouter:
                     _recency(item),
                 )
             )
-            targets = tuple(item.id for item in matching[:MAX_TARGETS])
+            return tuple(item.id for item in matching[:limit])
+        items = self._listing(
+            listings,
+            ("work", business_id),
+            lambda after: self.queries.queries.my_work(
+                subject, business_id=business_id, after_id=after
+            ),
+        )
+        tasks = [item for item in items if item.node_id == node_id]
+        tasks.sort(key=_recency)
+        return tuple(item.id for item in tasks[:limit])
+
+    def search_targets(
+        self,
+        reference: Any,
+        keyword: str,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+        matches: Callable[[Any], bool],
+        scan_limit: int = 300,
+        match_limit: int = 10,
+    ) -> TargetSearch:
+        """Look an older visible instance or task up by content: the same population and order as
+        the offered targets, but up to `scan_limit` of them; each is projected through the shared
+        Query (current authority) and kept when `matches` accepts that projection."""
+        del keyword  # the caller's callback owns the matching rule
+        with (
+            event_context(actor_id=subject.id, actor_kind=subject.kind.value, trace_id=trace_id),
+            request_read_memo(),
+            publication_resolution_cache(),
+        ):
+            candidate = self._verified_candidate(reference)
+            mapping = candidate.mapping
+            if mapping.operation not in ("instance", "task") or candidate.declaration.kind != (
+                "Query"
+            ):
+                raise AgentError("router_search_unsupported")
+            listings: dict[tuple[str, UUID], tuple[Any, ...]] = {}
+            targets = self._population(
+                reference.business_id,
+                reference.business_version_id,
+                mapping.operation,
+                mapping.node_id,
+                subject,
+                listings,
+                scan_limit + 1,
+            )
+            more = len(targets) > scan_limit
+            if mapping.operation == "instance":
+                try:
+                    self.queries.queries.prefetch_instance_tasks(
+                        subject, reference.business_id, targets[:scan_limit]
+                    )
+                except (AccessDeniedError, RuntimeConflict, RuntimeNotFound):
+                    pass
+            found: list[tuple[UUID, str]] = []
+            scanned = 0
+            for target in targets[:scan_limit]:
+                if len(found) >= match_limit:
+                    more = True
+                    break
+                scanned += 1
+                try:
+                    projection = self.queries.query(
+                        reference.publication_id,
+                        QueryInput(target_id=target),
+                        subject=subject,
+                        trace_id=trace_id,
+                    )
+                except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
+                    continue
+                if matches(projection):
+                    rows = projection_rows(projection)
+                    label = next((row[1] for row in rows if row[0] == str(target)), "")
+                    found.append((target, label or str(target)))
+            return TargetSearch(matches=tuple(found), scanned=scanned, more=more)
+
+    def _query_targets(
+        self,
+        publication_id: UUID,
+        business_id: UUID,
+        version_id: UUID,
+        operation: str,
+        node_id: str | None,
+        subject: Subject,
+        trace_id: UUID,
+        listings: dict[tuple[str, UUID], tuple[Any, ...]],
+    ) -> tuple[RuntimeContext, ...]:
+        contexts: list[RuntimeContext] = []
+        targets = self._population(
+            business_id, version_id, operation, node_id, subject, listings, MAX_TARGETS
+        )
+        if operation == "instance":
             try:
                 self.queries.queries.prefetch_instance_tasks(subject, business_id, targets)
             except (AccessDeniedError, RuntimeConflict, RuntimeNotFound):
                 pass  # each target then reads its own tasks exactly as before
-        else:
-            items = self._listing(
-                listings,
-                ("work", business_id),
-                lambda after: self.queries.queries.my_work(
-                    subject, business_id=business_id, after_id=after
-                ),
-            )
-            tasks = [item for item in items if item.node_id == node_id]
-
-            tasks.sort(key=_recency)
-            targets = tuple(item.id for item in tasks[:MAX_TARGETS])
         for target in targets:
             try:
                 # Enumeration grants nothing: the shared Query module re-resolves the

@@ -147,3 +147,113 @@ def test_the_runtime_layer_keeps_every_capability_and_never_exceeds_100() -> Non
     assert [item for item in kept if item.startswith("c0-")] == [f"c0-{i}" for i in range(20)]
     small = [("a", "b"), ("c",)]
     assert AgentRouter._bounded(small) == ("a", "b", "c")  # type: ignore[arg-type]
+
+
+# --- keyword lookup over the same population (CR-AGENT-TARGET-LOOKUP item 2) ------------------
+
+from agent_platform_api.agent.router import TargetSearch  # noqa: E402
+from agent_platform_api.authorization.domain import Subject, SubjectKind  # noqa: E402
+from agent_platform_api.authorization.errors import AccessDeniedError  # noqa: E402
+
+USER = Subject(uuid4(), SubjectKind.HUMAN)
+
+
+def search_router(
+    items: list[Any], denied: frozenset[UUID] = frozenset()
+) -> tuple[AgentRouter, list[UUID]]:
+    router, _prefetched, projected = instance_router(items)
+
+    def query(publication: UUID, body: Any, **_: Any) -> Any:
+        if body.target_id in denied:
+            raise AccessDeniedError()
+        projected.append(body.target_id)
+        summary = next(item for item in items if item.id == body.target_id)
+        summary = SimpleNamespace(
+            id=summary.id, business_status_label="办理中", workflow_state=summary.workflow_state,
+            created_at=None, updated_at=summary.updated_at,
+        )  # fmt: skip
+        return SimpleNamespace(summary=summary, secret=str(body.target_id)[:4])
+
+    router.queries.query = query  # type: ignore[attr-defined]
+    router._verified_candidate = lambda reference: SimpleNamespace(  # type: ignore[method-assign]
+        mapping=SimpleNamespace(operation="instance", node_id=None),
+        declaration=SimpleNamespace(kind="Query"),
+    )
+    return router, projected
+
+
+REFERENCE = SimpleNamespace(
+    publication_id=uuid4(), business_id=BUSINESS, business_version_id=VERSION
+)
+
+
+def population() -> list[Any]:
+    running = [instance("running", age) for age in range(16)]
+    ended = [instance("cancelled", 1000 + age) for age in range(114)]
+    return [*ended, *running]
+
+
+def test_a_match_ranked_beyond_the_offered_30_is_found() -> None:
+    items = population()
+    target = items[100]  # an old cancelled instance: far beyond the 30 offered targets
+    router, projected = search_router(items)
+    found = router.search_targets(
+        REFERENCE, "x", subject=USER, trace_id=uuid4(), matches=lambda p: p.summary.id == target.id
+    )
+    assert found.matches[0][0] == target.id and not found.more
+    assert found.scanned > 30 and len(projected) == found.scanned
+    assert "更新" in found.matches[0][1] and "办理中" in found.matches[0][1]
+    assert target.id.hex[:4] not in found.matches[0][1].replace(
+        "-", ""
+    )  # a label has no field values
+
+
+def test_the_scan_limit_is_respected_and_reported() -> None:
+    items = population()
+    router, projected = search_router(items)
+    found = router.search_targets(
+        REFERENCE, "x", subject=USER, trace_id=uuid4(), matches=lambda p: False, scan_limit=40
+    )
+    assert (found.scanned, found.more, found.matches) == (40, True, ())
+    assert len(projected) == 40
+    everything = router.search_targets(
+        REFERENCE, "x", subject=USER, trace_id=uuid4(), matches=lambda p: False
+    )
+    assert (everything.scanned, everything.more) == (130, False)
+
+
+def test_the_match_limit_stops_the_search_and_in_progress_come_first() -> None:
+    items = population()
+    router, projected = search_router(items)
+    found = router.search_targets(
+        REFERENCE, "x", subject=USER, trace_id=uuid4(), matches=lambda p: True, match_limit=10
+    )
+    assert len(found.matches) == 10 and found.more and found.scanned == 10
+    running_ids = {item.id for item in items if item.workflow_state == "running"}
+    assert {identifier for identifier, _ in found.matches} <= running_ids
+
+
+def test_a_candidate_the_user_may_not_read_is_skipped_and_never_matches() -> None:
+    items = population()
+    hidden = {items[-1].id, items[-2].id}
+    router, projected = search_router(items, frozenset(hidden))
+    found = router.search_targets(
+        REFERENCE, "x", subject=USER, trace_id=uuid4(), matches=lambda p: True, match_limit=130
+    )
+    assert not hidden & {identifier for identifier, _ in found.matches}
+    assert len(found.matches) == 128
+    assert isinstance(found, TargetSearch)
+
+
+def test_a_capability_that_is_not_an_instance_or_task_query_cannot_search() -> None:
+    from agent_platform_api.agent.errors import AgentError
+
+    router, _ = search_router(population())
+    router._verified_candidate = lambda reference: SimpleNamespace(  # type: ignore[method-assign]
+        mapping=SimpleNamespace(operation="start", node_id=None),
+        declaration=SimpleNamespace(kind="Action"),
+    )
+    with pytest.raises(AgentError, match="router_search_unsupported"):
+        router.search_targets(
+            REFERENCE, "x", subject=USER, trace_id=uuid4(), matches=lambda p: True
+        )

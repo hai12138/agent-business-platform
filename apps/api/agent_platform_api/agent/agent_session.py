@@ -6,7 +6,7 @@ capability layer the router uses; a tool call is only a request that the platfor
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
@@ -79,6 +79,21 @@ def _target_row(summary: Any, step: str | None) -> tuple[str, str, bool, Any]:
     )
 
 
+def projection_rows(projection: Any) -> list[tuple[str, str, bool, Any]]:
+    """(id, label, in_progress, updated_at) of the targets one projection stands for."""
+    rows: list[tuple[str, str, bool, Any]] = []
+    for summary in getattr(projection, "items", ()) or ():
+        rows.append(_target_row(summary, None))
+    if hasattr(projection, "task"):
+        summary = projection.summary
+        step = getattr(projection, "node_name", None)
+        row = _target_row(summary, step)
+        rows.append((str(projection.task.id), *row[1:]))
+    elif hasattr(projection, "summary"):
+        rows.append(_target_row(projection.summary, None))
+    return rows
+
+
 def target_options(
     runtime: tuple[RuntimeContext, ...], publication_id: UUID
 ) -> list[tuple[str, str]]:
@@ -87,20 +102,33 @@ def target_options(
     for item in runtime:
         if item.publication_id != publication_id:
             continue
-        projection: Any = item.projection
-        for summary in getattr(projection, "items", ()) or ():
-            row = _target_row(summary, None)
-            rows[row[0]] = row
-        if hasattr(projection, "task"):
-            summary = projection.summary
-            step = getattr(projection, "node_name", None)
-            row = _target_row(summary, step)
-            rows[str(projection.task.id)] = (str(projection.task.id), *row[1:])
-        elif hasattr(projection, "summary"):
-            row = _target_row(projection.summary, None)
+        for row in projection_rows(item.projection):
             rows[row[0]] = row
     ordered = sorted(rows.values(), key=lambda row: (not row[2], -row[3].timestamp()))
     return [(row[0], row[1]) for row in ordered[:MAX_TARGETS]]
+
+
+KEYWORD_MAX = 100
+KEYWORD_PARAMETER: dict[str, JsonValue] = {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": KEYWORD_MAX,
+    "description": (
+        "用户提到的单号、申请人或字段内容不在可选目标中时，"
+        "用关键词在用户可查看的流程中查找；与 target_id 二选一"
+    ),
+}
+
+
+def keyword_of(args: Mapping[str, Any]) -> str:
+    """The stripped keyword of a lookup call; a finite error when it is not a usable one."""
+    value = args.get("keyword")
+    if not isinstance(value, str) or "\x00" in value:
+        raise AgentError("session_tool_input_invalid")
+    stripped = value.strip()
+    if not 1 <= len(stripped) <= KEYWORD_MAX:
+        raise AgentError("session_tool_input_invalid")
+    return stripped
 
 
 def target_parameter(options: list[tuple[str, str]]) -> dict[str, JsonValue]:
@@ -261,8 +289,12 @@ def build_tools(context: LayeredContext) -> tuple[SessionTool, ...]:
         targeted = bool(targets)
         parameters: dict[str, JsonValue] = {
             "type": "object",
-            "properties": ({"target_id": target_parameter(targets)} if targeted else {}),
-            "required": ["target_id"] if targeted else [],
+            "properties": (
+                {"target_id": target_parameter(targets), "keyword": KEYWORD_PARAMETER}
+                if targeted
+                else {}
+            ),
+            "required": [],
             "additionalProperties": False,
         }
         tools.append(
@@ -437,9 +469,15 @@ def _check_action_input(tool: SessionTool, args: dict[str, Any]) -> None:
 
 
 def resolve_tool(
-    tools: tuple[SessionTool, ...], name: str, args: object
+    tools: tuple[SessionTool, ...],
+    name: str,
+    args: object,
+    found: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[SessionTool, UUID | None]:
-    """A tool call must name a tool of this turn and carry only its declared parameters."""
+    """A tool call must name a tool of this turn and carry only its declared parameters.
+
+    A targeted query takes exactly one of `target_id` (an offered target, or one a keyword lookup
+    of this turn returned) and `keyword` (returns `(tool, None)`; the caller reads the keyword)."""
     tool = next((t for t in tools if t.name == name), None)
     if tool is None or not isinstance(args, dict):
         raise AgentError("session_tool_not_registered")
@@ -448,12 +486,21 @@ def resolve_tool(
     if tool.kind == "Action":
         _check_action_input(tool, args)
     allowed = set(tool.parameters["properties"])  # type: ignore[arg-type]
-    if set(args) - allowed or (tool.targeted and "target_id" not in args):
+    if set(args) - allowed:
+        raise AgentError("session_tool_input_invalid")
+    if tool.targeted and tool.kind == "Query":
+        if ("target_id" in args) == ("keyword" in args):
+            raise AgentError("session_tool_input_invalid")
+        if "keyword" in args:
+            keyword_of(args)
+            return tool, None
+    elif tool.targeted and "target_id" not in args:
         raise AgentError("session_tool_input_invalid")
     if not tool.targeted:
         return tool, None
     properties: Any = tool.parameters["properties"]
-    if args["target_id"] not in properties["target_id"]["enum"]:
+    offered = args["target_id"] in properties["target_id"]["enum"]
+    if not offered and str(args["target_id"]) not in (found or {}).get(tool.name, ()):
         raise AgentError("session_tool_target_unavailable")
     return tool, UUID(str(args["target_id"]))
 
