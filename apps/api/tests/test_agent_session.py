@@ -1421,3 +1421,36 @@ def test_a_failing_search_is_recorded_as_an_error_result() -> None:
         result["status"] == "error" and result["error_code"] == "router_capability_source_mismatch"
     )
     assert not executed
+
+
+def test_one_large_candidate_does_not_fail_the_lookup() -> None:
+    from agent_platform_api.agent.agent_session import MAX_TOOL_RESULT_BYTES
+
+    large, wanted = uuid4(), uuid4()
+    worker, turns, records, executed, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "采购-7"}},
+        ],
+        {large: {"备注": "x" * (MAX_TOOL_RESULT_BYTES + 1000)}, wanted: {"单号": "采购-7"}},
+    )
+    worker.run(turns.turn.id)
+    assert executed and executed[0][1].target_id == wanted
+    assert records.rows["add_tool_result"][0]["status"] == "ok"
+
+
+def test_a_lookup_without_an_egress_filter_fails_closed() -> None:
+    worker, turns, records, executed, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "x"}},
+        ],
+        {uuid4(): {"单号": "x"}},
+    )
+    worker.egress = None
+    worker.run(turns.turn.id)
+    result = records.rows["add_tool_result"][0]
+    assert (
+        result["status"] == "error" and result["error_code"] == "session_result_egress_unconfigured"
+    )
+    assert not executed

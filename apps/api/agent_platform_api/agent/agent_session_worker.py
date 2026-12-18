@@ -951,11 +951,14 @@ class DshAgentSessionWorker:
         """Keyword lookup over the instances the user can see. A projection matches only through
         the same egress filter every query result passes, so removed fields never match."""
         needle = keyword.casefold()
+        egress = self.egress
+        if egress is None:
+            raise AgentError("session_result_egress_unconfigured")
 
         def matches(projection: Any) -> bool:
-            data = filter_result(
-                projection.model_dump(mode="json"), tool, state["policy"], self.egress
-            )
+            # The egress filter without the size bound: nothing here reaches the model, and one
+            # large older instance must not fail the whole lookup.
+            data = egress(projection.model_dump(mode="json"), tool, state["policy"])
             return any(needle in text.casefold() for text in _values(data))
 
         with platform_shared_latch():
