@@ -106,6 +106,6 @@ export function ReleaseWizard({ configurationId, onChanged }: { configurationId:
     {state.steps.find(item => item.id === 'address')?.state === 'done' && <div className="stack"><h4>访问地址</h4>
       {state.kinds.map(kind => kind === 'wechat' ? <div key={kind}><strong>{kindText[kind]}</strong> 员工在「绑定微信」或通过下方开通码绑定后，在微信里使用</div> : <div key={kind}><strong>{kindText[kind]}</strong> <CopyOpen url={agentAddress(origin, agentId, kind)} /></div>)}
       <p className="muted">{ADDRESS_NOTE}。H5 二维码需要获准的二维码依赖，当前只提供链接。</p></div>}
-    <WechatEnrollmentCard agentId={agentId} />
+    <WechatEnrollmentCard agentId={agentId} declared={state.kinds.includes('wechat')} />
   </Card>;
 }

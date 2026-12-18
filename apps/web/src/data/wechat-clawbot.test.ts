@@ -8,7 +8,7 @@ import { decodeChannelConfig } from './release-center';
 import { testChannels } from './agent-runtime-test';
 import { BindPageBody } from '../features/WechatBindPage';
 import { BindingStatus } from '../features/WechatBindingPage';
-import { CHANNEL_NEEDED, WechatEnrollmentCard, isLocalHost, message } from '../features/WechatEnrollmentCard';
+import { CHANNEL_NEEDED, CHANNEL_UNDECLARED, WechatEnrollmentCard, isLocalHost, message } from '../features/WechatEnrollmentCard';
 import { HttpResponseError } from './contracts';
 
 const id = 'a9010000-0000-4000-8000-000000000001';
@@ -141,8 +141,27 @@ describe('wechat views', () => {
 describe('enrollment card errors', () => {
   it('explains a missing wechat channel instead of showing the status code', () => {
     expect(message(new HttpResponseError(409, 'conflict', '服务请求失败（409）'))).toBe(CHANNEL_NEEDED);
-    expect(CHANNEL_NEEDED).toBe('需要先为这个智能体启用并绑定微信渠道（完成上面的发布向导）');
+    expect(CHANNEL_NEEDED).toBe('需要先完成上面发布向导里的“微信渠道”一步（校验、绑定并启用）');
+    expect(message(new HttpResponseError(409, 'conflict', '服务请求失败（409）'), false)).toBe(CHANNEL_UNDECLARED);
+    expect(CHANNEL_UNDECLARED).toBe('当前版本没有声明微信渠道：请在『装配』页勾选“微信”，冻结新版本并配置测试入口后，再完成发布向导');
     expect(message(new Error('其他错误'))).toBe('其他错误');
     expect(message('x')).toBe('操作失败，请稍后再试');
+  });
+});
+
+describe('enrollment card by declared channel', () => {
+  const client = { links: async () => [], createLink: async () => ({ id, code: 'c', path: '/p', expiresAt: 'x' }), revoke: async () => undefined };
+  const render = (declared?: boolean) => renderToStaticMarkup(createElement(WechatEnrollmentCard, { agentId: id, client: client as never, host: 'platform.example.com', ...(declared === undefined ? {} : { declared }) }));
+  it('says the version has no wechat channel and disables the button when undeclared', () => {
+    const html = render(false);
+    expect(html).toContain(CHANNEL_UNDECLARED);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>[^<]*生成开通码/);
+    expect(html).not.toContain(CHANNEL_NEEDED);
+  });
+  it('keeps the button enabled and silent when declared, and by default', () => {
+    for (const html of [render(true), render()]) {
+      expect(html).not.toContain(CHANNEL_UNDECLARED);
+      expect(html).not.toMatch(/<button[^>]*disabled[^>]*>[^<]*生成开通码/);
+    }
   });
 });

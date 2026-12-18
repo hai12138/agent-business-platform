@@ -29,6 +29,11 @@ const short = (s: string) => s.slice(0, 8);
 const time = (s: string) => formatDateTime(s);
 const errorText = releaseErrorMessage;
 interface Draft { operation: Operation; target: string | null; name: string; fields: Record<string, unknown> }
+export const NO_ENABLED_ENTRY = '这个智能体还没有启用的测试入口，请先在『测试』里配置测试入口';
+/** The agent's current enabled test entry: the enabled one on the highest version revision. */
+export const currentTestEntry = <T extends { state: string; version: { agent_id: string; revision: number } }>(items: readonly T[], agentId: string): T | undefined =>
+  items.filter(x => x.version.agent_id === agentId && x.state === 'enabled').sort((a, b) => b.version.revision - a.version.revision)[0];
+
 export function RealReleaseCenter({ view = 'overview', agentId }: { view?: string; agentId?: string }) {
   const generation = useSyncExternalStore(accessToken.subscribe, accessToken.sessionSnapshot, accessToken.sessionSnapshot);
   return <ReleaseSession key={generation + ':' + (agentId ?? '')} view={view} agentId={agentId} />;
@@ -106,8 +111,11 @@ function ReleaseSession({ view, agentId }: { view: string; agentId?: string }) {
   async function recover() { if (!pending || busy) return; setBusy(true); setNotice(''); try { await complete(await client.recover(pending), pending); } catch (e) { if (current()) setNotice(e instanceof HttpResponseError && e.status === 404 ? '暂未找到原回执，保留待核实状态。' : errorText(e)); } finally { if (current()) setBusy(false); } }
   const move = (kind: keyof typeof pageOffsets, n: number) => setPageOffsets(old => ({ ...old, [kind]: n }));
   const paginator = (kind: keyof typeof pageOffsets, page: Page<unknown> | undefined) => agentId ? null : <Pagination offset={pageOffsets[kind]} next={page?.next_offset} onChange={n => move(kind, n)} />;
-  const preselectedId = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('configuration');
-  const preselected = preselectedId ? tests?.items.find(x => x.configuration.id === preselectedId) : undefined;
+  const explicitId = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('configuration');
+  // An agent's release tab opens the wizard for its current enabled test entry (highest version revision).
+  const currentEntry = agentId && !explicitId ? currentTestEntry(tests?.items ?? [], agentId) : undefined;
+  const preselectedId = explicitId ?? currentEntry?.configuration.id ?? null;
+  const preselected = explicitId ? tests?.items.find(x => x.configuration.id === explicitId) : undefined;
   const sources = [...(tests?.items ?? []).map(x => ({ id: x.version.id, source: x })), ...(candidates?.items ?? []).map(x => ({ id: x.source.version.id, source: x.source }))].filter((row, i, all) => all.findIndex(x => x.id === row.id) === i);
   const versionName = (id: string) => { const version = sources.find(x => x.id === id)?.source.version; return version ? version.configuration.name + ' · r' + version.revision : short(id); };
   const deploymentName = (id: string) => { const value = deployments?.items.find(x => x.id === id); return value ? versionName(value.agent_version_id) : short(id); };
@@ -121,6 +129,7 @@ function ReleaseSession({ view, agentId }: { view: string; agentId?: string }) {
     {receipt && <Alert tone="green" title={labels[receipt.operation] + '已记录'}>回执 {short(receipt.id)} · {time(receipt.recorded_at)}<span className="muted"> 当前状态见下方列表</span>{receipt.operation === 'preflight' && <Button variant="ghost" onClick={() => void client.preflight(receipt.result_id).then(report => { if (current()) setPreflight(report); }).catch(e => { if (current()) setNotice(errorText(e)); })}>查看原预检</Button>}</Alert>}
     {view === 'overview' && <>
       {preselectedId && <ReleaseWizard key={preselectedId} configurationId={preselectedId} onChanged={refresh} />}
+      {agentId && !explicitId && tests && !currentEntry && <Alert tone="amber">{NO_ENABLED_ENTRY}</Alert>}
       <AgentReleaseOverview client={client} journal={journal} actor={actor} deployments={deployments?.items ?? []} channels={channels?.items ?? []} candidates={candidates?.items ?? []} tests={tests?.items ?? []} truncated={scopeTruncated} disabled={disabled} onChanged={refresh} />
       <details className="advanced-section spaced"><summary>高级（发布记录）</summary>
       <div className="release-overview-metrics spaced">{[['测试版本 · 本页', tests?.version_count], ['测试已启用 · 本页', tests?.enabled_count], ['部署 · 本页', deployments?.items.length], ['可用部署 · 本页', deployments?.items.filter(x => x.state === 'active').length], ['已启用渠道 · 本页', channels?.items.filter(x => x.enabled).length]].map(([label, value]) => <Card key={String(label)}><small>{label}</small><p className="metric-value">{value ?? '—'}</p></Card>)}</div>

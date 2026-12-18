@@ -8,23 +8,24 @@ import { WechatQr } from './WechatQr';
 
 type Port = Pick<WechatClawbotClient, 'links' | 'createLink' | 'revoke'>;
 export const isLocalHost = (host: string) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(host.replace(/:\d+$/, ''));
-export const CHANNEL_NEEDED = '需要先为这个智能体启用并绑定微信渠道（完成上面的发布向导）';
-export const message = (reason: unknown) => {
-  if (reason instanceof HttpResponseError && reason.status === 409) return CHANNEL_NEEDED;
+export const CHANNEL_NEEDED = '需要先完成上面发布向导里的“微信渠道”一步（校验、绑定并启用）';
+export const CHANNEL_UNDECLARED = '当前版本没有声明微信渠道：请在『装配』页勾选“微信”，冻结新版本并配置测试入口后，再完成发布向导';
+export const message = (reason: unknown, declared = true) => {
+  if (reason instanceof HttpResponseError && reason.status === 409) return declared ? CHANNEL_NEEDED : CHANNEL_UNDECLARED;
   return reason instanceof Error && reason.message ? reason.message : '操作失败，请稍后再试';
 };
 
 /** 微信开通码: administrators hand out one link / QR per agent; only the creation response has the code. */
-export function WechatEnrollmentCard({ agentId, client = wechatClient, origin = typeof window === 'undefined' ? '' : window.location.origin, host = typeof window === 'undefined' ? '' : window.location.host }: { agentId: string; client?: Port; origin?: string; host?: string }) {
+export function WechatEnrollmentCard({ agentId, client = wechatClient, origin = typeof window === 'undefined' ? '' : window.location.origin, host = typeof window === 'undefined' ? '' : window.location.host, declared = true }: { agentId: string; declared?: boolean; client?: Port; origin?: string; host?: string }) {
   const [links, setLinks] = useState<EnrollmentLink[]>([]);
   const [needChannel, setNeedChannel] = useState(false);
   const [days, setDays] = useState('30'), [created, setCreated] = useState<CreatedLink>(), [error, setError] = useState(''), [busy, setBusy] = useState(false), [copied, setCopied] = useState(false);
-  const load = useCallback(async () => { try { setLinks(await client.links(agentId)); setError(''); setNeedChannel(false); } catch (reason) { setNeedChannel(reason instanceof HttpResponseError && reason.status === 409); setError(message(reason)); } }, [client, agentId]);
+  const load = useCallback(async () => { try { setLinks(await client.links(agentId)); setError(''); setNeedChannel(false); } catch (reason) { setNeedChannel(reason instanceof HttpResponseError && reason.status === 409); setError(message(reason, declared)); } }, [client, agentId, declared]);
   useEffect(() => { void load(); }, [load]);
   const url = created ? origin + created.path : '';
   const create = async () => {
     setBusy(true); setError(''); setCopied(false);
-    try { setCreated(await client.createLink(agentId, Number(days))); setNeedChannel(false); await load(); } catch (reason) { setNeedChannel(reason instanceof HttpResponseError && reason.status === 409); setError(message(reason)); } finally { setBusy(false); }
+    try { setCreated(await client.createLink(agentId, Number(days))); setNeedChannel(false); await load(); } catch (reason) { setNeedChannel(reason instanceof HttpResponseError && reason.status === 409); setError(message(reason, declared)); } finally { setBusy(false); }
   };
   const download = async () => {
     const QRCode = (await import('qrcode')).default;
@@ -34,9 +35,10 @@ export function WechatEnrollmentCard({ agentId, client = wechatClient, origin = 
   return <Card title="微信开通码" description="生成后，员工用微信扫码或打开链接，登录平台后绑定自己的微信，并自动对接这个智能体。需要先为它启用并绑定微信渠道。">
     <div className="stack">
       {isLocalHost(host) && <Alert tone="amber">需要平台部署在公网，手机才能打开</Alert>}
-      {error && <Alert tone="red">{error}</Alert>}
+      {!declared && <Alert tone="amber">{CHANNEL_UNDECLARED}</Alert>}
+      {error && !(!declared && error === CHANNEL_UNDECLARED) && <Alert tone="red">{error}</Alert>}
       <Field label="有效期（天）"><Input type="number" min={1} max={90} value={days} onChange={event => setDays(event.target.value)} /></Field>
-      <div className="actions"><Button busy={busy} disabled={busy || needChannel} onClick={() => void create()}>生成开通码</Button></div>
+      <div className="actions"><Button busy={busy} disabled={busy || needChannel || !declared} onClick={() => void create()}>生成开通码</Button></div>
       {created && <div className="stack"><WechatQr content={url} label="微信开通码二维码" />
         <p><code className="release-address">{url}</code></p>
         <div className="actions"><Button variant="secondary" onClick={() => { void copyText(url).then(setCopied); }}>{copied ? '已复制' : '复制链接'}</Button><Button variant="secondary" onClick={() => void download()}>下载二维码</Button></div>
