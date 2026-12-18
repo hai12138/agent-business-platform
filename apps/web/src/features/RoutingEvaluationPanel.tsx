@@ -35,6 +35,7 @@ import { buildRepairDeps, restoreBusinessDraft } from '../data/failure-repair-de
 import { AgentAssemblyClient } from '../data/agent-assembly';
 import { loadRoutingContext, planForScope, type RoutingContext } from '../data/routing-context';
 import { regression, undoRepair as undoRepairRun, type RepairSourceView } from '../data/repair-undo';
+import { latestCases, remapCases } from '../data/routing-cases-memory';
 import { buildTestRuntimeDriver, listExistingTasks } from '../data/test-runtime-driver';
 import { Alert, Button, Checkbox, Field, Input, Pagination, Select, Skeleton, Status, Table } from '../ui/components';
 import { randomId } from '../data/webcrypto';
@@ -81,7 +82,11 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
     return () => { live = false; };
   }, [dataQaIds]);
   const [configuration, setConfiguration] = useState<AgentTestConfiguration | null | undefined>();
-  const [cases, setCases] = useState<EvaluationCase[]>(() => seedCases(businessName, capabilities));
+  const seeded = useRef<EvaluationCase[] | undefined>(undefined);
+  const [cases, setCases] = useState<EvaluationCase[]>(() => (seeded.current = seedCases(businessName, capabilities)));
+  const [memoryNote, setMemoryNote] = useState('');
+  const casesNow = useRef(cases);
+  casesNow.current = cases;
   const [confirmed, setConfirmed] = useState(false);
   const generator = useMemo(() => new RoutingCaseGenerationClient(platform.http), []);
   const [perCapability, setPerCapability] = useState(() => Math.min(fittingPositives(capabilities.length, NEGATIVES_RANGE.initial), fittingPositives(capabilities.length + dataQaIds.length, NEGATIVES_RANGE.initial)));
@@ -172,8 +177,10 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
     const assembly = new AgentAssemblyClient(platform.http);
     const outcome = await undoRepairRun({ versions: id => assembly.versions(id), rollback: (run, base, key) => client.rollbackRepair(run, base, key), restoreDraft: restoreBusinessDraft },
       { id: runId, agentVersionId: repairedVersionId }, agentId, baseAgentVersionId);
-    if (mounted.current) { setRollback(outcome.rollback); setCases(outcome.rollback.cases); }
-    const restored = (await assembly.versions(agentId)).find(item => item.id === outcome.rollback.agentVersionId);
+    const all = await assembly.versions(agentId);
+    const restored = all.find(item => item.id === outcome.rollback.agentVersionId), repairedVersion = all.find(item => item.id === repairedVersionId);
+    // the restored cases still name the repaired version's publications: carry them back to the restored version
+    if (mounted.current) { setRollback(outcome.rollback); setCases(restored && repairedVersion ? remapCases(outcome.rollback.cases, repairedVersion, restored).cases : outcome.rollback.cases); }
     if (restored && mounted.current) {
       const scope = await loadRoutingContext(restored);
       if (mounted.current) setContext(scope);
@@ -201,6 +208,21 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
     client.repairSource(active.run.id).then(found => { if (live && mounted.current) setSource(found); }, () => undefined);
     return () => { live = false; };
   }, [active?.run.id, active?.state, client]);
+
+  // The case table opens with the cases of the latest ordinary run of this agent (carried to this version), not the
+  // default seed; it never replaces cases the tester has already changed.
+  useEffect(() => {
+    let live = true;
+    const assembly = new AgentAssemblyClient(platform.http);
+    latestCases({ versions: id => assembly.versions(id), configuration: target => tests.configuration(target), runs: target => client.list(target, 10) }, version).then(found => {
+      if (!live || !mounted.current || !found) return;
+      if (casesNow.current !== seeded.current) return;
+      seeded.current = found.cases;
+      setCases(found.cases);
+      setMemoryNote('已载入最近一次自动测试的 ' + found.cases.length + ' 条用例（' + formatTime(found.createdAt) + (found.fromRevision !== version.revision ? '，来自修订 ' + found.fromRevision : '') + '）' + (found.dropped ? '；其中 ' + found.dropped + ' 条的预期能力在当前版本已不存在，已移除' : '') + '。');
+    }, () => undefined);
+    return () => { live = false; };
+  }, [version, tests, client]);
 
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
     const items = await client.list(value, 10, BACKGROUND).catch(() => undefined);
@@ -491,6 +513,7 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
       <Button variant="secondary" onClick={() => setCases(seedCases(businessName, capabilities))}>恢复模板用例</Button>
       {dataQaIds.length > 0 && configuration && <Button variant="secondary" onClick={() => void addAuto(configuration)}>加入问数示例用例</Button>}
     </div>
+    {memoryNote && <Alert tone="blue">{memoryNote}</Alert>}
     {autoNote && <Alert tone="blue">{autoNote}</Alert>}
     {!valid && <p className="muted">用例需非空且不重复（最多 {MAX_EVALUATION_CASES} 条），并且至少一条应匹配某个能力。</p>}
     {needsPlan.needs.length > 0 && <div className="stack">
