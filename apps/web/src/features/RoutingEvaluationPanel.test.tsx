@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
+import { AgentAssemblyClient } from '../data/agent-assembly';
 import { AgentRuntimeTestClient } from '../data/agent-runtime-test';
 import type { CapabilityResultRow } from '../data/business-testing';
 import { RoutingCaseGenerationClient } from '../data/routing-case-generation';
@@ -301,4 +302,56 @@ it('keeps polling after a dropped or slow reply without an error banner, and fla
   expect(page).toContain('评估长时间没有进展');
   expect(page).toContain(u(50));
   expect(page).not.toContain('请求超时');
+});
+
+const pastRunItem = (id: string, createdAt: string, utterance: string) => ({
+  run: { id, configurationId: u(5), channel: 'web', cases: [{ utterance, expectedPublicationId: u(10), followUp: '补充' }, { utterance: '讲个笑话', expectedPublicationId: null }], createdAt },
+  summary: { total: 2, passed: 1, failed: 1, error: 0, pending: 0, byCapability: [], negatives: { total: 1, passed: 1 } }, state: 'completed',
+});
+const pressText = (tree: unknown, text: string) => [...raw(tree)].find(element => JSON.stringify(element.props.children) === JSON.stringify(text) && 'onClick' in element.props)!;
+
+it('载入历史用例 replaces the case table with the chosen test, asking first when the table was edited', async () => {
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(AgentAssemblyClient.prototype, 'versions').mockResolvedValue([version]);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([pastRunItem(u(70), '2026-12-17T12:31:00Z', '历史用例甲'), pastRunItem(u(71), '2026-12-16T08:00:00Z', '历史用例乙')] as never);
+  let tree = await mount();
+  expect(html(tree)).toContain('历史用例甲'); // the table opens with the latest test
+  (pressText(tree, '添加用例').props.onClick as () => void)(); // an edit
+  tree = render();
+  expect(html(tree)).toContain('载入历史用例');
+  await (pressText(tree, '载入历史用例').props.onClick as () => Promise<void>)();
+  await flush();
+  tree = render();
+  const page = html(tree);
+  expect(page).toContain('· 修订 1 · 2 条（1 条带补充）· 通过 1');
+  const select = [...raw(tree)].find(element => element.props['aria-label'] === '历史测试')!;
+  (select.props.onChange as (event: unknown) => void)({ target: { value: u(71) } });
+  tree = render();
+  (pressText(tree, '载入所选用例').props.onClick as () => void)();
+  tree = render();
+  expect(html(tree)).toContain('确认载入历史用例'); // edited table: confirmation first
+  expect(html(tree)).not.toContain('已载入所选自动测试');
+  (pressText(tree, '确认替换').props.onClick as () => void)();
+  tree = render();
+  const after = html(tree);
+  expect(after).toContain('历史用例乙');
+  expect(after).not.toContain('历史用例甲');
+  expect(after).toContain('已载入所选自动测试的 2 条用例');
+});
+
+it('载入历史用例 does not ask when the table is still what was loaded', async () => {
+  vi.spyOn(AgentRuntimeTestClient.prototype, 'configuration').mockResolvedValue(configuration as never);
+  vi.spyOn(AgentAssemblyClient.prototype, 'versions').mockResolvedValue([version]);
+  vi.spyOn(RoutingEvaluationClient.prototype, 'list').mockResolvedValue([pastRunItem(u(70), '2026-12-17T12:31:00Z', '历史用例甲'), pastRunItem(u(71), '2026-12-16T08:00:00Z', '历史用例乙')] as never);
+  let tree = await mount();
+  await (pressText(tree, '载入历史用例').props.onClick as () => Promise<void>)();
+  await flush();
+  tree = render();
+  const select = [...raw(tree)].find(element => element.props['aria-label'] === '历史测试')!;
+  (select.props.onChange as (event: unknown) => void)({ target: { value: u(71) } });
+  tree = render();
+  (pressText(tree, '载入所选用例').props.onClick as () => void)();
+  const after = html(render());
+  expect(after).not.toContain('确认载入历史用例');
+  expect(after).toContain('历史用例乙');
 });

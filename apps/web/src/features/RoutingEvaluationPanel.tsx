@@ -35,7 +35,7 @@ import { buildRepairDeps, restoreBusinessDraft } from '../data/failure-repair-de
 import { AgentAssemblyClient } from '../data/agent-assembly';
 import { loadRoutingContext, planForScope, type RoutingContext } from '../data/routing-context';
 import { regression, undoRepair as undoRepairRun, type RepairSourceView } from '../data/repair-undo';
-import { latestCases, remapCases } from '../data/routing-cases-memory';
+import { historicalCaseSources, historicalLabel, latestCases, remapCases, type HistoricalSource } from '../data/routing-cases-memory';
 import { buildTestRuntimeDriver, listExistingTasks } from '../data/test-runtime-driver';
 import { Alert, Button, Checkbox, Field, Input, Pagination, Select, Skeleton, Status, Table } from '../ui/components';
 import { randomId } from '../data/webcrypto';
@@ -85,6 +85,8 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
   const seeded = useRef<EvaluationCase[] | undefined>(undefined);
   const [cases, setCases] = useState<EvaluationCase[]>(() => (seeded.current = seedCases(businessName, capabilities)));
   const [memoryNote, setMemoryNote] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false), [historyAsk, setHistoryAsk] = useState(false);
+  const [historySources, setHistorySources] = useState<HistoricalSource[] | undefined>(undefined), [historyChoice, setHistoryChoice] = useState('');
   const casesNow = useRef(cases);
   casesNow.current = cases;
   const [confirmed, setConfirmed] = useState(false);
@@ -214,15 +216,31 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
   useEffect(() => {
     let live = true;
     const assembly = new AgentAssemblyClient(platform.http);
-    latestCases({ versions: id => assembly.versions(id), configuration: target => tests.configuration(target), runs: target => client.list(target, 10) }, version).then(found => {
+    latestCases({ versions: id => assembly.versions(id), configuration: target => tests.configuration(target), runs: target => client.list(target, 10), repairSource: runId => client.repairSource(runId), readRun: runId => client.read(runId).then(readback => readback.run) }, version).then(found => {
       if (!live || !mounted.current || !found) return;
       if (casesNow.current !== seeded.current) return;
       seeded.current = found.cases;
       setCases(found.cases);
-      setMemoryNote('已载入最近一次自动测试的 ' + found.cases.length + ' 条用例（' + formatTime(found.createdAt) + (found.fromRevision !== version.revision ? '，来自修订 ' + found.fromRevision : '') + '）' + (found.dropped ? '；其中 ' + found.dropped + ' 条的预期能力在当前版本已不存在，已移除' : '') + '。');
+      setMemoryNote('已载入最近一次自动测试的 ' + found.cases.length + ' 条用例（' + formatTime(found.createdAt) + (found.fromRepairBase ? '，来自修复前的测试，修订 ' + found.fromRevision : found.fromRevision !== version.revision ? '，来自修订 ' + found.fromRevision : '') + '）' + (found.dropped ? '；其中 ' + found.dropped + ' 条的预期能力在当前版本已不存在，已移除' : '') + '。');
     }, () => undefined);
     return () => { live = false; };
   }, [version, tests, client]);
+
+  const openHistory = async () => {
+    setHistoryOpen(true); setHistoryAsk(false); setHistorySources(undefined);
+    const assembly = new AgentAssemblyClient(platform.http);
+    const found = await historicalCaseSources({ versions: id => assembly.versions(id), configuration: target => tests.configuration(target), runs: target => client.list(target, 10) }, version).catch(() => []);
+    if (!mounted.current) return;
+    setHistorySources(found); setHistoryChoice(found[0]?.runId ?? '');
+  };
+  const applyHistory = () => {
+    const source = historySources?.find(item => item.runId === historyChoice);
+    if (!source) return;
+    const carried = remapCases(source.run.cases, source.version, version);
+    seeded.current = carried.cases;
+    setCases(carried.cases); setConfirmed(false); setCasePage(1); setHistoryOpen(false); setHistoryAsk(false);
+    setMemoryNote('已载入所选自动测试的 ' + carried.cases.length + ' 条用例（' + formatTime(source.createdAt) + (source.revision !== version.revision ? '，来自修订 ' + source.revision : '') + '）' + (carried.dropped ? '；其中 ' + carried.dropped + ' 条的预期能力在当前版本已不存在，已移除' : '') + '。');
+  };
 
   const refreshList = useCallback(async (value: AgentTestConfiguration) => {
     const items = await client.list(value, 10, BACKGROUND).catch(() => undefined);
@@ -511,8 +529,23 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
     <div className="actions">
       <Button variant="secondary" disabled={cases.length >= MAX_EVALUATION_CASES} onClick={() => setCases(list => [...list, { utterance: '', expectedPublicationId: capabilities[0]?.publicationId ?? null }])}>添加用例</Button>
       <Button variant="secondary" onClick={() => setCases(seedCases(businessName, capabilities))}>恢复模板用例</Button>
+      <Button variant="secondary" disabled={anyRunning} onClick={() => void openHistory()}>载入历史用例</Button>
       {dataQaIds.length > 0 && configuration && <Button variant="secondary" onClick={() => void addAuto(configuration)}>加入问数示例用例</Button>}
     </div>
+    {historyOpen && <div className="stack">
+      {historySources === undefined ? <p className="muted">正在读取历史测试…</p> : historySources.length === 0 ? <p className="muted">本智能体最近的版本上没有历史测试。</p> : <>
+        <Field label="历史测试"><Select aria-label="历史测试" value={historyChoice} onChange={event => { setHistoryChoice(event.target.value); setHistoryAsk(false); }}>
+          {historySources.map(item => <option key={item.runId} value={item.runId}>{historicalLabel(item, formatTime(item.createdAt))}</option>)}
+        </Select></Field>
+        <div className="actions">
+          <Button variant="secondary" disabled={!historyChoice || anyRunning} onClick={() => casesNow.current !== seeded.current ? setHistoryAsk(true) : applyHistory()}>载入所选用例</Button>
+          <Button variant="secondary" onClick={() => { setHistoryOpen(false); setHistoryAsk(false); }}>取消</Button>
+        </div>
+        {historyAsk && <Alert tone="amber" title="确认载入历史用例">
+          <p>将用所选测试的用例替换当前用例表（当前的修改会丢失）。</p>
+          <div className="actions"><Button disabled={anyRunning} onClick={applyHistory}>确认替换</Button><Button variant="secondary" onClick={() => setHistoryAsk(false)}>取消</Button></div>
+        </Alert>}</>}
+    </div>}
     {memoryNote && <Alert tone="blue">{memoryNote}</Alert>}
     {autoNote && <Alert tone="blue">{autoNote}</Alert>}
     {!valid && <p className="muted">用例需非空且不重复（最多 {MAX_EVALUATION_CASES} 条），并且至少一条应匹配某个能力。</p>}
