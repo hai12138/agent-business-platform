@@ -75,7 +75,7 @@ export function GenerateAgentFromBusiness({ businessId }: { businessId: string }
         const model = checkAgentModel(item, record?.revision, approval);
         setFacts({
           selection, businessName: selection?.group.name ?? '', purpose: selection?.group.purpose ?? '', model,
-          existing: existingAgentsWithBusiness(agents, versions, ids), modelRegistry: record && item?.registry_id ? { id: item.registry_id, revision: record.revision } : undefined,
+          existing: existingAgentsWithBusiness(agents, versions, ids, businessId), modelRegistry: record && item?.registry_id ? { id: item.registry_id, revision: record.revision } : undefined,
         });
         setName(current => current || selection?.group.name || ''); setPurpose(current => current || selection?.group.purpose || '');
         setError('');

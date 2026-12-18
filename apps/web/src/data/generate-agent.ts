@@ -19,15 +19,18 @@ export function selectBusinessPublications(groups: readonly AgentBusinessGroup[]
 }
 
 export interface ExistingAgent { id: string; name: string }
-/** Agents whose current draft or latest frozen version already contains a publication of this business. */
+/** Agents whose current draft or latest frozen version already contains a publication of this business: one of
+ * `publicationIds` (the newest version's), or, when `businessId` is given, a capability of any version of it — an
+ * agent restored to an earlier business version (e.g. by undoing a repair) is still this business's agent. */
 export function existingAgentsWithBusiness(
-  agents: readonly AgentDraft[], versions: Readonly<Record<string, readonly FrozenAgentVersion[]>>, publicationIds: ReadonlySet<string>,
+  agents: readonly AgentDraft[], versions: Readonly<Record<string, readonly FrozenAgentVersion[]>>, publicationIds: ReadonlySet<string>, businessId?: string,
 ): ExistingAgent[] {
   const result: ExistingAgent[] = [];
   for (const agent of agents) {
     const latest = [...(versions[agent.id] ?? [])].sort((a, b) => b.revision - a.revision)[0];
     const ids = [...agent.configuration.publication_ids, ...(latest?.configuration.publication_ids ?? [])];
-    if (ids.some(id => publicationIds.has(id))) result.push({ id: agent.id, name: agent.configuration.name });
+    const ownsBusiness = !!businessId && !!latest?.capabilities.some(item => item.business_id === businessId);
+    if (ownsBusiness || ids.some(id => publicationIds.has(id))) result.push({ id: agent.id, name: agent.configuration.name });
   }
   return result;
 }

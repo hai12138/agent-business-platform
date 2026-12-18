@@ -7,7 +7,7 @@ import { BusinessTestPublicationClient } from '../data/business-test-publication
 import { platform } from '../data/service';
 import { BusinessTestingDetail } from './BusinessTestingDetail';
 import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
-import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
+import { AgentRoutingPanel } from './AgentRoutingPanel';
 import { UnfinishedTestInstances } from './TerminateTestInstances';
 
 const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => void | (() => void))[] }));
@@ -69,9 +69,10 @@ it('shows capability results, related agents and embeds the conversation test fo
   const embedded = [...raw(tree)].find(element => element.type === RealAgentRuntimeTest)!;
   expect(embedded.props).toMatchObject({ agentId: u(30), version: u(702), embedded: true });
   expect(page).toContain('自动测试');
-  const evaluation = [...raw(tree)].find(element => element.type === RoutingEvaluationPanel)!;
+  // the automatic test reads the capabilities and business version of the agent version it tests
+  const evaluation = [...raw(tree)].find(element => element.type === AgentRoutingPanel)!;
   expect((evaluation.props.version as { id: string }).id).toBe(u(702));
-  expect(evaluation.props.businessName).toBe('招聘业务');
+  expect(evaluation.props.name).toBe('招聘业务');
   expect(page).toContain('未结束的测试流程');
   const unfinished = [...raw(tree)].find(element => element.type === UnfinishedTestInstances)!;
   expect(unfinished.props.businessId).toBe(BUSINESS);

@@ -37,6 +37,14 @@ describe('existing agent detection', () => {
     const versions = { [u(21)]: [version(u(21), 2, [u(11)])], [u(23)]: [version(u(23), 1, [u(11)]), version(u(23), 2, [])] };
     expect(existingAgentsWithBusiness(agents, versions, ids).map(agent => agent.name)).toEqual(['草稿含', '版本含']);
   });
+  it('with the business id, also finds an agent whose latest version uses an earlier version of the business', () => {
+    const restored = { ...version(u(24), 3, [u(50)]), capabilities: [{ business_id: BUSINESS }] } as unknown as FrozenAgentVersion;
+    const elsewhere = { ...version(u(25), 1, [u(51)]), capabilities: [{ business_id: u(99) }] } as unknown as FrozenAgentVersion;
+    const agents = [draft(u(24), 4, config('撤销后', [u(50)])), draft(u(25), 1, config('其他业务', [u(51)]))];
+    const versions = { [u(24)]: [restored], [u(25)]: [elsewhere] };
+    expect(existingAgentsWithBusiness(agents, versions, ids).map(agent => agent.name)).toEqual([]);
+    expect(existingAgentsWithBusiness(agents, versions, ids, BUSINESS).map(agent => agent.name)).toEqual(['撤销后']);
+  });
 });
 
 describe('preflight', () => {

@@ -71,7 +71,7 @@ export async function loadBusinessTestingRow(business: { id: string; name: strin
   const items = await deps.publications.list(version).catch(() => []);
   const rows = capabilityResults(version, items);
   const ids = new Set(items.filter(item => item.publication.enabled).map(item => item.publication.id));
-  const related = existingAgentsWithBusiness(deps.agents, deps.agentVersions, ids);
+  const related = existingAgentsWithBusiness(deps.agents, deps.agentVersions, ids, business.id);
   const tested = related.some(agent => deps.agentTests[agent.id]?.state === 'passed');
   const published = rows.filter(row => row.published && row.enabled).length;
   return {

@@ -16,7 +16,6 @@ import { GenerateAgentFromBusiness } from './GenerateAgentFromBusiness';
 import { PreReleaseChecklist } from './PreReleaseChecklist';
 import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
 import { AgentRoutingPanel } from './AgentRoutingPanel';
-import { RoutingEvaluationPanel } from './RoutingEvaluationPanel';
 import { UnfinishedTestInstances } from './TerminateTestInstances';
 
 const formatTime = formatDateTime;
@@ -48,7 +47,7 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
         const items = version ? await new BusinessTestPublicationClient(platform.http).list(version) : [];
         const facts = await loadAgentTestFacts(new AgentAssemblyClient(platform.http), new AgentRuntimeTestClient(platform.http));
         const ids = new Set(items.filter(item => item.publication.enabled).map(item => item.publication.id));
-        const related = existingAgentsWithBusiness(facts.agents, facts.agentVersions, ids);
+        const related = existingAgentsWithBusiness(facts.agents, facts.agentVersions, ids, businessId);
         if (!mounted.current) return;
         setState({
           businessVersion: version, name: record.name, versionId: version?.id, revision: version?.revision, caps: version ? capabilityResults(version, items) : [],
@@ -99,6 +98,6 @@ export function BusinessTestingDetail({ businessId }: { businessId: string }) {
       <Card title="未结束的测试流程"><UnfinishedTestInstances businessId={businessId} /></Card>
 
       <div id="auto-test-card"><Card title="自动测试">
-        {chosen?.latestVersion ? (state.dataQa ? <AgentRoutingPanel key={chosen.latestVersion.id} name={chosen.name} version={chosen.latestVersion} /> : <RoutingEvaluationPanel key={chosen.latestVersion.id} businessName={state.name} version={chosen.latestVersion} rows={state.caps} businessVersion={state.businessVersion} />) : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
+        {chosen?.latestVersion ? <AgentRoutingPanel key={chosen.latestVersion.id} name={state.dataQa ? chosen.name : state.name} version={chosen.latestVersion} /> : <Alert tone="blue">先生成并冻结智能体，再运行自动测试。</Alert>}
       </Card></div></div></>;
 }
