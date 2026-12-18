@@ -21,7 +21,14 @@ from .action_projection import (
     TaskTarget,
 )
 from .capability_queries import BusinessCapabilityQueries, QueryInput
-from .context import CapabilityContext, ContextBuilder, LayeredContext, RuntimeContext
+from .context import (
+    IN_PROGRESS_STATES,
+    MAX_TARGETS,
+    CapabilityContext,
+    ContextBuilder,
+    LayeredContext,
+    RuntimeContext,
+)
 from .conversation import ConversationService
 from .errors import AgentError, PublicationError
 from .knowledge import AgentKnowledge
@@ -86,6 +93,12 @@ class CapabilityLayerCache:
     ) -> None:
         self.builds += 1
         self._entries[key] = (self.clock() + self.ttl, value)
+
+
+def _recency(item: Any) -> float:
+    """Sort key: newest update (or creation) first; an item without a time sorts last."""
+    stamp = getattr(item, "updated_at", None) or getattr(item, "created_at", None)
+    return -stamp.timestamp() if stamp is not None else 0.0
 
 
 class AgentRouter:
@@ -269,7 +282,7 @@ class AgentRouter:
         only: frozenset[UUID] | None,
     ) -> tuple[tuple[CapabilityContext, ...], tuple[RuntimeContext, ...]]:
         capabilities: list[CapabilityContext] = []
-        runtime: list[RuntimeContext] = []
+        grouped: list[tuple[RuntimeContext, ...]] = []
         listings: dict[tuple[str, UUID], tuple[Any, ...]] = {}
         for reference in agent.capabilities:
             if only is not None and reference.publication_id not in only:
@@ -375,10 +388,29 @@ class AgentRouter:
                     enterprise_parameters=enterprise,
                 )
             )
-            runtime.extend(projections)
-            if len(runtime) > 100:
-                raise AgentError("router_context_limit_exceeded")
-        return tuple(capabilities), tuple(runtime)
+            grouped.append(projections)
+        return tuple(capabilities), self._bounded(grouped)
+
+    @staticmethod
+    def _bounded(grouped: list[tuple[RuntimeContext, ...]]) -> tuple[RuntimeContext, ...]:
+        """The runtime layer holds at most 100 items. Beyond that, capabilities take turns by rank
+        (each one's projections are already in priority order), so every capability that has
+        targets keeps at least one; the kept items stay grouped by capability."""
+        limit = 100
+        if sum(len(group) for group in grouped) <= limit:
+            return tuple(item for group in grouped for item in group)
+        kept = [0] * len(grouped)
+        total = 0
+        rank = 0
+        while total < limit and any(rank < len(group) for group in grouped):
+            for index, group in enumerate(grouped):
+                if total < limit and rank < len(group):
+                    kept[index] += 1
+                    total += 1
+            rank += 1
+        return tuple(
+            item for group, count in zip(grouped, kept, strict=True) for item in group[:count]
+        )
 
     @staticmethod
     def _listing(
@@ -419,7 +451,14 @@ class AgentRouter:
                     subject, business_id=business_id, after_id=after
                 ),
             )
-            targets = tuple(item.id for item in items if item.version_id == version_id)
+            matching = [item for item in items if item.version_id == version_id]
+            matching.sort(
+                key=lambda item: (
+                    getattr(item, "workflow_state", None) not in IN_PROGRESS_STATES,
+                    _recency(item),
+                )
+            )
+            targets = tuple(item.id for item in matching[:MAX_TARGETS])
             try:
                 self.queries.queries.prefetch_instance_tasks(subject, business_id, targets)
             except (AccessDeniedError, RuntimeConflict, RuntimeNotFound):
@@ -432,7 +471,10 @@ class AgentRouter:
                     subject, business_id=business_id, after_id=after
                 ),
             )
-            targets = tuple(item.id for item in items if item.node_id == node_id)
+            tasks = [item for item in items if item.node_id == node_id]
+
+            tasks.sort(key=_recency)
+            targets = tuple(item.id for item in tasks[:MAX_TARGETS])
         for target in targets:
             try:
                 # Enumeration grants nothing: the shared Query module re-resolves the
@@ -446,8 +488,6 @@ class AgentRouter:
             except (AccessDeniedError, PublicationError, RuntimeConflict, RuntimeNotFound):
                 continue
             contexts.append(RuntimeContext(publication_id=publication_id, projection=projection))
-            if len(contexts) > 100:
-                raise AgentError("router_context_limit_exceeded")
         return tuple(contexts)
 
     def _starts(
@@ -471,6 +511,8 @@ class AgentRouter:
             ),
         )
         for deployment in deployments:
+            if len(contexts) >= MAX_TARGETS:
+                break
             if deployment.version_id != version_id or not deployment.ready:
                 continue
             try:
@@ -487,8 +529,6 @@ class AgentRouter:
             contexts.append(
                 RuntimeContext(publication_id=publication_id, projection=projected.interaction)
             )
-            if len(contexts) > 100:
-                raise AgentError("router_context_limit_exceeded")
         return tuple(contexts)
 
     def _task_instance(
@@ -526,6 +566,7 @@ class AgentRouter:
             ("work", business_id),
             lambda after: actions.queries.my_work(subject, business_id=business_id, after_id=after),
         )
+        candidates: list[tuple[Any, Any]] = []
         for task in tasks:
             if task.node_id != node_id:
                 continue
@@ -539,6 +580,10 @@ class AgentRouter:
                 or instance.workflow_state != "running"
             ):
                 continue
+            candidates.append((task, instance))
+        # Newest instance update first; only the bounded set is projected.
+        candidates.sort(key=lambda pair: _recency(pair[1]))
+        for task, _instance in candidates[:MAX_TARGETS]:
             try:
                 # The shared projection verifies exact version, original owner, current
                 # task state and the independently granted mapped action before any model.
@@ -555,6 +600,4 @@ class AgentRouter:
             contexts.append(
                 RuntimeContext(publication_id=publication_id, projection=projected.interaction)
             )
-            if len(contexts) > 100:
-                raise AgentError("router_context_limit_exceeded")
         return tuple(contexts)

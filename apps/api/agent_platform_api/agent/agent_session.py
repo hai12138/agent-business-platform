@@ -19,7 +19,13 @@ from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.schedules.tools import SCHEDULE_TOOLS
 
-from .context import CapabilityContext, LayeredContext, RuntimeContext
+from .context import (
+    IN_PROGRESS_STATES,
+    MAX_TARGETS,
+    CapabilityContext,
+    LayeredContext,
+    RuntimeContext,
+)
 from .errors import AgentError
 
 MAX_TRANSCRIPT_ENTRIES = 398
@@ -50,8 +56,7 @@ class SessionTool:
     enterprise: bool = False
 
 
-MAX_TARGETS = 30
-_IN_PROGRESS = ("starting", "running", "intervention_required")
+_IN_PROGRESS = IN_PROGRESS_STATES
 
 
 def _stamp(value: Any) -> str:

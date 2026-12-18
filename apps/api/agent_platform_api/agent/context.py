@@ -22,6 +22,11 @@ from .domain import AgentVersion, AssembledCapability
 from .errors import AgentError
 from .model_selection import agent_policy_reference
 
+# At most this many candidate targets per tool reach the model and the router; in-progress ones
+# come first, then the newest update.
+MAX_TARGETS = 30
+IN_PROGRESS_STATES = ("starting", "running", "intervention_required")
+
 
 class _ContextData(Definition):
     model_config = ConfigDict(str_strip_whitespace=False)
