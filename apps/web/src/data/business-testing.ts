@@ -3,6 +3,7 @@ import type { AgentRuntimeTestClient } from './agent-runtime-test';
 import type { BusinessVersion } from './business-modeling-contract';
 import type { BusinessPublicationItem, BusinessTestPublicationClient } from './business-test-publication';
 import { existingAgentsWithBusiness } from './generate-agent';
+import type { RuntimeActionName } from './workflow-runtime-contract';
 
 export type BusinessTestStatus = 'unpublished' | 'partial' | 'published' | 'agent_tested';
 export const BUSINESS_TEST_STATUS_TEXT: Record<BusinessTestStatus, string> = {
@@ -39,6 +40,8 @@ export async function summarizeAgentTest(agent: AgentDraft, versions: readonly F
 export interface CapabilityResultRow {
   capabilityId: string; name: string; kind: 'Query' | 'Action'; published: boolean; enabled: boolean;
   testId: string | null; publishedAt: string | null; operation: string | null;
+  /** The publication mapping's exact step and action of a task-action capability. */
+  nodeId?: string | null; taskAction?: RuntimeActionName | null;
 }
 /** One row per capability of the version; the publication list only proves passed tests. */
 export function capabilityResults(version: BusinessVersion, items: readonly BusinessPublicationItem[]): CapabilityResultRow[] {
@@ -47,6 +50,7 @@ export function capabilityResults(version: BusinessVersion, items: readonly Busi
     return {
       capabilityId: declaration.id, name: declaration.name, kind: declaration.kind === 'Query' ? 'Query' : 'Action', published: !!hit,
       enabled: !!hit?.publication.enabled, testId: hit?.publication.test_id ?? null, publishedAt: hit?.publication.published_at ?? null, operation: hit?.candidate.mapping.operation ?? null,
+      nodeId: hit?.candidate.mapping.node_id ?? null, taskAction: hit?.candidate.mapping.task_action ?? null,
     };
   });
 }

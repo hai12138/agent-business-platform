@@ -3,6 +3,8 @@ import { DataError, HttpResponseError } from './contracts';
 import type { AssembledCapability } from './agent-assembly';
 import type { CapabilityResultRow } from './business-testing';
 import type { AgentTestConfiguration } from './agent-runtime-test';
+import { ACTION_TEXT } from './repair-safety';
+import type { RuntimeActionName } from './workflow-runtime-contract';
 
 export interface PollOptions { timeoutMs?: number; onSlow?: () => void }
 interface Transport { request(path: string, method?: string, body?: unknown, responseType?: 'json', signal?: AbortSignal, options?: PollOptions): Promise<unknown> }
@@ -236,10 +238,10 @@ export interface CaseConversationItem {
   responseText: string | null; outcome: EvaluationOutcome | null; selectedNames: string[]; clarification: string | null;
 }
 
-export type TaskActionKind = 'claim' | 'approve' | 'reject' | 'complete' | 'submit';
-export interface SeedCapability { publicationId: string; name: string; kind: 'Query' | 'Action'; operation: string | null; stepName?: string | null; taskAction?: TaskActionKind | null }
+export type TaskActionKind = RuntimeActionName;
+export interface SeedCapability { publicationId: string; name: string; kind: 'Query' | 'Action'; operation: string | null; stepName?: string | null; taskAction?: TaskActionKind | null; nodeId?: string | null }
 
-const ACTION_WORDS: Record<string, TaskActionKind> = { 认领: 'claim', 批准: 'approve', 驳回: 'reject', 完成: 'complete' };
+const ACTION_WORDS: Record<string, TaskActionKind> = Object.fromEntries(Object.entries(ACTION_TEXT).map(([action, word]) => [word, action as TaskActionKind]));
 /** Platform-generated names: 办理「步骤」·动作, or 办理「步骤」for the submit action. */
 export function parseTaskCapabilityName(name: string): { stepName: string; action: TaskActionKind } | null {
   const match = /^办理「(.+?)」(?:·(.+))?$/.exec(name);
@@ -255,6 +257,13 @@ export const TASK_TEMPLATES: Record<TaskActionKind, (step: string) => string> = 
   reject: step => step + '不通过，退回',
   complete: step => step + '已完成',
   submit: step => '提交' + step,
+  release: step => '我不处理' + step + '这一步了，释放待办',
+  return: step => step + '退回上一步',
+  transfer: step => '把' + step + '转交给别人',
+  delegate: step => '把' + step + '委派给别人',
+  add_participant: step => step + '需要加签',
+  withdraw: step => '撤回' + step,
+  cancel: step => '取消' + step,
 };
 
 export const CATEGORY_TEXT: Record<Exclude<EvaluationCategory, 'passed'>, { reason: string; suggestion: string }> = {
@@ -267,16 +276,18 @@ export const CATEGORY_TEXT: Record<Exclude<EvaluationCategory, 'passed'>, { reas
   error: { reason: '识别过程出错', suggestion: '稍后重试；持续出错请检查模型配置' },
 };
 
-export function seedCapabilities(version: { capabilities: readonly AssembledCapability[] }, rows: readonly CapabilityResultRow[]): SeedCapability[] {
+/** The exact step and action come from the publication mapping; the generated name only backs them up. */
+export function seedCapabilities(version: { capabilities: readonly AssembledCapability[] }, rows: readonly CapabilityResultRow[], nodeName: (nodeId: string) => string | null = () => null): SeedCapability[] {
   return version.capabilities.flatMap(capability => {
     const row = rows.find(item => item.capabilityId === capability.capability_id);
     if (!row) return [];
     const task = row.operation === 'task_action' ? parseTaskCapabilityName(row.name) : null;
-    return [{ publicationId: capability.publication_id, name: row.name, kind: row.kind, operation: row.operation, stepName: task?.stepName ?? null, taskAction: task?.action ?? null }];
+    const nodeId = row.operation === 'task_action' ? row.nodeId ?? null : null;
+    return [{ publicationId: capability.publication_id, name: row.name, kind: row.kind, operation: row.operation, stepName: task?.stepName ?? (nodeId ? nodeName(nodeId) : null), taskAction: (row.operation === 'task_action' ? row.taskAction ?? task?.action : null) ?? null, nodeId }];
   });
 }
 
-const ACTION_VERB: Record<TaskActionKind, string> = { claim: '认领', approve: '批准', reject: '驳回', complete: '完成', submit: '提交' };
+const ACTION_VERB: Record<TaskActionKind, string> = ACTION_TEXT as Record<TaskActionKind, string>;
 export function followUpFor(businessName: string, capability: SeedCapability): string | undefined {
   if (capability.kind === 'Query') return '查一下我提交的' + businessName + '现在到哪一步了';
   if (capability.operation === 'start') return '我要新建一个' + businessName + '申请';

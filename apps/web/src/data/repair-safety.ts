@@ -1,6 +1,7 @@
 import type { BusinessBlueprint } from './business-modeling-contract';
 
-const ACTION_TEXT: Record<string, string> = { claim: '认领', approve: '批准', reject: '驳回', complete: '完成', submit: '提交', return: '退回', withdraw: '撤回', cancel: '取消', transfer: '转交', delegate: '委派', add_participant: '加签' };
+/** The one verb table of the task actions (names as the backend allows them). */
+export const ACTION_TEXT: Record<string, string> = { claim: '认领', release: '释放', approve: '批准', reject: '驳回', complete: '完成', submit: '提交', return: '退回', withdraw: '撤回', cancel: '取消', transfer: '转交', delegate: '委派', add_participant: '加签' };
 
 /**
  * Business rules a change relaxes: a removed or no longer required field, a removed step, an action

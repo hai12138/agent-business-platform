@@ -30,11 +30,12 @@ export function planTaskContexts(
   const needs = new Map<string, TaskContextNeed>();
   const unresolved: UnresolvedCapability[] = [];
   for (const capability of capabilities) {
-    if (!wanted.has(capability.publicationId) || !capability.taskAction || !capability.stepName) continue;
-    const nodeId = nodeIdOf(capability.stepName);
+    if (!wanted.has(capability.publicationId) || capability.operation !== 'task_action') continue;
+    const nodeId = capability.nodeId ?? (capability.stepName ? nodeIdOf(capability.stepName) : null);
+    if (!capability.taskAction || !capability.stepName && !capability.nodeId) { unresolved.push({ publicationId: capability.publicationId, reason: '无法确定「' + capability.name + '」的办理步骤或动作', code: 'environment' }); continue; }
     if (!nodeId) { unresolved.push({ publicationId: capability.publicationId, reason: '无法确定「' + capability.stepName + '」对应的流程步骤' }); continue; }
     const state = stateForAction(capability.taskAction), key = nodeId + ':' + state;
-    const need = needs.get(key) ?? { key, nodeId, stepName: capability.stepName, state, actions: [], publicationIds: [] };
+    const need = needs.get(key) ?? { key, nodeId, stepName: capability.stepName ?? capability.name, state, actions: [], publicationIds: [] };
     if (!need.actions.includes(capability.taskAction)) need.actions.push(capability.taskAction);
     need.publicationIds.push(capability.publicationId);
     needs.set(key, need);

@@ -234,3 +234,67 @@ describe('preparation follows the workflow path to a branch step', () => {
     expect(result.unavailable[0].reason).toContain('请在业务设计器中检查流程');
   });
 });
+
+describe('preparation from the structured publication mapping', () => {
+  const row = (capabilityId: string, name: string, operation: string, nodeId: string | null = null, taskAction: SeedCapability['taskAction'] = null) =>
+    ({ capabilityId, name, kind: 'Action' as const, published: true, enabled: true, testId: null, publishedAt: null, operation, nodeId, taskAction });
+  const assembled = (ids: string[]) => ({ capabilities: ids.map(id => ({ publication_id: 'p-' + id, capability_id: id })) }) as never;
+
+  it('parses every action word, including 提交 with a dot', () => {
+    expect(parseTaskCapabilityName('办理「项目经理提交签收单」·提交')).toEqual({ stepName: '项目经理提交签收单', action: 'submit' });
+    expect(parseTaskCapabilityName('办理「X」·退回')).toEqual({ stepName: 'X', action: 'return' });
+    expect(parseTaskCapabilityName('办理「X」·加签')).toEqual({ stepName: 'X', action: 'add_participant' });
+    expect(parseTaskCapabilityName('办理「X」')).toEqual({ stepName: 'X', action: 'submit' });
+    expect(parseTaskCapabilityName('办理「X」·未知')).toBeNull();
+  });
+
+  it('plans a mine need for the ·提交 capability next to the ·认领 unclaimed need at the same step', () => {
+    const rows = [row('c1', '办理「项目经理提交签收单」·认领', 'task_action', 'n-pm', 'claim'), row('c2', '办理「项目经理提交签收单」·提交', 'task_action', 'n-pm', 'submit')];
+    const seeds = seedCapabilities(assembled(['c1', 'c2']), rows);
+    const { needs, unresolved } = planTaskContexts(cases('p-c1', 'p-c2'), seeds, () => null);
+    expect(unresolved).toEqual([]);
+    expect(needs.map(need => [need.key, need.state, need.actions])).toEqual([['n-pm:unclaimed', 'unclaimed', ['claim']], ['n-pm:mine', 'mine', ['submit']]]);
+  });
+
+  it('prefers the structured mapping over the generated name', () => {
+    const rows = [row('c1', '办理「改过的名字」·批准', 'task_action', 'n-real', 'reject')];
+    const [seed] = seedCapabilities(assembled(['c1']), rows);
+    expect(seed).toMatchObject({ nodeId: 'n-real', taskAction: 'reject' });
+    const { needs } = planTaskContexts(cases('p-c1'), [seed], () => 'n-from-name');
+    expect(needs[0]).toMatchObject({ nodeId: 'n-real', actions: ['reject'] });
+  });
+
+  it('takes the step name from the blueprint when the name cannot be parsed', () => {
+    const [seed] = seedCapabilities(assembled(['c1']), [row('c1', '自定义名称', 'task_action', 'n-x', 'approve')], id => id === 'n-x' ? '审批步骤' : null);
+    expect(seed).toMatchObject({ stepName: '审批步骤', taskAction: 'approve', nodeId: 'n-x' });
+  });
+
+  it('lists a task-action capability whose step or action cannot be determined instead of skipping it', () => {
+    const [seed] = seedCapabilities(assembled(['c1']), [row('c1', '自定义名称', 'task_action')]);
+    const result = planTaskContexts(cases('p-c1'), [seed], () => null);
+    expect(result.needs).toEqual([]);
+    expect(result.unresolved).toEqual([{ publicationId: 'p-c1', reason: '无法确定「自定义名称」的办理步骤或动作', code: 'environment' }]);
+  });
+
+  it('plans 20 needs for a purchase-like set of 11 nodes', () => {
+    const rows: ReturnType<typeof row>[] = [row('s1', '办理「销售提交」·提交', 'task_action', 'sales_submit', 'submit'), row('s2', '办理「销售补充」·提交', 'task_action', 'sales_rework', 'submit')];
+    const submitting = new Set([0, 1, 2, 3]);
+    for (let node = 0; node < 9; node += 1) {
+      rows.push(row('a' + node, '办理「步骤' + node + '」·认领', 'task_action', 'n' + node, 'claim'));
+      rows.push(row('b' + node, '办理「步骤' + node + '」·' + (submitting.has(node) ? '提交' : '批准'), 'task_action', 'n' + node, submitting.has(node) ? 'submit' : 'approve'));
+    }
+    const seeds = seedCapabilities(assembled(rows.map(item => item.capabilityId)), rows);
+    const { needs, unresolved } = planTaskContexts(cases(...seeds.map(seed => seed.publicationId)), seeds, () => null);
+    expect(unresolved).toEqual([]);
+    expect(needs).toHaveLength(20);
+    expect(needs.filter(need => need.state === 'mine' && need.actions.includes('submit'))).toHaveLength(6);
+  });
+
+  it('has a template and a verb for every task action', () => {
+    for (const action of ['claim', 'release', 'complete', 'submit', 'approve', 'reject', 'return', 'transfer', 'delegate', 'add_participant', 'withdraw', 'cancel'] as const) {
+      expect(TASK_TEMPLATES[action]('步骤')).toContain('步骤');
+    }
+    expect(TASK_TEMPLATES.claim('初试')).toBe('我来处理初试这一步');
+    expect(TASK_TEMPLATES.submit('初试')).toBe('提交初试');
+  });
+});

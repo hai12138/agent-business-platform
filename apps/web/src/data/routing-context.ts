@@ -33,5 +33,5 @@ export function planForScope(scope: RoutingContext, cases: readonly EvaluationCa
   const target = scope.businessVersion;
   if (!target) return { needs: [], unresolved: [] };
   const nodeOf = (stepName: string) => target.blueprint.workflow?.nodes.find(node => node.name === stepName)?.id ?? null;
-  return planTaskContexts(cases, seedCapabilities(scope.version, scope.rows), nodeOf);
+  return planTaskContexts(cases, seedCapabilities(scope.version, scope.rows, nodeId => target.blueprint.workflow?.nodes.find(node => node.id === nodeId)?.name ?? null), nodeOf);
 }
