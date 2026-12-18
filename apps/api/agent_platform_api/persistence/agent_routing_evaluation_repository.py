@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -224,6 +224,30 @@ class PostgresAgentRoutingEvaluationRepository:
                 run.trace_id,
                 run.created_at,
             )
+
+    def session_offers(self, turn_ids: Sequence[UUID]) -> dict[UUID, frozenset[UUID]]:
+        """Capabilities and 问数 models each session turn actually offered the model; one read.
+        Turns whose run predates the record are absent."""
+        if not turn_ids:
+            return {}
+        with platform_connection(self._dsn) as connection:
+            if connection.execute(
+                "SELECT to_regclass('platform_conversation.session_runs')"
+            ).fetchone() == (None,):
+                return {}
+            rows = connection.execute(
+                "SELECT turn_id,payload->'offered_publication_ids',"
+                "payload->'offered_data_qa_model_ids' "
+                "FROM platform_conversation.session_runs "
+                "WHERE turn_id=ANY(%s) AND payload ? 'offered_publication_ids'",
+                (list(turn_ids),),
+            ).fetchall()
+        return {
+            UUID(str(row[0])): frozenset(
+                UUID(str(item)) for item in [*(row[1] or []), *(row[2] or [])]
+            )
+            for row in rows
+        }
 
     def results(self, run_id: UUID) -> tuple[AgentRoutingEvaluationResult, ...]:
         with platform_connection(self._dsn) as connection:

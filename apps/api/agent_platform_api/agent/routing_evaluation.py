@@ -242,6 +242,14 @@ class AgentRoutingEvaluations:
         overrides: tuple[AgentRoutingEvaluationOverride, ...] = (),
     ) -> tuple[AgentRoutingEvaluationResultView, ...]:
         active = active_overrides(overrides)
+        session_turns = [
+            turn
+            for result in results
+            if result.response_id is None and result.turn_id is not None
+            for turn in (result.turn_id, result.follow_up_turn_id)
+            if turn is not None
+        ]
+        offers = self.repository.session_offers(session_turns) if session_turns else {}
         views = []
         for result in results:
             claim = (
@@ -251,11 +259,21 @@ class AgentRoutingEvaluations:
             )
             presented = tuple(item.publication_id for item in claim.allowed) if claim else ()
             if claim is None and result.response_id is None and result.turn_id is not None:
-                # Session turns have no routing claim; the run records the capabilities offered.
-                presented = (
-                    *(item.publication_id for item in run.capabilities),
-                    *getattr(run, "data_qa_models", ()),
-                )
+                # Session turns have no routing claim: what the turns (the case and its follow-up)
+                # really offered the model; an older run without that record keeps the run's own
+                # capabilities as the approximation.
+                recorded = [
+                    offers[turn]
+                    for turn in (result.turn_id, result.follow_up_turn_id)
+                    if turn is not None and turn in offers
+                ]
+                if recorded:
+                    presented = tuple(sorted(frozenset().union(*recorded), key=str))
+                else:
+                    presented = (
+                        *(item.publication_id for item in run.capabilities),
+                        *getattr(run, "data_qa_models", ()),
+                    )
             case = run.cases[result.case_index]
             expected = case.expected_publication_id or getattr(
                 case, "expected_data_qa_model_id", None

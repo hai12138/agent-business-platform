@@ -381,6 +381,12 @@ class DshAgentSessionWorker:
                     "configuration_revision": revision,
                     "configuration_digest": digest,
                     "model_evidence_hash": model.evidence_hash,
+                    "offered_publication_ids": sorted(
+                        {str(tool.capability.reference.publication_id) for tool in tools}
+                    ),
+                    "offered_data_qa_model_ids": sorted(
+                        str(model) for model in offered_data_qa[0].values()
+                    ),
                     "tools_hash": tools_hash(
                         tools,
                         fixed_tools(

@@ -3,7 +3,7 @@
 import re
 from collections.abc import Iterator
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -258,6 +258,19 @@ def test_worker_drives_a_real_turn_through_session_rows_invocation_receipt_and_c
         "SELECT count(*) FROM platform_agent.query_receipts WHERE invocation_id=%s",
         result[0][1],
     ) == [(1,)]
+    stored = rows(
+        dsn,
+        "SELECT payload->'offered_publication_ids',payload->'offered_data_qa_model_ids' "
+        "FROM platform_conversation.session_runs WHERE id=%s",
+        run_id,
+    )[0]
+    assert len(stored[0]) == 1 and stored[1] == []
+    from agent_platform_api.persistence.agent_routing_evaluation_repository import (
+        PostgresAgentRoutingEvaluationRepository,
+    )
+
+    offers = PostgresAgentRoutingEvaluationRepository(dsn).session_offers([turn.id, uuid4()])
+    assert offers == {turn.id: frozenset({UUID(stored[0][0])})}
     assert rows(
         dsn, "SELECT status FROM platform_conversation.session_run_endings WHERE run_id=%s", run_id
     ) == [("completed",)]

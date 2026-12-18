@@ -1464,3 +1464,15 @@ def test_a_lookup_without_an_egress_filter_fails_closed() -> None:
         result["status"] == "error" and result["error_code"] == "session_result_egress_unconfigured"
     )
     assert not executed
+
+
+def test_the_run_records_the_capabilities_and_models_it_actually_offered() -> None:
+    query, runtime = _targeted_query()
+    host = ScriptedHost([{"type": "http_request", "id": "h1", "url": "u", "body": "{}"}])
+    worker, turns, records = make_worker(
+        host, lambda *_a, **_k: reply("x"), SimpleNamespace(), query=query, runtime=runtime
+    )
+    worker.run(turns.turn.id)
+    run = records.rows["add_run"][0]
+    assert run["offered_publication_ids"] == [str(query.reference.publication_id)]
+    assert run["offered_data_qa_model_ids"] == []
