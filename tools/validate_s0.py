@@ -66,12 +66,11 @@ def validate() -> int:
         "pnpm-lock.yaml",
         "apps/api/uv.lock",
         ".env.example",
-        ".github/workflows/ci.yml",
         "docs/tasks/S0-engineering-baseline.md",
     ]
     report.check(
         all((ROOT / file_name).is_file() for file_name in required_files),
-        "required manifests, locks, CI, environment example, and task record exist",
+        "required manifests, locks, environment example, and task record exist",
     )
 
     for package_file in ["package.json", "apps/web/package.json"]:
@@ -121,12 +120,19 @@ def validate() -> int:
     )
     report.check(":latest" not in compose.lower(), "Compose forbids latest images")
 
-    workflow = read(".github/workflows/ci.yml")
-    action_pins = re.findall(r"uses:\s+[^@\s]+@([^\s#]+)", workflow)
+    # The repository owner removed the GitHub Actions pipeline (2026-12-18); a workflow added
+    # later must still pin its actions to immutable commit SHAs.
+    workflows = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
+    action_pins = [
+        pin
+        for path in workflows
+        for pin in re.findall(
+            r"uses:\s+[^@\s]+@([^\s#]+)", path.read_text(encoding="utf-8")
+        )
+    ]
     report.check(
-        bool(action_pins)
-        and all(re.fullmatch(r"[0-9a-f]{40}", pin) for pin in action_pins),
-        "CI actions use immutable commit SHAs",
+        all(re.fullmatch(r"[0-9a-f]{40}", pin) for pin in action_pins),
+        "CI actions, if any, use immutable commit SHAs",
     )
 
     manifest = read("THIRD_PARTY_MANIFEST.yaml")
