@@ -374,6 +374,18 @@ class RoutingGate(Definition):
     manual_passed: int = 0
 
 
+class RoutingGateReadback(Definition):
+    """The server's release gate for a version's routing test; `carried` when the test is an earlier
+    version's that differs from this one only by its channels."""
+
+    run_id: UUID
+    version_id: UUID
+    revision: int
+    created_at: datetime
+    carried: bool
+    gate: RoutingGate
+
+
 class AgentRoutingEvaluationReadback(Definition):
     run: AgentRoutingEvaluationRun
     results: tuple[AgentRoutingEvaluationResultView, ...]

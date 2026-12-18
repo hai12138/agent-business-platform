@@ -193,3 +193,14 @@ it('sends a retest whose cases repeat and may all be negative (it repeats failur
   await client.request(configuration, 'web', repeated, 'retest:k', {}, u(50));
   expect(bodies[0]).toMatchObject({ purpose: 'retest', retest_of: u(50), cases: [{ source_case_index: 4 }, { source_case_index: 4 }] });
 });
+
+it('reads the server release gate, carried or not, and nothing when there is none', async () => {
+  const gate = { passed: true, rate_percent: 95, observed_at: '2026-12-19T00:00:00Z', uncovered_publication_ids: [], has_negative: true, manual_passed: 0 };
+  const paths: string[] = [];
+  const answer = (value: unknown) => new RoutingEvaluationClient({ request: async (path: string) => { paths.push(path); return value; } });
+  expect(await answer({ run_id: u(70), version_id: u(71), revision: 7, created_at: '2026-12-19T00:00:00Z', carried: true, gate }).releaseGate(configuration))
+    .toEqual({ runId: u(70), versionId: u(71), revision: 7, carried: true, gate: { passed: true, ratePercent: 95, uncoveredPublicationIds: [], hasNegative: true, manualPassed: 0 } });
+  expect(paths).toEqual(['/agent-runtime-configurations/' + u(5) + '/routing-gate']);
+  expect(await answer(null).releaseGate(configuration)).toBeUndefined();
+  await expect(answer({ run_id: u(70), version_id: u(71), revision: 7, carried: 'yes', gate }).releaseGate(configuration)).rejects.toThrow();
+});

@@ -6,7 +6,7 @@ import { testChannels, AgentRuntimeTestClient, agentDeploymentReference, agentWr
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import type { CapabilityResultRow } from '../data/business-testing';
 import { checklist, evidenceInput, type CheckRow, type RowState } from '../data/pre-release-check';
-import { RoutingEvaluationClient, countsForRelease, type EvaluationListItem } from '../data/routing-evaluation';
+import { RoutingEvaluationClient, countsForRelease, type EvaluationListItem, type RoutingGateView } from '../data/routing-evaluation';
 import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Skeleton } from '../ui/components';
 import { navigate } from '../ui/router';
@@ -16,7 +16,7 @@ const BADGE: Record<RowState, { text: string; tone: 'green' | 'amber' | 'blue' |
 };
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成';
 
-interface Facts { configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
+interface Facts { configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; carried?: { state: 'completed'; gate: RoutingGateView; carriedFromRevision: number }; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
 
 export const firstQueryName = (version: FrozenAgentVersion, rows: readonly CapabilityResultRow[]) => {
   for (const capability of version.capabilities) {
@@ -43,7 +43,10 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
       if (!configuration) { if (live) setFacts({ configuration, ownerId, run: null, test: null, availability: null }); return; }
       const [runs, test, availability] = await Promise.all([new RoutingEvaluationClient(platform.http).list(configuration, 5), client.latest(configuration, ownerId), client.availability(configuration)]);
       const run = [...runs].filter(item => countsForRelease(item.run)).sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))[0] ?? null;
-      if (live && mounted.current) { setFacts({ configuration, ownerId, run, test, availability }); setError(''); }
+      // No own test: the server may carry over an earlier version's that differs only by channels.
+      const found = run ? undefined : await new RoutingEvaluationClient(platform.http).releaseGate(configuration).catch(() => undefined);
+      const carried = found?.carried ? { state: 'completed' as const, gate: found.gate, carriedFromRevision: found.revision } : undefined;
+      if (live && mounted.current) { setFacts({ configuration, ownerId, run, carried, test, availability }); setError(''); }
     })().catch(reason => { if (live && mounted.current) setError(errorText(reason)); });
     return () => { live = false; };
   }, [version, tick]);
@@ -66,7 +69,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
     return rows.find(item => item.capabilityId === capability?.capability_id)?.name ?? publicationId.slice(0, 8);
   };
   const view = checklist({
-    run: facts.run, test: facts.test, queryName, capabilityName,
+    run: facts.run ?? facts.carried ?? null, test: facts.test, queryName, capabilityName,
     availabilityEnabled: !!availability?.enabled,
     availabilityMatches: !!availability && availability.matches && availability.configurationRevision === configuration.revision && availability.configurationDigest === configuration.digest,
   });

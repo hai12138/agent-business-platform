@@ -18,6 +18,7 @@ from .knowledge import AgentKnowledge
 from .model_policy import AgentTestModelPolicies
 from .model_selection import agent_policy_reference
 from .publication import BusinessPublicationService
+from .routing_carry import routing_run
 from .routing_domain import RoutingRepository
 from .routing_evaluation_domain import (
     AgentRoutingEvaluationCaseConversation,
@@ -34,6 +35,7 @@ from .routing_evaluation_domain import (
     CaseMessageRequest,
     CaseOverrideRequest,
     RepairSource,
+    RoutingGateReadback,
     active_overrides,
     effective_verdict,
     evaluation_state,
@@ -295,6 +297,48 @@ class AgentRoutingEvaluations:
                 )
             )
         return tuple(views)
+
+    def release_gate(
+        self,
+        configuration_id: UUID,
+        assembly: Any,
+        *,
+        subject: Subject,
+        trace_id: UUID,
+    ) -> RoutingGateReadback | None:
+        """The routing gate the release pre-check applies to this configuration's version: its own
+        latest completed test, else the one it may carry over. Same read authority as the list."""
+        with self.repository.transaction():
+            configuration = self.entry.administration.read(
+                configuration_id, subject=subject, trace_id=trace_id
+            )
+            self.entry.administration.authority.require_platform(
+                subject, "agent_test_runtime", "read", configuration.agent_version_id, trace_id
+            )
+            version = assembly.version(
+                configuration.agent_id,
+                configuration.agent_version_id,
+                subject=subject,
+                trace_id=trace_id,
+            )
+            found = routing_run(
+                self.repository, version, lambda: assembly.repository.versions(version.agent_id)
+            )
+            if found is None:
+                return None
+            gate = routing_gate(
+                found.run,
+                self.repository.results(found.run.id),
+                self.repository.overrides(found.run.id),
+            )
+            return RoutingGateReadback(
+                run_id=found.run.id,
+                version_id=found.version.id,
+                revision=found.version.revision,
+                created_at=found.run.created_at,
+                carried=found.carried,
+                gate=gate,
+            )
 
     def list(
         self,

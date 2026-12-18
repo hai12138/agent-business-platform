@@ -669,9 +669,7 @@ def _knowledge_execution_route(method: str, path: str) -> bool:
         or method == "GET"
         and re.fullmatch(r"/v1/knowledge-assets/[^/]+/document-deletions", path) is not None
         or method == "POST"
-        and re.fullmatch(
-            r"/v1/knowledge-assets/[^/]+/documents/[^/]+/deletion(?:/retry)?", path
-        )
+        and re.fullmatch(r"/v1/knowledge-assets/[^/]+/documents/[^/]+/deletion(?:/retry)?", path)
         is not None
     )
 
@@ -1035,6 +1033,10 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/routing-evaluations/[^/]+", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(
+        r"/v1/agent-runtime-configurations/[^/]+/routing-gate", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/routing-case-generations/[^/]+", path):
         return _Route(None)

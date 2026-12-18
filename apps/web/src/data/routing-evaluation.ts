@@ -221,6 +221,15 @@ export class RoutingEvaluationClient {
     if (!trimmed || trimmed.length > 500 || !/^[A-Za-z0-9.:-]{1,160}$/.test(key)) throw invalid();
     object(await this.transport.request('/routing-evaluations/' + platformId(id) + '/cases/' + count(caseIndex) + '/override', 'POST', { action, reason: trimmed, idempotency_key: key }));
   }
+  /** The server's release gate for the configuration's version: its own latest completed test, else the one an
+   * earlier version that differs only by channels carries over; undefined when neither exists. */
+  async releaseGate(configuration: AgentTestConfiguration): Promise<{ runId: string; versionId: string; revision: number; carried: boolean; gate: RoutingGateView } | undefined> {
+    const value = await this.transport.request('/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-gate');
+    if (value === null || value === undefined) return undefined;
+    const row = object(value), gate = decodeGate(row.gate);
+    if (!gate || typeof row.carried !== 'boolean') throw invalid();
+    return { runId: platformId(row.run_id), versionId: platformId(row.version_id), revision: count(row.revision), carried: row.carried, gate };
+  }
   async list(configuration: AgentTestConfiguration, limit = 10, options?: PollOptions): Promise<EvaluationListItem[]> {
     const path = '/agent-runtime-configurations/' + platformId(configuration.id) + '/routing-evaluations?limit=' + limit + '&offset=0';
     const rows = options ? await this.transport.request(path, 'GET', undefined, 'json', undefined, options) : await this.transport.request(path);

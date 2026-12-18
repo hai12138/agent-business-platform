@@ -52,6 +52,7 @@ from .routing_evaluation_domain import (
     CaseMessageRequest,
     CaseOverrideRequest,
     RepairSource,
+    RoutingGateReadback,
 )
 from .runtime_composition import AgentRuntimeServices
 from .runtime_evidence_domain import AgentRuntimeTestClaim, AgentRuntimeTestRequest
@@ -213,6 +214,21 @@ def list_routing_evaluations(
 ) -> tuple[AgentRoutingEvaluationListItem, ...]:
     return services.routing_evaluations.list(
         identifier, subject=actor, trace_id=uuid4(), limit=limit, offset=offset
+    )
+
+
+@router.get(
+    "/v1/agent-runtime-configurations/{identifier}/routing-gate",
+    response_model=RoutingGateReadback | None,
+)
+def read_routing_gate(
+    identifier: UUID, services: Services, request: Request, actor: Actor
+) -> RoutingGateReadback | None:
+    assembly = getattr(request.app.state, "agent_assembly", None)
+    if assembly is None:
+        raise HTTPException(503, "agent assembly is not configured")
+    return services.routing_evaluations.release_gate(
+        identifier, assembly, subject=actor, trace_id=uuid4()
     )
 
 

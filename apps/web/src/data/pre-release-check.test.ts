@@ -18,6 +18,12 @@ describe('pre-release checklist', () => {
     expect(automaticTestRow(run({ gate: gate({ passed: false, hasNegative: false }) })).text).toBe('未通过：缺少反例');
     expect(automaticTestRow(run({ gate: undefined })).state).toBe('bad');
   });
+  it('says a carried test is an earlier revision\'s, and keeps the server\'s failure reasons', () => {
+    const carried = (over: Partial<RoutingGateView> = {}) => ({ state: 'completed' as const, gate: gate(over), carriedFromRevision: 7 });
+    expect(automaticTestRow(carried())).toEqual({ state: 'ok', text: '已通过（沿用修订 7 的自动测试，两版只差渠道）' });
+    expect(automaticTestRow(carried({ passed: false, ratePercent: 80 })).text).toBe('未通过：通过率 80%（需 ≥ 90%）');
+    expect(checklist({ run: carried(), test: test({}), queryName: 'q', availabilityEnabled: true, availabilityMatches: true }).canRelease).toBe(true);
+  });
   it('shows the evidence states and the agent reason of a failed one', () => {
     expect(evidenceRow(null, true).text).toBe('尚无发布测试证据');
     expect(evidenceRow(null, false).text).toBe('该智能体没有查询能力，无法生成发布证据');

@@ -62,6 +62,9 @@ class Check(Definition):
     uncovered_publication_ids: tuple[UUID, ...] = ()
     has_negative: bool | None = None
     manual_passed: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    carried_from_version_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class Source(Definition):

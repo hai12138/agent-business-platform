@@ -1,7 +1,8 @@
 import type { AgentTestReadback } from './agent-runtime-test';
 import type { EvaluationListItem } from './routing-evaluation';
 
-type EvaluationReadback = Pick<EvaluationListItem, 'state' | 'gate'>;
+/** `carriedFromRevision`: the test is an earlier version's, valid here because the two differ only by channels. */
+type EvaluationReadback = Pick<EvaluationListItem, 'state' | 'gate'> & { carriedFromRevision?: number };
 
 export const evidenceInput = (queryName: string) => '请查询「' + queryName + '」的最新进度';
 
@@ -16,7 +17,7 @@ export function automaticTestRow(run: EvaluationReadback | null | undefined, cap
   if (run.state !== 'completed') return { state: 'running', text: '自动测试进行中' };
   const gate = run.gate;
   if (!gate) return { state: 'bad', text: '未读取到服务端的发布门槛结果' };
-  if (gate.passed) return { state: 'ok', text: '已通过（通过率 ' + gate.ratePercent + '%）' };
+  if (gate.passed) return { state: 'ok', text: run.carriedFromRevision === undefined ? '已通过（通过率 ' + gate.ratePercent + '%）' : '已通过（沿用修订 ' + run.carriedFromRevision + ' 的自动测试，两版只差渠道）' };
   const reasons = [
     gate.ratePercent < ROUTING_PASS_THRESHOLD_TEXT ? '通过率 ' + gate.ratePercent + '%（需 ≥ ' + ROUTING_PASS_THRESHOLD_TEXT + '%）' : '',
     gate.uncoveredPublicationIds.length ? '有能力缺少正例：' + gate.uncoveredPublicationIds.map(capabilityName).join('、') : '',

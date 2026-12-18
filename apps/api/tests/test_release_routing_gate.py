@@ -66,13 +66,16 @@ def _reader(run: SimpleNamespace | None, verdicts: list[str]) -> PlatformRelease
     runtime.routing_evaluations = MagicMock()
     runtime.routing_evaluations.repository.latest_completed.return_value = run
     runtime.routing_evaluations.repository.results.return_value = _results(verdicts)
-    return PlatformReleaseSource(Mock(), runtime)
+    assembly = Mock()
+    assembly.repository.versions.return_value = ()
+    return PlatformReleaseSource(assembly, runtime)
 
 
 def _source() -> SimpleNamespace:
     return SimpleNamespace(
         version=SimpleNamespace(
             id=uuid4(),
+            agent_id=uuid4(),
             integrity_hash="d" * 64,
             capabilities=(object(),),
             configuration=SimpleNamespace(data_qa_models=()),

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from agent_platform_api.agent.assembly import AgentAssemblyService
 from agent_platform_api.agent.errors import AgentError, PublicationError
+from agent_platform_api.agent.routing_carry import routing_run
 from agent_platform_api.agent.routing_evaluation_domain import routing_gate
 from agent_platform_api.agent.runtime_composition import AgentRuntimeServices
 from agent_platform_api.authorization.domain import Subject, SubjectKind
@@ -156,9 +157,12 @@ class PlatformReleaseSource:
             # Nothing to route between: the capability-routing gate does not apply.
             return Check(code="routing_evaluation_passed", passed=True)
         with repository.transaction():
-            run = repository.latest_completed(version.id, version.integrity_hash)
-            if run is None:
+            found = routing_run(
+                repository, version, lambda: self.assembly.repository.versions(version.agent_id)
+            )
+            if found is None:
                 return Check(code="routing_evaluation_passed", passed=False)
+            run = found.run
             gate = routing_gate(run, repository.results(run.id), repository.overrides(run.id))
         return Check(
             code="routing_evaluation_passed",
@@ -170,6 +174,7 @@ class PlatformReleaseSource:
             uncovered_publication_ids=gate.uncovered_publication_ids,
             has_negative=gate.has_negative,
             manual_passed=gate.manual_passed or None,
+            carried_from_version_id=found.version.id if found.carried else None,
         )
 
     def verify_channel(self, channel: Channel) -> tuple[Check, ...]:
