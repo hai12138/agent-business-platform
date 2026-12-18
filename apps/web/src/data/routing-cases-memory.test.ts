@@ -4,8 +4,8 @@ import type { AgentTestConfiguration } from './agent-runtime-test';
 import type { EvaluationListItem } from './routing-evaluation';
 import { historicalCaseSources, historicalLabel, latestCases, remapCases } from './routing-cases-memory';
 
-const version = (id: string, revision: number, capabilities: [string, string][], models: string[] = []) => ({
-  id, agent_id: 'a', revision, configuration: { data_qa_models: models },
+const version = (id: string, revision: number, capabilities: [string, string][], models: string[] = [], instruction = '') => ({
+  id, agent_id: 'a', revision, configuration: { data_qa_models: models, instruction },
   capabilities: capabilities.map(([publication_id, capability_id]) => ({ publication_id, capability_id, business_id: 'b' })),
 }) as unknown as FrozenAgentVersion;
 const v12 = version('v12', 12, [['p-new-1', 'c1'], ['p-new-2', 'c2']], ['m1']);
@@ -78,6 +78,28 @@ describe('after an undone repair', () => {
     const found = await latestCases(base(over), v13b);
     expect(found?.fromRepairBase).toBeUndefined();
     expect(found?.createdAt).toBe('2026-12-18T00:14:00Z');
+  });
+});
+
+describe('after an undone instruction-only repair', () => {
+  const same: [string, string][] = [['p-old-1', 'c1'], ['p-old-2', 'c2']];
+  const v13 = version('v13', 13, same), v14 = version('v14', 14, same, [], '新的说明'), v15 = version('v15', 15, same);
+  const rewritten = [{ utterance: '改写后', expectedPublicationId: 'p-old-1' }];
+  const original = [{ utterance: '原始', expectedPublicationId: 'p-old-1', followUp: '补充说明' }];
+  const deps = () => ({
+    versions: vi.fn(async () => [v13, v14, v15]),
+    configuration: vi.fn(async (target: FrozenAgentVersion) => ({ id: 'conf-' + target.id }) as AgentTestConfiguration),
+    runs: vi.fn(async (configuration: AgentTestConfiguration) => ({ 'conf-v14': [run('rerun', '2026-12-18T00:14:00Z', rewritten)] } as Record<string, EvaluationListItem[]>)[configuration.id] ?? []),
+    repairSource: vi.fn(async (id: string) => id === 'rerun' ? { baseRunId: 'base', baseAgentVersionId: 'v13' } : undefined),
+    readRun: vi.fn(async (id: string) => id === 'base' ? ({ id, createdAt: '2026-12-17T12:31:00Z', cases: original } as never) : undefined),
+  });
+  it('loads the base run cases once the instruction is back, though the publications never changed', async () => {
+    expect(await latestCases(deps(), v15)).toEqual({ cases: original, dropped: 0, createdAt: '2026-12-17T12:31:00Z', fromRevision: 13, fromRepairBase: true });
+  });
+  it('keeps today\'s behaviour while the instruction-only repair is the current version', async () => {
+    const found = await latestCases(deps(), v14);
+    expect(found).toMatchObject({ cases: rewritten, fromRevision: 14 });
+    expect(found?.fromRepairBase).toBeUndefined();
   });
 });
 

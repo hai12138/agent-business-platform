@@ -41,8 +41,9 @@ const SEARCHED_VERSIONS = 5;
 
 /** The cases of the latest ordinary run (not a retest) of this agent, on this version or the nearest earlier ones,
  * carried to this version. The case table opens with them instead of the default seed cases. */
-const capabilitySet = (version: FrozenAgentVersion) =>
-  [...version.capabilities.map(item => item.publication_id), ...(version.configuration.data_qa_models ?? []).map(id => 'qa:' + id)].sort().join('|');
+/** What a repair changes and its rollback restores: the instruction, the publications and the 问数 models. */
+const configurationSignature = (version: FrozenAgentVersion) =>
+  (version.configuration.instruction ?? '') + '\u0000' + [...version.capabilities.map(item => item.publication_id), ...(version.configuration.data_qa_models ?? []).map(id => 'qa:' + id)].sort().join('|');
 
 /** After an undone repair the latest run is the repaired one's rerun with rewritten cases: the cases of the test the
  * repair was made from are the original ones. Any failure here means "no such base" (today's behaviour applies). */
@@ -52,7 +53,7 @@ async function repairBaseCases(deps: CaseMemoryDeps, latest: EvaluationRun, vers
     const source = await deps.repairSource(latest.id);
     if (!source) return undefined;
     const base = all.find(item => item.id === source.baseAgentVersionId);
-    if (!base || capabilitySet(base) !== capabilitySet(current) || capabilitySet(version) === capabilitySet(current)) return undefined;
+    if (!base || configurationSignature(base) !== configurationSignature(current) || configurationSignature(version) === configurationSignature(current)) return undefined;
     const run = await deps.readRun(source.baseRunId);
     if (!run) return undefined;
     const carried = remapCases(run.cases, base, current);
