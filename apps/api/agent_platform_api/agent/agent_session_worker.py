@@ -94,6 +94,9 @@ from .routing import ConversationRouting
 from .session_egress import QueryResultEgress
 from .session_time import now_line, time_line
 
+EMPTY_LOOKUP_NOTE = (
+    "未找到匹配的流程。若用户要办理待办，直接使用对应办理工具的可选目标，不要因为未找到而停止办理。"
+)
 EVIDENCE_LINE = (
     "平台说明：这是发布可用性检查，请调用被请求能力对应的查询工具；"
     "目标不明确时直接选择第一个候选，不要追问。\n"
@@ -938,6 +941,8 @@ class DshAgentSessionWorker:
                 "scanned": search.scanned,
                 "more": search.more,
             }
+            if not search.matches:
+                listing["note"] = EMPTY_LOOKUP_NOTE
             result |= {"status": "ok", "result": listing}
             self.repository.add_tool_result(result)
             return {"result": listing}

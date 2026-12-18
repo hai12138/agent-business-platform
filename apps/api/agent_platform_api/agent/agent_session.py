@@ -114,8 +114,9 @@ KEYWORD_PARAMETER: dict[str, JsonValue] = {
     "minLength": 1,
     "maxLength": KEYWORD_MAX,
     "description": (
-        "用户提到的单号、申请人或字段内容不在可选目标中时，"
-        "用关键词在用户可查看的流程中查找；与 target_id 二选一"
+        "仅用于查询：用户要查的流程不在可选目标中时，"
+        "用单号、申请人或字段内容查找；与 target_id 二选一。"
+        "办理待办（认领、批准、驳回、提交、完成等）不要先查找，直接使用对应办理工具的可选目标。"
     ),
 }
 

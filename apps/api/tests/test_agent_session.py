@@ -1210,6 +1210,7 @@ def test_a_targeted_query_tool_offers_target_id_or_keyword_and_requires_neither(
     keyword = parameters["properties"]["keyword"]
     assert (keyword["type"], keyword["minLength"], keyword["maxLength"]) == ("string", 1, 100)
     assert "target_id 二选一" in keyword["description"]
+    assert "办理待办（认领、批准、驳回、提交、完成等）不要先查找" in keyword["description"]
     untargeted = build_tools(context([capability("Query")], []))[0].parameters
     assert untargeted["properties"] == {} and untargeted["required"] == []
 
@@ -1350,6 +1351,7 @@ def test_several_matches_return_candidates_usable_in_the_same_turn_only() -> Non
     assert listing["status"] == "ok" and "invocation_id" not in listing
     assert [item["target_id"] for item in listing["result"]["matches"]] == [str(first), str(second)]
     assert listing["result"]["scanned"] == 2 and listing["result"]["more"] is False
+    assert "note" not in listing["result"]
     assert records.rows["add_tool_call"][0].target_id is None
     assert executed[0][1].target_id == second  # the found id worked in this turn
     # a new turn starts with nothing found: the same id is refused
@@ -1379,7 +1381,15 @@ def test_no_match_returns_an_empty_list_with_scanned_and_more() -> None:
     )
     worker.run(turns.turn.id)
     result = records.rows["add_tool_result"][0]
-    assert result["result"] == {"matches": [], "scanned": 1, "more": False}
+    assert result["result"] == {
+        "matches": [],
+        "scanned": 1,
+        "more": False,
+        "note": (
+            "未找到匹配的流程。若用户要办理待办，"
+            "直接使用对应办理工具的可选目标，不要因为未找到而停止办理。"
+        ),
+    }
     assert not executed
 
 
