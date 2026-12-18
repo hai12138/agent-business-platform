@@ -535,7 +535,7 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
     {rollback && <Alert tone="green" title="已撤销本次修复">
       <p>已以修复前的说明与能力生成新的智能体版本（第 {rollback.agentRevision} 版）和测试入口{rollback.reused ? '（沿用已有版本）' : ''}；{rollback.restoredCaseIndexes.length} 条被改写的用例已恢复为原话（改写记录保留）。</p>
       {(undone?.restored ?? autoUndo?.restored ?? 0) > 0 && <p>业务草稿已恢复为修复前的内容；修复期间冻结和发布的新业务版本仍保留，但智能体已不再使用。</p>}
-      {rollback.leftUnreverted.some(item => item.kind !== 'business_version_changed') && <><p>以下能力发布的变化未自动回退：</p><ul>{rollback.leftUnreverted.filter(item => item.kind !== 'business_version_changed').map((item, position) => <li key={position}>{item.kind === 'capability_added' ? '新增能力发布 ' + label(item.publicationId) : '移除能力发布 ' + label(item.publicationId)}</li>)}</ul></>}
+      {rollback.leftUnreverted.some(item => item.kind === 'capability_added') && <p>智能体已改回使用修复前的 {rollback.leftUnreverted.filter(item => item.kind === 'capability_removed').length} 个能力；修复期间新发布的 {rollback.leftUnreverted.filter(item => item.kind === 'capability_added').length} 个能力仍保持发布，但智能体不再使用。</p>}
       <p>本页已切换到恢复后的版本，可以直接重新运行自动测试。</p>
     </Alert>}
     {active && viewing !== undefined && active.results.some(item => item.caseIndex === viewing) && <EvaluationCaseConversation client={client} runId={active.run.id} caseIndex={viewing} utterance={active.run.cases[viewing].utterance} result={active.results.find(item => item.caseIndex === viewing)!} onClose={() => setViewing(undefined)} onChanged={() => void open(active.run.id)} />}

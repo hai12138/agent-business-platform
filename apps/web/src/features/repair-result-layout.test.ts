@@ -15,7 +15,8 @@ describe('repair rollback and follow-up display', () => {
     expect(panel).toContain('撤销这次修复');
     expect(panel).toContain('client.repairSource(active.run.id)');
     expect(panel).toContain("'；追问 '");
-    expect(panel).toContain('以下能力发布的变化未自动回退');
+    expect(panel).toContain('修复期间新发布的');
+    expect(panel).not.toContain('未自动回退');
     expect(panel).toContain('业务草稿已恢复为修复前的内容');
   });
 });
