@@ -3,12 +3,14 @@ import { DataError } from './contracts';
 
 export interface RenewalBinding {issuer:string;clientId:string;allowInsecureLoopback?:boolean;allowSameOriginHttp?:boolean;current:()=>boolean}
 export type RenewalResult={kind:'renewed';expiresAt:number;renewable:boolean}|{kind:'ended';expiresAt:number}|{kind:'cancelled'};
-interface Chain {human:string;generation:number;credential:number;expiresAt:number;renewAt:number;refresh:string}
+interface Chain {human:string;generation:number;credential:number;expiresAt:number;renewAt:number;refresh:string;failures:number;firstFailureAt?:number;retryAt?:number}
 const invalid=()=>new DataError('permission','认证续期失败，请重新登录');
-/** Policy (deliberate): the refresh exchange is never retried, but verifying the NEW token has its own 60 s per
- * attempt and, when slow or unavailable, is retried 2 s, 5 s, 10 s, then every 15 s until the token expires.
- * Only an explicit 401/403 (or a different identity) ends the session. */
-const VERIFY_MS=60000,VERIFY_BACKOFF=[2000,5000,10000],VERIFY_REPEAT=15000;
+/** Policy (deliberate): a transient refresh failure (transport error, the 15 s exchange timeout, a body read error,
+ * HTTP 5xx or 429) keeps the refresh token and is retried 2 s, 5 s, 10 s, then every 15 s from each failure, even after
+ * the access token has expired, until it succeeds or 30 minutes after the first failure. A definitive answer (HTTP
+ * 400/401/403, an unusable response, a rejected verification, a different identity) ends the session at once. Verifying
+ * the NEW token has its own 60 s per attempt and is retried on the same schedule until that token expires. */
+const VERIFY_MS=60000,VERIFY_BACKOFF=[2000,5000,10000],VERIFY_REPEAT=15000,RETRY_LIMIT_MS=30*60000;
 function opaque(value:unknown):value is string{return typeof value==='string'&&value.length>0&&value.length<=32768&&!/\s/.test(value);}
 async function boundedBody(response:Response,signal:AbortSignal,deadline:number,now:()=>number):Promise<unknown>{
   if(!response.body)throw invalid();
@@ -43,7 +45,7 @@ export class OidcRenewal {
     // Abort listeners may synchronously replace identity or install a newer chain.
     if(lifecycle!==this.#lifecycle||generation!==token.sessionSnapshot()||credential!==token.credentialSnapshot())return false;
     if(human.subject_type!=='human'||!Number.isFinite(expiresAt)||expiresAt<=this.#now()||!token.read())return false;
-    const row:Chain={human:platformId(human.subject_id),generation:token.sessionSnapshot(),credential:token.credentialSnapshot(),expiresAt,renewAt:this.#renewAt(expiresAt),refresh:opaque(refresh)?refresh:''};
+    const row:Chain={human:platformId(human.subject_id),generation:token.sessionSnapshot(),credential:token.credentialSnapshot(),expiresAt,renewAt:this.#renewAt(expiresAt),refresh:opaque(refresh)?refresh:'',failures:0};
     this.#chain=row;if(!this.#guard(row))return false;
     this.#unsubscribe=token.subscribe(()=>{if(row.generation!==token.sessionSnapshot()||token.unavailableSnapshot())this.cancel();});
     this.#arm(row);
@@ -57,13 +59,13 @@ export class OidcRenewal {
     if(this.#chain)this.#chain.refresh='';this.#chain=undefined;
     this.#unsubscribe?.();this.#unsubscribe=undefined;controller?.abort();
   }
-  #renewAt(expiresAt:number){const now=this.#now(),remaining=expiresAt-now;return now+Math.max(1000,remaining-Math.min(30000,remaining/10));}
+  #renewAt(expiresAt:number){const now=this.#now(),remaining=expiresAt-now;return now+Math.max(1000,remaining-Math.min(60000,remaining/5));}
   #arm(row:Chain){
     if(!this.#guard(row))return;
     clearTimeout(this.#timer);this.#timer=undefined;const now=this.#now();
     // Once old expiry has been notified, the in-flight exchange owns its bounded deadline.
     if(this.#pending&&row.expiresAt<=now)return;
-    const target=this.#pending||!row.refresh?row.expiresAt:Math.min(row.renewAt,row.expiresAt>now?row.expiresAt:Infinity);
+    const target=this.#pending||!row.refresh?row.expiresAt:row.retryAt!==undefined?row.retryAt:Math.min(row.renewAt,row.expiresAt>now?row.expiresAt:Infinity);
     const timer=setTimeout(()=>{if(this.#timer!==timer)return;this.#timer=undefined;void this.wake();},Math.min(2147483647,Math.max(0,target-now)));
     this.#timer=timer;
   }
@@ -72,7 +74,7 @@ export class OidcRenewal {
     const row=this.#chain,token=this.#access.token;if(!row)return Promise.resolve(undefined);
     token.checkAvailability();if(!this.#guard(row))return Promise.resolve(undefined);
     const pending=this.#pending;if(pending){this.#arm(row);return pending;}
-    if(row.refresh&&this.#now()>=row.renewAt)return this.renew();
+    if(row.refresh&&this.#now()>=(row.retryAt??row.renewAt))return this.renew();
     if(!row.refresh&&!token.read()){
       this.cancel();if(this.#owns(row))token.invalidate();return Promise.resolve({kind:'ended',expiresAt:row.expiresAt});
     }
@@ -130,7 +132,7 @@ export class OidcRenewal {
         body:new URLSearchParams({grant_type:'refresh_token',client_id:this.#clientId,refresh_token:refresh}),signal:controller.signal});
       const receivedAt=this.#now();if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
       if(receivedAt>=deadline){controller.abort();throw invalid();}
-      if(!response.ok){fatal=true;throw invalid();}
+      if(!response.ok){if(response.status<500&&response.status!==429)fatal=true;throw invalid();}
       let result:unknown;
       try{result=await boundedBody(response,controller.signal,deadline,this.#now);}catch(error){if(!controller.signal.aborted&&!(error instanceof DataError&&error.code==='network'))fatal=true;throw invalid();}
       if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
@@ -158,6 +160,7 @@ export class OidcRenewal {
       if(!token.rotate(values.access_token,(expiresAt-this.#now())/1000,row.credential)){this.cancel();return {kind:'cancelled'};}
       row.credential++;if(!this.#guard(row)||controller.signal.aborted)return {kind:'cancelled'};
       row.expiresAt=expiresAt;row.renewAt=this.#renewAt(expiresAt);row.refresh=opaque(values.refresh_token)?values.refresh_token:'';
+      row.failures=0;row.firstFailureAt=undefined;row.retryAt=undefined;
       if(!human)void this.#verify(row,values.access_token,expiresAt);
       return {kind:'renewed',expiresAt,renewable:!!row.refresh};
     };
@@ -171,7 +174,12 @@ export class OidcRenewal {
       if(!this.#guard(row))return {kind:'cancelled'};
       // A provider/platform 503 is transient: keep the session like a transport failure.
       const transient=error instanceof AccessHttpError&&error.status===503;
-      if((fatal&&!transient)||!token.read()){this.cancel();if(this.#owns(row))token.invalidate();}
+      if(fatal&&!transient){this.cancel();if(this.#owns(row))token.invalidate();return {kind:'ended',expiresAt:row.expiresAt};}
+      // Transient: the same refresh token stays usable (the provider does not revoke it); retry on the schedule.
+      const now=this.#now();row.refresh=refresh;row.firstFailureAt??=now;
+      const delay=[2000,5000,10000][row.failures]??15000;row.failures++;
+      if(now+delay-row.firstFailureAt>RETRY_LIMIT_MS){this.cancel();if(this.#owns(row))token.invalidate();return {kind:'ended',expiresAt:row.expiresAt};}
+      row.retryAt=now+delay;
       return {kind:'ended',expiresAt:row.expiresAt};
     }finally{
       if(timer!==undefined)clearTimeout(timer);if(onAbort)controller.signal.removeEventListener('abort',onAbort);

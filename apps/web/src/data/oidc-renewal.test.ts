@@ -38,15 +38,14 @@ it('subtracts slow body and verification time from the receipt deadline and reco
   session.resolve(Response.json(human));expect(await pending).toMatchObject({kind:'renewed',expiresAt:179000});
   f.setNow(179001);expect(f.token.read()).toBe('');f.renewal.cancel();
 });
-it.each(['network','expired-network','http','malformed','oversize','candidate'])('ends %s without retrying an uncertain refresh',async kind=>{
+it.each(['http','malformed','oversize','candidate'])('ends %s at once without retrying a definitive answer',async kind=>{
   const f=fixture(),identity=f.token.sessionSnapshot();
-  if(kind.endsWith('network')){if(kind==='expired-network')f.setNow(60001);f.transport.mockRejectedValue(new Error('synthetic network'));}
-  else if(kind==='http')f.transport.mockResolvedValue(new Response(null,{status:400}));
+  if(kind==='http')f.transport.mockResolvedValue(new Response(null,{status:400}));
   else if(kind==='malformed')f.transport.mockResolvedValue(Response.json({...refreshed,expires_in:-1}));
   else if(kind==='oversize')f.transport.mockResolvedValue(new Response(' '.repeat(65537)));
   else f.transport.mockResolvedValueOnce(Response.json(refreshed)).mockResolvedValueOnce(new Response(null,{status:401}));
   expect((await f.renewal.renew()).kind).toBe('ended');
-  expect(f.token.read()).toBe(kind==='network'?'original':'');expect(f.token.sessionSnapshot()).toBe(identity);
+  expect(f.token.read()).toBe('');expect(f.token.sessionSnapshot()).toBe(identity);
   const calls=f.transport.mock.calls.length;await f.renewal.renew();expect(f.transport).toHaveBeenCalledTimes(calls);
 });
 // POLICY CHANGE (deliberate): the refresh exchange is still never retried, but verifying the NEW token is no
@@ -113,9 +112,9 @@ it.each(['fetch','body'])('bounds a hanging %s by one total fifteen-second deadl
   if(phase==='body')f.transport.mockResolvedValue(new Response(new ReadableStream({start(){}})));
   const pending=f.renewal.renew();await vi.advanceTimersByTimeAsync(14999);expect(f.token.read()).toBe('original');
   f.setNow(15000);await vi.advanceTimersByTimeAsync(1);expect((await pending).kind).toBe('ended');
-  expect(f.token.read()).toBe('original');expect(vi.getTimerCount()).toBe(1);
-  f.setNow(60000);await vi.advanceTimersByTimeAsync(45000);
-  expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(true);expect(vi.getTimerCount()).toBe(0);
+  // a timeout is transient: the session stays and the exchange is retried 2 s after the failure
+  expect(f.token.read()).toBe('original');expect(f.token.unavailableSnapshot()).toBe(false);expect(vi.getTimerCount()).toBe(1);
+  f.setNow(17000);await vi.advanceTimersByTimeAsync(2000);expect(f.transport).toHaveBeenCalledTimes(2);
 });
 it('checks the absolute deadline after delayed headers before sending a candidate bearer',async()=>{
   const f=fixture(),late=deferred<Response>();f.transport.mockReturnValue(late.promise);
@@ -131,7 +130,7 @@ it('rejects insecure destinations except the original explicit loopback option',
 it('keeps the original deadline after a token body network interruption',async()=>{
   const f=fixture();f.transport.mockResolvedValue(new Response(new ReadableStream({start(controller){controller.error(new Error('synthetic interrupted body'));}})));
   expect(await f.renewal.renew()).toEqual({kind:'ended',expiresAt:60000});expect(f.token.read()).toBe('original');
-  await f.renewal.renew();expect(f.transport).toHaveBeenCalledOnce();f.setNow(60000);expect(f.token.read()).toBe('');
+  expect(f.transport).toHaveBeenCalledOnce();f.setNow(60000);expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(false);
 });
 it('does not start candidate verification when a body arrives beyond the absolute deadline',async()=>{
   const f=fixture(),body=deferred<Uint8Array>();

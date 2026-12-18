@@ -56,12 +56,13 @@ it('maintains the original expiry watchdog when login has no refresh token',asyn
   expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(true);expect(f.token.sessionSnapshot()).toBe(identity);
   expect(f.transport).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
 });
-it('never retries an uncertain refresh and invalidates at the original bearer deadline',async()=>{
+it('keeps an uncertain refresh and retries it after the original bearer deadline',async()=>{
   const f=fixture();f.transport.mockRejectedValue(new Error('synthetic connection loss'));
-  await vi.advanceTimersByTimeAsync(54000);expect(f.token.read()).toBe('original');expect(vi.getTimerCount()).toBe(1);
-  await f.renewal.wake();await f.renewal.renew();expect(f.transport).toHaveBeenCalledOnce();
-  await vi.advanceTimersByTimeAsync(6000);
-  expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(true);expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(48000);expect(f.token.read()).toBe('original');expect(f.transport).toHaveBeenCalledOnce();
+  await f.renewal.wake();expect(f.transport).toHaveBeenCalledOnce(); // the retry is not due yet
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(false);expect(vi.getTimerCount()).toBe(1);
+  expect(f.transport.mock.calls.length).toBeGreaterThan(1);
 });
 it('keeps automatic requests at least one second apart for very short lifetimes',async()=>{
   const f=fixture(0.1);await vi.advanceTimersByTimeAsync(999);
@@ -114,14 +115,14 @@ it('preserves a replacement started synchronously by an aborted exchange listene
 });
 it('watches the new bearer deadline when a successful response has no next refresh',async()=>{
   const f=fixture();f.transport.mockResolvedValueOnce(Response.json({access_token:'candidate',token_type:'Bearer',expires_in:60}));
-  await vi.advanceTimersByTimeAsync(54000);expect(f.token.read()).toBe('candidate');expect(vi.getTimerCount()).toBe(1);
+  await vi.advanceTimersByTimeAsync(48000);expect(f.token.read()).toBe('candidate');expect(vi.getTimerCount()).toBe(1);
   await vi.advanceTimersByTimeAsync(59999);expect(f.token.read()).toBe('candidate');
   await vi.advanceTimersByTimeAsync(1);expect(f.token.unavailableSnapshot()).toBe(true);
   expect(f.transport).toHaveBeenCalledTimes(2);expect(vi.getTimerCount()).toBe(0);
 });
-it('finally invalidates an expired bearer if background renewal cannot reach the provider',async()=>{
+it('keeps the session and retries when an expired bearer cannot reach the provider',async()=>{
   const f=fixture(),identity=f.token.sessionSnapshot();f.transport.mockRejectedValue(new Error('synthetic offline'));
   vi.setSystemTime(70000);await f.renewal.wake();
-  expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(true);expect(f.token.sessionSnapshot()).toBe(identity);
-  expect(f.transport).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
+  expect(f.token.read()).toBe('');expect(f.token.unavailableSnapshot()).toBe(false);expect(f.token.sessionSnapshot()).toBe(identity);
+  expect(f.transport).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(1);
 });
