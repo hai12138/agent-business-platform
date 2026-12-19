@@ -28,7 +28,7 @@ async function evidence(value:unknown,p:Pending):Promise<NodeKnowledgeEvidence>{
  hash(r.source_digest);if(!Array.isArray(r.sources)||!r.sources.length||r.sources.length>100)throw invalid();let total=0;
  for(const entry of r.sources){const s=obj(entry),ref=obj(s.reference),d=obj(s.document);if(!c.bindings.some(b=>b.reference.resource_id===ref.resource_id&&b.reference.version===ref.version))throw invalid();
   for(const key of ['knowledge_name','label','file_name'])text(s[key]);platformId(d.file_id);hash(d.source_sha256);hash(d.text_sha256);
-  if(!['platform-document-text/1;pypdf=6.21.4','platform-html-text/1'].includes(text(d.profile))||typeof d.original_bytes!=='boolean')throw invalid();
+  if(!['platform-document-text/1;pypdf=6.21.4','platform-html-text/1','platform-table-text/1'].includes(text(d.profile))||typeof d.original_bytes!=='boolean')throw invalid();
   const raw=new TextEncoder().encode(text(d.text,262144));total+=raw.length;if(raw.length!==positive(d.byte_length)||total>262144||await sha(raw)!==d.text_sha256||d.original_bytes&&d.source_sha256!==d.text_sha256)throw invalid();
   if(!Array.isArray(d.locations)||d.locations.length>10000)throw invalid();let end=0;for(const item of d.locations){const l=obj(item);if(!['page','paragraph','original'].includes(String(l.kind)))throw invalid();positive(l.number);const a=positive(l.start,0),b=positive(l.end,0);if(a<end||b<a||b>raw.length)throw invalid();end=b;}
  }

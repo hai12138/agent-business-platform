@@ -11,7 +11,7 @@ export const relationKinds: DatasetKind[] = ['postgresql_relation', 'mysql_relat
 export const sourceKindOf = (kind: DatasetKind) => (kind === 'postgresql_relation' ? 'postgresql' : kind === 'mysql_relation' ? 'mysql' : 'rest');
 export type JobState = 'queued' | 'running' | 'completed' | 'failed';
 export interface DatasetField { source_name: string; label: string; type: FieldType; unit?: string | null; enum_values: string[]; classification: Classification; classification_suggested?: boolean; row_permission: boolean; role: FieldRole }
-export interface RestParameter { name: string; in: 'query'; required: boolean; purpose: string }
+export interface RestParameter { name: string; in: 'query' | 'body'; required: boolean; purpose: string }
 export interface DatasetDefinition { fetch_mode: 'synced' | 'live'; time_semantics: 'event' | 'snapshot' | 'cumulative' | 'static'; primary_key: string[]; time_field: string | null; grain: 'day' | 'hour' | 'minute' | null; fields: DatasetField[]; rest?: { params: RestParameter[]; list_path: string } }
 export interface DatasetRecord { id: string; tenant_id: string; name: string; description: string; source_id: string; binding_id: string; binding_revision: number; kind: DatasetKind; locator: Record<string, unknown>; current_revision: number; updated_at: string }
 export interface DatasetRevision { dataset_id: string; revision: number; state: 'draft' | 'confirmed'; definition: DatasetDefinition; created_at: string; confirmed_at: string | null }
@@ -49,6 +49,7 @@ export const droppedReasons: Record<string, string> = {
   bad_grain: '粒度取值无效', bad_primary_key: '主键必须是已有字段', bad_time_field: '时间字段必须是日期或时间字段', unknown_source_name: '没有这个源字段', no_valid_attribute: '没有可用的内容', not_an_object: '格式不对',
 };
 Object.assign(jobErrorLabels, sourceErrorText);
+jobErrorLabels.definition_invalid = '读取结构得到的字段定义无效，已记录出错的字段；请把详情反馈给管理员。';
 Object.assign(droppedReasons, sourceErrorText);
 export const reasonText = (code: string) => droppedReasons[code] ?? code;
 /** Attributes the model proposed for one field that were dropped, with their reasons. */
@@ -56,7 +57,14 @@ export const droppedFor = (proposal: Proposal, name: unknown): ProposalIssue[] =
 /** Issues shown in the general list: whole items and anything not attached to a listed field item. */
 export const generalIssues = (proposal: Proposal): ProposalIssue[] => proposal.invalid.filter(item => !(item.kind === 'field' && item.attribute !== undefined) && !(item.kind === 'dataset' && item.attribute !== undefined));
 export const droppedDataset = (proposal: Proposal): ProposalIssue[] => proposal.invalid.filter(item => item.kind === 'dataset' && item.attribute !== undefined);
-export const jobFailure = (code: string | null) => (code && jobErrorLabels[code]) || '任务失败' + (code ? '（' + code + '）' : '');
+export const jobFailure = (code: string | null, detail?: unknown[] | null) => {
+  const base = (code && jobErrorLabels[code]) || '任务失败' + (code ? '（' + code + '）' : '');
+  const rows = (detail ?? []).filter((row): row is Record<string, unknown> => !!row && typeof row === 'object');
+  const paths = rows.filter(row => typeof row.path === 'string').map(row => String(row.path) + (typeof row.message === 'string' ? '：' + row.message : ''));
+  if (paths.length) return base + ' 详情：' + paths.slice(0, 5).join('；');
+  const kind = rows.find(row => typeof row.exception === 'string')?.exception;
+  return code === 'definition_invalid' || !kind || (code && jobErrorLabels[code]) ? base : base + ' 异常类型：' + String(kind);
+};
 
 export function decodeDefinition(value: unknown): DatasetDefinition {
   if (!isRecord(value) || !Array.isArray(value.fields)) throw invalid();
@@ -242,3 +250,17 @@ export function metricText(metric: { name: string; kind: string; field?: string;
 /** Fields whose classification the structure read guessed from the column name; a person confirms them before analysis. */
 export const suggestedFields = (definition: Pick<DatasetDefinition, 'fields'> | undefined): DatasetField[] => (definition?.fields ?? []).filter(field => field.classification_suggested === true);
 export const confirmSuggestions = (definition: DatasetDefinition): DatasetDefinition => ({ ...definition, fields: definition.fields.map(field => (field.classification_suggested ? { ...field, classification_suggested: false } : field)) });
+
+/** A person's name for a connection: where it goes and which table it reads, not its id. */
+export const bindingLabel = (item: { id: string; revision: number; [key: string]: unknown }): string => {
+  const text = (key: string) => (typeof item[key] === 'string' ? (item[key] as string) : '');
+  const where = item.kind === 'rest'
+    ? [text('method'), text('origin') + text('path')].filter(Boolean).join(' ')
+    : [text('host') && text('host') + (item.port ? ':' + String(item.port) : ''), text('database'), text('table_name')].filter(Boolean).join(' / ');
+  return (where || item.id.slice(0, 8)) + ' · 修订 ' + item.revision;
+};
+/** The dataset name offered after a table is chosen: its comment (e.g. 销售订单), else the table name. */
+export const suggestedName = (relations: { schema: string; name: string; comment?: string }[], chosen: string): string => {
+  const found = relations.find(item => item.schema + '.' + item.name === chosen);
+  return found ? (found.comment?.trim() || found.name).slice(0, 120) : '';
+};

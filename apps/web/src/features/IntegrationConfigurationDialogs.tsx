@@ -1,6 +1,7 @@
 import {useState} from 'react';
-import type {RecordModel} from '../data/contracts';
+import {HttpResponseError,type RecordModel} from '../data/contracts';
 import {integrationConfiguration,type ConfigurationIntent,type ConfigurationReceipt} from '../data/integration-configuration';
+import {applyDefaults,bindingDefaults,type BindingDefaults} from '../data/openapi-defaults';
 import {readApiDocumentFile,type Candidate} from '../data/resource-registry';
 import {Alert,Button,Checkbox,Field,Input,Modal,Select,Table,Textarea} from '../ui/components';
 import {resourceDisplay,resourceError} from './resource-display';
@@ -22,7 +23,7 @@ function Receipt({value,complete}:{value:ConfigurationReceipt;complete:boolean})
 }
 
 function connectionFields(api:boolean,source?:RecordModel,binding?:Record<string,unknown>,databaseKind:'postgresql'|'mysql'='postgresql'):Record<string,string>{
- const fields:Record<string,string>={kind:api?'rest':databaseKind,environment:'TEST',register_permit:'true',...(source?{name:source.name}:{}),...(api?{configure_binding:binding?'true':'false'}:{operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:''})};
+ const fields:Record<string,string>={kind:api?'rest':databaseKind,...(api&&binding?{timeout_seconds:'30'}:{}),environment:'TEST',register_permit:'true',...(source?{name:source.name}:{}),...(api?{configure_binding:binding?'true':'false'}:{operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:''})};
  if(binding)for(const key of api?['origin','path','method','authentication','credential_ref','approved_addresses','api_key_name','api_key_in','timeout_seconds']:['host','port','database','username','credential_ref','approved_addresses',...(databaseKind==='mysql'?[]:['schema_name']),'table_name','columns','operation','filters','writes','idempotency_column','row_limit','response_mapping','tls']){
   const value=binding[key];fields[key]=key==='response_mapping'?JSON.stringify(value??null,null,2):['filters','writes'].includes(key)?JSON.stringify(value??[],null,2):Array.isArray(value)?value.join(','):value==null?'':String(value);
  }
@@ -56,30 +57,32 @@ export function RealConnectionDialog({type,onClose,onSaved,source,binding}:{type
  const [fields,setFields]=useState<Record<string,string>>(()=>connectionFields(api,source,binding,databaseKind));
  const [document,setDocument]=useState(''),[filename,setFilename]=useState(''),[candidates,setCandidates]=useState<Candidate[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[intent,setIntent]=useState<ConfigurationIntent|null>(null),[receipt,setReceipt]=useState<ConfigurationReceipt|null>(null),[complete,setComplete]=useState(false);
- const [credentialAvailable,setCredentialAvailable]=useState(false);
+ const [credentialAvailable,setCredentialAvailable]=useState(false),[defaults,setDefaults]=useState<BindingDefaults>({operations:[]});
  const needsCredential=!api||fields.configure_binding==='true'&&['bearer','api_key','basic'].includes(fields.authentication??'');
  const locked=busy||intent!==null,change=(key:string,value:string)=>setFields(current=>({...current,[key]:value}));
  const shared={fields,change,locked};
  const close=()=>{if(receipt?.source)onSaved(receipt.source);onClose();};
  async function save(){
   if(locked||needsCredential&&!credentialAvailable)return;setBusy(true);setError('');let current:ConfigurationIntent|undefined;
-  try{current=source?integrationConfiguration.sourceIntent(fields,document,source,binding):integrationConfiguration.sourceIntent(fields,document);setIntent(current);const result=await current.confirm();setReceipt(result);setComplete(true);}
-  catch(reason){setError(message(reason));if(current)setReceipt(current.snapshot());}
+  try{const reused=!source?receipt?.source:undefined;current=source?integrationConfiguration.sourceIntent(fields,document,source,binding):reused?integrationConfiguration.sourceIntent(fields,document,reused):integrationConfiguration.sourceIntent(fields,document);setIntent(current);const result=await current.confirm();setReceipt(result);setComplete(true);if(!source&&!api&&result.source){onSaved(result.source);onClose();}}
+  catch(reason){setError(message(reason));if(current){const partial=current.snapshot();setReceipt(partial);if(partial.source&&!partial.binding&&reason instanceof HttpResponseError&&reason.status>=400&&reason.status<500)setIntent(null);}}
   finally{setBusy(false);}
  }
  return <Modal open title={source?(api?'编辑 API 接口':'编辑数据库配置'):api?'导入 API 文档与能力发现':'添加 '+(databaseKind==='mysql'?'MySQL':'PostgreSQL')+' 数据库'} width={api?820:720} onClose={close} dismissible={!busy} scrollBody footer={<><Button variant="secondary" disabled={busy} onClick={close}>{intent?'关闭':'取消'}</Button><Button busy={busy} onClick={()=>void save()} disabled={intent!==null||needsCredential&&!credentialAvailable||api&&!document&&(!source||fields.configure_binding!=='true')}>{source?'保存配置':api?'保存候选能力':'保存数据源'}</Button></>}>
-  <p className="muted">{source?'保存为新配置修订，已发布业务保持原绑定。':'。'}</p>
+  {source&&<p className="muted">保存为新配置修订，已发布业务保持原绑定。</p>}
   <form className="stack spaced" onSubmit={event=>{event.preventDefault();void save();}}>
    <div className="resource-form">
     <ConfigurationField name="name" label="数据源名称" {...shared} locked={locked||!!source}/>
     <Field label={api?'连接类型':'数据库类型'}><Input readOnly value={api?'REST API':databaseKind==='mysql'?'MySQL':'PostgreSQL'}/></Field>
    </div>
    {api?<>
-    <Field label="OpenAPI JSON / YAML 文档" required={!source} hint="本地解析，不访问远程引用；只上传脱敏测试文档。"><Input aria-label="OpenAPI JSON / YAML 文档" type="file" required={!source} disabled={locked} accept=".json,.yaml,.yml" onChange={async event=>{const file=event.target.files?.[0];setDocument('');setFilename('');setCandidates([]);if(!file)return;setBusy(true);setError('');try{const parsed=await readApiDocumentFile(file);setDocument(parsed.text);setFilename(file.name);setCandidates(parsed.candidates);}catch(reason){setError(message(reason));}finally{setBusy(false);}}}/></Field>
+    <Field label="OpenAPI JSON / YAML 文档" required={!source} hint="本地解析，不访问远程引用；只上传脱敏测试文档。"><Input aria-label="OpenAPI JSON / YAML 文档" type="file" required={!source} disabled={locked} accept=".json,.yaml,.yml" onChange={async event=>{const file=event.target.files?.[0];setDocument('');setFilename('');setCandidates([]);if(!file)return;setBusy(true);setError('');try{const parsed=await readApiDocumentFile(file);const found=bindingDefaults(parsed.text);setDefaults(found);setFields(current=>current.configure_binding==='true'?applyDefaults(current,found):current);setDocument(parsed.text);setFilename(file.name);setCandidates(parsed.candidates);}catch(reason){setError(message(reason));}finally{setBusy(false);}}}/></Field>
     {filename&&<><div className="resource-note"><strong>{filename} · OpenAPI 文档</strong><p>以下是本地解析候选，不是已登记或已验证能力。</p></div><Table rows={candidates} rowKey={row=>row.name} columns={[{key:'name',title:'能力名称',render:row=>row.name},{key:'kind',title:'接口 / 类型',render:row=>(row.endpoint??'待确认')+' · '+resourceDisplay(row.kind)},{key:'state',title:'状态',render:()=> '待提交发现'}]}/></>}
-    <Checkbox label="同时保存明确审核的 REST 绑定" checked={fields.configure_binding==='true'} disabled={locked} onChange={event=>setFields((current):Record<string,string>=>event.target.checked?{...current,configure_binding:'true'}:{name:current.name,kind:'rest',environment:'TEST',configure_binding:'false'})}/>
+    <Checkbox label="同时保存明确审核的 REST 绑定" checked={fields.configure_binding==='true'} disabled={locked} onChange={event=>setFields((current):Record<string,string>=>event.target.checked?applyDefaults({...current,configure_binding:'true'},defaults):{name:current.name,kind:'rest',environment:'TEST',configure_binding:'false'})}/>
     {fields.configure_binding==='true'&&<div className="resource-form">
      <ConfigurationField name="origin" label="基础地址" {...shared}/><ConfigurationField name="path" label="接口路径" {...shared}/>
+     {defaults.operations.length>1&&<Field label="选用的接口" hint="来自导入的文档；也可手动填写路径和方法。"><Select aria-label="选用的接口" disabled={locked} value={(fields.method??'')+' '+(fields.path??'')} onChange={event=>{const [method,...rest]=event.target.value.split(' ');setFields(current=>({...current,method,path:rest.join(' ')}));}}><option value=" ">选择接口</option>{defaults.operations.map(op=><option key={op.method+op.path} value={op.method+' '+op.path}>{op.method+' '+op.path}</option>)}</Select></Field>}
+     {fields.origin?.startsWith('http://')&&<Alert tone="amber" title="普通 http 不加密">数据和凭据会以明文在网络上传输，仅允许用于本机或内网地址（10/8、172.16/12、192.168/16）；解析到公网地址时保存会被拒绝，请改用 https。</Alert>}
      <Field label="请求方法" required><Select aria-label="请求方法" required disabled={locked} value={fields.method??''} onChange={event=>change('method',event.target.value)}><option value="">明确选择</option>{['GET','POST','PUT','PATCH','DELETE'].map(value=><option key={value}>{value}</option>)}</Select></Field>
      <Field label="认证方式" required><Select aria-label="认证方式" required disabled={locked} value={fields.authentication??''} onChange={event=>{setFields(current=>({...current,authentication:event.target.value,credential_ref:''}));}}><option value="">明确选择</option><option value="none">无认证</option><option value="bearer">持有者令牌</option><option value="api_key">API 密钥</option><option value="basic">Basic 账号密码</option></Select></Field>
      {fields.authentication==='api_key'&&<><ConfigurationField name="api_key_name" label="API 密钥 请求头或参数名" {...shared} hint="留空则使用凭据里记录的名称。"/><Field label="API 密钥 位置"><Select aria-label="API 密钥 位置" disabled={locked} value={fields.api_key_in??'header'} onChange={event=>change('api_key_in',event.target.value)}><option value="header">请求头</option><option value="query">查询参数</option></Select></Field></>}

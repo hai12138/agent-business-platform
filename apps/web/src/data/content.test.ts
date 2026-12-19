@@ -239,3 +239,22 @@ describe('table files as knowledge sources',()=>{
     await expect(client.uploadSource({name:'a.csv',size:4,arrayBuffer:async()=>new ArrayBuffer(4)} as File,{...caps,media_types:[...caps.media_types],blockers:[]},id)).rejects.toThrow();
   });
 });
+
+describe('table files in the public decoders',()=>{
+  const xlsx='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  it('reads the capabilities payload the server sends now that it lists csv and xlsx',async()=>{
+    const payload={media_types:['text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx,'text/csv'],file_max_bytes:1048576,request_max_bytes:2097152,stored_bytes_limit:104857600,max_sources:20,processing_available:true,retrieval_available:false,publication_available:false,blockers:[]};
+    const caps=await new ContentClient({request:vi.fn().mockResolvedValue(payload)},new MemoryAccessToken(),{getItem:()=>null,setItem:vi.fn()}).capabilities();
+    expect(caps.media_types).toContain('text/csv');expect(caps.media_types).toContain(xlsx);
+    await expect(new ContentClient({request:vi.fn().mockResolvedValue({...payload,media_types:['text/plain','application/zip']})},new MemoryAccessToken(),{getItem:()=>null,setItem:vi.fn()}).capabilities()).rejects.toThrow();
+  });
+  it.each([['订单.csv','text/csv'],['报表.xlsx',xlsx]])('reads the text projection of %s with the table profile',async(name,type)=>{
+    const text='订单 第 2 行：编号: 1；客户: 甲',raw=new TextEncoder().encode(text),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
+    const file={id,owner_id:id,name,media_type:type,byte_length:123,sha256:'a'.repeat(64),disabled:false},ref={id,file_id:id,sha256:file.sha256,label:name,position:0};
+    const projection={file_id:id,source_sha256:file.sha256,profile:'platform-table-text/1',text,text_sha256:digest,byte_length:raw.length,locations:[{kind:'paragraph',number:1,start:0,end:raw.length}],original_bytes:false};
+    const read=await new ContentClient({request:vi.fn().mockResolvedValueOnce(file).mockResolvedValueOnce(projection)}).sourceText(ref);
+    expect(read.text).toBe(text);expect(read.derived).toBe(true);
+    const wrong=new ContentClient({request:vi.fn().mockResolvedValueOnce(file).mockResolvedValueOnce({...projection,profile:'platform-document-text/1;pypdf=6.21.4'})}).sourceText(ref);
+    await expect(wrong).rejects.toThrow();
+  });
+});

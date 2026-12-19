@@ -5,6 +5,7 @@ import { PlatformService } from './service';
 import { IntegrationConfigurationService } from './integration-configuration';
 import { sourceErrorLabel, sourceErrorText } from './source-errors';
 import { jobFailure, reasonText } from './datasets';
+import { validationReasons } from './validation-text';
 
 const sourceId = 'a5500000-0000-4000-8000-000000000001';
 const credentialId = 'a5500000-0000-4000-8000-000000000002';
@@ -139,4 +140,37 @@ it('explains every stable error code with a Chinese suggestion', () => {
   expect(sourceErrorLabel('nope')).toBeUndefined();
   expect(sourceErrorLabel(null)).toBeUndefined();
   expect(jobFailure('unknown_code')).toBe('任务失败（unknown_code）');
+});
+
+it('explains a failed dataset job with the recorded field paths and exception type', () => {
+  const detail = [{ exception: 'ValidationError', path: 'fields.3.enum_values', type: 'value_error', message: 'Value error, enum value length' }];
+  expect(jobFailure('definition_invalid', detail)).toContain('字段定义无效');
+  expect(jobFailure('definition_invalid', detail)).toContain('fields.3.enum_values：Value error, enum value length');
+  expect(jobFailure('RuntimeError', [{ exception: 'RuntimeError' }])).toBe('任务失败（RuntimeError） 异常类型：RuntimeError');
+  expect(jobFailure('auth_failed', [{ exception: 'CapabilityConflict' }])).toBe(sourceErrorText.auth_failed);
+  expect(jobFailure(null)).toBe('任务失败');
+});
+
+it('shows the Chinese validation reason of a 422 from the data source pages and keeps other pages unchanged', async () => {
+  const body = { detail: [{ type: 'value_error', loc: ['body', 'binding'], msg: 'Value error, TLS required unless every address is loopback or on a private network', input: { secret: 'never-shown' } }] };
+  const answer = (status: number) => new HttpRepository('/api', async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+  await expect(answer(422).request('/data-sources/' + sourceId + '/bindings', 'POST', {})).rejects.toThrow('普通 http 只允许用于本机或内网地址');
+  await expect(answer(422).request('/data-sources/' + sourceId + '/bindings', 'POST', {})).rejects.not.toThrow('never-shown');
+  await expect(answer(422).request('/people', 'POST', {})).rejects.toThrow('服务请求失败（422）');
+  await expect(answer(500).request('/data-sources', 'POST', {})).rejects.toThrow('服务请求失败（500）');
+  const unknown = new HttpRepository('/api', async () => new Response(JSON.stringify({ detail: [{ loc: ['body', 'columns', 0], msg: 'Value error, weird', type: 'x' }] }), { status: 422, headers: { 'Content-Type': 'application/json' } }));
+  await expect(unknown.request('/data-sources/' + sourceId + '/bindings', 'POST', {})).rejects.toThrow('字段 columns.0 的取值不符合要求（weird）');
+  expect(validationReasons({ detail: [] })).toBeUndefined();
+  expect(validationReasons({ detail: [{ msg: 'private or platform database access prohibited', loc: [] }] })).toContain('平台自身');
+});
+
+import { bindingLabel, suggestedName } from './datasets';
+it('labels a connection by host, database and table and offers the table comment as the dataset name', () => {
+  expect(bindingLabel({ id: 'bbf7175e-0000', revision: 1, kind: 'mysql', host: 'abp-test-mysql', port: 3306, database: 'sales', table_name: 'orders' })).toBe('abp-test-mysql:3306 / sales / orders · 修订 1');
+  expect(bindingLabel({ id: 'bbf7175e-0000', revision: 2, kind: 'rest', method: 'GET', origin: 'http://abp-test-rest:18777', path: '/v1/orders' })).toBe('GET http://abp-test-rest:18777/v1/orders · 修订 2');
+  expect(bindingLabel({ id: 'bbf7175e-0000', revision: 3, kind: 'event' })).toBe('bbf7175e · 修订 3');
+  const relations = [{ schema: 'sales', name: 'orders', comment: '销售订单' }, { schema: 'sales', name: 'products', comment: '' }];
+  expect(suggestedName(relations, 'sales.orders')).toBe('销售订单');
+  expect(suggestedName(relations, 'sales.products')).toBe('products');
+  expect(suggestedName(relations, 'sales.missing')).toBe('');
 });

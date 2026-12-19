@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  analysisLabel, analysisReminder, relationKinds, sourceKindOf, suggestedFields, confirmSuggestions, attributeLabel, datasetChangeText, datasetKeyLabel, fieldChangeText, metricText, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
+  analysisLabel, analysisReminder, bindingLabel, suggestedName, relationKinds, sourceKindOf, suggestedFields, confirmSuggestions, attributeLabel, datasetChangeText, datasetKeyLabel, fieldChangeText, metricText, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
   kindLabels, listDatasets, listRelations, loadDataset, loadJob, loadRevisions, loadSnapshot, mergeProposal, parseEnumValues, parseJson, proposalKeys, readStructure, relationsOf, roleLabels,
   saveDraft, startAnalysis, statusText, timeSemanticsLabels, toWire, typeLabels,
   type Classification, type DatasetDefinition, type DatasetField, type DatasetJob, type DatasetKind, type DatasetRecord, type DatasetRevision, type FieldRole, type FieldType, type Proposal, type Relation, type Snapshot,
@@ -54,7 +54,7 @@ export function DatasetList() {
 }
 
 interface SourceRow { id: string; name: string; kind: string }
-interface BindingRow { id: string; revision: number; kind: string; environment?: string }
+interface BindingRow { id: string; revision: number; kind: string; environment?: string; [key: string]: unknown }
 
 export function DatasetCreate() {
   const [sources, setSources] = useState<SourceRow[]>([]);
@@ -99,12 +99,12 @@ export function DatasetCreate() {
       {!!sources.length && !eligibleSources.length && <Alert tone="amber">没有{kind === 'rest_endpoint' ? '接口（REST）' : kind === 'mysql_relation' ? 'MySQL' : 'PostgreSQL'}类型的数据源。<Link href="/resources/data-sources">去“数据与集成”添加</Link>。</Alert>}
       <Field label="数据源"><Select value={sourceId} onChange={event => setSourceId(event.target.value)}><option value="">请选择</option>{eligibleSources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</Select></Field>
       {!!sourceId && !bindings.length && <Alert tone="amber">这个数据源还没有保存连接配置。<Link href="/resources/data-sources">去“数据与集成”编辑它，保存连接</Link>后再回来。</Alert>}
-      <Field label="连接"><Select value={bindingKey} onChange={event => { setBindingKey(event.target.value); setRelations([]); }}><option value="">请选择</option>{choices.map(item => <option key={item.id + item.revision} value={item.id + '@' + item.revision}>{item.id.slice(0, 8)} · 修订 {item.revision}</option>)}</Select></Field>
+      <Field label="连接"><Select value={bindingKey} onChange={event => { setBindingKey(event.target.value); setRelations([]); }}><option value="">请选择</option>{choices.map(item => <option key={item.id + item.revision} value={item.id + '@' + item.revision}>{bindingLabel(item)}</option>)}</Select></Field>
       {isRelation ? <>
         <div><Button variant="secondary" disabled={!chosen || busy || job?.state === 'queued' || job?.state === 'running'} onClick={() => void run(async () => setJob(await listRelations(sourceId, chosen!.id, chosen!.revision)))}>读取表清单</Button>
           {job && (job.state === 'queued' || job.state === 'running') && <span className="muted"> 正在读取…</span>}
-          {job?.state === 'failed' && <Alert tone="red">{jobFailure(job.error_code)}</Alert>}</div>
-        {!!relations.length && <Field label="表或视图"><Select value={relation} onChange={event => setRelation(event.target.value)}><option value="">请选择</option>{relations.map(item => <option key={item.schema + '.' + item.name} value={item.schema + '.' + item.name}>{item.schema}.{item.name}（{item.kind === 'view' ? '视图' : '表'}{item.comment ? ' · ' + item.comment : ''}{item.estimated_rows >= 0 ? ' · 约 ' + item.estimated_rows + ' 行' : ''}）</option>)}</Select></Field>}
+          {job?.state === 'failed' && <Alert tone="red">{jobFailure(job.error_code, job.validation_errors)}</Alert>}</div>
+        {!!relations.length && <Field label="表或视图"><Select value={relation} onChange={event => { setRelation(event.target.value); if (!name.trim()) setName(suggestedName(relations, event.target.value)); }}><option value="">请选择</option>{relations.map(item => <option key={item.schema + '.' + item.name} value={item.schema + '.' + item.name}>{item.schema}.{item.name}（{item.kind === 'view' ? '视图' : '表'}{item.comment ? ' · ' + item.comment : ''}{item.estimated_rows >= 0 ? ' · 约 ' + item.estimated_rows + ' 行' : ''}）</option>)}</Select></Field>}
       </> : <>
         <Field label="接口路径（GET）"><Input value={endpoint} onChange={event => setEndpoint(event.target.value)} placeholder="/orders" /></Field>
         <Field label="OpenAPI 文档或样例返回（JSON，可上传文件或粘贴）"><Textarea rows={8} value={text} onChange={event => setText(event.target.value)} /></Field>
@@ -132,11 +132,11 @@ export function DatasetDetail({ id }: { id: string }) {
   const data = state.data;
   const latest = data?.revisions[data.revisions.length - 1];
   useEffect(() => { if (latest && !dirty) { setDefinition(latest.definition); setExpected(latest.revision); } }, [latest, dirty]);
-  const [structureJob, setStructureJob] = useJob(finished => { setNote(finished.state === 'completed' ? { tone: 'green', text: '结构已读取' } : { tone: 'red', text: jobFailure(finished.error_code) }); setDirty(false); state.reload(); });
+  const [structureJob, setStructureJob] = useJob(finished => { setNote(finished.state === 'completed' ? { tone: 'green', text: '结构已读取' } : { tone: 'red', text: jobFailure(finished.error_code, finished.validation_errors) }); setDirty(false); state.reload(); });
   const [staleProposal, setStaleProposal] = useState(false);
   const [analysisJob, setAnalysisJob] = useJob(finished => {
     if (finished.state === 'completed') { const next = decodeProposal(finished); setProposal(next); setStaleProposal(false); setAccepted(new Set()); setNote({ tone: 'green', text: 'AI 已给出提议，请逐项确认' }); }
-    else setNote({ tone: 'red', text: jobFailure(finished.error_code) });
+    else setNote({ tone: 'red', text: jobFailure(finished.error_code, finished.validation_errors) });
   });
   const restored = useRef(false);
   useEffect(() => {

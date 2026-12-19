@@ -31,6 +31,11 @@ function asset(v:unknown):ContentAsset{const row=facts(v);for(const k of ['id','
 function receipt(v:unknown):ContentReceipt{const row=object(v);for(const k of ['idempotency_key','resource_id','target_id','event_id'])platformId(row[k]);if(!operations.includes(row.operation as ContentOperation)||typeof row.created_at!=='string')throw invalid();if(row.accepted_revision!==null)positive(row.accepted_revision);return row as unknown as ContentReceipt;}
 
 /** Platform-owned content commands; no parser, engine, provider or mock fallback. */
+export const KNOWLEDGE_MEDIA_TYPES=['text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/csv'] as const;
+export const KNOWLEDGE_EXTENSIONS:Record<string,string>={txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv'};
+/** Text projection profile the platform reports for a file type. */
+export const textProfile=(mediaType:string):string=>mediaType==='text/html'?'platform-html-text/1':mediaType==='text/csv'||mediaType==='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'?'platform-table-text/1':'platform-document-text/1;pypdf=6.21.4';
+export const TEXT_PROFILES=['platform-document-text/1;pypdf=6.21.4','platform-html-text/1','platform-table-text/1'] as const;
 export class ContentClient {
   private pendingWrite:Pending|null=null;
   private sourceUpload:SourceUpload|null=null;
@@ -39,7 +44,7 @@ export class ContentClient {
     try{const value=storage?.getItem(UPLOAD_KEY);if(value){const p=object(JSON.parse(value));platformId(p.actor);platformId(p.asset_id);if(p.file_id!==null)platformId(p.file_id);if(p.association_key!==null)platformId(p.association_key);positive(p.revision);if(Object.keys(p).length!==5||p.association_key!==null&&p.file_id===null)throw invalid();this.sourceUpload=p as unknown as SourceUpload;}}catch{storage?.setItem(UPLOAD_KEY,'');}
   }
   private async read(path:string,method='GET',body?:unknown){const generation=this.token.snapshot();const value=await this.transport.request(path,method,body);if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，请重新读取');return value;}
-  async capabilities():Promise<ContentCapabilities>{const row=object(await this.read('/content-capabilities'));if(typeof row.processing_available!=='boolean'||row.retrieval_available!==false||row.publication_available!==false||!Array.isArray(row.media_types)||!row.media_types.every(t=>['text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(String(t)))||!Array.isArray(row.blockers)||!row.blockers.every(t=>typeof t==='string'))throw invalid();for(const k of ['file_max_bytes','request_max_bytes','stored_bytes_limit','max_sources'])positive(row[k]);return row as unknown as ContentCapabilities;}
+  async capabilities():Promise<ContentCapabilities>{const row=object(await this.read('/content-capabilities'));if(typeof row.processing_available!=='boolean'||row.retrieval_available!==false||row.publication_available!==false||!Array.isArray(row.media_types)||!row.media_types.every(t=>(KNOWLEDGE_MEDIA_TYPES as readonly string[]).includes(String(t)))||!Array.isArray(row.blockers)||!row.blockers.every(t=>typeof t==='string'))throw invalid();for(const k of ['file_max_bytes','request_max_bytes','stored_bytes_limit','max_sources'])positive(row[k]);return row as unknown as ContentCapabilities;}
   async page(offset=0):Promise<{items:ContentAsset[];next_offset:number|null}>{const row=object(await this.read('/knowledge-assets?limit=50&offset='+offset));if(!Array.isArray(row.items)||row.items.length>50||row.next_offset!==null&&positive(row.next_offset)<=offset)throw invalid();return {items:row.items.map(asset),next_offset:row.next_offset as number|null};}
   async asset(id:string,revision?:number){const row=asset(await this.read('/knowledge-assets/'+platformId(id)+(revision?'/revisions/'+positive(revision):'')));if(row.id!==id||revision&&row.selected_revision!==revision)throw invalid();return row;}
   async file(id:string):Promise<ContentFile>{const row=object(await this.read('/files/'+platformId(id)));if(row.id!==id||typeof row.disabled!=='boolean'||typeof row.name!=='string'||typeof row.media_type!=='string'||typeof row.sha256!=='string'||!(/^[a-f0-9]{64}$/).test(row.sha256))throw invalid();positive(row.byte_length);platformId(row.owner_id);return row as unknown as ContentFile;}
@@ -48,7 +53,7 @@ export class ContentClient {
     if(file.disabled||file.sha256!==source.sha256||file.byte_length>2097152)throw invalid();
     if(!['text/plain','text/markdown'].includes(file.media_type)){
       const row=object(await this.read('/files/'+platformId(file.id)+'/text'));
-      if(row.file_id!==file.id||row.source_sha256!==source.sha256||row.profile!==(file.media_type==='text/html'?'platform-html-text/1':'platform-document-text/1;pypdf=6.21.4')||row.original_bytes!==false||typeof row.text!=='string'||!Array.isArray(row.locations)||row.locations.length>10000)throw invalid();
+      if(row.file_id!==file.id||row.source_sha256!==source.sha256||row.profile!==textProfile(file.media_type)||row.original_bytes!==false||typeof row.text!=='string'||!Array.isArray(row.locations)||row.locations.length>10000)throw invalid();
       const raw=new TextEncoder().encode(row.text),digest=Array.from(new Uint8Array(await subtleDigest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
       if(raw.length!==row.byte_length||raw.length>2097152||digest!==row.text_sha256)throw invalid();
       let end=0;const locations=row.locations.map(value=>{const item=object(value);if(!['page','paragraph'].includes(String(item.kind))||!Number.isSafeInteger(item.number)||Number(item.number)<1||!Number.isSafeInteger(item.start)||!Number.isSafeInteger(item.end)||Number(item.start)<end||Number(item.end)<Number(item.start)||Number(item.end)>raw.length)throw invalid();end=Number(item.end);return item as unknown as {kind:string;number:number;start:number;end:number};});
@@ -135,7 +140,7 @@ export class ContentClient {
     return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
   async upload(file:File,caps:ContentCapabilities,environment:'TEST',key:string=randomId(),purpose:'knowledge'|'attachment'='knowledge'){
-    const extension=file.name.toLowerCase().split('.').pop()??'',known=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv'} as Record<string,string>)[extension];
+    const extension=file.name.toLowerCase().split('.').pop()??'',known=KNOWLEDGE_EXTENSIONS[extension];
     const type=purpose==='attachment'?(known??(file.type||'application/octet-stream')):known;
     if(!type||purpose==='knowledge'&&!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation',purpose==='attachment'?'文件为空或超过单个文件大小上限':'请选择容量范围内的 TXT、Markdown、PDF 或 DOCX 文件');
     const generation=this.token.snapshot();const data=new Uint8Array(await file.arrayBuffer());if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');

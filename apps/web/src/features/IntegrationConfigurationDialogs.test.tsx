@@ -1,7 +1,7 @@
 import {Children,isValidElement,type ReactElement,type ReactNode} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import type {RecordModel} from '../data/contracts';
+import {HttpResponseError,type RecordModel} from '../data/contracts';
 import {integrationConfiguration,type ConfigurationIntent} from '../data/integration-configuration';
 import {integrationDiscovery,type DiscoveryIntent} from '../data/integration-discovery';
 import type {CapabilityTestReceipt,DiscoveryBinding,DiscoveryReceipt} from '../data/integration-api';
@@ -65,13 +65,13 @@ it('preserves database connection fields and explicitly defaults to read-only ma
  const confirm=vi.fn().mockResolvedValue({source,binding:{id:binding.id,revision:4}}),intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn(),onClose=vi.fn();
  const view=()=>render(()=>RealConnectionDialog({type:'PostgreSQL',onSaved,onClose}));
  let node=view();const html=renderToStaticMarkup(node);
- expect(html).toContain("。");expect(html).toContain('value="PostgreSQL"');
+ expect(html).not.toContain('muted">。</p>');expect(html).toContain('value="PostgreSQL"');
  const values={name:'原始 source',host:'db.internal',port:'5432',database:'orders',username:'reader',credential_ref:'credential-id',schema_name:'public',table_name:'orders',columns:'order_id'};
  for(const [key,value] of Object.entries(values)){field(node,key,value);node=view();}
  node=manualAddresses(view,'192.0.2.1');
  submit(node);await flush();node=view();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'postgresql',environment:'TEST',register_permit:'false',operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:'',approved_addresses:'192.0.2.1',...values},'');expect(confirm).toHaveBeenCalledOnce();
- expect(renderToStaticMarkup(node)).toContain('绑定：binding-1');expect(renderToStaticMarkup(node)).not.toContain('保存不代表连接验证、运行授权或已发布');
- expect(button(node,'保存数据源').props.disabled).toBe(true);submit(node);expect(intent).toHaveBeenCalledOnce();click(view(),'关闭');expect(onSaved).toHaveBeenCalledExactlyOnceWith(source);expect(onClose).toHaveBeenCalledOnce();
+ expect(onSaved).toHaveBeenCalledExactlyOnceWith(source);expect(onClose).toHaveBeenCalledOnce();
+ expect(button(node,'保存数据源').props.disabled).toBe(true);submit(node);expect(intent).toHaveBeenCalledOnce();expect(renderToStaticMarkup(node)).not.toContain('muted">。</p>');
 });
 
 it('localizes API candidate and binding labels while retaining document, method, authentication and endpoint values',async()=>{
@@ -87,7 +87,7 @@ it('localizes API candidate and binding labels while retaining document, method,
  expect(renderToStaticMarkup(node)).toContain('基础地址');field(node,'name','Original REST');field(node,'origin','https://service.example');field(node,'path','/orders');node=manualAddresses(view,'192.0.2.8');
  select(node,'请求方法','POST');select(view(),'认证方式','bearer');node=view();field(node,'credential_ref','credential-id');node=view();
  const methods=elements(elements(node).find(e=>e.type===Select&&e.props['aria-label']==='请求方法')!.props.children as ReactNode).filter(e=>e.type==='option');expect(methods.map(e=>e.props.children)).toEqual(['明确选择','GET','POST','PUT','PATCH','DELETE']);
- submit(node);await flush();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'rest',environment:'TEST',register_permit:'false',configure_binding:'true',name:'Original REST',origin:'https://service.example',path:'/orders',approved_addresses:'192.0.2.8',method:'POST',authentication:'bearer',credential_ref:'credential-id'},document);
+ submit(node);await flush();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'rest',environment:'TEST',register_permit:'false',configure_binding:'true',timeout_seconds:'30',name:'Original REST',origin:'https://service.example',path:'/orders',approved_addresses:'192.0.2.8',method:'POST',authentication:'bearer',credential_ref:'credential-id'},document);
  expect(renderToStaticMarkup(view())).toContain('1 项已发现');expect(candidate).toEqual({name:'Original Query',kind:'Query',endpoint:'GET /orders'});
 });
 
@@ -194,4 +194,17 @@ it('recovers adopted test evidence after a lost reply without another attach com
 it('keeps an asynchronous API SyntaxError distinct from invalid input and preserves the unknown intent lock',async()=>{
  const confirm=vi.fn().mockRejectedValue(new SyntaxError('synthetic API parse failure')),intent=vi.spyOn(integrationWorkspace,'testIntent').mockReturnValue({requestId:'request-1',sent:true,confirm,refresh:vi.fn()} as unknown as CapabilityTestIntent),view=()=>render(()=>CapabilityTestDialog({record:capability,onClose:vi.fn()}));
  click(view(),'确认运行测试运行');await flush();const node=view(),html=renderToStaticMarkup(node);expect(html).toContain('synthetic API parse failure');expect(html).not.toContain('测试输入 JSON 格式无效');expect(html).toContain('原请求待核实');expect(button(node,'确认运行测试运行')).toBeUndefined();expect(button(node,'读取原测试回执')).toBeDefined();await flush();expect(intent).toHaveBeenCalledOnce();expect(confirm).toHaveBeenCalledOnce();
+});
+
+it('keeps the source made by a rejected binding step and reuses it on retry instead of creating another',async()=>{
+ const confirm=vi.fn().mockRejectedValueOnce(new HttpResponseError(422,'validation','普通 http 只允许用于本机或内网地址')).mockResolvedValueOnce({source,binding:{id:binding.id,revision:1}});
+ const snapshot=vi.fn().mockReturnValueOnce({source}).mockReturnValue({source,binding:{id:binding.id,revision:1}});
+ const intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot} as unknown as ConfigurationIntent);
+ const view=()=>render(()=>RealConnectionDialog({type:'MySQL',onClose:vi.fn(),onSaved:vi.fn()}));
+ field(view(),'credential_ref','credential-id');submit(view());await flush();
+ const node=view();expect(renderToStaticMarkup(node)).toContain('普通 http 只允许用于本机或内网地址');
+ expect(button(node,'保存数据源').props.disabled).toBe(false);
+ submit(node);await flush();
+ expect(intent).toHaveBeenCalledTimes(2);expect(intent.mock.calls[0][2]).toBeUndefined();expect(intent.mock.calls[1][2]).toBe(source);
+ expect(confirm).toHaveBeenCalledTimes(2);
 });
