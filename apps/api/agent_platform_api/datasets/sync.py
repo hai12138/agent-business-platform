@@ -15,14 +15,15 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
-from agent_platform_api.integrations.postgres_rows import BATCH_ROWS, PostgresRowReader
+from agent_platform_api.integrations.postgres_rows import BATCH_ROWS
+from agent_platform_api.integrations.readers import RowReaderPort
 
 from .domain import Dataset, DatasetDefinition
 from .repository import PostgresDatasetRepository
 from .storage import CATEGORY, ExternalStorage, StorageBlocked, TableInfo
 from .sync_repository import PostgresSyncRepository
 from .sync_rest import RestSync
-from .worker import map_pg_type
+from .typemap import map_source_type
 
 logger = logging.getLogger(__name__)
 MAX_ROWS = 1_000_000
@@ -75,9 +76,19 @@ def convert(value: Any, kind: str) -> tuple[Any, str | None]:
     if value is None:
         return None, None
     if kind in ("text", "enum"):
+        if isinstance(value, bytes):
+            return value.decode("utf-8", "replace"), None
+        if isinstance(value, set | frozenset):  # MySQL SET
+            return ",".join(sorted(str(v) for v in value)), None
         return (value if isinstance(value, str) else str(value)), None
     if kind == "boolean":
-        return (value, None) if isinstance(value, bool) else (None, "type_boolean")
+        if isinstance(value, bool):
+            return value, None
+        if isinstance(value, int) and value in (0, 1):  # MySQL tinyint(1)
+            return bool(value), None
+        if isinstance(value, bytes) and value in (b"\x00", b"\x01"):  # MySQL bit(1)
+            return value == b"\x01", None
+        return None, "type_boolean"
     if kind == "integer":
         if isinstance(value, bool):
             return None, "type_integer"
@@ -113,7 +124,7 @@ class SyncEngine:
         repository: PostgresDatasetRepository,
         sync: PostgresSyncRepository,
         storage: ExternalStorage,
-        reader: Callable[[Dataset], PostgresRowReader],
+        reader: Callable[[Dataset], RowReaderPort],
         *,
         max_rows: int = MAX_ROWS,
         max_seconds: float = MAX_SECONDS,
@@ -218,7 +229,7 @@ class SyncEngine:
     # -- pieces -----------------------------------------------------------------------------
     @staticmethod
     def _schema_check(
-        reader: PostgresRowReader, dataset: Dataset, definition: DatasetDefinition
+        reader: RowReaderPort, dataset: Dataset, definition: DatasetDefinition
     ) -> dict[str, Any]:
         source = reader.source_columns(
             str(dataset.locator["schema"]), str(dataset.locator["relation"])
@@ -227,7 +238,9 @@ class SyncEngine:
         if any(name not in source for name in declared):
             raise SyncBlocked("schema_missing_field")
         for name, kind in declared.items():
-            if kind != "text" and CATEGORY.get(kind, kind) != map_pg_type(source[name]):
+            if kind != "text" and CATEGORY.get(kind, kind) != map_source_type(
+                getattr(reader, "dialect", "postgres"), source[name]
+            ):
                 raise SyncBlocked("schema_type_changed")
         return {"new_fields": sorted(set(source) - set(declared)), "checked_columns": len(declared)}
 
@@ -330,7 +343,7 @@ class SyncEngine:
     def _full(
         self,
         run_id: UUID,
-        reader: PostgresRowReader,
+        reader: RowReaderPort,
         dataset: Dataset,
         definition: DatasetDefinition,
         info: TableInfo,
@@ -360,7 +373,7 @@ class SyncEngine:
     def _incremental(
         self,
         run_id: UUID,
-        reader: PostgresRowReader,
+        reader: RowReaderPort,
         dataset: Dataset,
         definition: DatasetDefinition,
         info: TableInfo,
@@ -416,7 +429,7 @@ class SyncEngine:
     def _reconcile(
         self,
         run_id: UUID,
-        reader: PostgresRowReader,
+        reader: RowReaderPort,
         dataset: Dataset,
         definition: DatasetDefinition,
         info: TableInfo,

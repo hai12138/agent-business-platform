@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from agent_platform_api.authorization.api import get_access
 
 from .domain import (
+    RELATION_KINDS,
     Dataset,
     DatasetDefinition,
     DatasetError,
@@ -129,7 +130,7 @@ def structure(
     dataset_id: UUID, app: DatasetDependency, request: DescribeStructure | None = None
 ) -> Any:
     dataset = app.dataset(dataset_id)
-    if dataset.kind == "postgresql_relation":
+    if dataset.kind in RELATION_KINDS:
         return JSONResponse(
             status_code=202, content=app.read_structure(dataset_id).model_dump(mode="json")
         )

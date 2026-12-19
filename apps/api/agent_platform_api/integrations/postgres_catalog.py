@@ -19,6 +19,15 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 
 from .configuration import PgBinding
 from .credentials import CredentialPort, CredentialUnavailable
+from .db_errors import pg_code
+
+
+def sslmode_of(binding: PgBinding, address: str) -> str:
+    """verify-full by default; loopback needs no TLS; plaintext modes only on private networks."""
+    if binding.tls != "verify-full":
+        return binding.tls
+    return "disable" if ipaddress.ip_address(address).is_loopback else "verify-full"
+
 
 MAX_RELATIONS = 500
 MAX_COLUMNS = 300
@@ -44,7 +53,8 @@ ORDER BY n.nspname, c.relname
 LIMIT %s
 """
 _RELATION_SQL = """
-SELECT c.oid, c.relkind::text, obj_description(c.oid, 'pg_class'), c.reltuples::bigint
+SELECT c.oid, c.relkind::text, obj_description(c.oid, 'pg_class'), c.reltuples::bigint,
+       has_table_privilege(c.oid, 'SELECT') OR has_any_column_privilege(c.oid, 'SELECT')
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = %s AND c.relname = %s AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
   AND n.nspname NOT LIKE 'pg\\_%%' AND n.nspname <> 'information_schema'
@@ -110,6 +120,8 @@ def parse_array_text(text: str | None) -> list[str]:
 
 
 class PostgresCatalogReader:
+    dialect = "postgres"
+
     """Catalog metadata of the database one reviewed PostgreSQL binding connects to."""
 
     def __init__(
@@ -145,15 +157,13 @@ class PostgresCatalogReader:
                 user=binding.username,
                 password=material.database_password,
                 connect_timeout=5,
-                sslmode="disable"
-                if ipaddress.ip_address(approved[0]).is_loopback
-                else "verify-full",
+                sslmode=sslmode_of(binding, approved[0]),
                 options="-c search_path=pg_catalog",
             )
         except CredentialUnavailable:
             raise CapabilityConflict("credential_unavailable") from None
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("catalog_unavailable") from None
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "catalog_unavailable")) from None
 
     def _session(self, timeout_ms: int = 5000) -> psycopg.Connection[Any]:
         connection = self._open()
@@ -162,17 +172,19 @@ class PostgresCatalogReader:
             connection.execute(
                 "SELECT set_config(%s, %s, true)", ("statement_timeout", str(timeout_ms))
             )
-        except psycopg.Error:
+        except psycopg.Error as error:
             connection.close()
-            raise CapabilityConflict("catalog_unavailable") from None
+            raise CapabilityConflict(pg_code(error, "catalog_unavailable")) from None
         return connection
 
     def list_relations(self) -> list[dict[str, Any]]:
         try:
             with self._session() as connection:
                 rows = connection.execute(_LIST_SQL, (MAX_RELATIONS + 1,)).fetchall()
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("catalog_unavailable") from None
+        except CapabilityConflict:
+            raise
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "catalog_unavailable")) from None
         if len(rows) > MAX_RELATIONS:
             raise CapabilityConflict("catalog_too_large")
         return [
@@ -194,7 +206,9 @@ class PostgresCatalogReader:
                 found = connection.execute(_RELATION_SQL, (schema, relation)).fetchone()
                 if found is None:
                     raise CapabilityConflict("relation_not_found")
-                oid, kind, comment, estimated = found
+                oid, kind, comment, estimated, readable = found
+                if not readable:
+                    raise CapabilityConflict("permission_denied")
                 columns = connection.execute(_COLUMNS_SQL, (oid, MAX_COLUMNS + 1)).fetchall()
                 if len(columns) > MAX_COLUMNS:
                     raise CapabilityConflict("relation_too_wide")
@@ -208,8 +222,10 @@ class PostgresCatalogReader:
                     if wanted
                     else []
                 )
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("catalog_unavailable") from None
+        except CapabilityConflict:
+            raise
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "catalog_unavailable")) from None
         by_name = {
             row[0]: {
                 "null_fraction": float(row[1]) if row[1] is not None else None,

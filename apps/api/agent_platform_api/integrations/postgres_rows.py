@@ -14,6 +14,7 @@ from psycopg import sql
 
 from agent_platform_api.capability.errors import CapabilityConflict
 
+from .db_errors import pg_code
 from .postgres_catalog import PostgresCatalogReader
 
 BATCH_ROWS = 5000
@@ -69,8 +70,8 @@ class PostgresRowReader(PostgresCatalogReader):
                     last = tuple(rows[-1][i] for i in positions)
                     if len(rows) < batch:
                         return
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("source_read_failed") from None
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "source_read_failed")) from None
 
     def read_full(
         self, schema: str, relation: str, columns: Sequence[str], batch: int = BATCH_ROWS
@@ -87,8 +88,8 @@ class PostgresRowReader(PostgresCatalogReader):
                     if not rows:
                         return
                     yield rows
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("source_read_failed") from None
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "source_read_failed")) from None
 
     def read_keys(
         self, schema: str, relation: str, key_columns: Sequence[str], batch: int = BATCH_ROWS
@@ -129,8 +130,8 @@ class PostgresRowReader(PostgresCatalogReader):
         try:
             with self._session(timeout_ms or STATEMENT_TIMEOUT_MS) as connection:
                 return list(connection.execute(statement, params).fetchall())
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("source_read_failed") from None
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "source_read_failed")) from None
 
     def key_is_unique(self, schema: str, relation: str, key_columns: Sequence[str]) -> bool:
         """Bounded source-side uniqueness check: stops at the first duplicated key."""
@@ -141,8 +142,8 @@ class PostgresRowReader(PostgresCatalogReader):
         try:
             with self._session(15000) as connection:
                 return connection.execute(statement).fetchone() is None
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("source_read_failed") from None
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "source_read_failed")) from None
 
     def run_select(
         self, statement: str, max_rows: int, timeout_ms: int = 15000
@@ -153,8 +154,8 @@ class PostgresRowReader(PostgresCatalogReader):
                 cursor = connection.execute(statement)
                 columns = [d.name for d in cursor.description or []]
                 return columns, list(cursor.fetchmany(max_rows + 1))
-        except (psycopg.Error, OSError):
-            raise CapabilityConflict("source_read_failed") from None
+        except (psycopg.Error, OSError) as error:
+            raise CapabilityConflict(pg_code(error, "source_read_failed")) from None
 
     def source_columns(self, schema: str, relation: str) -> dict[str, str]:
         structure = self.read_structure(schema, relation)

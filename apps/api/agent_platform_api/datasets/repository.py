@@ -13,6 +13,7 @@ from agent_platform_api.authorization.errors import CrossTenantReferenceError
 from agent_platform_api.authorization.tenancy import creation_tenant, view_ids
 
 from .domain import (
+    SOURCE_KIND,
     Dataset,
     DatasetDefinition,
     DatasetError,
@@ -69,7 +70,7 @@ class PostgresDatasetRepository:
             ).fetchone()
             if binding is None:
                 raise DatasetError("binding_not_found", 404)
-            wanted = "postgresql" if kind == "postgresql_relation" else "rest"
+            wanted = SOURCE_KIND[kind]
             if (
                 binding["payload"].get("kind") != wanted
                 or binding["payload"].get("environment") != "TEST"

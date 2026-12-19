@@ -9,36 +9,17 @@ from typing import Any
 
 from agent_platform_api.analytics.isolation import run_outside_transaction
 from agent_platform_api.capability.contracts import ProviderReference
-from agent_platform_api.integrations.postgres_catalog import PostgresCatalogReader
+from agent_platform_api.integrations.readers import CatalogReaderPort
 
 from .analysis import build_description, valid_item_count, validate_items
-from .domain import DatasetError, DatasetJob
+from .domain import RELATION_KINDS, DatasetError, DatasetJob
 from .repository import PostgresDatasetRepository
 from .suggest import suggest_fields
+from .typemap import map_pg_type as map_pg_type
+from .typemap import map_source_type
 
 logger = logging.getLogger(__name__)
 WORKER_KINDS = ("list_relations", "read_structure", "analyze")
-
-PG_TYPES: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("smallint", "integer", "bigint", "smallserial", "serial", "bigserial"), "integer"),
-    (("numeric", "decimal", "real", "double precision", "money"), "decimal"),
-    (("boolean",), "boolean"),
-    (("date",), "date"),
-    (("timestamp",), "datetime"),
-)
-
-
-def map_pg_type(pg_type: str) -> str:
-    lowered = pg_type.lower()
-    if lowered.endswith("]"):
-        return "text"
-    for names, mapped in PG_TYPES:
-        if any(
-            lowered == name or lowered.startswith(name + "(") or lowered.startswith(name + " ")
-            for name in names
-        ):
-            return mapped
-    return "text"
 
 
 def catalog_fields(structure: dict[str, Any]) -> list[dict[str, Any]]:
@@ -46,7 +27,7 @@ def catalog_fields(structure: dict[str, Any]) -> list[dict[str, Any]]:
         {
             "source_name": column["name"],
             "label": (column["comment"] or column["name"])[:80],
-            "type": map_pg_type(column["type"]),
+            "type": map_source_type(str(structure.get("dialect", "postgres")), column["type"]),
         }
         for column in structure["columns"]
     ]
@@ -60,7 +41,7 @@ class DatasetWorker:
         repository: PostgresDatasetRepository,
         providers: Any,
         heartbeat_seconds: float = 10.0,
-        reader: Callable[[ProviderReference], PostgresCatalogReader] | None = None,
+        reader: Callable[[ProviderReference], CatalogReaderPort] | None = None,
         port: Callable[[], Any] | None = None,
     ) -> None:
         self._repository, self._heartbeat = repository, heartbeat_seconds
@@ -127,7 +108,7 @@ class DatasetWorker:
         description, analyzed = build_description(dataset, snapshot, draft)
         known = {
             f["source_name"]: map_pg_type(f["type"])
-            if dataset.kind == "postgresql_relation"
+            if dataset.kind in RELATION_KINDS
             else f["type"]
             for f in description["fields"]
         }
@@ -152,7 +133,7 @@ class DatasetWorker:
             proposal,
         )
 
-    def _read_structure(self, job: DatasetJob, reader: PostgresCatalogReader) -> dict[str, Any]:
+    def _read_structure(self, job: DatasetJob, reader: CatalogReaderPort) -> dict[str, Any]:
         assert job.dataset_id is not None
         dataset = self._repository.get(job.dataset_id)
         draft = self._repository.draft_definition(dataset.id)

@@ -11,7 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 FieldType = Literal["text", "integer", "decimal", "boolean", "date", "datetime", "enum"]
 Classification = Literal["Public", "Internal", "Sensitive", "Restricted"]
-DatasetKind = Literal["postgresql_relation", "rest_endpoint"]
+DatasetKind = Literal["postgresql_relation", "mysql_relation", "rest_endpoint"]
+RELATION_KINDS = ("postgresql_relation", "mysql_relation")
+SOURCE_KIND = {
+    "postgresql_relation": "postgresql",
+    "mysql_relation": "mysql",
+    "rest_endpoint": "rest",
+}
 JobKind = Literal["list_relations", "read_structure", "analyze"]
 JobState = Literal["queued", "running", "completed", "failed"]
 

@@ -1,4 +1,3 @@
-import ipaddress
 import socket
 
 import psycopg
@@ -10,6 +9,7 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 
 from .configuration import PgBinding
 from .credentials import CredentialPort, CredentialUnavailable
+from .postgres_catalog import sslmode_of
 
 
 class PostgresMetadataReader:
@@ -42,9 +42,7 @@ class PostgresMetadataReader:
                 user=binding.username,
                 password=material.database_password,
                 connect_timeout=5,
-                sslmode="disable"
-                if ipaddress.ip_address(approved[0]).is_loopback
-                else "verify-full",
+                sslmode=sslmode_of(binding, approved[0]),
                 options="-c search_path=pg_catalog",
             ) as connection:
                 connection.execute("SET TRANSACTION READ ONLY")

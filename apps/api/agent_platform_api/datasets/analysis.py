@@ -8,7 +8,14 @@ from __future__ import annotations
 
 from typing import Any, get_args
 
-from .domain import Classification, Dataset, DatasetDefinition, FieldType, StructureSnapshot
+from .domain import (
+    RELATION_KINDS,
+    Classification,
+    Dataset,
+    DatasetDefinition,
+    FieldType,
+    StructureSnapshot,
+)
 
 METRIC_KINDS = ("count", "count_distinct", "sum", "avg", "max", "min", "ratio")
 TIME_SEMANTICS = ("event", "snapshot", "cumulative", "static")
@@ -35,7 +42,7 @@ def build_description(
     primary = set(
         draft.primary_key if draft and draft.primary_key else content.get("primary_key", [])
     )
-    if dataset.kind == "postgresql_relation":
+    if dataset.kind in RELATION_KINDS:
         columns = {c["name"]: c for c in content.get("columns", []) if isinstance(c, dict)}
         listed = [
             {
@@ -112,7 +119,7 @@ def build_description(
         "dataset": {
             "name": dataset.name,
             "description": dataset.description,
-            "source_kind": "database" if dataset.kind == "postgresql_relation" else "rest_api",
+            "source_kind": "database" if dataset.kind in RELATION_KINDS else "rest_api",
             **subject,
         },
         "fields": fields,

@@ -382,7 +382,7 @@ def test_read_structure_returns_comments_key_rows_and_stats_only_for_public_colu
     assert "secret" not in issued.replace("attname = any", "")  # column values are never requested
 
 
-def test_catalog_works_without_select_on_the_table_and_refuses_protected_relations(
+def test_structure_needs_select_privilege_and_protected_relations_are_refused(
     stack: SimpleNamespace,
 ) -> None:
     role = f"ds_reader_{uuid.uuid4().hex[:8]}"
@@ -394,13 +394,22 @@ def test_catalog_works_without_select_on_the_table_and_refuses_protected_relatio
         binding = stack.pg_binding.model_copy(
             update={"username": role, "database": str(info["dbname"])}
         )
-        structure = PostgresCatalogReader(binding, Password("pw")).read_structure(
-            "public", "orders"
-        )
-        assert structure["primary_key"] == ["id"] and len(structure["columns"]) == 5
-        assert all(
-            "stats" not in c for c in structure["columns"]
-        )  # pg_stats hides unreadable tables
+        with pytest.raises(CapabilityConflict, match="permission_denied"):
+            PostgresCatalogReader(binding, Password("pw")).read_structure("public", "orders")
+        with psycopg.connect(stack.ext, autocommit=True) as c:
+            c.execute(
+                sql.SQL("GRANT SELECT (id) ON public.orders TO {}").format(sql.Identifier(role))
+            )
+        granted = PostgresCatalogReader(binding, Password("pw")).read_structure("public", "orders")
+        assert granted["primary_key"] == ["id"]  # one readable column is enough to describe it
+        wrong = binding.model_copy(update={"database": "no_such_database_x"})
+        with pytest.raises(CapabilityConflict, match="database_not_found"):
+            PostgresCatalogReader(wrong, Password("pw")).read_structure("public", "orders")
+        with pytest.raises(CapabilityConflict, match="auth_failed"):
+            PostgresCatalogReader(binding, Password("bad")).read_structure("public", "orders")
+        down = binding.model_copy(update={"port": 1})
+        with pytest.raises(CapabilityConflict, match="network_unreachable"):
+            PostgresCatalogReader(down, Password("pw")).read_structure("public", "orders")
     finally:
         with psycopg.connect(stack.ext, autocommit=True) as c:
             c.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))

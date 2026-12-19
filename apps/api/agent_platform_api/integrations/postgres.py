@@ -1,4 +1,3 @@
-import ipaddress
 import socket
 from datetime import date, datetime
 from decimal import Decimal
@@ -20,6 +19,7 @@ from .configuration import PgBinding as PgBinding
 from .configuration import PgFilter as PgFilter
 from .configuration import PgWrite as PgWrite
 from .credentials import CredentialPort, CredentialUnavailable
+from .postgres_catalog import sslmode_of
 
 
 class PostgresProvider:
@@ -83,7 +83,7 @@ class PostgresProvider:
                 dbname=binding.database,
                 user=binding.username,
                 password=material.database_password,
-                sslmode="disable" if ipaddress.ip_address(address).is_loopback else "verify-full",
+                sslmode=sslmode_of(binding, address),
                 connect_timeout=max(2, contract.timeout_seconds),
                 row_factory=dict_row,
                 options="-c search_path=pg_catalog",

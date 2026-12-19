@@ -10,7 +10,7 @@ from typing import Any
 
 from agent_platform_api.analytics.config import writer_dsn
 from agent_platform_api.capability.contracts import ProviderReference
-from agent_platform_api.integrations.postgres_rows import PostgresRowReader
+from agent_platform_api.integrations.readers import RowReaderPort
 
 from .domain import Dataset
 from .repository import PostgresDatasetRepository
@@ -27,7 +27,7 @@ class SyncWorker:
         repository: PostgresDatasetRepository,
         sync: PostgresSyncRepository,
         storage: ExternalStorage,
-        reader: Callable[[Dataset], PostgresRowReader],
+        reader: Callable[[Dataset], RowReaderPort],
         heartbeat_seconds: float = 10.0,
     ) -> None:
         self._sync, self._heartbeat, self._storage = sync, heartbeat_seconds, storage
@@ -98,7 +98,7 @@ def build_sync_worker(app: Any, dsn: str, environ: Any = None) -> SyncWorker | N
     if services is None or not writer:
         return None
 
-    def reader(dataset: Dataset) -> PostgresRowReader:
+    def reader(dataset: Dataset) -> RowReaderPort:
         reference = ProviderReference(
             source_id=dataset.source_id,
             binding_id=dataset.binding_id,

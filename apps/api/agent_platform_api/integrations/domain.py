@@ -6,9 +6,9 @@ from pydantic import Field, TypeAdapter
 
 from agent_platform_api.capability.models import ContractModel
 
-from .configuration import CallbackBinding, PgBinding, RestBinding
+from .configuration import CallbackBinding, MysqlBinding, PgBinding, RestBinding
 
-SourceKind = Literal["rest", "postgresql", "event"]
+SourceKind = Literal["rest", "postgresql", "mysql", "event"]
 
 
 class DataSource(ContractModel):
@@ -22,7 +22,7 @@ class DataSource(ContractModel):
 
 
 BindingConfiguration = Annotated[
-    RestBinding | PgBinding | CallbackBinding, Field(discriminator="kind")
+    RestBinding | PgBinding | MysqlBinding | CallbackBinding, Field(discriminator="kind")
 ]
 binding_adapter: TypeAdapter[BindingConfiguration] = TypeAdapter(BindingConfiguration)
 

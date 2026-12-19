@@ -10,6 +10,7 @@ from agent_platform_api.capability.management import ManagementAuthorization
 
 from . import openapi
 from .domain import (
+    RELATION_KINDS,
     Dataset,
     DatasetDefinition,
     DatasetError,
@@ -64,7 +65,7 @@ class DatasetApplication:
         self.authority.require("read", "data_source", source_id)
         checked = (
             PostgresLocator.model_validate(locator).model_dump(by_alias=True)
-            if kind == "postgresql_relation"
+            if kind in RELATION_KINDS
             else RestLocator.model_validate(locator).model_dump()
         )
         return self.repository.create(
@@ -112,7 +113,7 @@ class DatasetApplication:
     # -- structure --------------------------------------------------------------------------
     def read_structure(self, dataset_id: UUID) -> DatasetJob:
         dataset = self._dataset(dataset_id, "update")
-        if dataset.kind != "postgresql_relation":
+        if dataset.kind not in RELATION_KINDS:
             raise DatasetError("structure_job_requires_postgresql", 422)
         return self.repository.enqueue(
             kind="read_structure",
@@ -209,7 +210,7 @@ class DatasetApplication:
         self.authority.require("create", "dataset", None)
         self.authority.require("read", "data_source", source_id)
         tenant, kind = self.repository.source_binding(source_id, binding_id, binding_revision)
-        if kind != "postgresql":
+        if kind not in ("postgresql", "mysql"):
             raise DatasetError("database_binding_required", 422)
         return self.repository.enqueue(
             kind="list_relations",

@@ -562,7 +562,9 @@ class LiveRunner:
                     deadline.check()
                     try:
                         found: tuple[list[str], list[tuple[Any, ...]]] = reader.run_select(
-                            statement, limit, int(max(1.0, min(15.0, deadline.remaining())) * 1000)
+                            source_dialect(reader, statement),
+                            limit,
+                            int(max(1.0, min(15.0, deadline.remaining())) * 1000),
                         )
                         return found
                     except CapabilityConflict:
@@ -606,6 +608,16 @@ class LiveRunner:
                 raise QaError(
                     "relation_target_not_unique", "被引用数据集的键不唯一，关联会放大结果"
                 )
+
+
+def source_dialect(reader: Any, statement: str) -> str:
+    """The platform builds PostgreSQL SQL; a MySQL source gets it transpiled."""
+    if getattr(reader, "dialect", "postgres") != "mysql":
+        return statement
+    try:
+        return sqlglot.transpile(statement, read="postgres", write="mysql")[0]
+    except sqlglot.errors.SqlglotError:
+        raise QaError("source_failed", "该查询无法转换为 MySQL 语法，实时取数失败") from None
 
 
 def _type_of(definition: DatasetDefinition, name: str) -> str:
