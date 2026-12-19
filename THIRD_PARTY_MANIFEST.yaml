@@ -208,6 +208,23 @@ components:
       - Platform repositories access only platform-owned PostgreSQL schemas; the external Provider Adapter uses separate least-privilege credentials and reviewed allowlisted contracts.
       - No private Keycloak/Flowable tables, arbitrary SQL, runtime DDL, or direct Business database connections.
 
+  - name: PyMySQL
+    package: pymysql
+    status: hard_frozen
+    version: 1.2.4
+    license: MIT
+    artifacts:
+      - file: pymysql-1.2.4-py3-none-any.whl
+        sha256: e169bed906168fffd0088925f45b3df024c2775c6fd128da0df773d47c458840
+      - file: pymysql-1.2.4.tar.gz
+        sha256: 491558165b8e11f3644c5f9cfb30cc9c9111ffd54e53d3aa91b9a0a20be2294f
+    evidence: apps/api/uv.lock
+    constraints:
+      - Use only as the governed external MySQL Provider Adapter (approved CR-DATA-SOURCES-MYSQL); pure Python, no C extension.
+      - Do not add mysqlclient, SQLAlchemy or an ORM.
+      - Parameterize all values; identifiers are validated and quoted; sessions are read-only with a statement time limit.
+      - The external Provider Adapter uses separate least-privilege credentials and reviewed allowlisted contracts; no platform database is reachable through it.
+
   - name: LiteLLM
     status: adopted
     version: 1.112.2

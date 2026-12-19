@@ -17,6 +17,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from agent_platform_api.browser import site_key
+from agent_platform_api.integrations import source_key
 from agent_platform_api.visitor import cookie as visitor_cookie
 
 from tools.deploy import internal_ca
@@ -118,6 +119,14 @@ def dsh_manifests(secrets_dir: Path) -> None:
     )
 
 
+def ensure_source_key(secrets_dir: Path) -> Path:
+    """The data source credential master key; created once, never overwritten."""
+    path = secrets_dir / "source-credentials.key"
+    if not path.exists():
+        source_key.create(path)
+    return path
+
+
 def prepare(env: dict[str, str]) -> None:
     secrets_dir = Path(env.get("ABP_SECRETS_DIR", "/run/abp/secrets"))
     tls_dir = Path(env.get("ABP_TLS_DIR", "/run/abp/tls"))
@@ -158,6 +167,7 @@ def prepare(env: dict[str, str]) -> None:
     site_key_file = secrets_dir / "site-credentials.key"
     if not site_key_file.exists():
         site_key.create(site_key_file)
+    ensure_source_key(secrets_dir)
     workers = env.get("ABP_WORKERS", "false").lower() == "true"
     _private_json(
         secrets_dir / "runtime-profile.json",

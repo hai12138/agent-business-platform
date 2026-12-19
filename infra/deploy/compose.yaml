@@ -94,7 +94,7 @@ services:
     networks: [internal]
   init:
     image: ${ABP_PLATFORM_IMAGE:?}
-    command: ["sh", "-c", "python -m tools.deploy.prepare_container && python -m tools.deploy.init_identity"]
+    command: ["sh", "-c", "python -m tools.deploy.prepare_container && python -m tools.deploy.init_identity && python -m tools.deploy.init_analytics"]
     depends_on:
       migrate: {condition: service_completed_successfully}
       keycloak: {condition: service_started}
@@ -140,6 +140,11 @@ services:
       BROWSER_SANDBOX_ENDPOINT: ws://browser-sandbox:3000/
       BROWSER_OWN_HOSTS: ${ABP_SITE_ADDRESS:-localhost}
       PLATFORM_SITE_CREDENTIAL_KEY_FILE: /run/abp/secrets/site-credentials.key
+      PLATFORM_SOURCE_CREDENTIAL_KEY_FILE: /run/abp/secrets/source-credentials.key
+      PLATFORM_CAPABILITY_RUNTIME: enabled
+      PLATFORM_INTEGRATION_SETTINGS: "{}"
+      PLATFORM_ANALYTICS_WRITER_DSN_FILE: /run/abp/secrets/analytics-writer.dsn
+      PLATFORM_ANALYTICS_READER_DSN_FILE: /run/abp/secrets/analytics-reader.dsn
     volumes:
       - run-secrets:/run/abp/secrets
       - run-tls:/run/abp/tls:ro

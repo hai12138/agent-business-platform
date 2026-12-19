@@ -35,6 +35,7 @@ release obligations. Do not copy a version into this file unless it is already v
 | Keycloak | 26.7.4, commit `aa9fe3fba0c6cd5770f19a49378c55f4378cf544`, immutable image digest in manifest | Hard frozen; supported interfaces only |
 | PyCasbin | 1.43.0, commit `f5bee266a597f02369de176f29540252aec993a9`, wheel SHA-256 in manifest | Hard frozen behind platform authorization interface |
 | Psycopg 3 | 3.3.6, exact wheel hashes in manifest/lock | Platform PostgreSQL repository/test driver and governed external PostgreSQL Provider Adapter (CR-S4-001 A3) |
+| PyMySQL | 1.2.4 (MIT, pure Python), exact wheel/sdist hashes in `apps/api/uv.lock` | Governed external MySQL Provider Adapter, CR-DATA-SOURCES-MYSQL |
 
 PostgreSQL, React, TypeScript, Vite, FastAPI and engineering-tool versions remain authoritative in
 `infra/images.lock`, package manifests and lockfiles. This baseline intentionally does not restate

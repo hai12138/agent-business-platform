@@ -93,6 +93,14 @@ sudo abp knowledge enable --admin admin --embedding-model "<模型名称>"
 - 智能体对话使用的模型：`deepseek-chat/1`（DeepSeek 官方接口）或 `openai-compatible/1` 的 Chat 模型。会话步骤由 DSH 子进程构造请求（子进程无网络，请求里的 `https://api.deepseek.com/chat/completions` 只是固定的帧地址），平台校验后按模型登记的根地址加 `/chat/completions`（已是完整地址时不再追加）发出；`location=local` 的 http 地址用固定地址的 HTTP 连接，其他用 HTTPS。发出前去掉 DeepSeek 专有字段 `thinking`。要求：流式输出、`stream_options.include_usage`（用量以流式 `usage` 为准，缺失则本轮结果记为未知）、函数调用。vLLM 需 `--enable-auto-tool-choice` 与对应解析器；Ollama 需支持工具调用的模型。
 - 重启策略：platform-db、keycloak-db、keycloak、flowable-db、flowable、platform、edge 均为 `restart: unless-stopped`，服务器重启后自动恢复。
 
+## 4.3 数据源、数据集与问数
+
+- 数据源运行默认开启（`PLATFORM_CAPABILITY_RUNTIME=enabled`，`PLATFORM_INTEGRATION_SETTINGS={}`），不需要再写环境变量。
+- 数据源的密码、令牌、API Key 在页面录入，用独立主密钥 `source-credentials.key`（密钥卷，0600，仅由安装和升级的 `init` 在缺失时生成，不会覆盖；不与模型密钥、站点密钥共用）加密后存进平台数据库。有该数据源管理权限的人可以在页面点“显示”查看明文，每次查看都有审计记录。丢失这个密钥文件会使已录入的凭据无法解密，需重新录入；它随密钥卷一起备份。
+- 出网许可在页面由管理员填写主机和端口，平台解析并固定地址；运维仍可用 `PLATFORM_INTEGRATION_SETTINGS` 的 `network_permits` 登记，两者合并生效。
+- 内网（10/8、172.16/12、192.168/16 和本机）的 PostgreSQL / MySQL 可选“不加密”；公网地址必须校验证书。
+- 数据集与问数的同步结果存放在同一 PostgreSQL 服务里的独立库 `platform_analytics`（角色 `analytics_writer`、`analytics_reader`，口令在密钥卷的 `analytics-writer.dsn`、`analytics-reader.dsn`）。`init` 每次启动幂等创建库、表结构和角色；该库不在 `abp backup` 内（可通过重新同步重建），口令文件在密钥卷里。
+
 ## 5. 目录和文件
 
 **安装目录的确定与命令链接。** 每条命令按顺序确定安装目录：环境变量 `ABP_HOME`（显式指定）> 安装记录 `/etc/abp/home` > 默认 `/opt/abp`。`abp install` 把安装目录的绝对路径写入 `/etc/abp/home`（目录 0755、文件 0644、一行），并创建链接 `/usr/local/bin/abp` → `<安装目录>/current/abp`；链接经过 `current`，所以升级和回滚会自动切换命令版本。一台服务器只装一套：记录指向的目录已有安装时，在另一个目录再装会被拒绝（“这台服务器已经安装在 <目录>”）。`abp status` 会打印使用的安装目录。演练或测试可用环境变量 `ABP_HOME_RECORD`、`ABP_BIN_LINK` 改记录和链接的位置（无权限写入时只警告，之后用 `ABP_HOME=<目录>` 或 `<安装目录>/current/abp` 运行）。
