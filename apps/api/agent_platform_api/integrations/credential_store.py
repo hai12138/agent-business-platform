@@ -263,6 +263,11 @@ class SourceCredentialStore:
         if self._key is None:
             raise CredentialUnavailable()
         with platform_connection(self._dsn, row_factory=_dict_row()) as c:
+            present = c.execute(
+                "SELECT to_regclass('platform_integration.credentials') IS NOT NULL AS present"
+            ).fetchone()
+            if present is None or not present["present"]:
+                raise CredentialUnavailable()
             row = c.execute(
                 "SELECT * FROM platform_integration.credentials WHERE id = %s", (credential_id,)
             ).fetchone()

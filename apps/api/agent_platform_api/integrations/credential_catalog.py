@@ -20,6 +20,7 @@ class CredentialReference(ContractModel):
     kind: CredentialKind
     environment: Literal["TEST"] = "TEST"
     available: bool
+    stored: bool = False
 
 
 class IntegrationCredentialCatalog:

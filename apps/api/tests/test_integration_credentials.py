@@ -25,7 +25,7 @@ def test_catalog_filters_kind_and_exposes_no_material_or_variable_names() -> Non
     assert len(result) == 1 and result[0].id == entries[1].id and result[0].available
     encoded = result[0].model_dump_json()
     assert "never-serialize" not in encoded and "REF_1" not in encoded
-    assert set(json.loads(encoded)) == {"id", "name", "kind", "environment", "available"}
+    assert set(json.loads(encoded)) == {"id", "name", "kind", "environment", "available", "stored"}
     for value in ({}, {"REF_1": ""}, {"REF_1": "invalid\x00value"}):
         assert not catalog.references("database_password", environ=value)[0].available
 
@@ -71,4 +71,4 @@ def test_catalog_http_is_authenticated_bodyless_and_closed() -> None:
     assert "requestBody" not in path["get"]
     model = schema["components"]["schemas"]["CredentialReference"]
     assert model["additionalProperties"] is False
-    assert set(model["properties"]) == {"id", "name", "kind", "environment", "available"}
+    assert set(model["properties"]) == {"id", "name", "kind", "environment", "available", "stored"}

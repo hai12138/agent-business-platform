@@ -166,7 +166,7 @@ class CapabilityDiscovery:
             source = self.integrations.source(source_id)
             if not source.enabled:
                 raise CapabilityConflict("source_disabled")
-            if source.kind != ("rest" if kind == "openapi" else "postgresql"):
+            if source.kind not in (("rest",) if kind == "openapi" else ("postgresql", "mysql")):
                 raise CapabilityConflict("source_kind_mismatch")
             previous = self.repository.find(source_id, digest)
             if previous is not None:

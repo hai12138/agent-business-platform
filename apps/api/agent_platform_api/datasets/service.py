@@ -193,6 +193,9 @@ class DatasetApplication:
         dataset = self._dataset(dataset_id, "analyze")
         if self.repository.latest_snapshot(dataset_id) is None:
             raise DatasetError("snapshot_required", 422)
+        draft = self.repository.draft_definition(dataset_id)
+        if draft is not None and any(f.classification_suggested for f in draft.fields):
+            raise DatasetError("classification_review_required", 409)
         return self.repository.enqueue(
             kind="analyze",
             tenant_id=dataset.tenant_id,

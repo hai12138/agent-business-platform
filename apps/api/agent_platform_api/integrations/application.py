@@ -64,7 +64,9 @@ class IntegrationApplication:
         return (
             *found,
             *(
-                CredentialReference(id=c.id, name=c.name, kind=kind, available=True)
+                CredentialReference(
+                    id=c.id, name=c.name, kind=kind, available=True, stored=True
+                )
                 for c in self.credential_store.by_kind(kind)
                 if c.source_id is None or source_id is None or c.source_id == source_id
             ),

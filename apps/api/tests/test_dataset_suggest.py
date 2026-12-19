@@ -111,3 +111,42 @@ def test_suggestions_become_flagged_defaults_of_the_draft() -> None:
     assert "classification_suggested" not in DatasetDefinition.model_validate(
         {"fields": [by["order_date"]]}
     ).fields[0].model_dump(mode="json")
+
+
+def test_analysis_waits_for_the_review_of_suggested_classifications() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    import pytest
+
+    from agent_platform_api.datasets.domain import DatasetError
+    from agent_platform_api.datasets.service import DatasetApplication
+
+    fields = [
+        {
+            "source_name": "phone",
+            "label": "手机",
+            "type": "text",
+            "classification": "Sensitive",
+            "classification_suggested": True,
+        }
+    ]
+    repository = Mock()
+    repository.latest_snapshot.return_value = object()
+    repository.draft_definition.return_value = DatasetDefinition.model_validate({"fields": fields})
+    app = DatasetApplication.__new__(DatasetApplication)
+    app.repository = repository
+    app._dataset = lambda dataset_id, action: SimpleNamespace(
+        id=dataset_id, tenant_id=uuid4(), source_id=uuid4(), binding_id=uuid4(), binding_revision=1
+    )  # type: ignore[method-assign]
+    app._actor = lambda: uuid4()  # type: ignore[method-assign]
+    with pytest.raises(DatasetError, match="classification_review_required"):
+        app.analyze(uuid4())
+    repository.enqueue.assert_not_called()
+    reviewed = DatasetDefinition.model_validate(
+        {"fields": [{**fields[0], "classification_suggested": False}]}
+    )
+    repository.draft_definition.return_value = reviewed
+    app.analyze(uuid4())
+    repository.enqueue.assert_called_once()

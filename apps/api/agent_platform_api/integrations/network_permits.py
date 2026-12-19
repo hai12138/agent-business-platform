@@ -148,6 +148,11 @@ class NetworkPermitStore:
         from psycopg.rows import dict_row
 
         with platform_connection(self._dsn, row_factory=dict_row) as c:
+            present = c.execute(
+                "SELECT to_regclass('platform_integration.network_permits') IS NOT NULL AS present"
+            ).fetchone()
+            if present is None or not present["present"]:
+                return ()  # a database that has not been migrated to 0171 has no stored permits
             rows = c.execute("SELECT * FROM platform_integration.network_permits").fetchall()
         return tuple(self._view(row) for row in rows)
 
