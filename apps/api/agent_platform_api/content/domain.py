@@ -55,6 +55,8 @@ KNOWLEDGE_MEDIA_TYPES = (
     "text/markdown",
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "text/csv",
 )
 OPAQUE_MEDIA_TYPE = "application/octet-stream"
 
@@ -285,6 +287,12 @@ def decode_file(body: Upload, settings: ContentSettings) -> bytes:
     if body.media_type.endswith("wordprocessingml.document"):
         if not data.startswith(b"PK\x03\x04"):
             raise ContentError("document_parse_failed", 422)
+        return data
+    if body.media_type.endswith("spreadsheetml.sheet"):
+        if not data.startswith(b"PK\x03\x04"):
+            raise ContentError("document_parse_failed", 422)
+        return data
+    if body.media_type == "text/csv":
         return data
     if body.media_type not in ("text/plain", "text/markdown"):
         return data

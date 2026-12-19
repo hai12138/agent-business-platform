@@ -14,10 +14,12 @@ from pypdf.errors import PdfReadError
 from agent_platform_api.business.domain import Definition
 
 from .domain import ContentError, FileRecord
+from .tabular import CSV, XLSX, csv_parts, xlsx_parts
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MAX_TEXT_BYTES = 2 * 1024 * 1024
 PROFILE: Final = "platform-document-text/1;pypdf=6.21.4"
+TABLE_PROFILE: Final = "platform-table-text/1"
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
@@ -33,7 +35,9 @@ class DocumentText(Definition):
 
     file_id: UUID
     source_sha256: str
-    profile: Literal["platform-document-text/1;pypdf=6.21.4", "platform-html-text/1"] = PROFILE
+    profile: Literal[
+        "platform-document-text/1;pypdf=6.21.4", "platform-html-text/1", "platform-table-text/1"
+    ] = PROFILE
     text: str
     text_sha256: str
     byte_length: int
@@ -107,10 +111,15 @@ def extract_document(file: FileRecord, data: bytes) -> DocumentText:
     if len(data) != file.byte_length or sha256(data).hexdigest() != file.sha256:
         raise ContentError("document_original_changed")
     binary = file.media_type not in ("text/plain", "text/markdown")
+    tabular = file.media_type in (CSV, XLSX)
     if file.media_type == "application/pdf":
         parts = _pdf(data)
     elif file.media_type == DOCX:
         parts = _docx(data)
+    elif file.media_type == XLSX:
+        parts = xlsx_parts(data)
+    elif file.media_type == CSV:
+        parts = csv_parts(data, file.name.rsplit(".", 1)[0] or "表格")
     elif file.media_type == "text/html":
         from .html_text import html_parts
 
@@ -143,5 +152,9 @@ def extract_document(file: FileRecord, data: bytes) -> DocumentText:
     return DocumentText(
         file_id=file.id, source_sha256=file.sha256, text=text, text_sha256=sha256(raw).hexdigest(),
         byte_length=len(raw), locations=tuple(locations), original_bytes=not binary,
-        profile="platform-html-text/1" if file.media_type == "text/html" else PROFILE,
+        profile="platform-html-text/1"
+        if file.media_type == "text/html"
+        else TABLE_PROFILE
+        if tabular
+        else PROFILE,
     )
