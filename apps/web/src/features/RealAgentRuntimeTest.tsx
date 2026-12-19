@@ -1,5 +1,7 @@
 import { DataQaTestAndChat } from './AgentDataQaTest';
 import { AgentRoutingPanel, hasRoutingTargets } from './AgentRoutingPanel';
+import { PreReleaseChecklist } from './PreReleaseChecklist';
+import { loadRoutingContext, type RoutingContext } from '../data/routing-context';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
@@ -33,9 +35,27 @@ function HumanAccountPeople({ ids, enabled }: { ids: readonly string[]; enabled:
 }
 
 /** Stays inside the agent tabs when the test page is opened from `/agents/:id/testing`. */
-function testingHref(agentId: string, query: string): string {
-  const scoped = typeof window !== 'undefined' && window.location.pathname === '/agents/' + agentId + '/testing';
-  return (scoped ? '/agents/' + agentId + '/testing?' : '/testing?agent=' + agentId + '&') + query;
+/** The one standard agent test address. */
+export function testingHref(agentId: string, query: string): string {
+  return '/agents/' + agentId + '/testing' + (query ? '?' + query : '');
+}
+
+/** Without an explicit `revision` the latest frozen version is the default, here and on the business test page. */
+export const defaultVersion = (versions: readonly FrozenAgentVersion[], revision: string | null): FrozenAgentVersion | undefined =>
+  revision === null ? [...versions].sort((a, b) => b.revision - a.revision)[0] : versions.find(item => item.revision === Number(revision));
+
+/** `/testing?agent=X&…` is the old form of the standard address: go there and keep the other parameters. */
+export function legacyTestingTarget(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const agent = params.get('agent');
+  if (!agent) return null;
+  params.delete('agent');
+  return testingHref(encodeURIComponent(agent), params.toString());
+}
+export function AgentTestingRedirect({ search }: { search: string }) {
+  const target = legacyTestingTarget(search);
+  useEffect(() => { if (target) navigate(target, true); }, [target]);
+  return <Skeleton />;
 }
 
 export function RealAgentRuntimeTest({ agentId, version, embedded = false, scopedTabs = false }: { agentId: string; version?: string; embedded?: boolean; scopedTabs?: boolean }) {
@@ -57,18 +77,28 @@ function AgentTestSession({ agentId, forcedVersion, embedded = false, scopedTabs
   }, [agentId, assembly]);
   const state = useRuntimeRead(read);
   const versions = state.data?.versions ?? [];
-  const version = versions.find(item => item.id === (requestedVersion ?? selected)) ?? (!requestedVersion && !selected ? versions.find(item => item.revision === Number(desiredRevision ?? state.data?.draft.revision)) : undefined);
+  const version = versions.find(item => item.id === (requestedVersion ?? selected)) ?? (!requestedVersion && !selected ? defaultVersion(versions, desiredRevision) : undefined);
+  const [routingContext, setRoutingContext] = useState<RoutingContext>();
+  useEffect(() => {
+    setRoutingContext(undefined);
+    if (embedded || !version) return;
+    let live = true;
+    void loadRoutingContext(version).then(next => { if (live) setRoutingContext(next); });
+    return () => { live = false; };
+  }, [embedded, version]);
   return <><PageHeader title="调试与测试" description="配置、测试并启用智能体。" actions={<Link className="button button-secondary" href={'/agents/' + agentId + '/builder'}>返回智能体装配</Link>} />{scopedTabs && <AgentTabs id={agentId} view="testing" />}
     <div className="test-workspace agent-test-lifecycle"><Card title="目标候选版本">
       {state.loading ? <Skeleton /> : state.error ? <Alert tone="red">{displayAgentError(state.error)}</Alert> : <><p>{state.data?.draft.configuration.name}</p><p>智能体 {agentId}</p><p>当前草稿修订 {state.data?.draft.revision}</p>
         <Field label="智能体版本"><Select value={version?.id ?? ''} disabled={!!retainedId || embedded} onChange={event => { setSelected(event.target.value); if (!embedded) navigate(testingHref(agentId, 'version=' + event.target.value)); }}><option value="">请选择精确冻结版本</option>{versions.map(item => <option key={item.id} value={item.id}>修订 {item.revision} · {item.id}</option>)}</Select></Field>
         {!version && <Alert tone="amber">当前草稿尚未冻结，请先完成版本配置。</Alert>}</>}
-    </Card>{version && state.data ? <ConfiguredTest key={version.id + ':' + retainedId} version={version} draft={state.data.draft} ownerId={state.data.ownerId} client={client} retainedId={retainedId} advancedCollapsed={embedded} /> : <Card title="调试工作台"><Empty title="等待精确智能体版本" description="核对智能体版本与入口状态。" /></Card>}</div>
-    {!embedded && version && state.data && hasRoutingTargets(version) && <div className="stack"><Card title="自动测试（路由评估）"><AgentRoutingPanel key={version.id} name={state.data.draft.configuration.name} version={version} /></Card></div>}
+    </Card>{version && state.data ? <ConfiguredTest key={version.id + ':' + retainedId} version={version} draft={state.data.draft} ownerId={state.data.ownerId} client={client} retainedId={retainedId} advancedCollapsed={embedded} inPlace={embedded} /> : <Card title="调试工作台"><Empty title="等待精确智能体版本" description="核对智能体版本与入口状态。" /></Card>}</div>
+    {!embedded && version && state.data && <div className="stack">
+      {routingContext ? <PreReleaseChecklist key={version.id} version={version} rows={routingContext.rows} onOpenAutomaticTest={() => document.getElementById('auto-test-card')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })} /> : <Card title="发布前检查"><Skeleton /></Card>}
+      {hasRoutingTargets(version) && <div id="auto-test-card"><Card title="自动测试（路由评估）">{routingContext ? <AgentRoutingPanel key={version.id} name={state.data.draft.configuration.name} version={version} context={routingContext} /> : <Skeleton />}</Card></div>}</div>}
   </>;
 }
 
-function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedCollapsed = false }: { version: FrozenAgentVersion; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null; advancedCollapsed?: boolean }) {
+function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedCollapsed = false, inPlace = false }: { version: FrozenAgentVersion; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null; advancedCollapsed?: boolean; inPlace?: boolean }) {
   const read = useCallback(() => client.configuration(version), [client, version]);
   const config = useRuntimeRead(read);
   const [saved, setSaved] = useState<AgentTestConfiguration>();
@@ -86,7 +116,7 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedC
     {!!version.configuration.extra_knowledge.length && <Alert tone="amber">补充知识版本失效或无权访问时，无法继续测试或启用。</Alert>}
   </Card>;
   return <>{editing && <EntryEditor version={version} initial={configuration ?? null} ownerId={ownerId} client={client} onClose={() => setEditing(false)} onSaved={value => { setSaved(value); setEditing(false); }} />}
-  {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} advancedCollapsed={advancedCollapsed} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试入口配置"  /></Card></div><Card title="测试证据详情"><Empty title="等待测试申请"  /></Card></>}</>;
+  {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} advancedCollapsed={advancedCollapsed} inPlace={inPlace} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试入口配置"  /></Card></div><Card title="测试证据详情"><Empty title="等待测试申请"  /></Card></>}</>;
 }
 
 import { formOfSubjects, type SubjectModel } from '../data/subjects';
@@ -139,7 +169,8 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
   </Modal>;
 }
 
-export function TestForm({ configuration, draft, ownerId, client, retainedId, configurationPanel, advancedCollapsed = false }: { configuration: AgentTestConfiguration; configurationPanel?: ReactNode; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null; advancedCollapsed?: boolean }) {
+/** `inPlace` (embedded in another page): an accepted test stays on that page and its result renders there; otherwise the standard test address carries the claim. */
+export function TestForm({ configuration, draft, ownerId, client, retainedId, configurationPanel, advancedCollapsed = false, inPlace = false }: { configuration: AgentTestConfiguration; configurationPanel?: ReactNode; draft: AgentDraft; ownerId: string; client: AgentRuntimeTestClient; retainedId: string | null; advancedCollapsed?: boolean; inPlace?: boolean }) {
   const [persistence] = useState(() => { try { return { store: new AgentTestPendingStore(sessionStorage), error: '' }; } catch { return { store: null, error: '浏览器无法保留测试申请标识，不能提交测试；请恢复会话存储后重新读取。' }; } });
   const store = persistence.store;
   const [restored] = useState(() => { if (!store) return { pending: null, error: persistence.error }; try { return { pending: store.load(ownerId, configuration.version.id), error: '' }; } catch (reason) { return { pending: null, error: errorText(reason) }; } });
@@ -167,7 +198,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
       const saved = await client.request(configuration, ownerId, pending.channel, input.trim(), pending.key);
       if (!current()) return;
       store.accepted(pending, saved.id); setClaim(saved);
-      navigate(testingHref(configuration.version.agent_id, 'version=' + configuration.version.id + '&claim=' + saved.id));
+      if (!inPlace) navigate(testingHref(configuration.version.agent_id, 'version=' + configuration.version.id + '&claim=' + saved.id));
     } catch (reason) { if (current()) {
       if (!hadPending && !agentWriteUncertain(reason)) {
         try { store.clear(ownerId, configuration.version.id); request.current = null; setError(errorText(reason) + '；本次请求明确被拒绝，输入保留，可核对前置条件后重新提交。'); }

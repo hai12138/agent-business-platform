@@ -9,7 +9,7 @@ import {realRuntimeEnabled} from './data/runtime-client';
 import {RealRuntimeDetail,RealRuntimeList,RealWorkItems} from './features/RealRuntime';
 import {RealUserRuntime} from './features/RealUserRuntime';
 import {RealRuntimeTest} from './features/RealRuntimeTest';
-import {RealAgentRuntimeTest} from './features/RealAgentRuntimeTest';
+import {AgentTestingRedirect,RealAgentRuntimeTest} from './features/RealAgentRuntimeTest';
 import {BusinessTestingOverview} from './features/BusinessTestingOverview';
 import {BusinessTestingDetail} from './features/BusinessTestingDetail';
 import {platform} from './data/service';
@@ -104,7 +104,7 @@ function ProductRoutes() {
   if(realAccessEnabled&&path==='/me/wechat') return <AppShell><WechatBindingPage/></AppShell>;
   if(realAccessEnabled&&path==='/wechat-bind') return <AppShell requireVerifiedIdentity><WechatBindPage/></AppShell>;
   if(path==='/settings/policy') return <AppShell><PolicyCenter/></AppShell>;
-  if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity><RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/></AppShell>;
+  if(path==='/testing'&&(realRuntimeEnabled()||platform.modeFor('agents')==='api')&&new URLSearchParams(location.split('?')[1]).has('agent'))return <AppShell requireVerifiedIdentity>{platform.modeFor('agents')==='api'?<AgentTestingRedirect search={location.split('?')[1]??''}/>:<RealAgentRuntimeTest agentId={new URLSearchParams(location.split('?')[1]).get('agent')??''}/>}</AppShell>;
   const testingBusiness=matchRoute('/testing/businesses/:id',path);
   if(testingBusiness&&(realRuntimeEnabled()||platform.modeFor('agents')==='api'))return <AppShell requireVerifiedIdentity><BusinessTestingDetail key={testingBusiness.id} businessId={testingBusiness.id}/></AppShell>;
   if(path==='/testing/workflows'&&realRuntimeEnabled())return <AppShell><RealRuntimeTest/></AppShell>;

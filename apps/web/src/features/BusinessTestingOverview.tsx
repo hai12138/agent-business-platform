@@ -7,6 +7,8 @@ import {
   BUSINESS_TEST_STATUS_TEXT, loadAgentTestFacts, loadBusinessTestingRow, matchesBusinessQuery, type BusinessTestingDeps, type BusinessTestingRow,
 } from '../data/business-testing';
 import { BusinessTestPublicationClient } from '../data/business-test-publication';
+import { listModels } from '../data/data-qa';
+import { existingAgentsWithDataQa } from '../data/generate-agent';
 import { platform } from '../data/service';
 import { Alert, Button, Card, ErrorState, Input, PageHeader, Pagination, Skeleton, Status, Table } from '../ui/components';
 import { Link } from '../ui/router';
@@ -37,6 +39,7 @@ export function BusinessTestingOverview() {
   const [query, setQuery] = useState(''), [page, setPage] = useState(1);
   const [rows, setRows] = useState<Record<string, BusinessTestingRow | 'error'>>({});
   const [deps, setDeps] = useState<BusinessTestingDeps>();
+  const [models, setModels] = useState<{ id: string; name: string; agents: number }[]>([]);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -45,7 +48,9 @@ export function BusinessTestingOverview() {
       try {
         const list = await loadBusinessesNewestFirst();
         const facts = await loadAgentTestFacts(new AgentAssemblyClient(platform.http), new AgentRuntimeTestClient(platform.http));
+        const qaModels = await listModels().catch(() => []);
         if (!mounted.current) return;
+        setModels(qaModels.map(model => ({ id: model.id, name: model.name, agents: existingAgentsWithDataQa(facts.agents, facts.agentVersions, model.id).length })));
         setBusinesses(list);
         setDeps({ versions: id => platform.http.businesses.versions(id), publications: new BusinessTestPublicationClient(platform.http), ...facts });
       } catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : '业务测试概览读取失败'); }
@@ -53,6 +58,7 @@ export function BusinessTestingOverview() {
   }, []);
 
   const filtered = (businesses ?? []).filter(item => matchesBusinessQuery(item, query));
+  const shownModels = models.filter(item => matchesBusinessQuery(item, query));
   const visible = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const visibleKey = visible.map(item => item.id).join(',');
   useEffect(() => {
@@ -77,6 +83,11 @@ export function BusinessTestingOverview() {
         { key: 'status', title: '状态', render: item => { const row = rows[item.id]; return row && row !== 'error' ? <Status value={BUSINESS_TEST_STATUS_TEXT[row.status]} /> : '—'; } },
       ]} />
       {!filtered.length && <Alert tone="blue">没有匹配的业务。</Alert>}
+      {!!shownModels.length && <Table caption="问数模型测试列表" rows={shownModels} rowKey={item => item.id} columns={[
+        { key: 'name', title: '问数模型', render: item => <Link href={'/testing/businesses/' + item.id}>{item.name}</Link> },
+        { key: 'kind', title: '类型', render: () => '问数模型' },
+        { key: 'agents', title: '关联智能体', render: item => item.agents + ' 个' },
+      ]} />}
       <Pagination page={page} count={filtered.length} pageSize={PAGE_SIZE} onChange={setPage} />
       <Button variant="secondary" onClick={() => { setRows({}); setBusinesses(undefined); setDeps(undefined); location.reload(); }}>刷新</Button>
     </Card></>;

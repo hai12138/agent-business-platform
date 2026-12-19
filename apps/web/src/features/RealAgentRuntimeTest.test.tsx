@@ -8,7 +8,7 @@ import { AgentRuntimeTestClient, agentDeploymentReference, type AgentTestAvailab
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import { DataError, HttpResponseError } from '../data/contracts';
 import { Alert, Button, Checkbox, Field, Select, Textarea } from '../ui/components';
-import { AvailabilityControls, AvailabilityPanel, EntryEditor, RealAgentRuntimeTest, TestForm } from './RealAgentRuntimeTest';
+import { AvailabilityControls, AvailabilityPanel, EntryEditor, RealAgentRuntimeTest, TestForm,defaultVersion,legacyTestingTarget,testingHref} from './RealAgentRuntimeTest';
 import { PeoplePicker, RolePicker } from './EntryPickers';
 import { displayAgentError, displayAgentModelEvidence, displayAgentTestState } from './agent-display';
 
@@ -38,7 +38,7 @@ const pending={ownerId:id,versionId:version.id,configurationId:configuration.id,
 const client=new AgentRuntimeTestClient({request:async()=>{throw new Error('unexpected transport');}}),saved=vi.fn(),close=vi.fn();
 function capture<T>(render:()=>T):T{h.capture=true;h.cursor=0;h.effects=[];try{return render();}finally{h.capture=false;}}
 const entry=()=>capture(()=>EntryEditor({version,initial:configuration,ownerId:id,client,onSaved:saved,onClose:close}));
-const form=(retainedId:string|null=null)=>capture(()=>TestForm({configuration,draft,ownerId:id,client,retainedId}));
+const form=(retainedId:string|null=null,inPlace=false)=>capture(()=>TestForm({configuration,draft,ownerId:id,client,retainedId,inPlace}));
 const panel=(result:AgentTestReadback|undefined=evidence)=>capture(()=>AvailabilityControls({configuration,result,client,ownerId:id}));
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...elements(child.props.children as ReactNode),...elements(child.props.footer as ReactNode),...elements(child.props.actions as ReactNode)]:[]);}
 function find<T>(node:ReactNode,type:unknown,match:(props:T)=>boolean=()=>true):ReactElement<T>{const found=elements(node).find(element=>element.type===type&&match(element.props as T));if(!found)throw new Error('Expected actual component was not rendered');return found as ReactElement<T>;}
@@ -352,4 +352,30 @@ it('successful unknown recovery replaces the old GET error, while a later explic
  click(tree,'重新读取可用性');h.error='new_read_403';
  const denied=externalPanel();expect(renderToStaticMarkup(denied)).toContain(explained('new_read_403'));
  expect(renderToStaticMarkup(denied)).not.toContain('已读到匹配的当前状态：');expect(button(denied,'确认停用测试入口').props.disabled).toBe(true);
+});
+
+async function submitAccepted(inPlace:boolean){
+ vi.spyOn(AgentTestPendingStore.prototype,'prepare').mockResolvedValue(pending);vi.spyOn(AgentTestPendingStore.prototype,'accepted').mockImplementation(()=>undefined);vi.spyOn(client,'request').mockResolvedValue(evidence.claim);
+ const tree=form(null,inPlace);startEffects();change(tree,'测试输入','输入');click(form(null,inPlace),'确认提交智能体测试');await flush();
+}
+it('moves an accepted test to the one standard agent test address, with the version and the claim',async()=>{
+ await submitAccepted(false);
+ expect(h.navigate).toHaveBeenCalledExactlyOnceWith('/agents/'+id+'/testing?version='+version.id+'&claim='+evidence.claim.id);
+});
+it('keeps an embedded accepted test on the page it was started from',async()=>{
+ await submitAccepted(true);
+ expect(h.navigate).not.toHaveBeenCalled();
+});
+it('has one standard address, and the old ?agent= form leads to it',()=>{
+ expect(testingHref('a','')).toBe('/agents/a/testing');
+ expect(testingHref('a','version=v')).toBe('/agents/a/testing?version=v');
+ expect(legacyTestingTarget('agent=a&revision=3')).toBe('/agents/a/testing?revision=3');
+});
+it('defaults to the latest frozen version, and an explicit revision wins',()=>{
+ const frozen=(revision:number)=>({...version,id:uuid(100+revision),revision});
+ const versions=[frozen(2),frozen(5),frozen(3)];
+ expect(defaultVersion(versions,null)?.revision).toBe(5);
+ expect(defaultVersion(versions,'3')?.revision).toBe(3);
+ expect(defaultVersion(versions,'9')).toBeUndefined();
+ expect(defaultVersion([],null)).toBeUndefined();
 });

@@ -97,6 +97,7 @@ export function DataQaDetail({ id }: { id: string }) {
   return <>
     <PageHeader title={model.name} description={qaStatus(model, versions, publication)} actions={<div className="actions">
       <Button variant="secondary" onClick={() => navigate('/data-qa/models')}>返回列表</Button>
+      <Link className="button button-secondary" href={'/testing/businesses/' + id}>智能体路由测试</Link>
       <Button disabled={busy || !dirty} busy={busy} onClick={() => void save()}>保存草稿</Button>
       <Button variant="secondary" disabled={busy} onClick={() => void loadReadiness(id).then(setReadiness).catch(reason => setNote({ tone: 'red', text: message(reason) }))}>就绪检查</Button>
       <Button variant="secondary" disabled={busy || dirty || !!frozenNow} onClick={() => void run(() => freezeModel(id, expected), '已冻结修订 ' + expected)}>冻结</Button>

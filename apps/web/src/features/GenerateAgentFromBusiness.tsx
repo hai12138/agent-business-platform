@@ -135,7 +135,7 @@ export function GenerateAgentFromBusiness({ businessId }: { businessId: string }
       {progress.agentId && <Link href={'/agents/' + progress.agentId + '/builder'}>前往智能体装配</Link>}
     </div>}
     {finished && progress.agentId && <div className="actions spaced">
-      <Link href={'/testing?agent=' + progress.agentId + '&revision=' + progress.revision}>前往测试智能体</Link>
+      <Link href={'/agents/' + progress.agentId + '/testing?revision=' + progress.revision}>前往测试智能体</Link>
       <Link href={'/agents/' + progress.agentId}>查看智能体</Link>
     </div>}
   </Card>;

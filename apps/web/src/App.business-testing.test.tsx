@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { App } from './App';
 import { BusinessTestingDetail } from './features/BusinessTestingDetail';
 import { BusinessTestingOverview } from './features/BusinessTestingOverview';
-import { RealAgentRuntimeTest } from './features/RealAgentRuntimeTest';
+import { AgentTestingRedirect, legacyTestingTarget } from './features/RealAgentRuntimeTest';
 import { RealRuntimeTest } from './features/RealRuntimeTest';
 import { platform } from './data/service';
 
@@ -41,9 +41,12 @@ it('routes /testing/businesses/:id to the business test page and keeps the workf
   expect(inner('/testing/workflows').type).toBe(RealRuntimeTest);
 });
 
-it('keeps the ?agent=&revision= deep link on the agent runtime test', () => {
+it('redirects the old ?agent= form to the standard agent test address and keeps the other parameters', () => {
   vi.spyOn(platform, 'modeFor').mockReturnValue('api');
   const page = inner('/testing?agent=agent-1&revision=3');
-  expect(page.type).toBe(RealAgentRuntimeTest);
-  expect((page.props as { agentId: string }).agentId).toBe('agent-1');
+  expect(page.type).toBe(AgentTestingRedirect);
+  expect(legacyTestingTarget((page.props as { search: string }).search)).toBe('/agents/agent-1/testing?revision=3');
+  expect(legacyTestingTarget('agent=a&version=v&claim=c')).toBe('/agents/a/testing?version=v&claim=c');
+  expect(legacyTestingTarget('agent=a')).toBe('/agents/a/testing');
+  expect(legacyTestingTarget('revision=3')).toBeNull();
 });

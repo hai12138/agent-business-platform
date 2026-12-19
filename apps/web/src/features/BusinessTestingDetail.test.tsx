@@ -10,7 +10,8 @@ import { RealAgentRuntimeTest } from './RealAgentRuntimeTest';
 import { AgentRoutingPanel } from './AgentRoutingPanel';
 import { UnfinishedTestInstances } from './TerminateTestInstances';
 
-const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => void | (() => void))[] }));
+const h = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, effects: [] as (() => void | (() => void))[], location: '/testing/businesses/x' }));
+vi.mock('../ui/router', async original => ({ ...await original<typeof import('../ui/router')>(), useLocation: () => h.location }));
 vi.mock('react', async original => ({
   ...await original<typeof import('react')>(),
   useState: (initial: unknown) => {
@@ -50,7 +51,7 @@ function mocks(agents: { id: string; name: string; publications: string[]; revis
   vi.spyOn(AgentRuntimeTestClient.prototype, 'availability').mockResolvedValue({ enabled: true, matches: true } as never);
 }
 async function mount() { render(); h.effects.forEach(effect => effect()); await flush(); return render(); }
-beforeEach(() => { h.slots = []; h.effects = []; });
+beforeEach(() => { h.slots = []; h.effects = []; h.location = '/testing/businesses/x'; });
 afterEach(() => vi.restoreAllMocks());
 
 it('shows capability results, related agents and embeds the conversation test for the newest agent version', async () => {
@@ -72,7 +73,7 @@ it('shows capability results, related agents and embeds the conversation test fo
   // the automatic test reads the capabilities and business version of the agent version it tests
   const evaluation = [...raw(tree)].find(element => element.type === AgentRoutingPanel)!;
   expect((evaluation.props.version as { id: string }).id).toBe(u(702));
-  expect(evaluation.props.name).toBe('招聘业务');
+  expect(evaluation.props.name).toBe('招聘助手'); // the agent's name is only the fallback; the panel seeds with the business name when one business is assembled
   expect(page).toContain('未结束的测试流程');
   const unfinished = [...raw(tree)].find(element => element.type === UnfinishedTestInstances)!;
   expect(unfinished.props.businessId).toBe(BUSINESS);
@@ -85,4 +86,29 @@ it('offers the generate-agent card instead of a conversation test when no agent 
   expect(page).toContain('还没有包含这个业务能力的智能体');
   expect(page).toContain('先生成并冻结智能体');
   expect([...raw(tree)].some(element => element.type === RealAgentRuntimeTest)).toBe(false);
+});
+
+const twoVersions = () => vi.spyOn(platform.http.businesses, 'versions').mockResolvedValue([
+  { id: u(60), business_id: BUSINESS, revision: 4, status: 'Frozen', frozen_at: 'x', blueprint: { capabilities: [{ id: u(10), name: '发起招聘', kind: 'Action' }] } },
+  { id: u(61), business_id: BUSINESS, revision: 5, status: 'Frozen', frozen_at: 'x', blueprint: { capabilities: [{ id: u(10), name: '发起招聘', kind: 'Action' }, { id: u(11), name: '新增查询', kind: 'Query' }] } },
+] as never);
+
+it('shows the business version named by ?version=, and the newest one without it', async () => {
+  mocks([{ id: u(30), name: '招聘助手', publications: [u(20)], revision: 2 }]);
+  twoVersions();
+  expect(html(await mount())).toContain('最新冻结版本：修订 5');
+  h.slots = []; h.location = '/testing/businesses/x?version=' + u(60);
+  const page = html(await mount());
+  expect(page).toContain('指定业务版本：修订 4');
+  expect(page).not.toContain('新增查询');
+  expect(page).not.toContain('已改为显示最新冻结版本');
+});
+
+it('falls back to the newest version with an amber note when ?version= is not a version of this business', async () => {
+  mocks([{ id: u(30), name: '招聘助手', publications: [u(20)], revision: 2 }]);
+  twoVersions();
+  h.location = '/testing/businesses/x?version=' + u(999);
+  const page = html(await mount());
+  expect(page).toContain('最新冻结版本：修订 5');
+  expect(page).toContain('指定的业务版本不属于这个业务，已改为显示最新冻结版本。');
 });
