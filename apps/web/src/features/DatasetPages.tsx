@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  analysisLabel, analysisReminder, attributeLabel, datasetChangeText, datasetKeyLabel, fieldChangeText, metricText, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
+  analysisLabel, analysisReminder, relationKinds, sourceKindOf, suggestedFields, confirmSuggestions, attributeLabel, datasetChangeText, datasetKeyLabel, fieldChangeText, metricText, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
   kindLabels, listDatasets, listRelations, loadDataset, loadJob, loadRevisions, loadSnapshot, mergeProposal, parseEnumValues, parseJson, proposalKeys, readStructure, relationsOf, roleLabels,
   saveDraft, startAnalysis, statusText, timeSemanticsLabels, toWire, typeLabels,
   type Classification, type DatasetDefinition, type DatasetField, type DatasetJob, type DatasetKind, type DatasetRecord, type DatasetRevision, type FieldRole, type FieldType, type Proposal, type Relation, type Snapshot,
@@ -78,25 +78,29 @@ export function DatasetCreate() {
   }, [sourceId]);
   const choices = useMemo(() => bindingChoices(bindings, kind), [bindings, kind]);
   const chosen = choices.find(item => item.id + '@' + item.revision === bindingKey);
-  const eligibleSources = sources.filter(source => source.kind === (kind === 'postgresql_relation' ? 'postgresql' : 'rest'));
+  const eligibleSources = sources.filter(source => source.kind === sourceKindOf(kind));
+  const isRelation = relationKinds.includes(kind);
   const run = async (task: () => Promise<void>) => { setBusy(true); setError(''); try { await task(); } catch (failure) { setError(message(failure)); } finally { setBusy(false); } };
   const create = () => run(async () => {
     if (!chosen) throw new Error('请选择连接');
-    const locator = kind === 'postgresql_relation' ? { schema: relation.split('.')[0], relation: relation.split('.').slice(1).join('.') } : { method: 'GET', path: endpoint.trim() };
+    const locator = isRelation ? { schema: relation.split('.')[0], relation: relation.split('.').slice(1).join('.') } : { method: 'GET', path: endpoint.trim() };
     const created = await createDataset({ name: name.trim(), description: description.trim(), source_id: sourceId, binding_id: chosen.id, binding_revision: chosen.revision, kind, locator });
-    if (kind === 'postgresql_relation') await readStructure(created.id);
+    if (isRelation) await readStructure(created.id);
     else if (text.trim()) await describeRest(created.id, { ...(text.trimStart().startsWith('{') && /"openapi"\s*:/.test(text) ? { openapi: parseJson(text) } : { sample: parseJson(text) }), ...(endpoint.trim() !== '/' ? { endpoint: endpoint.trim() } : {}) });
     navigate('/data-qa/datasets/' + created.id);
   });
-  const ready = !!name.trim() && !!chosen && (kind === 'postgresql_relation' ? !!relation : endpoint.startsWith('/'));
+  const ready = !!name.trim() && !!chosen && (isRelation ? !!relation : endpoint.startsWith('/'));
   return <>
     <PageHeader title="新建数据集" description="选择数据源与连接，再选择一张表或一个接口。" />
     <Card title="来源"><div className="stack">
       {error && <Alert tone="red">{error}</Alert>}
-      <Field label="类型"><Select value={kind} onChange={event => { setKind(event.target.value as DatasetKind); setSourceId(''); setRelations([]); setRelation(''); }}><option value="postgresql_relation">数据库表 / 视图</option><option value="rest_endpoint">接口（JSON）</option></Select></Field>
+      <Field label="类型"><Select value={kind} onChange={event => { setKind(event.target.value as DatasetKind); setSourceId(''); setRelations([]); setRelation(''); }}><option value="postgresql_relation">数据库表 / 视图（PostgreSQL）</option><option value="mysql_relation">数据库表 / 视图（MySQL）</option><option value="rest_endpoint">接口（JSON）</option></Select></Field>
+      {!sources.length && <Alert tone="amber">还没有任何数据源。<Link href="/resources/data-sources">去“数据与集成”添加数据源</Link>（数据库账号密码在页面录入，不需要运维写环境变量）。</Alert>}
+      {!!sources.length && !eligibleSources.length && <Alert tone="amber">没有{kind === 'rest_endpoint' ? '接口（REST）' : kind === 'mysql_relation' ? 'MySQL' : 'PostgreSQL'}类型的数据源。<Link href="/resources/data-sources">去“数据与集成”添加</Link>。</Alert>}
       <Field label="数据源"><Select value={sourceId} onChange={event => setSourceId(event.target.value)}><option value="">请选择</option>{eligibleSources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</Select></Field>
+      {!!sourceId && !bindings.length && <Alert tone="amber">这个数据源还没有保存连接配置。<Link href="/resources/data-sources">去“数据与集成”编辑它，保存连接</Link>后再回来。</Alert>}
       <Field label="连接"><Select value={bindingKey} onChange={event => { setBindingKey(event.target.value); setRelations([]); }}><option value="">请选择</option>{choices.map(item => <option key={item.id + item.revision} value={item.id + '@' + item.revision}>{item.id.slice(0, 8)} · 修订 {item.revision}</option>)}</Select></Field>
-      {kind === 'postgresql_relation' ? <>
+      {isRelation ? <>
         <div><Button variant="secondary" disabled={!chosen || busy || job?.state === 'queued' || job?.state === 'running'} onClick={() => void run(async () => setJob(await listRelations(sourceId, chosen!.id, chosen!.revision)))}>读取表清单</Button>
           {job && (job.state === 'queued' || job.state === 'running') && <span className="muted"> 正在读取…</span>}
           {job?.state === 'failed' && <Alert tone="red">{jobFailure(job.error_code)}</Alert>}</div>
@@ -148,7 +152,8 @@ export function DatasetDetail({ id }: { id: string }) {
   const { dataset, revisions, snapshot } = data;
   const editable = latest?.state !== 'confirmed' || true;
   const change = (patch: Partial<DatasetDefinition>) => { setDefinition(current => (current ? { ...current, ...patch } : current)); setDirty(true); };
-  const changeField = (name: string, patch: Partial<DatasetField>) => change({ fields: definition!.fields.map(field => (field.source_name === name ? { ...field, ...patch } : field)) });
+  const changeField = (name: string, patch: Partial<DatasetField>) => change({ fields: definition!.fields.map(field => (field.source_name === name ? { ...field, ...patch, ...('classification' in patch ? { classification_suggested: false } : {}) } : field)) });
+  const suggested = suggestedFields(definition);
   const problems = definition ? definitionProblems(definition) : [];
   const save = () => run(async () => { const saved = await saveDraft(id, expected, toWire(definition!)); setExpected(saved.revision); setDirty(false); setNote({ tone: 'green', text: '草稿已保存（修订 ' + saved.revision + '）' }); state.reload(); });
   const confirm = () => run(async () => { await confirmRevision(id, expected); setDirty(false); setNote({ tone: 'green', text: '修订 ' + expected + ' 已确认' }); state.reload(); });
@@ -160,8 +165,8 @@ export function DatasetDetail({ id }: { id: string }) {
     <PageHeader title={dataset.name} description={kindLabels[dataset.kind] + ' · ' + statusText(dataset, revisions)} actions={<Button variant="secondary" onClick={() => navigate('/data-qa/datasets')}>返回列表</Button>} />
     {note && <Alert tone={note.tone}>{note.text}</Alert>}
     <Card title="结构" actions={<div className="actions">
-      {dataset.kind === 'postgresql_relation' && <Button variant="secondary" disabled={busy || pending(structureJob)} onClick={() => void run(async () => setStructureJob(await readStructure(id)))}>读取结构</Button>}
-      <Button variant="secondary" disabled={busy || !snapshot || pending(analysisJob)} onClick={() => setConfirming(true)}>AI 分析</Button></div>}>
+      {relationKinds.includes(dataset.kind) && <Button variant="secondary" disabled={busy || pending(structureJob)} onClick={() => void run(async () => setStructureJob(await readStructure(id)))}>读取结构</Button>}
+      <Button variant="secondary" disabled={busy || !snapshot || pending(analysisJob) || suggestedFields(definition).length > 0 || dirty} onClick={() => setConfirming(true)}>AI 分析</Button></div>}>
       <p className="muted">{snapshot ? '最近读取：' + formatDateTime(snapshot.read_at) + '（' + ({ catalog: '数据库目录', openapi: '接口文档', sample: '样例返回' }[snapshot.source]) + '）' : '尚未读取结构。'}{pending(structureJob) ? ' 正在读取…' : ''}{pending(analysisJob) ? ' AI 正在分析…' : ''}</p>
     </Card>
     {definition && <Card title="数据集属性">
@@ -173,6 +178,7 @@ export function DatasetDetail({ id }: { id: string }) {
         <Field label="主键（源字段名，逗号分隔）"><Input value={definition.primary_key.join(',')} onChange={event => change({ primary_key: event.target.value.split(/[,，]/).map(part => part.trim()).filter(Boolean) })} /></Field>
       </div>
     </Card>}
+    {!!suggested.length && <Alert tone="amber" title="请先复核字段分级"><p>读取结构时按字段名自动建议了分级：{suggested.map(field => field.label + '（' + classificationLabels[field.classification] + '）').join('、')}。分级决定取值是否会发给模型、是否进入问数结果，请逐项确认或修改；确认并保存草稿后才能做 AI 分析。</p><div className="actions"><Button variant="secondary" disabled={busy} onClick={() => change(confirmSuggestions(definition!))}>确认这些分级</Button></div></Alert>}
     {definition && <Card title="字段" actions={<div className="actions"><Button disabled={busy || !dirty || !!problems.length} busy={busy} onClick={() => void save()}>保存草稿</Button><Button variant="secondary" disabled={busy || dirty || latest?.state !== 'draft' || !!problems.length} onClick={() => void confirm()}>确认修订</Button></div>}>
       {!!problems.length && <Alert tone="amber">{problems.join('；')}</Alert>}
       {latest?.state === 'confirmed' && <Alert>当前为已确认修订；修改字段后保存会生成新的草稿修订。</Alert>}

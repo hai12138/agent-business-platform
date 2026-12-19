@@ -1,3 +1,4 @@
+import { sourceErrorText } from './source-errors';
 import { platformId } from './access';
 import { DataError } from './contracts';
 import { platform } from './service';
@@ -5,9 +6,11 @@ import { platform } from './service';
 export type FieldType = 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'enum';
 export type Classification = 'Public' | 'Internal' | 'Sensitive' | 'Restricted';
 export type FieldRole = 'dimension' | 'measure' | 'none';
-export type DatasetKind = 'postgresql_relation' | 'rest_endpoint';
+export type DatasetKind = 'postgresql_relation' | 'mysql_relation' | 'rest_endpoint';
+export const relationKinds: DatasetKind[] = ['postgresql_relation', 'mysql_relation'];
+export const sourceKindOf = (kind: DatasetKind) => (kind === 'postgresql_relation' ? 'postgresql' : kind === 'mysql_relation' ? 'mysql' : 'rest');
 export type JobState = 'queued' | 'running' | 'completed' | 'failed';
-export interface DatasetField { source_name: string; label: string; type: FieldType; unit?: string | null; enum_values: string[]; classification: Classification; row_permission: boolean; role: FieldRole }
+export interface DatasetField { source_name: string; label: string; type: FieldType; unit?: string | null; enum_values: string[]; classification: Classification; classification_suggested?: boolean; row_permission: boolean; role: FieldRole }
 export interface RestParameter { name: string; in: 'query'; required: boolean; purpose: string }
 export interface DatasetDefinition { fetch_mode: 'synced' | 'live'; time_semantics: 'event' | 'snapshot' | 'cumulative' | 'static'; primary_key: string[]; time_field: string | null; grain: 'day' | 'hour' | 'minute' | null; fields: DatasetField[]; rest?: { params: RestParameter[]; list_path: string } }
 export interface DatasetRecord { id: string; tenant_id: string; name: string; description: string; source_id: string; binding_id: string; binding_revision: number; kind: DatasetKind; locator: Record<string, unknown>; current_revision: number; updated_at: string }
@@ -28,7 +31,7 @@ const invalid = () => new DataError('validation', '数据集响应不符合公�
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const lazy = (): Port => platform.http;
 
-export const kindLabels: Record<DatasetKind, string> = { postgresql_relation: '数据库表', rest_endpoint: '接口' };
+export const kindLabels: Record<DatasetKind, string> = { postgresql_relation: '数据库表（PostgreSQL）', mysql_relation: '数据库表（MySQL）', rest_endpoint: '接口' };
 export const fetchModeLabels = { synced: '同步', live: '实时' } as const;
 export const typeLabels: Record<FieldType, string> = { text: '文本', integer: '整数', decimal: '小数', boolean: '布尔', date: '日期', datetime: '时间', enum: '枚举' };
 export const classificationLabels: Record<Classification, string> = { Public: '公开', Internal: '内部', Sensitive: '敏感', Restricted: '受限' };
@@ -45,6 +48,8 @@ export const droppedReasons: Record<string, string> = {
   bad_enum_values: '枚举值格式无效', enum_values_require_enum_type: '只有枚举类型可以有枚举值', unknown_key: '不认识的字段', bad_time_semantics: '时间含义取值无效', bad_fetch_mode: '取数方式取值无效',
   bad_grain: '粒度取值无效', bad_primary_key: '主键必须是已有字段', bad_time_field: '时间字段必须是日期或时间字段', unknown_source_name: '没有这个源字段', no_valid_attribute: '没有可用的内容', not_an_object: '格式不对',
 };
+Object.assign(jobErrorLabels, sourceErrorText);
+Object.assign(droppedReasons, sourceErrorText);
 export const reasonText = (code: string) => droppedReasons[code] ?? code;
 /** Attributes the model proposed for one field that were dropped, with their reasons. */
 export const droppedFor = (proposal: Proposal, name: unknown): ProposalIssue[] => proposal.invalid.filter(item => item.kind === 'field' && item.attribute !== undefined && item.source_name === name);
@@ -57,13 +62,13 @@ export function decodeDefinition(value: unknown): DatasetDefinition {
   if (!isRecord(value) || !Array.isArray(value.fields)) throw invalid();
   const fields = value.fields.map(row => {
     if (!isRecord(row) || typeof row.source_name !== 'string' || typeof row.label !== 'string') throw invalid();
-    return { source_name: row.source_name, label: row.label, type: row.type as FieldType, unit: typeof row.unit === 'string' ? row.unit : null, enum_values: Array.isArray(row.enum_values) ? row.enum_values.map(String) : [], classification: (row.classification as Classification) ?? 'Public', row_permission: row.row_permission === true, role: (row.role as FieldRole) ?? 'none' };
+    return { source_name: row.source_name, label: row.label, type: row.type as FieldType, unit: typeof row.unit === 'string' ? row.unit : null, enum_values: Array.isArray(row.enum_values) ? row.enum_values.map(String) : [], classification: (row.classification as Classification) ?? 'Public', ...(row.classification_suggested === true ? { classification_suggested: true } : {}), row_permission: row.row_permission === true, role: (row.role as FieldRole) ?? 'none' };
   });
   const rest = isRecord(value.rest) ? { params: Array.isArray(value.rest.params) ? (value.rest.params as RestParameter[]) : [], list_path: String(value.rest.list_path ?? '') } : undefined;
   return { fetch_mode: value.fetch_mode === 'live' ? 'live' : 'synced', time_semantics: (value.time_semantics as DatasetDefinition['time_semantics']) ?? 'static', primary_key: Array.isArray(value.primary_key) ? value.primary_key.map(String) : [], time_field: typeof value.time_field === 'string' ? value.time_field : null, grain: (value.grain as DatasetDefinition['grain']) ?? null, fields, ...(rest ? { rest } : {}) };
 }
 export function decodeDataset(value: unknown): DatasetRecord {
-  if (!isRecord(value) || typeof value.name !== 'string' || !['postgresql_relation', 'rest_endpoint'].includes(String(value.kind)) || typeof value.current_revision !== 'number') throw invalid();
+  if (!isRecord(value) || typeof value.name !== 'string' || !['postgresql_relation', 'mysql_relation', 'rest_endpoint'].includes(String(value.kind)) || typeof value.current_revision !== 'number') throw invalid();
   return { id: platformId(value.id), tenant_id: platformId(value.tenant_id), name: value.name, description: String(value.description ?? ''), source_id: platformId(value.source_id), binding_id: platformId(value.binding_id), binding_revision: Number(value.binding_revision), kind: value.kind as DatasetKind, locator: isRecord(value.locator) ? value.locator : {}, current_revision: value.current_revision, updated_at: String(value.updated_at ?? '') };
 }
 export function decodeRevision(value: unknown): DatasetRevision {
@@ -161,7 +166,7 @@ export function definitionProblems(definition: DatasetDefinition): string[] {
 export const toWire = (definition: DatasetDefinition): DatasetDefinition => ({ ...definition, fields: definition.fields.map(field => ({ ...field, unit: field.unit || null })) });
 export const parseEnumValues = (text: string): string[] => [...new Set(text.split(/[,，\n]/).map(part => part.trim()).filter(Boolean))].slice(0, 100);
 export const parseJson = (text: string): unknown => { try { return JSON.parse(text); } catch { throw new DataError('validation', '内容不是有效的 JSON'); } };
-export const bindingChoices = (bindings: { id: string; revision: number; kind: string; environment?: string }[], kind: DatasetKind) => bindings.filter(item => item.kind === (kind === 'postgresql_relation' ? 'postgresql' : 'rest') && (item.environment ?? 'TEST') === 'TEST');
+export const bindingChoices = (bindings: { id: string; revision: number; kind: string; environment?: string }[], kind: DatasetKind) => bindings.filter(item => item.kind === sourceKindOf(kind) && (item.environment ?? 'TEST') === 'TEST');
 
 const jobTime = (job: DatasetJob) => Date.parse(job.finished_at ?? job.created_at);
 const later = (stamp: string | undefined, job: DatasetJob) => !!stamp && Date.parse(stamp) > jobTime(job);
@@ -233,3 +238,7 @@ export function metricText(metric: { name: string; kind: string; field?: string;
   const detail = [lookup(metricKindLabels, metric.kind), ...(metric.field ? [nameOf(definition, metric.field)] : [])].join(' · ');
   return metric.name + '（' + detail + '）' + (metric.description ? ' ' + metric.description : '');
 }
+
+/** Fields whose classification the structure read guessed from the column name; a person confirms them before analysis. */
+export const suggestedFields = (definition: Pick<DatasetDefinition, 'fields'> | undefined): DatasetField[] => (definition?.fields ?? []).filter(field => field.classification_suggested === true);
+export const confirmSuggestions = (definition: DatasetDefinition): DatasetDefinition => ({ ...definition, fields: definition.fields.map(field => (field.classification_suggested ? { ...field, classification_suggested: false } : field)) });

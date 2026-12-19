@@ -135,7 +135,7 @@ export class ContentClient {
     return this.command('knowledge_asset.update',current.id,{expected_revision:saved.revision,name:current.name,description:current.description,sources:[...current.sources.map(source=>({file_id:source.file_id,label:source.label})),{file_id:original.id,label:original.name}],reason:'显式关联已核实保存文件'},key);
   }
   async upload(file:File,caps:ContentCapabilities,environment:'TEST',key:string=randomId(),purpose:'knowledge'|'attachment'='knowledge'){
-    const extension=file.name.toLowerCase().split('.').pop()??'',known=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'} as Record<string,string>)[extension];
+    const extension=file.name.toLowerCase().split('.').pop()??'',known=({txt:'text/plain',md:'text/markdown',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv'} as Record<string,string>)[extension];
     const type=purpose==='attachment'?(known??(file.type||'application/octet-stream')):known;
     if(!type||purpose==='knowledge'&&!caps.media_types.includes(type)||file.size<1||file.size>caps.file_max_bytes)throw new DataError('validation',purpose==='attachment'?'文件为空或超过单个文件大小上限':'请选择容量范围内的 TXT、Markdown、PDF 或 DOCX 文件');
     const generation=this.token.snapshot();const data=new Uint8Array(await file.arrayBuffer());if(this.token.snapshot()!==generation)throw new DataError('permission','会话已变化，文件未上传');

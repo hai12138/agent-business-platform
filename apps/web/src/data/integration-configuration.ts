@@ -1,11 +1,11 @@
 import {platformId} from './access';
 import {DataError,type RecordModel} from './contracts';
-import type {DiscoveryReceipt} from './integration-api';
+import type {DiscoveryReceipt,NetworkPermitView,SourceKindName} from './integration-api';
 import {readOpenApiDocument} from './openapi-document';
 import {platform,type PlatformService} from './service';
 import { randomId } from './webcrypto';
 
-export interface ConfigurationReceipt {source?:RecordModel;binding?:Record<string,unknown>;discovery?:DiscoveryReceipt;capability?:RecordModel}
+export interface ConfigurationReceipt {source?:RecordModel;binding?:Record<string,unknown>;discovery?:DiscoveryReceipt;capability?:RecordModel;permit?:NetworkPermitView}
 
 /** One confirmed multi-command intent. Retained partial receipts never imply rollback or retry. */
 export class ConfigurationIntent {
@@ -37,8 +37,12 @@ export class IntegrationConfigurationService {
   if(binding&&!source)throw new DataError('validation','配置修订缺少所属数据源');
   if(source&&(source.source!=='api'||source.module!=='data-sources'||source.status!=='enabled'||source.name!==name||source.fields.kind!==kind))throw new DataError('conflict','数据源已停用或名称、类型不匹配，请重新读取');
   if(binding&&(binding.source_id!==source?.id||binding.kind!==kind||binding.environment!=='TEST'||binding.enabled!==true))throw new DataError('unsupported','当前绑定不支持此配置编辑');
-  const saveBinding=async(receipts:ConfigurationReceipt,configuration:Record<string,unknown>)=>{
+  const saveBinding=async(receipts:ConfigurationReceipt,configuration:Record<string,unknown>,destination?:{host:string;port:number;database?:string})=>{
    if(!receipts.source)throw new DataError('validation','未取得数据源回执');
+   if(destination&&fields.register_permit==='true'){
+    receipts.permit=await this.data.http.integrations.pinPermit(receipts.source.id,destination);
+    configuration={...configuration,approved_addresses:receipts.permit.addresses};
+   }
    if(binding){
     const rows=await this.data.http.integrations.bindings(receipts.source.id),latest=rows.filter(row=>row.id===binding.id).sort((a,b)=>Number(b.revision)-Number(a.revision))[0];
     if(!latest||latest.revision!==binding.revision||latest.enabled!==true)throw new DataError('conflict','连接已有更新修订，请关闭后重新读取');
@@ -47,15 +51,15 @@ export class IntegrationConfigurationService {
    receipts.binding=await this.data.http.integrations.bind(receipts.source.id,{...configuration,source_id:receipts.source.id});
   };
   const readSource=async()=>{
-   if(!source)return this.data.http.integrations.createSource(name,kind as 'rest'|'postgresql');
+   if(!source)return this.data.http.integrations.createSource(name,kind as SourceKindName);
    const current=await this.data.get('data-sources',source.id);
    if(current.revision!==source.revision||current.status!=='enabled'||current.fields.kind!==kind)throw new DataError('conflict','数据源已变化，请关闭后重新读取');
    return current;
   };
-  closed(fields,kind==='rest'?['name','kind','environment','configure_binding','origin','path','method','authentication','credential_ref','approved_addresses']:['name','kind','environment','host','port','database','username','credential_ref','approved_addresses','schema_name','table_name','columns','operation','filters','writes','idempotency_column','row_limit','response_mapping']);
+  closed(fields,kind==='rest'?['name','kind','environment','configure_binding','origin','path','method','authentication','credential_ref','approved_addresses','api_key_name','api_key_in','timeout_seconds','register_permit']:['name','kind','environment','host','port','database','username','credential_ref','approved_addresses','tls','register_permit','schema_name','table_name','columns','operation','filters','writes','idempotency_column','row_limit','response_mapping']);
   if(kind==='rest'){
    if(fields.environment!=='TEST'||!['true','false'].includes(fields.configure_binding))throw new DataError('unsupported','请明确文档导入范围');
-   if(fields.configure_binding==='false'&&['origin','path','method','authentication','credential_ref','approved_addresses'].some(key=>fields[key]?.trim()))throw new DataError('validation','仅导入文档时不得携带未使用的绑定配置');
+   if(fields.configure_binding==='false'&&['origin','path','method','authentication','credential_ref','approved_addresses','api_key_name','api_key_in','timeout_seconds'].some(key=>fields[key]?.trim()))throw new DataError('validation','仅导入文档时不得携带未使用的绑定配置');
    const document=documentText?.trim()?readOpenApiDocument(documentText):undefined;
    if(!document&&(!source||fields.configure_binding!=='true'))throw new DataError('validation','请选择 OpenAPI 文档或填写连接配置');
    if(document)supportedDiscoveryDocument(document);
@@ -63,16 +67,16 @@ export class IntegrationConfigurationService {
    const configuration=fields.configure_binding==='true'?restConfiguration(fields):undefined;
    return new ConfigurationIntent(async receipts=>{
     receipts.source=await readSource();
-    if(configuration)await saveBinding(receipts,configuration);
+    if(configuration){const url=new URL(String(configuration.origin));await saveBinding(receipts,configuration,{host:url.hostname,port:Number(url.port)||(url.protocol==='https:'?443:80)});}
     if(document)receipts.discovery=await this.data.http.integrations.discoverOpenApi(receipts.source.id,document);
    });
   }
-  if(fields.environment!=='TEST'||kind!=='postgresql')throw new DataError('unsupported','当前配置只接受明确的数据库');
+  if(fields.environment!=='TEST'||kind!=='postgresql'&&kind!=='mysql')throw new DataError('unsupported','当前配置只接受明确的数据库');
   const port=Number(fields.port);if(!Number.isInteger(port)||port<1||port>65535)throw new DataError('validation','端口必须为 1–65535');
-  const configuration={id:randomId(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:addresses(fields.approved_addresses),schema_name:identifier(fields.schema_name),table_name:identifier(fields.table_name),columns:columns(fields.columns),...postgresOperation(fields,binding),enabled:true};
+  const configuration={id:randomId(),revision:1,kind,environment:'TEST',host:required(fields.host,'主机',253),port,database:identifier(fields.database),username:identifier(fields.username),credential_ref:platformId(fields.credential_ref),approved_addresses:fields.register_permit==='true'&&!fields.approved_addresses?.trim()?['127.0.0.1']:addresses(fields.approved_addresses),...(kind==='postgresql'?{schema_name:identifier(fields.schema_name)}:{}),table_name:identifier(fields.table_name),columns:columns(fields.columns),...postgresOperation(fields,binding),...tlsOption(fields.tls),enabled:true};
   return new ConfigurationIntent(async receipts=>{
    receipts.source=await readSource();
-   await saveBinding(receipts,configuration);
+   await saveBinding(receipts,configuration,{host:String(configuration.host),port,database:String(configuration.database)});
   });
  }
 }
@@ -113,9 +117,29 @@ function restConfiguration(fields:Record<string,string>):Record<string,unknown>{
  const origin=required(fields.origin,'基础地址',500),path=required(fields.path,'接口路径',1000);
  let url:URL;try{url=new URL(origin);}catch{throw new DataError('validation','基础地址格式无效');}
  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||url.pathname!=='/'||!path.startsWith('/')||path.startsWith('//')||/[?#\r\n]/.test(path))throw new DataError('validation','连接必须使用不含凭据的基础地址与独立接口路径');
- if(!['GET','POST','PUT','PATCH','DELETE'].includes(fields.method)||!['none','bearer'].includes(fields.authentication))throw new DataError('validation','请明确请求方法和认证方式');
+ if(!['GET','POST','PUT','PATCH','DELETE'].includes(fields.method)||!['none','bearer','api_key','basic'].includes(fields.authentication))throw new DataError('validation','请明确请求方法和认证方式');
  if(fields.authentication==='none'&&fields.credential_ref?.trim())throw new DataError('validation','无认证连接不能携带未使用的凭据引用');
- return {id:randomId(),revision:1,kind:'rest',environment:'TEST',origin,path,method:fields.method,approved_addresses:addresses(fields.approved_addresses),authentication:fields.authentication,credential_ref:fields.authentication==='bearer'?platformId(fields.credential_ref):null,enabled:true};
+ return {id:randomId(),revision:1,kind:'rest',environment:'TEST',origin,path,method:fields.method,approved_addresses:fields.register_permit==='true'&&!fields.approved_addresses?.trim()?['127.0.0.1']:addresses(fields.approved_addresses),authentication:fields.authentication,credential_ref:fields.authentication!=='none'?platformId(fields.credential_ref):null,...restExtras(fields),enabled:true};
+}
+function tlsOption(value:string|undefined):Record<string,unknown>{
+ if(!value||value==='verify-full')return {};
+ if(value!=='require'&&value!=='disable')throw new DataError('validation','请选择有效的加密方式');
+ return {tls:value};
+}
+function restExtras(fields:Record<string,string>):Record<string,unknown>{
+ const extras:Record<string,unknown>={};
+ if(fields.authentication==='api_key'){
+  if(fields.api_key_name?.trim()){
+   if(!/^[A-Za-z0-9_-]{1,64}$/.test(fields.api_key_name.trim()))throw new DataError('validation','API 密钥 名称只能含字母、数字、下划线和连字符');
+   extras.api_key_name=fields.api_key_name.trim();extras.api_key_in=fields.api_key_in==='query'?'query':'header';
+  }
+ }else if(fields.api_key_name?.trim())throw new DataError('validation','API 密钥 名称只用于 API 密钥 认证');
+ if(fields.timeout_seconds?.trim()){
+  const seconds=Number(fields.timeout_seconds);
+  if(!Number.isInteger(seconds)||seconds<5||seconds>120)throw new DataError('validation','超时须为 5–120 秒');
+  extras.timeout_seconds=seconds;
+ }
+ return extras;
 }
 function identifier(value:string|undefined):string{const result=required(value,'明确的数据库标识符',63);if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(result))throw new DataError('validation','数据库标识符格式无效');return result;}
 function columns(value:string|undefined):string[]{const result=required(value,'列白名单',6400).split(',').map(identifier);if(result.length>100||new Set(result).size!==result.length)throw new DataError('validation','列白名单须为 1–100 个不重复字段');return result;}

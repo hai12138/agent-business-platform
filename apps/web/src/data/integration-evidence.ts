@@ -19,6 +19,7 @@ export function connectionEvidence(source:RecordModel,bindings:Record<string,unk
   const row:ConnectionEvidence={id:String(binding.id),revision:Number(binding.revision),latest:latest.get(String(binding.id))===binding.revision,enabled:binding.enabled===true,kind:text(binding.kind),endpoint:'',tests:[]};
   if(binding.kind==='rest')row.endpoint=text(binding.method)+' '+text(binding.origin)+text(binding.path);
   else if(binding.kind==='postgresql')row.endpoint=text(binding.host)+':'+binding.port+'/'+text(binding.database)+' · '+text(binding.schema_name)+'.'+text(binding.table_name);
+  else if(binding.kind==='mysql')row.endpoint=text(binding.host)+':'+binding.port+'/'+text(binding.database)+' · '+text(binding.table_name);
   else if(binding.kind==='event')row.endpoint='事件来源 · '+text(binding.service_identity_id);
   else throw invalid();
   return row;

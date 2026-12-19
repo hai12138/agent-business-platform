@@ -29,4 +29,4 @@ export function SourceConfigurationEditor({source,onClose,onSaved}:{source:Recor
   </>}
  </Modal>;
 }
-function editable(row:Record<string,unknown>){return row.enabled===true&&(row.kind==='rest'||row.kind==='postgresql'&&['select','insert'].includes(String(row.operation)));}
+function editable(row:Record<string,unknown>){return row.enabled===true&&(row.kind==='rest'||(row.kind==='postgresql'||row.kind==='mysql')&&['select','insert'].includes(String(row.operation)));}

@@ -4,8 +4,16 @@ import type { FieldMapping } from './resource-registry';
 
 interface Transport { request(path:string,method?:string,body?:unknown):Promise<unknown> }
 export type IntegrationModule='data-sources'|'capabilities';
-export type IntegrationCredentialKind='bearer'|'database_password'|'callback_secret';
-export interface IntegrationCredentialReference {id:string;name:string;kind:IntegrationCredentialKind;available:boolean}
+export type IntegrationCredentialKind='bearer'|'database_password'|'callback_secret'|'api_key'|'basic';
+export type StoredCredentialKind='bearer'|'database_password'|'api_key'|'basic';
+export interface IntegrationCredentialReference {id:string;name:string;kind:IntegrationCredentialKind;available:boolean;stored:boolean}
+/** Plaintext fields of one credential; only ever sent to the platform or returned by an audited reveal. */
+export type CredentialSecret={password?:string;token?:string;value?:string;username?:string;name?:string;in?:'header'|'query'};
+export interface StoredCredentialView {id:string;name:string;kind:StoredCredentialKind;sourceId:string|null;revision:number;masked:Record<string,string>}
+export interface RevealedCredential {id:string;kind:StoredCredentialKind;revision:number;secret:Record<string,string>}
+export interface NetworkPermitView {id:string;sourceId:string;host:string;port:number;database:string|null;addresses:string[];revision:number;resolvedAt:string}
+export type SourceKindName='rest'|'postgresql'|'mysql'|'event';
+export const databaseKinds=['postgresql','mysql'] as const;
 export interface DiscoveryReceipt {id:string;sourceId:string;kind:'openapi'|'postgresql';candidates:{id:string;name:string;kind:'Query'|'Action'|'Event';locator:string}[];metadata?:{bindingId:string;revision:number;relation:string;columns:{name:string;type:string;nullable:boolean}[]}}
 export interface DiscoveryBinding {id:string;revision:number;sourceId:string;relation:string;columns:string[];enabled:boolean}
 export interface DiscoveryJobReceipt {id:string;requestId:string;bindingId:string;bindingRevision:number;state:'queued'|'running'|'completed'|'failed'|'rejected';resultId:string|null}
@@ -23,24 +31,44 @@ export class IntegrationRepository {
   if(!Array.isArray(rows)||rows.length>500)throw invalid();
   const seen=new Set<string>();return rows.map(value=>{
    const row=object(value),id=platformId(row.id);
-   if(row.kind!==kind||row.environment!=='TEST'||typeof row.available!=='boolean'||seen.has(id)||Object.keys(row).some(key=>!['id','name','kind','environment','available'].includes(key)))throw invalid();
+   if(row.kind!==kind||row.environment!=='TEST'||typeof row.available!=='boolean'||seen.has(id)||Object.keys(row).some(key=>!['id','name','kind','environment','available','stored'].includes(key)))throw invalid();
    const name=text(row.name);if(!name.trim()||name.length>160)throw invalid();seen.add(id);
-   return {id,name,kind,available:row.available};
+   return {id,name,kind,available:row.available,stored:row.stored===true};
   });
+ }
+ async createCredential(input:{name:string;kind:StoredCredentialKind;secret:CredentialSecret;sourceId?:string}):Promise<StoredCredentialView>{
+  return storedCredential(await this.http.request('/integration-credentials','POST',{name:input.name,kind:input.kind,secret:input.secret,...(input.sourceId?{source_id:platformId(input.sourceId)}:{})}));
+ }
+ async replaceCredential(id:string,input:{secret:CredentialSecret;name?:string}):Promise<StoredCredentialView>{
+  return storedCredential(await this.http.request('/integration-credentials/'+platformId(id),'PUT',{secret:input.secret,...(input.name?{name:input.name}:{})}));
+ }
+ async revealCredential(id:string):Promise<RevealedCredential>{
+  const row=object(await this.http.request('/integration-credentials/'+platformId(id)+'/reveal','POST',{}));
+  const secret=object(row.secret);if(Object.values(secret).some(value=>typeof value!=='string'))throw invalid();
+  return {id:platformId(row.id),kind:choice(row.kind,['bearer','database_password','api_key','basic']),revision:positive(row.revision),secret:secret as Record<string,string>};
+ }
+ async pinPermit(sourceId:string,input:{host:string;port:number;database?:string}):Promise<NetworkPermitView>{
+  return permitView(await this.http.request('/data-sources/'+platformId(sourceId)+'/network-permit','PUT',{host:input.host,port:input.port,...(input.database?{database:input.database}:{})}));
+ }
+ async permits(sourceId:string):Promise<NetworkPermitView[]>{
+  const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/network-permits');if(!Array.isArray(rows)||rows.length>100)throw invalid();return rows.map(permitView);
+ }
+ async resolvePermit(sourceId:string,permitId:string):Promise<NetworkPermitView>{
+  return permitView(await this.http.request('/data-sources/'+platformId(sourceId)+'/network-permits/'+platformId(permitId)+'/resolve','POST',{}));
  }
  async bindings(sourceId:string):Promise<Record<string,unknown>[]> {
   const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/bindings');if(!Array.isArray(rows))throw invalid();
   const keys=new Set<string>();
   return rows.map(value=>{const row=object(value),key=platformId(row.id)+'@'+positive(row.revision);
    if(row.source_id!==sourceId||row.environment!=='TEST'||typeof row.enabled!=='boolean'||keys.has(key))throw invalid();
-   choice(row.kind,['rest','postgresql','event']);keys.add(key);return row;
+   choice(row.kind,['rest','postgresql','mysql','event']);keys.add(key);return row;
   });
  }
  async discoveryBindings(sourceId:string):Promise<DiscoveryBinding[]>{
   const rows=await this.http.request('/data-sources/'+platformId(sourceId)+'/bindings');if(!Array.isArray(rows))throw invalid();
   const latest=new Map<string,Record<string,unknown>>();
   for(const value of rows){const row=object(value),id=platformId(row.id),revision=positive(row.revision);if(row.source_id!==sourceId||row.environment!=='TEST')throw invalid();const previous=latest.get(id);if(!previous||revision>positive(previous.revision))latest.set(id,row);else if(revision===previous.revision)throw invalid();}
-  return [...latest.values()].filter(row=>row.kind==='postgresql'&&row.operation==='select').map(row=>{
+  return [...latest.values()].filter(row=>(row.kind==='postgresql'||row.kind==='mysql')&&row.operation==='select').map(row=>{
    if(typeof row.enabled!=='boolean'||!Array.isArray(row.columns))throw invalid();
    return {id:platformId(row.id),revision:positive(row.revision),sourceId,relation:text(row.schema_name)+'.'+text(row.table_name),columns:row.columns.map(text),enabled:row.enabled};
   });
@@ -65,7 +93,7 @@ export class IntegrationRepository {
  async discoverOpenApi(sourceId:string,document:Record<string,unknown>):Promise<DiscoveryReceipt>{
   return discoveryReceipt(await this.http.request('/data-sources/'+platformId(sourceId)+'/discovery/openapi','POST',{document}),sourceId);
  }
- async createSource(name:string,kind:'rest'|'postgresql'|'event',requestId?:string):Promise<RecordModel>{
+ async createSource(name:string,kind:SourceKindName,requestId?:string):Promise<RecordModel>{
   const row=sourceRecord(await this.http.request('/data-sources','POST',{name,kind,...(requestId?{request_id:platformId(requestId)}:{})}));
   if(row.fields.kind!==kind||row.name!==name)throw invalid();return row;
  }
@@ -86,7 +114,7 @@ export class IntegrationRepository {
   const matches=rows.map(object).filter(row=>row.id===provider.binding_id&&row.revision===provider.revision);
   if(matches.length!==1||matches[0].source_id!==provider.source_id||matches[0].environment!==contract.environment)throw invalid();
   const binding=matches[0];
-  if(!['rest','postgresql'].includes(text(binding.kind)))throw new DataError('unsupported','事件契约由独立事件配置管理，不使用响应字段映射');
+  if(!['rest','postgresql','mysql'].includes(text(binding.kind)))throw new DataError('unsupported','事件契约由独立事件配置管理，不使用响应字段映射');
   const fields=object(binding.response_mapping).fields;if(!Array.isArray(fields))throw invalid();
   return fields.map(value=>{
    const field=object(value),path=field.source,target=text(field.target),schema=object(properties[target]);
@@ -120,7 +148,7 @@ export class IntegrationRepository {
   const path='/data-sources/'+platformId(provider.source_id)+'/bindings';
   const rows=await this.http.request(path);if(!Array.isArray(rows))throw invalid();
   const bindings=rows.map(object),binding=bindings.find(row=>row.id===provider.binding_id&&row.revision===provider.revision);
-  if(!binding||binding.source_id!==provider.source_id||binding.environment!=='TEST'||binding.enabled!==true||!['rest','postgresql'].includes(text(binding.kind)))throw new DataError('conflict','当前精确提供方绑定不可编辑');
+  if(!binding||binding.source_id!==provider.source_id||binding.environment!=='TEST'||binding.enabled!==true||!['rest','postgresql','mysql'].includes(text(binding.kind)))throw new DataError('conflict','当前精确提供方绑定不可编辑');
   const revision=Math.max(...bindings.filter(row=>row.id===binding.id).map(row=>positive(row.revision)))+1;
   if(revision!==positive(binding.revision)+1)throw new DataError('conflict','提供方绑定已有更新修订，请先核对当前配置；不会恢复旧连接或停用状态');
   const next={...binding,revision,response_mapping:{fields}};
@@ -200,9 +228,9 @@ function capabilityPath(key:string):string{
  return '/enterprise-capabilities/'+platformId(parts[0])+'/versions/'+positive(Number(parts[1]));
 }
 function sourceRecord(value:unknown):RecordModel{
- const row=object(value),kind=choice(row.kind,['rest','postgresql','event']);
+ const row=object(value),kind=choice(row.kind,['rest','postgresql','mysql','event']);
  if(typeof row.enabled!=='boolean')throw invalid();
- return {id:platformId(row.id),module:'data-sources',name:text(row.name),revision:positive(row.revision),status:row.enabled?'enabled':'disabled',source:'api',updatedAt:text(row.updated_at),description:'平台数据源；连接与执行状态由独立证据确认',links:[],fields:{kind,type:{rest:'REST API',postgresql:'PostgreSQL',event:'Event'}[kind],health:'尚未读取连接验证证据',endpoint:'由独立提供方绑定指定',environment:'按绑定区分'}};
+ return {id:platformId(row.id),module:'data-sources',name:text(row.name),revision:positive(row.revision),status:row.enabled?'enabled':'disabled',source:'api',updatedAt:text(row.updated_at),description:'平台数据源；连接与执行状态由独立证据确认',links:[],fields:{kind,type:{rest:'REST API',postgresql:'PostgreSQL',mysql:'MySQL',event:'Event'}[kind],health:'尚未读取连接验证证据',endpoint:'由独立提供方绑定指定',environment:'按绑定区分'}};
 }
 function capabilityRecord(value:unknown):RecordModel{
  const row=object(value),id=platformId(row.id),version=positive(row.version),source=platformId(row.source_id);
@@ -211,4 +239,14 @@ function capabilityRecord(value:unknown):RecordModel{
  const evidence=row.test_evidence===null?null:object(row.test_evidence);
  if(evidence&&typeof evidence.passed!=='boolean')throw invalid();
  return {id:id+'@'+version,module:'capabilities',name:text(row.name),revision:positive(row.revision),status:state,source:'api',updatedAt:text(row.updated_at),description:contract?text(contract.semantics):'待确认的发现候选',links:[source],fields:{capability_id:id,version,scope:'enterprise',kind,provider:source,candidate_state:state,contract_validation:evidence?(evidence.passed?'通过':'未通过'):'待验证',contract:JSON.stringify(contract),input:contract?JSON.stringify(object(contract.input_schema)):'待确认',output:contract?JSON.stringify(object(contract.output_schema)):'待确认',contract_digest:row.contract_digest===null?'':text(row.contract_digest),test_evidence:JSON.stringify(evidence)}};
+}
+
+function storedCredential(value:unknown):StoredCredentialView{
+ const row=object(value),masked=object(row.masked);
+ if(Object.values(masked).some(item=>typeof item!=='string'))throw invalid();
+ return {id:platformId(row.id),name:text(row.name),kind:choice(row.kind,['bearer','database_password','api_key','basic']),sourceId:row.source_id===null||row.source_id===undefined?null:platformId(row.source_id),revision:positive(row.revision),masked:masked as Record<string,string>};
+}
+function permitView(value:unknown):NetworkPermitView{
+ const row=object(value);if(!Array.isArray(row.addresses)||row.addresses.some(item=>typeof item!=='string'))throw invalid();
+ return {id:platformId(row.id),sourceId:platformId(row.source_id),host:text(row.host),port:positive(row.port),database:typeof row.database==='string'?row.database:null,addresses:row.addresses as string[],revision:positive(row.revision),resolvedAt:text(row.resolved_at)};
 }

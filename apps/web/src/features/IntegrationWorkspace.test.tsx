@@ -84,7 +84,7 @@ it('localizes asset dependencies and lifecycle labels while retaining owner name
 });
 
 it('translates preview environment options while preserving the exact saved connection input',async()=>{
- let tree=workspace('data-sources');click(tree,'添加数据库');tree=workspace('data-sources');
+ let tree=workspace('data-sources');click(tree,'添加 PostgreSQL');tree=workspace('data-sources');
  const wrapper=elements(tree).find(element=>typeof element.type==='function'&&element.type.name==='ConnectionModal')!;
  const preview=(wrapper.type as (props:typeof wrapper.props)=>ReactElement)(wrapper.props);
  h.states=[];const view=()=>capture(()=>(preview.type as (props:typeof preview.props)=>ReactElement)(preview.props));

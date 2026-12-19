@@ -217,3 +217,25 @@ describe('content capabilities decoder',()=>{
     await expect(read({...base,retrieval_available:true})).rejects.toThrow();
   });
 });
+
+describe('table files as knowledge sources',()=>{
+  it.each([['orders.csv','text/csv'],['report.XLSX','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],['notes.md','text/markdown']])('sends %s as %s when the platform offers it',async(name,type)=>{
+    const sent:string[]=[];
+    const request=vi.fn(async(path:string,method?:string,body?:unknown):Promise<unknown>=>{
+      if(path==='/access/session')return {subject_id:id,subject_type:'human'};
+      if(path==='/knowledge-assets/'+id&&method!=='PUT')return asset;
+      if(path==='/files'&&method==='POST'){sent.push((body as {media_type:string}).media_type);throw new DataError('network','stop after the upload request');}
+      throw new Error('unexpected public request '+path);
+    });
+    const client=new ContentClient({request},new MemoryAccessToken());
+    const caps={media_types:['text/plain','text/markdown','text/csv','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],file_max_bytes:1024,request_max_bytes:4096,stored_bytes_limit:8192,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:[]} as const;
+    const file={name,size:4,arrayBuffer:async()=>new TextEncoder().encode('a,b\n').buffer} as File;
+    await expect(client.uploadSource(file,{...caps,media_types:[...caps.media_types],blockers:[]},id)).rejects.toThrow('stop after the upload request');
+    expect(sent).toEqual([type]);
+  });
+  it('refuses a table file the platform does not list',async()=>{
+    const client=new ContentClient({request:vi.fn(async(path:string)=>path==='/knowledge-assets/'+id?asset:({subject_id:id,subject_type:'human'}))},new MemoryAccessToken());
+    const caps={media_types:['text/plain'],file_max_bytes:1024,request_max_bytes:4096,stored_bytes_limit:8192,max_sources:20,processing_available:false,retrieval_available:false,publication_available:false,blockers:[]} as const;
+    await expect(client.uploadSource({name:'a.csv',size:4,arrayBuffer:async()=>new ArrayBuffer(4)} as File,{...caps,media_types:[...caps.media_types],blockers:[]},id)).rejects.toThrow();
+  });
+});

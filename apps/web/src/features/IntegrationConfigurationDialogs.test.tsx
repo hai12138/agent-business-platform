@@ -54,14 +54,22 @@ it('prefills the selected API binding and saves its exact identity without requi
  expect(button(view(),'保存配置').props.disabled).toBe(true);
 });
 
+const manualAddresses=(view:()=>ReactElement,value:string):ReactElement=>{
+ const box=(n:ReactElement)=>elements(n).find(e=>e.type===Checkbox&&String(e.props.label).startsWith('由平台解析'))!;
+ (box(view()).props.onChange as (event:unknown)=>void)({target:{checked:false}});
+ const input=elements(view()).find(e=>e.type===Input&&e.props['aria-label']==='审核 IP 地址')!;
+ (input.props.onChange as (event:unknown)=>void)({target:{value}});return view();
+};
+
 it('preserves database connection fields and explicitly defaults to read-only mappings',async()=>{
  const confirm=vi.fn().mockResolvedValue({source,binding:{id:binding.id,revision:4}}),intent=vi.spyOn(integrationConfiguration,'sourceIntent').mockReturnValue({confirm,snapshot:()=>({})} as unknown as ConfigurationIntent),onSaved=vi.fn(),onClose=vi.fn();
  const view=()=>render(()=>RealConnectionDialog({type:'PostgreSQL',onSaved,onClose}));
  let node=view();const html=renderToStaticMarkup(node);
  expect(html).toContain("。");expect(html).toContain('value="PostgreSQL"');
- const values={name:'原始 source',host:'db.internal',port:'5432',database:'orders',username:'reader',credential_ref:'credential-id',approved_addresses:'192.0.2.1',schema_name:'public',table_name:'orders',columns:'order_id'};
+ const values={name:'原始 source',host:'db.internal',port:'5432',database:'orders',username:'reader',credential_ref:'credential-id',schema_name:'public',table_name:'orders',columns:'order_id'};
  for(const [key,value] of Object.entries(values)){field(node,key,value);node=view();}
- submit(node);await flush();node=view();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'postgresql',environment:'TEST',operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:'',...values},'');expect(confirm).toHaveBeenCalledOnce();
+ node=manualAddresses(view,'192.0.2.1');
+ submit(node);await flush();node=view();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'postgresql',environment:'TEST',register_permit:'false',operation:'select',row_limit:'100',filters:'[]',writes:'[]',idempotency_column:'',approved_addresses:'192.0.2.1',...values},'');expect(confirm).toHaveBeenCalledOnce();
  expect(renderToStaticMarkup(node)).toContain('绑定：binding-1');expect(renderToStaticMarkup(node)).not.toContain('保存不代表连接验证、运行授权或已发布');
  expect(button(node,'保存数据源').props.disabled).toBe(true);submit(node);expect(intent).toHaveBeenCalledOnce();click(view(),'关闭');expect(onSaved).toHaveBeenCalledExactlyOnceWith(source);expect(onClose).toHaveBeenCalledOnce();
 });
@@ -76,10 +84,10 @@ it('localizes API candidate and binding labels while retaining document, method,
  await (upload.props.onChange as (event:unknown)=>Promise<void>)({target:{files:[file]}});node=view();
  expect(h.readFile).toHaveBeenCalledExactlyOnceWith(file);expect(renderToStaticMarkup(node)).toContain('GET /orders · 查询');
  const checkbox=elements(node).find(e=>e.type===Checkbox)!;expect(checkbox.props.label).toBe('同时保存明确审核的 REST 绑定');(checkbox.props.onChange as (event:unknown)=>void)({target:{checked:true}});node=view();
- expect(renderToStaticMarkup(node)).toContain('基础地址');field(node,'name','Original REST');field(node,'origin','https://service.example');field(node,'path','/orders');field(node,'approved_addresses','192.0.2.8');node=view();
+ expect(renderToStaticMarkup(node)).toContain('基础地址');field(node,'name','Original REST');field(node,'origin','https://service.example');field(node,'path','/orders');node=manualAddresses(view,'192.0.2.8');
  select(node,'请求方法','POST');select(view(),'认证方式','bearer');node=view();field(node,'credential_ref','credential-id');node=view();
  const methods=elements(elements(node).find(e=>e.type===Select&&e.props['aria-label']==='请求方法')!.props.children as ReactNode).filter(e=>e.type==='option');expect(methods.map(e=>e.props.children)).toEqual(['明确选择','GET','POST','PUT','PATCH','DELETE']);
- submit(node);await flush();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'rest',environment:'TEST',configure_binding:'true',name:'Original REST',origin:'https://service.example',path:'/orders',approved_addresses:'192.0.2.8',method:'POST',authentication:'bearer',credential_ref:'credential-id'},document);
+ submit(node);await flush();expect(intent).toHaveBeenCalledExactlyOnceWith({kind:'rest',environment:'TEST',register_permit:'false',configure_binding:'true',name:'Original REST',origin:'https://service.example',path:'/orders',approved_addresses:'192.0.2.8',method:'POST',authentication:'bearer',credential_ref:'credential-id'},document);
  expect(renderToStaticMarkup(view())).toContain('1 项已发现');expect(candidate).toEqual({name:'Original Query',kind:'Query',endpoint:'GET /orders'});
 });
 

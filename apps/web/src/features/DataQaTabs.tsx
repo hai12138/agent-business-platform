@@ -182,7 +182,7 @@ export function MetricsTab({ content, setContent, definitions, disabled }: TabPr
             {metric.kind === 'ratio' && <>
               <Field label="分子指标"><Select aria-label="分子指标" value={metric.numerator ?? ''} disabled={disabled} onChange={event => update(index, { numerator: event.target.value || null })}><option value="">请选择</option>{simple.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}</Select></Field>
               <Field label="分母指标"><Select aria-label="分母指标" value={metric.denominator ?? ''} disabled={disabled} onChange={event => update(index, { denominator: event.target.value || null })}><option value="">请选择</option>{simple.map(m => <option key={m.name} value={m.name}>{m.label}</option>)}</Select></Field></>}
-            <Field label="统计时间字段"><Select aria-label="统计时间字段" value={metric.time_field ?? ''} disabled={disabled} onChange={event => update(index, { time_field: event.target.value || null })}><option value="">默认（同步时间）</option>{options.filter(o => o.type === 'date' || o.type === 'datetime').map(o => <option key={o.reference} value={o.reference}>{o.label}</option>)}</Select></Field>
+            <Field label="统计时间字段" hint="不选则用所属数据集的时间字段；数据集也没有时，按时间筛选或分组的问题会明确提示缺少时间字段，不再按同步时间计算。"><Select aria-label="统计时间字段" value={metric.time_field ?? ''} disabled={disabled} onChange={event => update(index, { time_field: event.target.value || null })}><option value="">默认（数据集的时间字段）</option>{options.filter(o => o.type === 'date' || o.type === 'datetime').map(o => <option key={o.reference} value={o.reference}>{o.label}</option>)}</Select></Field>
             <FiltersEditor filters={metric.filters} options={options} disabled={disabled} onChange={filters => update(index, { filters })} />
           </div>}
         </div>;
