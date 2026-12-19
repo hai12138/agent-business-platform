@@ -15,6 +15,7 @@ from agent_platform_api.persistence.connection import require_standalone_dispatc
 
 from .configuration import RestBinding as RestBinding
 from .credentials import CredentialPort, CredentialUnavailable
+from .rest_auth import auth_parts
 
 
 class RestProvider:
@@ -56,18 +57,12 @@ class RestProvider:
         except (CapabilityError, ValidationError):
             return ProviderResult(outcome="failure", code="invalid_input")
         headers = {"Accept": "application/json", "X-Trace-ID": str(request.trace_id)}
-        if binding.credential_ref is not None:
-            try:
-                if self.credentials is None:
-                    raise CredentialUnavailable()
-                secret = self.credentials.resolve(binding.credential_ref, binding.environment)
-                if not secret.bearer_token or any(
-                    char in secret.bearer_token for char in "\r\n\x00"
-                ):
-                    raise CredentialUnavailable()
-                headers["Authorization"] = "Bearer " + secret.bearer_token
-            except CredentialUnavailable:
-                return ProviderResult(outcome="failure", code="credential_unavailable")
+        auth_query: list[tuple[str, str]] = []
+        try:
+            auth_headers, auth_query = auth_parts(binding, self.credentials)
+            headers.update(auth_headers)
+        except CredentialUnavailable:
+            return ProviderResult(outcome="failure", code="credential_unavailable")
         if is_action:
             headers["Idempotency-Key"] = request.idempotency_key
             headers["Content-Type"] = "application/json"
@@ -97,7 +92,7 @@ class RestProvider:
                 connection.sock = ssl.create_default_context().wrap_socket(
                     connection.sock, server_hostname=host
                 )
-            query = "" if is_action else urlencode(mapped_input)
+            query = urlencode([*(auth_query), *([] if is_action else mapped_input.items())])
             path = binding.path + ("?" + query if query else "")
             connection.request(
                 binding.method,

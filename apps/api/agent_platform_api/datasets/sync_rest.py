@@ -12,6 +12,7 @@ from agent_platform_api.capability.errors import CapabilityConflict
 from agent_platform_api.integrations.rest_rows import RestRowReader, dig
 
 from .domain import Dataset, DatasetDefinition
+from .rest_plan import rest_plan
 from .storage import TableInfo
 
 if TYPE_CHECKING:
@@ -95,8 +96,7 @@ class RestSync:
         try:
             for batch in reader.read_pages(
                 str(dataset.locator["path"]), {}, plan["list_path"], names,
-                page_param=plan["page"], page_size_param=plan["page_size"], page_size=size,
-                time_window=window,
+                page_size=size, time_window=window, plan=rest_plan(definition, dataset.locator),
             ):  # fmt: skip
                 yield [
                     tuple(parse_temporal(v, k) for v, k in zip(row, kinds, strict=True))
@@ -115,13 +115,27 @@ class RestSync:
         from .sync import SyncBlocked
 
         plan = self._plan(definition)
-        query: list[tuple[str, str]] = []
         size = int(config.get("page_size") or 100)
-        if plan["page_size"]:
-            query.append((plan["page_size"], str(size)))
-        if plan["page"]:
-            query.append((plan["page"], "1"))
-        items = reader_items(reader, str(dataset.locator["path"]), query, plan["list_path"])
+        read = rest_plan(definition, dataset.locator)
+        query: list[tuple[str, str]] = []
+        if read.page_size_param or read.limit_param:
+            query.append(
+                (
+                    (
+                        read.limit_param
+                        if read.pagination in ("offset", "cursor")
+                        else read.page_size_param
+                    )
+                    or "",
+                    str(size),
+                )
+            )
+        if read.pagination == "page_number" and read.page_param:
+            query.append((read.page_param, "1"))
+        if read.pagination == "offset" and read.offset_param:
+            query.append((read.offset_param, "0"))
+        query = [(k, v) for k, v in query if k and k not in read.body_params]
+        items = reader_items(reader, str(dataset.locator["path"]), query, plan["list_path"], read)
         declared = {f.source_name: f.type for f in definition.fields}
         if items:
             for name, kind in declared.items():
@@ -220,8 +234,14 @@ class RestSync:
 
 
 def reader_items(
-    reader: RestRowReader, path: str, query: list[tuple[str, str]], list_path: str
+    reader: RestRowReader,
+    path: str,
+    query: list[tuple[str, str]],
+    list_path: str,
+    read: Any = None,
 ) -> list[Any]:
     from agent_platform_api.integrations.rest_rows import list_items
 
-    return list_items(reader.fetch(path, query), list_path)
+    method = read.method if read is not None else "GET"
+    body = dict(read.body_template) if read is not None and method != "GET" else None
+    return list_items(reader.fetch(path, query, method=method, body=body), list_path)

@@ -23,15 +23,20 @@ class RestBinding(ContractModel):
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET"
     approved_addresses: tuple[str, ...] = Field(min_length=1, max_length=20)
     enabled: bool = True
-    authentication: Literal["none", "bearer"] = "none"
+    authentication: Literal["none", "bearer", "api_key", "basic"] = "none"
+    api_key_in: Literal["header", "query"] = "header"
+    api_key_name: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_\-]{1,64}$")
+    timeout_seconds: int = Field(default=30, ge=5, le=120)
     credential_ref: UUID | None = None
     request_mapping: MappingDefinition | None = Field(default=None, exclude_if=lambda v: v is None)
     response_mapping: MappingDefinition | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def bounded_endpoint(self) -> Self:
-        if (self.authentication == "bearer") != (self.credential_ref is not None):
+        if (self.authentication != "none") != (self.credential_ref is not None):
             raise ValueError("authentication requires a controlled credential reference")
+        if (self.authentication == "api_key") != (self.api_key_name is not None):
+            raise ValueError("an API key needs the name of its header or query parameter")
         parsed = urlsplit(self.origin)
         if (
             parsed.scheme not in ("http", "https")

@@ -25,6 +25,7 @@ from sqlglot import exp
 from agent_platform_api.capability.errors import CapabilityConflict
 from agent_platform_api.datasets.domain import Dataset, DatasetDefinition
 from agent_platform_api.datasets.key_integrity import duplicate_keys
+from agent_platform_api.datasets.rest_plan import rest_plan
 from agent_platform_api.datasets.storage import META, TableInfo, column_name, sql_type
 from agent_platform_api.datasets.sync_rest import parse_temporal
 
@@ -268,7 +269,7 @@ class LiveRunner:
             code = str(error.args[0]) if error.args else "source_failed"
             if code == "page_limit":
                 raise QaError("live_too_large", TOO_LARGE) from None
-            if code == "source_rate_limited":
+            if code == "rate_limited":
                 raise QaError("source_failed", "数据源限流，请稍后再试") from None
             raise QaError("source_failed", "数据源暂时不可用，实时取数失败") from None
         if len(rows) > MAX_ROWS_PER_DATASET:
@@ -299,10 +300,9 @@ class LiveRunner:
             {},
             rest.list_path if rest else "",
             columns,
-            page_param=params.get("page"),
-            page_size_param=params.get("page_size"),
             page_size=item.page_size,
             time_window=(lower, upper),
+            plan=rest_plan(item.definition, item.dataset.locator),
         ):
             out.extend(
                 tuple(parse_temporal(v, kinds[c]) for v, c in zip(row, columns, strict=True))

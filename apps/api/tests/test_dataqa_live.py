@@ -828,7 +828,8 @@ def test_rest_live_uses_temp_tables_pages_and_the_time_window(
         (["1"], ["3"]),
         (["2"], ["3"]),
         (["3"], ["3"]),
-    ]  # the configured page size
+        (["4"], ["3"]),
+    ]  # the configured page size; a short page is not the end, an empty one is
     api.calls.clear()
     window = LiveReport(path="temp")
     start = datetime(
@@ -944,7 +945,8 @@ def test_rest_live_is_rate_limited_by_its_configured_rate(
     assert waits == [
         0.5,
         0.5,
-    ]  # three pages at 2 requests per second: the first is free, the next two wait
+        0.5,
+    ]  # four requests at 2 per second: the first is free, the next three wait
 
 
 def test_rest_live_failure_drops_every_temp_table_and_the_target_key_is_checked(

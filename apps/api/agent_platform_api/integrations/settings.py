@@ -31,7 +31,7 @@ class NetworkPermitSetting(ContractModel):
 class CredentialSetting(ContractModel):
     id: UUID
     environment: Literal["TEST"]
-    kind: Literal["bearer", "database_password", "callback_secret"]
+    kind: Literal["bearer", "database_password", "callback_secret", "api_key", "basic"]
     variable: str = Field(pattern="^[A-Z][A-Z0-9_]{0,127}$")
     name: str | None = Field(default=None, min_length=1, max_length=160, pattern=r"^[^\x00]+$")
 

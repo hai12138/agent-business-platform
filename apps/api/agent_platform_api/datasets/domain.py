@@ -47,9 +47,11 @@ class DatasetField(Closed):
 
 class RestParameter(Closed):
     name: str = Field(min_length=1, max_length=100)
-    location: Literal["query"] = Field(default="query", alias="in")
+    location: Literal["query", "body"] = Field(default="query", alias="in")
     required: bool = False
-    purpose: Literal["time_from", "time_to", "page", "page_size", "filter", "other"] = "other"
+    purpose: Literal[
+        "time_from", "time_to", "page", "page_size", "offset", "limit", "cursor", "filter", "other"
+    ] = "other"
 
     model_config = ConfigDict(
         extra="forbid", frozen=True, allow_inf_nan=False, populate_by_name=True
@@ -59,13 +61,29 @@ class RestParameter(Closed):
 class RestDescription(Closed):
     params: tuple[RestParameter, ...] = Field(default=(), max_length=50)
     list_path: str = Field(default="", max_length=200)
+    pagination: Literal["page_number", "offset", "cursor", "none"] = Field(
+        default="page_number", exclude_if=lambda value: value == "page_number"
+    )
+    cursor_path: str | None = Field(default=None, max_length=200, exclude_if=lambda v: v is None)
+    total_path: str | None = Field(default=None, max_length=200, exclude_if=lambda v: v is None)
+    body: dict[str, JsonValue] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def bounded_path(self) -> Self:
-        if self.list_path and not DOTTED_PATH.fullmatch(self.list_path):
-            raise ValueError("list_path must be a dotted path")
+        for path in (self.list_path, self.cursor_path, self.total_path):
+            if path and not DOTTED_PATH.fullmatch(path):
+                raise ValueError("response paths must be dotted paths")
         if len({p.name for p in self.params}) != len(self.params):
             raise ValueError("duplicate parameter")
+        purposes = {p.purpose for p in self.params}
+        if self.pagination == "cursor" and not ({"cursor"} <= purposes and self.cursor_path):
+            raise ValueError(
+                "cursor paging needs a cursor parameter and the response path of the next cursor"
+            )
+        if self.pagination == "offset" and "offset" not in purposes:
+            raise ValueError("offset paging needs an offset parameter")
+        if self.body is not None and len(str(self.body)) > 8000:
+            raise ValueError("request body template too large")
         return self
 
 
@@ -106,7 +124,7 @@ class PostgresLocator(Closed):
 
 
 class RestLocator(Closed):
-    method: Literal["GET"] = "GET"
+    method: Literal["GET", "POST"] = "GET"
     path: str = Field(min_length=1, max_length=1000)
 
     @model_validator(mode="after")

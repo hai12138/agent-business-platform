@@ -205,6 +205,89 @@ def _parameters(resolver: _Resolver, *groups: Any) -> list[dict[str, Any]]:
     return list(found.values())[:50]
 
 
+def _rewrite_refs(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {
+            key: (
+                value.replace("#/definitions/", "#/components/schemas/").replace(
+                    "#/parameters/", "#/components/parameters/"
+                )
+                if key == "$ref" and isinstance(value, str)
+                else _rewrite_refs(value)
+            )
+            for key, value in node.items()
+        }
+    if isinstance(node, list):
+        return [_rewrite_refs(item) for item in node]
+    return node
+
+
+def _convert_parameter(parameter: Any) -> Any:
+    if not isinstance(parameter, dict) or "$ref" in parameter:
+        return parameter
+    if parameter.get("in") == "body":
+        return {**parameter, "in": "body"}
+    converted = {
+        k: v for k, v in parameter.items() if k in ("name", "in", "required", "description")
+    }
+    converted["schema"] = {
+        k: v for k, v in parameter.items() if k in ("type", "format", "enum", "items", "default")
+    }
+    return converted
+
+
+def normalize_document(document: dict[str, Any]) -> dict[str, Any]:
+    """A Swagger 2 document as the OpenAPI 3 shape the rest of this module reads (servers from
+    host / basePath / schemes, parameters, response schemas, definitions); OpenAPI 3 stays."""
+    if not str(document.get("swagger", "")).startswith("2."):
+        return document
+    document = _rewrite_refs(document)
+    host = document.get("host")
+    schemes = [s for s in document.get("schemes") or ["https"] if s in ("http", "https")]
+    base = str(document.get("basePath") or "").rstrip("/")
+    servers = [{"url": f"{scheme}://{host}{base}"} for scheme in schemes] if host else []
+    paths: dict[str, Any] = {}
+    for path, item in (document.get("paths") or {}).items():
+        if not isinstance(item, dict):
+            paths[path] = item
+            continue
+        converted: dict[str, Any] = {}
+        for key, value in item.items():
+            if key == "parameters" and isinstance(value, list):
+                converted[key] = [_convert_parameter(p) for p in value]
+            elif isinstance(value, dict) and key in ("get", "post", "put", "patch", "delete"):
+                operation = dict(value)
+                if isinstance(operation.get("parameters"), list):
+                    operation["parameters"] = [
+                        _convert_parameter(p) for p in operation["parameters"]
+                    ]
+                responses = {}
+                for code, response in (operation.get("responses") or {}).items():
+                    if isinstance(response, dict) and "schema" in response:
+                        response = {
+                            **{k: v for k, v in response.items() if k != "schema"},
+                            "content": {"application/json": {"schema": response["schema"]}},
+                        }
+                    responses[code] = response
+                operation["responses"] = responses
+                converted[key] = operation
+            else:
+                converted[key] = value
+        paths[path] = converted
+    return {
+        "openapi": "3.0.0",
+        "info": document.get("info", {}),
+        "servers": servers,
+        "paths": paths,
+        "components": {
+            "schemas": document.get("definitions", {}),
+            "parameters": {
+                k: _convert_parameter(v) for k, v in (document.get("parameters") or {}).items()
+            },
+        },
+    }
+
+
 def _checked_document(document: dict[str, Any]) -> dict[str, Any]:
     try:
         encoded = json.dumps(document, allow_nan=False).encode()
@@ -223,6 +306,7 @@ def _checked_document(document: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_get_endpoints(document: dict[str, Any]) -> list[dict[str, str]]:
+    document = normalize_document(document)
     paths = _checked_document(document)
     result = []
     for path, item in sorted(paths.items()):
@@ -235,6 +319,7 @@ def list_get_endpoints(document: dict[str, Any]) -> list[dict[str, str]]:
 
 def describe_endpoint(document: dict[str, Any], path: str | None = None) -> dict[str, Any]:
     """Snapshot content for one GET endpoint (the first GET endpoint when `path` is omitted)."""
+    document = normalize_document(document)
     paths = _checked_document(document)
     endpoints = list_get_endpoints(document)
     chosen = path if path is not None else (endpoints[0]["path"] if endpoints else None)
@@ -253,7 +338,11 @@ def describe_endpoint(document: dict[str, Any], path: str | None = None) -> dict
     schema = media.get("schema") if isinstance(media, dict) else None
     if schema is None or cyclic:
         raise DatasetError("no_json_response", 422)
+    servers = [
+        str(s["url"]) for s in document.get("servers") or [] if isinstance(s, dict) and s.get("url")
+    ]
     return {
+        **({"servers": servers[:5]} if servers else {}),
         "endpoint": {"method": "GET", "path": chosen},
         "params": _parameters(resolver, item.get("parameters"), operation.get("parameters")),
         "list_candidates": _Flattener(resolver).list_candidates(schema),

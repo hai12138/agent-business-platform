@@ -128,10 +128,10 @@ def test_page_cap_and_response_shape_errors(api: Api) -> None:
     with pytest.raises(CapabilityConflict, match="page_limit"):
         pages(reader(api), max_pages=2)
     api.script = [(200, {})]
-    with pytest.raises(CapabilityConflict, match="source_response_invalid"):
+    with pytest.raises(CapabilityConflict, match="invalid_response"):
         pages(reader(api))
     api.script = [(404, {})]
-    with pytest.raises(CapabilityConflict, match="source_http_rejected"):
+    with pytest.raises(CapabilityConflict, match="http_404"):
         pages(reader(api))
 
 
@@ -163,7 +163,7 @@ def test_retry_after_is_honoured_then_succeeds_and_repeated_failures_stop(api: A
     assert waits == [2.0, 60.0, 1.0]  # capped at 60 s, default 1 s
     api.script = [(503, {})] * 4
     waits.clear()
-    with pytest.raises(CapabilityConflict, match="source_rate_limited"):
+    with pytest.raises(CapabilityConflict, match="rate_limited"):
         pages(reader(api, sleep=waits.append, bucket=TokenBucket(1000.0)))
     assert len(waits) == 3  # three retries, then the run fails
 
