@@ -388,12 +388,13 @@ class PostgresDatasetRepository:
                 (Jsonb(result), raw, job_id),
             )
 
-    def fail(self, job_id: UUID, code: str) -> None:
+    def fail(self, job_id: UUID, code: str, detail: list[Any] | None = None) -> None:
         with self._connect() as c:
             c.execute(
                 f"UPDATE {SCHEMA}.dataset_jobs SET state = 'failed', error_code = %s,"
-                " finished_at = now() WHERE id = %s AND state IN ('queued', 'running')",
-                (code[:80], job_id),
+                " validation_errors = COALESCE(%s, validation_errors), finished_at = now()"
+                " WHERE id = %s AND state IN ('queued', 'running')",
+                (code[:80], Jsonb(detail) if detail else None, job_id),
             )
 
     def fail_analysis(

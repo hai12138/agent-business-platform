@@ -588,3 +588,23 @@ def test_an_api_key_credential_can_carry_its_own_name_and_place(api: Server) -> 
             "/keyh",
             plan=RestPlan(pagination="none"),
         )
+
+
+def test_plain_http_is_allowed_only_when_every_pinned_address_is_loopback_or_private() -> None:
+    def make(origin: str, *addresses: str) -> RestBinding:
+        return RestBinding(
+            id=uuid.uuid4(),
+            revision=1,
+            source_id=uuid.uuid4(),
+            environment="TEST",
+            origin=origin,
+            path="/x",
+            approved_addresses=addresses,
+        )
+
+    for ok in (("127.0.0.1",), ("10.1.2.3",), ("172.18.0.5",), ("192.168.1.9", "10.0.0.2")):
+        assert make("http://abp-test-rest:18777", *ok).origin.startswith("http://")
+    for bad in (("8.8.8.8",), ("10.0.0.1", "203.0.113.9"), ("172.32.0.1",)):
+        with pytest.raises(ValidationError, match="TLS required"):
+            make("http://api.example.test", *bad)
+    assert make("https://api.example.test", "8.8.8.8").origin.startswith("https://")

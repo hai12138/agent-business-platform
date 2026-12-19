@@ -65,8 +65,10 @@ class RestBinding(ContractModel):
             ip = ipaddress.ip_address(address)
             if ip.is_unspecified or ip.is_multicast or ip.is_link_local:
                 raise ValueError("unsafe destination")
-            if parsed.scheme == "http" and not (ip.is_loopback and self.environment == "TEST"):
-                raise ValueError("TLS required outside the explicit TEST loopback fixture")
+        if parsed.scheme == "http" and not (
+            self.environment == "TEST" and plaintext_allowed(self.approved_addresses)
+        ):
+            raise ValueError("TLS required unless every address is loopback or on a private network")
         return self
 
 

@@ -564,3 +564,63 @@ def test_live_pushdown_runs_transpiled_sql_on_mysql_with_scopes(
         assert cur.fetchone()[0] == 5  # nothing was created in the source
     with pytest.raises(Exception, match="live_|key|unique|source"):
         push(request(), regions="regions_dup")
+
+
+@needs_mysql
+def test_reading_the_structure_of_a_table_with_empty_text_values_builds_a_valid_draft(
+    stack: SimpleNamespace, mysql_db: SimpleNamespace
+) -> None:
+    """Live regression: a low-cardinality text column holding '' made the suggested enum invalid and the job failed."""
+    from test_datasets import queue, worker
+
+    with mysql_db.admin.connect(mysql_db.name) as c, c.cursor() as cur:
+        cur.execute("ALTER TABLE orders ADD COLUMN remark TEXT")
+        cur.execute("UPDATE orders SET remark = IF(id % 7 = 0, '加急', '')")
+    with psycopg.connect(stack.meta) as c:
+        c.execute(UP170)
+    dataset = create_dataset(stack)
+    with psycopg.connect(stack.meta) as c:
+        c.execute(
+            "UPDATE platform_dataset.datasets SET kind = 'mysql_relation', locator = %s WHERE id = %s",
+            (psycopg.types.json.Jsonb({"schema": mysql_db.name, "relation": "orders"}), dataset.id),
+        )
+    from agent_platform_api.datasets.worker import DatasetWorker
+
+    job = queue(stack, "read_structure", dataset)
+    DatasetWorker(
+        stack.repository, None, heartbeat_seconds=0.2, reader=lambda reference: reader(mysql_db)
+    ).run_once(1)
+    done = stack.repository.job(job.id)
+    assert done.state == "completed", done.error_code
+    draft = stack.repository.draft_definition(dataset.id)
+    by = {f.source_name: f for f in draft.fields}
+    assert (
+        by["remark"].type == "text"
+        and by["status"].type == "enum"
+        and by["status"].enum_values == ("new", "paid")
+    )
+    assert draft.time_field == "created_at" and draft.primary_key == ("id",)
+
+
+def test_an_invalid_draft_fails_the_job_with_a_safe_description(stack: SimpleNamespace) -> None:
+    from agent_platform_api.datasets.domain import DatasetDefinition
+    from test_datasets import queue
+
+    dataset = create_dataset(stack)
+    job = queue(stack, "read_structure", dataset)
+    bad = DatasetDefinition.model_construct()
+    from pydantic import ValidationError
+
+    try:
+        DatasetDefinition.model_validate(
+            {"fields": [{"source_name": "s", "label": "s", "type": "enum", "enum_values": [""]}]}
+        )
+    except ValidationError as error:
+        from agent_platform_api.datasets.worker import safe_failure
+
+        code, detail = safe_failure(error)
+    _ = bad
+    stack.repository.fail(job.id, code, detail)
+    failed = stack.repository.job(job.id)
+    assert failed.state == "failed" and failed.error_code == "definition_invalid"
+    assert failed.validation_errors and failed.validation_errors[0]["path"] == "fields.0"

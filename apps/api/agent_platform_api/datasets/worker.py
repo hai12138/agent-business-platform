@@ -7,8 +7,11 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from pydantic import ValidationError
+
 from agent_platform_api.analytics.isolation import run_outside_transaction
 from agent_platform_api.capability.contracts import ProviderReference
+from agent_platform_api.capability.errors import CapabilityError
 from agent_platform_api.integrations.readers import CatalogReaderPort
 
 from .analysis import build_description, valid_item_count, validate_items
@@ -20,6 +23,26 @@ from .typemap import map_source_type
 
 logger = logging.getLogger(__name__)
 WORKER_KINDS = ("list_relations", "read_structure", "analyze")
+
+
+def safe_failure(error: BaseException) -> tuple[str, list[dict[str, str]]]:
+    """(stable code, safe description): the exception type and, for a validation error, the field
+    paths with pydantic's message and error type; never the offending values."""
+    if isinstance(error, ValidationError):
+        detail = [
+            {
+                "exception": "ValidationError",
+                "path": ".".join(str(part) for part in item["loc"]),
+                "type": str(item["type"]),
+                "message": str(item["msg"])[:200],
+            }
+            for item in error.errors(include_input=False, include_url=False)[:20]
+        ]
+        return "definition_invalid", detail
+    known = isinstance(error, DatasetError | CapabilityError)
+    code = getattr(error, "code", None) or (error.args[0] if known and error.args else None)
+    stable = str(code) if isinstance(code, str) and code else type(error).__name__
+    return stable, [{"exception": type(error).__name__}]
 
 
 def catalog_fields(structure: dict[str, Any]) -> list[dict[str, Any]]:
@@ -88,10 +111,8 @@ class DatasetWorker:
             self._repository.finish(job.id, result)
         except Exception as error:  # noqa: BLE001 - recorded as a failed job with a stable code
             logger.exception("dataset job failed")
-            code = getattr(error, "code", None) or (error.args[0] if error.args else None)
-            self._repository.fail(
-                job.id, str(code) if isinstance(code, str) and code else type(error).__name__
-            )
+            code, detail = safe_failure(error)
+            self._repository.fail(job.id, code, detail)
         finally:
             stop.set()
 

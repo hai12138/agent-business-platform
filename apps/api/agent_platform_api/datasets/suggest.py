@@ -57,9 +57,9 @@ def time_field_of(columns: list[dict[str, Any]]) -> str | None:
 
 def enum_values_of(column: dict[str, Any]) -> list[str]:
     """Values of a database enum, or of a low-cardinality text column whose statistics list them all."""
-    declared = [str(v) for v in column.get("enum_values") or ()]
+    declared = [str(v) for v in column.get("enum_values") or () if str(v)]
     if declared:
-        return declared[:100]
+        return [v for v in declared if len(v) <= 80][:100]
     stats = column.get("stats") or {}
     distinct, common = stats.get("distinct"), stats.get("common_values") or []
     if (
@@ -68,7 +68,9 @@ def enum_values_of(column: dict[str, Any]) -> list[str]:
         and 0 < distinct <= MAX_ENUM_VALUES
         and len(common) >= distinct
     ):
-        return [str(v) for v in common][:MAX_ENUM_VALUES]
+        values = [str(v) for v in common][:MAX_ENUM_VALUES]
+        if all(0 < len(v) <= 80 for v in values) and len(set(values)) == len(values):
+            return values
     return []
 
 

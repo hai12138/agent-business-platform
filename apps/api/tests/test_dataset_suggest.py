@@ -150,3 +150,40 @@ def test_analysis_waits_for_the_review_of_suggested_classifications() -> None:
     repository.draft_definition.return_value = reviewed
     app.analyze(uuid4())
     repository.enqueue.assert_called_once()
+
+
+def test_a_text_column_with_empty_or_oversized_values_is_never_offered_as_an_enum() -> None:
+    from agent_platform_api.datasets.domain import DatasetDefinition as Definition
+
+    structure = {
+        "primary_key": [],
+        "columns": [
+            column("remark", "text", stats={"distinct": 2.0, "common_values": ["", "加急"]}),
+            column("note", "text", stats={"distinct": 2.0, "common_values": ["x" * 81, "y"]}),
+            column("tag", "text", stats={"distinct": 2.0, "common_values": ["a", "b"]}),
+        ],
+    }
+    fields, _ = suggest_fields(structure, catalog_fields(structure))
+    by = {f["source_name"]: f for f in fields}
+    assert by["remark"]["type"] == "text" and "enum_values" not in by["remark"]
+    assert by["note"]["type"] == "text" and by["tag"]["type"] == "enum"
+    Definition.model_validate({"fields": fields})  # the whole suggested draft is a valid definition
+    assert enum_values_of(column("s", "enum", enum_values=["a", "", "b"])) == ["a", "b"]
+
+
+def test_a_failed_job_records_the_exception_type_and_validated_paths_without_values() -> None:
+    from pydantic import ValidationError
+
+    from agent_platform_api.datasets.worker import safe_failure
+
+    try:
+        DatasetDefinition.model_validate({"fields": [{"source_name": "s", "label": "s", "type": "enum", "enum_values": ["secret-value", ""]}]})
+    except ValidationError as error:
+        code, detail = safe_failure(error)
+    assert code == "definition_invalid"
+    assert detail[0]["exception"] == "ValidationError" and detail[0]["path"] == "fields.0"
+    assert "secret-value" not in str(detail) and detail[0]["message"]
+    assert safe_failure(RuntimeError("password=hunter2")) == ("RuntimeError", [{"exception": "RuntimeError"}])
+    from agent_platform_api.datasets.domain import DatasetError
+
+    assert safe_failure(DatasetError("snapshot_required")) == ("snapshot_required", [{"exception": "DatasetError"}])
