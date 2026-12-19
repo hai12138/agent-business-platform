@@ -84,7 +84,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
         {key:'capabilities',title:'能力数',render:version=>version.capabilities.length},{key:'state',title:'状态',render:()=> '已冻结'},
         {key:'provenance',title:'精确依赖',render:version=><VersionProvenance version={version} labels={labels}/>},
         {key:'test',title:'测试入口',render:version=><Link href={'/agents/'+draft.id+'/testing?version='+version.id}>进入此版本测试</Link>},
-      ]}/>{!versions.length&&<Empty title="尚无已冻结智能体版本" description="请先完成装配并冻结版本。"/>}
+      ]}/><p className="muted spaced"><Link href={'/releases/versions?agent='+draft.id}>版本对比</Link></p>{!versions.length&&<Empty title="尚无已冻结智能体版本" description="请先完成装配并冻结版本。"/>}
     </Card>}
   </div>;
 }

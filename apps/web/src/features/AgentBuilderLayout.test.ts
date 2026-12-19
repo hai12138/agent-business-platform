@@ -76,11 +76,11 @@ describe('agent-scoped tabs', () => {
   });
 
   it('keeps the global release center unfiltered and scopes it only with an agent id', () => {
-    expect(releases).toContain('items.push(...last.items.filter(item => agentOf(item) === agentId))');
+    expect(releases).toContain('items.push(...last.items.filter(item => agentOf(item) === scope))');
     expect(releases).toContain('const SCOPED_PAGE_CAP = 20;');
     expect(releases).toContain('pages < SCOPED_PAGE_CAP');
     expect(releases).toContain('if (next !== null) setScopeTruncated(true)');
-    expect(releases).toContain('agentId ? null : <Pagination');
+    expect(releases).toContain('scope ? null : <Pagination');
     expect(overview).toContain('列表过长，仅显示部分');
     expect(overview).toContain('!rows.length && truncated ? null');
     expect(releases).toContain('<AgentTabs id={agentId} view="releases" />');
