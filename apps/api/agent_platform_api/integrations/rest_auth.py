@@ -29,8 +29,11 @@ def auth_parts(
         return {"Authorization": "Bearer " + _clean(secret.bearer_token)}, []
     if binding.authentication == "api_key":
         value = _clean(secret.api_key)
-        name = binding.api_key_name or ""
-        return ({name: value}, []) if binding.api_key_in == "header" else ({}, [(name, value)])
+        name = binding.api_key_name or secret.api_key_name or ""
+        where = binding.api_key_in or secret.api_key_in or "header"
+        if not name or any(not (c.isalnum() or c in "-_") for c in name):
+            raise CredentialUnavailable()
+        return ({name: value}, []) if where == "header" else ({}, [(name, value)])
     user, password = _clean(secret.basic_username), secret.basic_password or ""
     if ":" in user or any(char in password for char in _FORBIDDEN):
         raise CredentialUnavailable()

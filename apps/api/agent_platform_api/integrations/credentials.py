@@ -17,6 +17,8 @@ class CredentialMaterial:
     database_password: str | None = field(default=None, repr=False)
     callback_secret: str | None = field(default=None, repr=False)
     api_key: str | None = field(default=None, repr=False)
+    api_key_name: str | None = None
+    api_key_in: str | None = None
     basic_username: str | None = field(default=None, repr=False)
     basic_password: str | None = field(default=None, repr=False)
 

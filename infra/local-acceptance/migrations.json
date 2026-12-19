@@ -649,6 +649,14 @@
     {
       "path": "migrations/platform/0169_agent_scheduled_tasks.up.sql",
       "sha256": "216631ccf69e09f105fdc85633f4e76d297193d6bd74a11c60320898a8b65836"
+    },
+    {
+      "path": "migrations/platform/0170_mysql_kinds.up.sql",
+      "sha256": "2eb52b06c0be5a1ab94d4eb4b280d07dfef3cb60b02239ecbe184f66cc65d22a"
+    },
+    {
+      "path": "migrations/platform/0171_source_credentials_and_permits.up.sql",
+      "sha256": "b603ce5a2366eb3a7c4974c849a6960e2a2be8f49353738fafe7b10af6796b15"
     }
   ],
   "chain": [
@@ -1386,6 +1394,14 @@
     {
       "path": "migrations/platform/0169_agent_scheduled_tasks.up.sql",
       "sha256": "216631ccf69e09f105fdc85633f4e76d297193d6bd74a11c60320898a8b65836"
+    },
+    {
+      "path": "migrations/platform/0170_mysql_kinds.up.sql",
+      "sha256": "2eb52b06c0be5a1ab94d4eb4b280d07dfef3cb60b02239ecbe184f66cc65d22a"
+    },
+    {
+      "path": "migrations/platform/0171_source_credentials_and_permits.up.sql",
+      "sha256": "b603ce5a2366eb3a7c4974c849a6960e2a2be8f49353738fafe7b10af6796b15"
     }
   ],
   "excluded": [

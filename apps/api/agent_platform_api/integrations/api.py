@@ -17,11 +17,20 @@ from agent_platform_api.capability.models import ContractModel
 
 from .application import IntegrationApplication
 from .credential_catalog import CredentialKind, CredentialReference, IntegrationCredentialCatalog
+from .credential_store import (
+    CredentialView,
+    RevealedCredential,
+    SecretInput,
+    SourceCredentialStore,
+    StoredKind,
+)
 from .discovery_jobs import DatabaseDiscoveryJobs, DiscoveryJob
 from .domain import BindingConfiguration, DataSource, SourceKind
+from .network_permits import NetworkPermitStore, PermitInput, PermitView
 from .registry import IntegrationRegistry
 
 router = APIRouter(prefix="/v1/data-sources", tags=["integrations"])
+credential_router = APIRouter(prefix="/v1/integration-credentials", tags=["integrations"])
 
 
 class CreateSource(ContractModel):
@@ -52,16 +61,82 @@ def get_integrations(request: Request) -> IntegrationApplication:
     discovery = getattr(request.app.state, "capability_discovery", None)
     jobs = getattr(request.app.state, "discovery_jobs", None)
     credentials = getattr(request.app.state, "integration_credentials", None)
+    store = getattr(request.app.state, "source_credential_store", None)
+    permits = getattr(request.app.state, "network_permit_store", None)
     return IntegrationApplication(
         access,
         registry,
         discovery if isinstance(discovery, CapabilityDiscovery) else None,
         jobs if isinstance(jobs, DatabaseDiscoveryJobs) else None,
         credentials if isinstance(credentials, IntegrationCredentialCatalog) else None,
+        store if isinstance(store, SourceCredentialStore) else None,
+        permits if isinstance(permits, NetworkPermitStore) else None,
     )
 
 
 IntegrationDependency = Annotated[IntegrationApplication, Depends(get_integrations)]
+
+
+class CreateCredential(ContractModel):
+    name: str = Field(min_length=1, max_length=160, pattern=r"^[^\x00]+$")
+    kind: StoredKind
+    source_id: UUID | None = None
+    secret: SecretInput
+
+
+class ReplaceCredential(ContractModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160, pattern=r"^[^\x00]+$")
+    secret: SecretInput
+
+
+@credential_router.post("", status_code=201, response_model=CredentialView)
+def create_credential(request: CreateCredential, app: IntegrationDependency) -> CredentialView:
+    return app.create_credential(
+        name=request.name, kind=request.kind, secret=request.secret, source_id=request.source_id
+    )
+
+
+@credential_router.get("", response_model=tuple[CredentialView, ...])
+def list_credentials(
+    app: IntegrationDependency, kind: StoredKind | None = None
+) -> tuple[CredentialView, ...]:
+    return app.credentials_of(kind)
+
+
+@credential_router.get("/{credential_id}", response_model=CredentialView)
+def get_credential(credential_id: UUID, app: IntegrationDependency) -> CredentialView:
+    return app.credential(credential_id)
+
+
+@credential_router.put("/{credential_id}", response_model=CredentialView)
+def replace_credential(
+    credential_id: UUID, request: ReplaceCredential, app: IntegrationDependency
+) -> CredentialView:
+    return app.replace_credential(credential_id, secret=request.secret, name=request.name)
+
+
+@credential_router.post("/{credential_id}/reveal", response_model=RevealedCredential)
+def reveal_credential(credential_id: UUID, app: IntegrationDependency) -> JSONResponse:
+    revealed = app.reveal_credential(credential_id)
+    return JSONResponse(
+        content=revealed.model_dump(mode="json"),
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
+
+
+@router.put("/{source_id}/network-permit", response_model=PermitView)
+def pin_permit(source_id: UUID, request: PermitInput, app: IntegrationDependency) -> PermitView:
+    return app.pin_permit(source_id, request)
+
+
+@router.get("/{source_id}/network-permits", response_model=tuple[PermitView, ...])
+def list_permits(source_id: UUID, app: IntegrationDependency) -> tuple[PermitView, ...]:
+    return app.permits(source_id)
+
+
+@router.post("/{source_id}/network-permits/{permit_id}/resolve", response_model=PermitView)
+def resolve_permit(source_id: UUID, permit_id: UUID, app: IntegrationDependency) -> PermitView:
+    return app.resolve_permit_again(source_id, permit_id)
 
 
 @router.get("/credential-references", response_model=tuple[CredentialReference, ...])

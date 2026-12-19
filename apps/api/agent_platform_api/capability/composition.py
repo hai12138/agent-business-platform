@@ -6,11 +6,18 @@ from psycopg.conninfo import conninfo_to_dict
 
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
 from agent_platform_api.authorization.service import AuthorizationService
+from agent_platform_api.integrations import source_key
+from agent_platform_api.integrations.credential_store import (
+    CompositeCredentialResolver,
+    SourceCredentialStore,
+)
 from agent_platform_api.integrations.credentials import EnvironmentCredentialResolver
 from agent_platform_api.integrations.discovery_jobs import DatabaseDiscoveryJobs
 from agent_platform_api.integrations.dispatcher import GovernedProviderFactory, NetworkPermit
+from agent_platform_api.integrations.network_permits import NetworkPermitStore
 from agent_platform_api.integrations.registry import IntegrationRegistry
 from agent_platform_api.integrations.settings import IntegrationSettings
+from agent_platform_api.integrations.source_key import SourceKey, SourceKeyError
 from agent_platform_api.persistence.access_facts import PostgresPrincipalDirectory
 from agent_platform_api.persistence.access_repository import PostgresAccessRepository
 from agent_platform_api.persistence.business_resources import PostgresModelingResourceCatalog
@@ -52,6 +59,19 @@ class CapabilityServices:
     operations: CapabilityOperations
     discovery: CapabilityDiscovery
     discovery_jobs: DatabaseDiscoveryJobs
+    credential_store: SourceCredentialStore | None = None
+    permit_store: NetworkPermitStore | None = None
+
+
+def load_source_key() -> SourceKey | None:
+    """The source credential master key when the setup tool created one; never created here."""
+    path = source_key.discover()
+    if path is None:
+        return None
+    try:
+        return source_key.read(path)
+    except SourceKeyError:
+        return None
 
 
 def build_capability_services(
@@ -66,13 +86,22 @@ def build_capability_services(
         raise ValueError("integration_configuration_invalid")
     sources = IntegrationRegistry(PostgresIntegrationRepository(dsn))
     registry = CapabilityRegistry(PostgresCapabilityRepository(dsn))
+    credential_store = SourceCredentialStore(dsn, load_source_key())
+    permit_store = NetworkPermitStore(dsn)
     providers = GovernedProviderFactory(
         sources,
-        EnvironmentCredentialResolver(
-            {
-                (credential.id, credential.environment): (credential.kind, credential.variable)
-                for credential in settings.credentials
-            }
+        CompositeCredentialResolver(
+            credential_store,
+            EnvironmentCredentialResolver(
+                {
+                    (credential.id, credential.environment): (credential.kind, credential.variable)
+                    for credential in settings.credentials
+                }
+            ),
+        ),
+        stored_permits=lambda: tuple(
+            NetworkPermit(p.source_id, "TEST", p.host, p.port, p.addresses, p.database)
+            for p in permit_store.all()
         ),
         permits=tuple(
             NetworkPermit(
@@ -92,9 +121,7 @@ def build_capability_services(
         PostgresPrincipalDirectory(dsn),
         authorization
         if authorization is not None
-        else AuthorizationService(
-            CasbinAuthorizationEngine(), tenants=PostgresTenantResolver(dsn)
-        ),
+        else AuthorizationService(CasbinAuthorizationEngine(), tenants=PostgresTenantResolver(dsn)),
         PostgresEgressRepository(dsn),
     )
     test_repository = PostgresCapabilityTestRepository(dsn)
@@ -120,4 +147,6 @@ def build_capability_services(
         CapabilityOperations(PostgresCapabilityOperationRepository(dsn), runtime),
         discovery,
         DatabaseDiscoveryJobs(PostgresDiscoveryJobRepository(dsn), discovery, authority, providers),
+        credential_store,
+        permit_store,
     )

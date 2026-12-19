@@ -950,7 +950,19 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     if method == "GET" and re.fullmatch(r"/v1/dataset-jobs/[^/]+", path):
         return _Route(None)
     # S4 control-plane application derives current actor and evaluates independent finite grants.
-    if method in ("GET", "POST") and path == "/v1/data-sources":
+    if method in ("GET", "POST") and path in ("/v1/data-sources", "/v1/integration-credentials"):
+        return _Route(None)
+    if method in ("GET", "PUT") and re.fullmatch(r"/v1/integration-credentials/[^/]+", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(r"/v1/integration-credentials/[^/]+/reveal", path):
+        return _Route(None)
+    if method == "PUT" and re.fullmatch(r"/v1/data-sources/[^/]+/network-permit", path):
+        return _Route(None)
+    if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+/network-permits", path):
+        return _Route(None)
+    if method == "POST" and re.fullmatch(
+        r"/v1/data-sources/[^/]+/network-permits/[^/]+/resolve", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/data-sources/[^/]+(?:/bindings)?", path):
         return _Route(None)

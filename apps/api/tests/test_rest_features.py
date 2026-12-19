@@ -271,7 +271,8 @@ def test_every_authentication_kind_reaches_the_server_and_a_wrong_secret_is_a_40
 
 def test_binding_validation_for_the_new_auth_fields(api: Server) -> None:
     with pytest.raises(ValidationError):
-        binding(api, authentication="api_key", credential_ref=uuid.uuid4())  # no key name
+        binding(api, api_key_name="X-Key")  # a key name belongs to API key authentication
+    assert binding(api, authentication="api_key", credential_ref=uuid.uuid4()).api_key_name is None
     with pytest.raises(ValidationError):
         binding(api, authentication="basic")  # no credential
     with pytest.raises(ValidationError):
@@ -537,3 +538,53 @@ def test_a_swagger_2_document_imports_like_openapi_3() -> None:
     } == {"id": "integer", "buyer.name": "text", "paid_at": "datetime"}
     with pytest.raises(Exception, match="unsupported_api_document"):
         list_get_endpoints({"swagger": "1.2", "paths": {"/x": {}}})
+
+
+def test_an_api_key_credential_can_carry_its_own_name_and_place(api: Server) -> None:
+    carried = Secret(api_key="k1", api_key_name="X-Key", api_key_in="header")
+    ref = uuid.uuid4()
+    assert (
+        len(
+            rows(
+                reader(api, carried, authentication="api_key", credential_ref=ref),
+                "/keyh",
+                plan=RestPlan(pagination="none"),
+            )
+        )
+        == 100
+    )
+    in_query = Secret(api_key="k1", api_key_name="api_key", api_key_in="query")
+    assert (
+        len(
+            rows(
+                reader(api, in_query, authentication="api_key", credential_ref=ref),
+                "/keyq",
+                plan=RestPlan(pagination="none"),
+            )
+        )
+        == 100
+    )
+    # the binding's own name wins over the credential's
+    assert (
+        len(
+            rows(
+                reader(
+                    api,
+                    Secret(api_key="k1", api_key_name="Other", api_key_in="query"),
+                    authentication="api_key",
+                    api_key_name="X-Key",
+                    api_key_in="header",
+                    credential_ref=ref,
+                ),
+                "/keyh",
+                plan=RestPlan(pagination="none"),
+            )
+        )
+        == 100
+    )
+    with pytest.raises(CapabilityConflict, match="credential_unavailable"):  # no name anywhere
+        rows(
+            reader(api, Secret(api_key="k1"), authentication="api_key", credential_ref=ref),
+            "/keyh",
+            plan=RestPlan(pagination="none"),
+        )

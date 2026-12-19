@@ -9,7 +9,9 @@ from agent_platform_api.capability.models import ContractModel
 
 from .settings import CredentialSetting
 
-CredentialKind = Literal["bearer", "database_password", "callback_secret"]
+CredentialKind = Literal[
+    "bearer", "database_password", "callback_secret", "api_key", "basic"
+]
 
 
 class CredentialReference(ContractModel):

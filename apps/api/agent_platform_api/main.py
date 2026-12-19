@@ -131,6 +131,7 @@ from .identity.errors import (
 )
 from .identity.service import IdentityService
 from .integrations.api import capability_error
+from .integrations.api import credential_router as integration_credential_router
 from .integrations.api import router as integration_router
 from .integrations.registry import IntegrationRegistry
 from .integrations.settings import read_integration_settings
@@ -411,6 +412,7 @@ def create_app(
     application.include_router(runtime_router)
     application.include_router(task_knowledge_router)
     application.include_router(integration_router)
+    application.include_router(integration_credential_router)
     application.include_router(dataset_router)
     application.include_router(dataqa_router)
     application.include_router(capability_router)
@@ -648,6 +650,8 @@ def create_app(
                 )
                 application.state.capability_services = capability_services
                 application.state.integration_registry = capability_services.sources
+                application.state.source_credential_store = capability_services.credential_store
+                application.state.network_permit_store = capability_services.permit_store
                 application.state.capability_registry = capability_services.registry
                 application.state.capability_testing = capability_services.testing
                 application.state.capability_runtime = capability_services.runtime
