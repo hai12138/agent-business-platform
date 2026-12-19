@@ -22,7 +22,7 @@ from .credentials import CredentialPort, CredentialUnavailable
 
 MAX_RELATIONS = 500
 MAX_COLUMNS = 300
-MAX_COMMON_VALUES = 10
+MAX_COMMON_VALUES = 20
 MAX_VALUE_CHARS = 50
 MAX_COMMENT_CHARS = 500
 KINDS = {
@@ -56,6 +56,12 @@ SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
 FROM pg_attribute a
 WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY a.attnum LIMIT %s
+"""
+_ENUM_SQL = """
+SELECT a.attname, e.enumlabel
+FROM pg_attribute a JOIN pg_enum e ON e.enumtypid = a.atttypid
+WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped
+ORDER BY a.attnum, e.enumsortorder
 """
 _PRIMARY_KEY_SQL = """
 SELECT a.attname FROM pg_index i
@@ -193,6 +199,9 @@ class PostgresCatalogReader:
                 if len(columns) > MAX_COLUMNS:
                     raise CapabilityConflict("relation_too_wide")
                 keys = [row[0] for row in connection.execute(_PRIMARY_KEY_SQL, (oid,)).fetchall()]
+                enums: dict[str, list[str]] = {}
+                for name, label in connection.execute(_ENUM_SQL, (oid,)).fetchall():
+                    enums.setdefault(name, []).append(str(label)[:MAX_VALUE_CHARS])
                 wanted = sorted({col[0] for col in columns} - set(withheld_columns))
                 stats = (
                     connection.execute(_STATS_SQL, (schema, relation, wanted)).fetchall()
@@ -225,6 +234,7 @@ class PostgresCatalogReader:
                     "type": row[1],
                     "not_null": bool(row[2]),
                     "comment": (row[3] or "")[:MAX_COMMENT_CHARS],
+                    **({"enum_values": enums[row[0]][:100]} if row[0] in enums else {}),
                     **({"stats": by_name[row[0]]} if row[0] in by_name else {}),
                 }
                 for row in columns

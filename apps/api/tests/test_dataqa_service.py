@@ -52,8 +52,15 @@ def content(rules: list[dict[str, Any]] | None = None) -> dict[str, Any]:
                 "kind": "sum",
                 "dataset": "orders",
                 "field": "orders.amount",
+                "time_field": "orders.created_at",
             },
-            {"name": "rows", "label": "行数", "kind": "count", "dataset": "orders"},
+            {
+                "name": "rows",
+                "label": "行数",
+                "kind": "count",
+                "dataset": "orders",
+                "time_field": "orders.created_at",
+            },
         ],
         "row_rules": rules or [],
     }

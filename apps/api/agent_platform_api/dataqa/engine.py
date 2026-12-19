@@ -15,7 +15,8 @@ import textwrap
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -290,7 +291,7 @@ def manifest_documents(
         time_column = (
             vcol(*split_field(metric.time_field))
             if metric.time_field
-            else metric.dataset + "_loadedat"
+            else effective_time_column(metric.dataset, facts, kinds)
         )
         measures_of[metric.dataset].append(
             {
@@ -412,6 +413,12 @@ class QueryFilter:
 
 
 @dataclass(frozen=True)
+class OrderItem:
+    key: str  # a metric name or a group-by reference
+    desc: bool = False
+
+
+@dataclass(frozen=True)
 class QueryRequest:
     metrics: tuple[str, ...]
     group_by: tuple[str, ...] = ()  # "<alias>.<source name>" or "<alias>.<source name>__<grain>"
@@ -419,6 +426,10 @@ class QueryRequest:
     start: datetime | None = None
     end: datetime | None = None
     limit: int = 1000
+    order_by: tuple[OrderItem, ...] = ()  # metric name or group-by reference, asc / desc
+    top_n: int | None = (
+        None  # keep only the first N rows after ordering (the cap above still holds)
+    )
 
 
 @dataclass
@@ -597,12 +608,22 @@ class QaExecutor:
                     "（没有引用关系，或需要一对多展开）",
                 )
             try:
+                ordered = (
+                    [
+                        ("-" if item.desc else "")
+                        + (item.key if item.key in by_name else group_by_name(item.key, fact))
+                        for item in request.order_by
+                    ]
+                    if len(groups) == 1 and request.order_by
+                    else None
+                )
                 flow = MetricFlowQueryRequest.create(
                     metric_names=metrics,
                     group_by_names=names,
                     time_constraint_start=_platform_naive(request.start),
                     time_constraint_end=_platform_naive(request.end),
-                    limit=request.limit + 1,
+                    order_by_names=ordered,
+                    limit=(request.top_n if ordered and request.top_n else request.limit + 1),
                 )
                 compiled = str(engine.explain(flow).sql_statement.sql)
                 plans.append((fact, metrics, injector.rewrite(compiled)))
@@ -632,8 +653,22 @@ class QaExecutor:
         out_columns = [*canonical_names, *request.metrics]
         out_rows = [
             (*key, *(values.get(m) for m in request.metrics))
-            for key, values in sorted(merged.items(), key=lambda item: str(item[0]))
+            for key, values in sorted(merged.items(), key=lambda item: _group_order(item[0]))
         ]
+        if not request.group_by:
+            if not out_rows:
+                out_rows = [tuple(None for _ in request.metrics)]
+            out_rows = [
+                tuple(
+                    0 if value is None and by_name[name].kind in ZERO_WHEN_EMPTY else value
+                    for name, value in zip(request.metrics, row, strict=True)
+                )
+                for row in out_rows
+            ]
+        elif request.order_by:
+            out_rows = _ordered(out_rows, out_columns, request, canonical_names)
+        if request.top_n:
+            out_rows = out_rows[: request.top_n]
         masked = [
             c for c in out_columns if (classifications or {}).get(c) in ("Sensitive", "Restricted")
         ]
@@ -645,6 +680,103 @@ class QaExecutor:
             int((time.perf_counter() - started) * 1000),
             "\n".join(p[2] for p in plans),
         )
+
+
+ZERO_WHEN_EMPTY = ("count", "count_distinct", "sum")
+
+
+def effective_time_column(
+    alias: str,
+    facts: Mapping[str, DatasetFacts],
+    kinds: Mapping[str, Mapping[str, str]] | None = None,
+) -> str:
+    """The dataset's own time field when it has one; the load time only as an internal default
+    that a time-filtered question never uses (see `metric_time_field`)."""
+    item = facts.get(alias)
+    field = item.definition.time_field if item is not None else None
+    if field and (kinds is None or vcol(alias, field) in kinds.get(alias, {})):
+        return vcol(alias, field)
+    return alias + "_loadedat"
+
+
+def metric_time_field(
+    model: DataQaModel, name: str, definitions: Mapping[str, DatasetDefinition]
+) -> str | None:
+    """The time field a metric is cut by: its own, else its dataset's; ratios need both parts."""
+    by_name = {m.name: m for m in model.metrics}
+    metric = by_name.get(name)
+    if metric is None:
+        return None
+    if metric.kind == "ratio":
+        parts = [
+            metric_time_field(model, part, definitions)
+            for part in (metric.numerator, metric.denominator)
+            if part
+        ]
+        return parts[0] if parts and all(parts) else None
+    if metric.time_field:
+        return metric.time_field
+    definition = definitions.get(metric.dataset)
+    return (
+        f"{metric.dataset}.{definition.time_field}"
+        if definition and definition.time_field
+        else None
+    )
+
+
+def require_time_fields(
+    model: DataQaModel, request: QueryRequest, definitions: Mapping[str, DatasetDefinition]
+) -> None:
+    """A question that filters or groups by time needs a time field for every metric it asks."""
+    timed = (
+        request.start is not None
+        or request.end is not None
+        or any("__" in g for g in request.group_by)
+    )
+    if not timed:
+        return
+    missing = [m for m in request.metrics if metric_time_field(model, m, definitions) is None]
+    if missing:
+        raise QaError(
+            "time_field_missing",
+            "指标“"
+            + "、".join(missing)
+            + "”没有统计时间字段，数据集也没有时间字段，不能按时间筛选或分组；"
+            + "请在指标或数据集上设置时间字段",
+        )
+
+
+def _group_order(key: tuple[Any, ...]) -> tuple[Any, ...]:
+    """Dates and datetimes sort as time; every other value keeps the text order."""
+    return tuple(
+        (0, value) if isinstance(value, datetime | date) else (1, str(value)) for value in key
+    )
+
+
+def _ordered(
+    rows: list[tuple[Any, ...]],
+    columns: list[str],
+    request: QueryRequest,
+    canonical_names: list[str],
+) -> list[tuple[Any, ...]]:
+    result = list(rows)
+    for item in reversed(request.order_by):
+        name = item.key if item.key in request.metrics else canonical(item.key)
+        if name not in columns:
+            raise QaError("order_unknown", "排序字段必须是已选的指标或分组字段")
+        index = columns.index(name)
+        present = [row for row in result if row[index] is not None]
+        absent = [row for row in result if row[index] is None]
+        present.sort(
+            key=lambda row: (
+                row[index]
+                if isinstance(row[index], int | float | Decimal | date)
+                else str(row[index])
+            ),
+            reverse=item.desc,
+        )
+        result = present + absent
+    return result
 
 
 def dataqa_schema(model_version_id: UUID) -> str:

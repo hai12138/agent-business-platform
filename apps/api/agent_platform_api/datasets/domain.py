@@ -30,6 +30,7 @@ class DatasetField(Closed):
     unit: str | None = Field(default=None, max_length=20)
     enum_values: tuple[str, ...] = Field(default=(), max_length=100)
     classification: Classification = "Public"
+    classification_suggested: bool = Field(default=False, exclude_if=lambda value: not value)
     row_permission: bool = False
     role: Literal["dimension", "measure", "none"] = "none"
 

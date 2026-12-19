@@ -14,6 +14,7 @@ from agent_platform_api.integrations.postgres_catalog import PostgresCatalogRead
 from .analysis import build_description, valid_item_count, validate_items
 from .domain import DatasetError, DatasetJob
 from .repository import PostgresDatasetRepository
+from .suggest import suggest_fields
 
 logger = logging.getLogger(__name__)
 WORKER_KINDS = ("list_relations", "read_structure", "analyze")
@@ -161,9 +162,13 @@ class DatasetWorker:
         structure = reader.read_structure(
             str(dataset.locator["schema"]), str(dataset.locator["relation"]), withheld
         )
+        fields, patch = suggest_fields(structure, catalog_fields(structure))
+        flagged = {f["source_name"] for f in fields if f.get("classification_suggested")}
+        for column in structure[
+            "columns"
+        ]:  # a suggested sensitive column never leaks its statistics
+            if column["name"] in flagged:
+                column.pop("stats", None)
         snapshot = self._repository.add_snapshot(dataset.id, "catalog", structure)
-        patch: dict[str, Any] = {}
-        if structure["primary_key"]:
-            patch["primary_key"] = structure["primary_key"]
-        self._repository.merge_draft(dataset.id, catalog_fields(structure), job.requested_by, patch)
+        self._repository.merge_draft(dataset.id, fields, job.requested_by, patch)
         return {"snapshot_id": str(snapshot.id), "columns": len(structure["columns"])}

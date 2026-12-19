@@ -100,6 +100,24 @@ def tool_schema(
                 },
                 "start": {"type": "string", "description": TIME_RULE},
                 "end": {"type": "string", "description": TIME_RULE},
+                "order_by": {
+                    "type": "array",
+                    "description": "排序：key 是已选的指标名或分组字段，direction 为 asc 或 desc",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {"enum": [*(m.name for m in model.metrics), *dimensions]},
+                            "direction": {"enum": ["asc", "desc"]},
+                        },
+                        "required": ["key"],
+                    },
+                },
+                "top_n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "只返回排序后的前 N 行（如“前 10 名”）；需要同时给出 order_by",
+                },
             },
             "required": ["metrics"],
         },
@@ -123,6 +141,16 @@ def validate_choice(
         field_name = str(condition.get("field")) if isinstance(condition, Mapping) else ""
         if field_name not in filter_fields:
             return f"选择了无效的过滤字段 {field_name}"
+    asked = {
+        *(str(n) for n in selection.get("metrics") or ()),
+        *(str(g) for g in selection.get("group_by") or ()),
+    }
+    for item in selection.get("order_by") or ():
+        key = str(item.get("key")) if isinstance(item, Mapping) else ""
+        if key not in asked:
+            return f"排序字段 {key} 必须是已选的指标或分组字段"
+    if selection.get("top_n") and not selection.get("order_by"):
+        return "前 N 名需要同时给出排序（order_by）"
     for key in ("start", "end"):
         if selection.get(key) and parse_instant(selection.get(key), key == "end") is None:
             return f"选择了无效的{'开始' if key == 'start' else '结束'}时间"

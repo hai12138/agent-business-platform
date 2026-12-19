@@ -10,7 +10,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -48,6 +48,7 @@ from .domain import (
     suggest_relations,
 )
 from .engine import (
+    OrderItem,
     QaError,
     QaExecutor,
     QueryFilter,
@@ -57,6 +58,7 @@ from .engine import (
     canonical,
     column_of,
     manifest_documents,
+    require_time_fields,
 )
 from .evaluation import gate_facts, gate_passed, parse_instant
 from .explore import ExploreInput, Plan
@@ -102,6 +104,12 @@ class FilterInput(BaseModel):
     value: str | int | float | bool | list[str | int | float]
 
 
+class OrderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(min_length=1, max_length=200)
+    direction: Literal["asc", "desc"] = "asc"
+
+
 class QueryInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     metrics: list[str] = Field(min_length=1, max_length=10)
@@ -110,6 +118,8 @@ class QueryInput(BaseModel):
     start: datetime | None = None
     end: datetime | None = None
     limit: int = Field(default=1000, ge=1, le=1000)
+    order_by: list[OrderInput] = Field(default=[], max_length=3)
+    top_n: int | None = Field(default=None, ge=1, le=100)
 
     @field_validator("start", "end", mode="before")
     @classmethod
@@ -490,6 +500,8 @@ class DataQaApplication:
             selection.start,
             selection.end,
             selection.limit,
+            tuple(OrderItem(o.key, o.direction == "desc") for o in selection.order_by),
+            selection.top_n,
         )
         row_values = row_rule_scopes(model, matching)
         touched = touched_aliases(model, request)
@@ -521,6 +533,8 @@ class DataQaApplication:
                     "start": selection.start,
                     "end": selection.end,
                     "limit": selection.limit,
+                    "order_by": [o.model_dump() for o in selection.order_by],
+                    "top_n": selection.top_n,
                 },
                 self.modeling.service.repository.business_tenant(business_id),
                 row_values,
@@ -542,6 +556,7 @@ class DataQaApplication:
                 **{p.alias: process_facts(p) for p in model.processes},
             }
             classifications = self._classifications(model, facts, selection)
+            self._check_request(model, facts, selection, request)
             if path == "process":
                 if no_rows:
                     outcome = QueryOutcome([], [], [], data_as_of, 0)
@@ -1018,6 +1033,34 @@ class DataQaApplication:
                 }
             )
         return columns
+
+    @staticmethod
+    def _check_request(
+        model: DataQaModel, facts: Any, selection: QueryInput, request: QueryRequest
+    ) -> None:
+        """Refusals that hold on every path: a sensitive field never filters (its existence would
+        leak), a time question needs a time field, and ordering names an asked column."""
+        for condition in selection.filters:
+            level = DataQaApplication._field_level(facts, condition.field)
+            if level in ("Sensitive", "Restricted"):
+                raise QaError("filter_field_restricted", "敏感或受限字段不能作为筛选条件")
+        definitions = {a: f.definition for a, f in facts.items() if getattr(f, "definition", None)}
+        require_time_fields(model, request, definitions)
+        asked = {*selection.metrics, *(canonical(g) for g in selection.group_by)}
+        for item in selection.order_by:
+            if item.key not in selection.metrics and canonical(item.key) not in asked:
+                raise QaError("order_unknown", "排序字段必须是已选的指标或分组字段")
+
+    @staticmethod
+    def _field_level(facts: Any, reference: str) -> str:
+        alias, _, name = reference.partition("__")[0].partition(".")
+        item = facts.get(alias)
+        field = (
+            next((f for f in item.definition.fields if f.source_name == name), None)
+            if item
+            else None
+        )
+        return field.classification if field else "Public"
 
     @staticmethod
     def _classifications(model: DataQaModel, facts: Any, selection: QueryInput) -> dict[str, str]:

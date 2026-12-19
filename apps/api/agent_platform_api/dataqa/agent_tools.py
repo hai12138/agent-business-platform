@@ -61,6 +61,15 @@ def _live_note(model: DataQaModel, facts: dict[str, Any]) -> str:
     return note
 
 
+def _filterable(references: list[str], facts: dict[str, Any]) -> list[str]:
+    """Fields a question may filter on: Sensitive and Restricted ones never."""
+    return [
+        field
+        for field in filter_fields_of(references)
+        if DataQaApplication._field_level(facts, field) not in ("Sensitive", "Restricted")  # noqa: SLF001
+    ]
+
+
 def tool_name_of(model_id: UUID) -> str:
     return TOOL_PREFIX + model_id.hex[:8]
 
@@ -134,7 +143,7 @@ class DataQaTools:
             _, model = published
             facts = self._facts(model)
             references = _dimension_references(model, facts)
-            fields = filter_fields_of(references)
+            fields = _filterable(references, facts)
             parameters = dict(tool_schema(model, references, fields)["parameters"])
             parameters["additionalProperties"] = False
             metrics = "；".join(
@@ -178,7 +187,7 @@ class DataQaTools:
         _, model = published
         facts = self._facts(model)
         references = _dimension_references(model, facts)
-        fields = filter_fields_of(references)
+        fields = _filterable(references, facts)
         reason = validate_choice(args, [m.name for m in model.metrics], references, fields)
         if reason is not None:
             raise _failure("invalid_selection", reason)
