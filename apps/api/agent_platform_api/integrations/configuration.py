@@ -68,7 +68,7 @@ class RestBinding(ContractModel):
         if parsed.scheme == "http" and not (
             self.environment == "TEST" and plaintext_allowed(self.approved_addresses)
         ):
-            raise ValueError("TLS required unless every address is loopback or on a private network")
+            raise ValueError("TLS required unless every address is loopback or private")
         return self
 
 
