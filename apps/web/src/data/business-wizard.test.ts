@@ -156,7 +156,7 @@ describe('requirementRows', () => {
       expect(row.kindLabel).not.toBe(kind);
       expect(REQUIREMENT_CREATE_LINKS[kind]?.href ?? '').not.toContain('undefined');
     }
-    expect(REQUIREMENT_CREATE_LINKS.business_role?.href).toBe('/security/business-roles');
+    expect(REQUIREMENT_CREATE_LINKS.business_role).toBeUndefined();
     expect(REQUIREMENT_CREATE_LINKS.knowledge_asset?.href).toBe('/resources/knowledge');
     expect(REQUIREMENT_CREATE_LINKS.data_source?.href).toBe('/resources/data-sources');
     expect(REQUIREMENT_CREATE_LINKS.enterprise_capability?.href).toBe('/resources/capabilities');

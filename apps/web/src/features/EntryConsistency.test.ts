@@ -9,6 +9,7 @@ import releaseCenter from './RealReleaseCenter.tsx?raw';
 import traceRuntime from './RuntimeTracePanel.tsx?raw';
 import governance from './RealResourceGovernance.tsx?raw';
 import admission from '../data/model-admission.ts?raw';
+import wizardData from '../data/business-wizard.ts?raw';
 import dataQa from './DataQaPages.tsx?raw';
 import publication from './RealBusinessPublication.tsx?raw';
 import agentDetail from './RealAgentDetail.tsx?raw';
@@ -20,7 +21,7 @@ import { notificationLinks } from './LocalNotifications';
 const sources: Record<string, string> = {
   '../ui/AppShell.tsx': appShell, './RealUserRuntime.tsx': userRuntime, './RealAgentRuntimeTest.tsx': agentTest, './BusinessTestingDetail.tsx': businessTesting,
   './RealAgents.tsx': realAgents, './GenerateAgentFromBusiness.tsx': generate, './RealReleaseCenter.tsx': releaseCenter, './RuntimeTracePanel.tsx': traceRuntime,
-  './RealResourceGovernance.tsx': governance, '../data/model-admission.ts': admission, './DataQaPages.tsx': dataQa, './RealBusinessPublication.tsx': publication, './RealAgentDetail.tsx': agentDetail,
+  './RealResourceGovernance.tsx': governance, '../data/model-admission.ts': admission, './DataQaPages.tsx': dataQa, './RealBusinessPublication.tsx': publication, './RealAgentDetail.tsx': agentDetail, '../data/business-wizard.ts': wizardData,
 };
 const source = (path: string) => sources[path];
 afterEach(() => vi.restoreAllMocks());
@@ -92,4 +93,10 @@ it('filters the release channels and versions by ?agent=, with links between the
   expect(center).toContain('（无测试入口或候选，不能对比）');
   expect(center).toContain("'/agents/' + agentFilter + (view === 'versions' ? '/versions' : '/releases')");
   expect(source('./RealAgentDetail.tsx')).toContain("'/releases/versions?agent='+draft.id");
+});
+
+it('links to no retired or unmounted role page from live code', () => {
+  for (const file of ['./RealResourceGovernance.tsx', '../data/business-wizard.ts', './RealAgents.tsx', './RealAgentDetail.tsx', '../ui/AppShell.tsx']) {
+    expect(source(file)).not.toMatch(/\/security\/(?:business|platform)-roles/);
+  }
 });

@@ -191,7 +191,6 @@ export function displayResourceVersion(version: string): string {
 export interface RequirementCreateLink { href: string; label: string }
 /** Best existing destination for missing resources; kinds without a management page get no link. */
 export const REQUIREMENT_CREATE_LINKS: Partial<Record<ResourceKind, RequirementCreateLink>> = {
-  business_role: { href: '/security/business-roles', label: '业务角色' },
   knowledge_asset: { href: '/resources/knowledge', label: '知识中心' },
   data_source: { href: '/resources/data-sources', label: '数据与集成' },
   enterprise_capability: { href: '/resources/capabilities', label: '能力与契约' },
