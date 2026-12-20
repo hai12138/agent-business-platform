@@ -17,8 +17,9 @@ from starlette.types import Receive, Scope, Send
 
 from agent_platform_api.provider_execution.deadline import NetworkDeadline
 
-from .normal_rc2_transport import normal_read_allowed
+from .normal_rc2_transport import normal_read_allowed, normal_request_allowed
 from .origins import engine_upstream, host_allowed, upstream_address_allowed
+from .rc2_codec import Rc2WireRequest
 from .rc2_provisioning import ProvisioningPlan
 
 _ID = r"[A-Za-z0-9_-]{1,128}"
@@ -159,6 +160,11 @@ class Rc2LocalEdge:
                 return 65536
             if method == "POST" and _UPLOAD.fullmatch(path) and _MULTIPART.fullmatch(content_type):
                 return 2 * 1024 * 1024 + 65536
+            # Removing one document (CR-KNOWLEDGE-DOCUMENT-DELETE); the body shape is checked
+            # against the transport's own rule once it has been read.
+            json_body = content_type == "application/json"
+            if method == "DELETE" and _UPLOAD.fullmatch(path) and json_body:
+                return 512
         if self.provisioning is not None and content_type == "application/json":
             plan = self.provisioning
             base = f"/api/v1/providers/{plan.provider_id}/instances"
@@ -251,6 +257,10 @@ class Rc2LocalEdge:
                     if not event.get("more_body", False):
                         break
                 if len(data) != length:
+                    raise EdgeError("rc2_edge_denied")
+                if scope["method"] == "DELETE" and not normal_request_allowed(
+                    Rc2WireRequest("DELETE", path, bytes(data), content_type)
+                ):
                     raise EdgeError("rc2_edge_denied")
                 request = _Request(scope["method"], path, content_type, bytes(data), authorization)
                 async with self._slot:

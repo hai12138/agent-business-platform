@@ -125,6 +125,7 @@ def test_no_routes_enabled_requires_an_explicit_configuration() -> None:
             "application/json",
             b"",
         ),
+        ("DELETE", "/api/v1/datasets/dataset/documents", "application/json", b'{"ids":["doc1"]}'),
     ],
 )
 def test_finite_data_routes_preserve_exact_wire_once(
@@ -387,3 +388,24 @@ def test_concrete_transport_rejects_bad_response_or_resolution_without_retry(
         transport.factory.assert_not_called()
     else:
         transport.connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "path,body",
+    [
+        ("/api/v1/datasets/dataset/documents", b'{"ids":["a","b"]}'),
+        ("/api/v1/datasets/dataset/documents", b'{"ids":[]}'),
+        ("/api/v1/datasets/dataset/documents", b"{}"),
+        ("/api/v1/datasets/dataset/documents", b""),
+        ("/api/v1/datasets", b'{"ids":["dataset"]}'),
+        ("/api/v1/datasets/dataset/documents/doc/chunks", b'{"ids":["c"]}'),
+    ],
+)
+def test_only_one_document_delete_reaches_upstream(
+    monkeypatch: pytest.MonkeyPatch, path: str, body: bytes
+) -> None:
+    forward = Mock(side_effect=AssertionError("denied request dispatched"))
+    monkeypatch.setattr(edge, "_forward", forward)
+    s = scope("DELETE", path, body)
+    assert call(edge.Rc2LocalEdge(ORIGIN, allow_data=True), s, body)[0]["status"] == 403
+    forward.assert_not_called()
