@@ -1299,7 +1299,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if path == "/v1/data-spaces" and method in ("GET", "POST"):
         return _Route(None)
-    if match := re.fullmatch(r"/v1/data-spaces/([^/]+)(/archive|/tables|/tables/import)?", path):
+    if match := re.fullmatch(
+        r"/v1/data-spaces/([^/]+)(/archive|/tables|/tables/import|/tables/link)?", path
+    ):
         if (
             method
             == (
@@ -1308,6 +1310,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
                     "/archive": "POST",
                     "/tables": "POST",
                     "/tables/import": "POST",
+                    "/tables/link": "POST",
                 }[match[2]]
             )
         ):
