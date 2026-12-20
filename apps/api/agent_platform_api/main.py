@@ -638,6 +638,17 @@ def create_app(
 
             application.state.dataset_repository = PostgresDatasetRepository(database_url)
             application.state.dataset_sync_repository = PostgresSyncRepository(database_url)
+            from .analytics.config import writer_dsn
+            from .data_spaces.external import ExternalTables
+
+            application.state.data_space_external = ExternalTables(
+                application.state.dataset_repository,
+                writer_dsn() or None,
+                lambda: getattr(
+                    getattr(application.state, "capability_services", None), "providers", None
+                ),
+                application.state.dataset_sync_repository,
+            )
 
             application.state.integration_credentials = IntegrationCredentialCatalog(
                 integration_settings.credentials if integration_settings is not None else ()

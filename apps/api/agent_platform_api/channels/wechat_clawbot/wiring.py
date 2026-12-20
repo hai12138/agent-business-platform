@@ -93,8 +93,10 @@ def install_wechat_clawbot(application: FastAPI, dsn: str, *, start_poller: bool
         data_proposals=DataSpaceService(
             DataSpaceStore(dsn),
             None,
-            getattr(state, "data_space_external", None),
-            getattr(state, "data_space_on_change", None),
+            lambda: getattr(state, "data_space_external", None),
+            lambda table_id: (getattr(state, "data_space_on_change", None) or (lambda _t: None))(
+                table_id
+            ),
         ),
     )
     base = os.environ.get(PUBLIC_BASE_URL)

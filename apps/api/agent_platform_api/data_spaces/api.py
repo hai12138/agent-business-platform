@@ -50,6 +50,16 @@ class TableUpdate(_Body):
     identity: list[str] = Field(default_factory=list, max_length=3)
 
 
+class LinkInput(_Body):
+    dataset_id: UUID
+    name: str | None = Field(default=None, max_length=80)
+    write: dict[str, Any] | None = None
+
+
+class LinkWrite(_Body):
+    write: dict[str, Any] | None = None
+
+
 class RowInput(_Body):
     values: dict[str, Any]
 
@@ -144,7 +154,19 @@ def create_table_from_file(
     return service.create_from_file(space_id, name, headers, rows, _actor(access))
 
 
+@router.post("/v1/data-spaces/{space_id}/tables/link", status_code=201)
+def link_table(
+    space_id: UUID, body: LinkInput, service: Service, access: AccessDependency
+) -> dict[str, Any]:
+    return service.link_table(space_id, body.dataset_id, body.name, body.write, _actor(access))
+
+
 # -- tables ------------------------------------------------------------------------------------
+@router.put("/v1/data-tables/{table_id}/link")
+def set_link(table_id: UUID, body: LinkWrite, service: Service) -> dict[str, Any]:
+    return service.set_link_write(table_id, body.write)
+
+
 @router.get("/v1/data-tables/{table_id}")
 def read_table(table_id: UUID, service: Service) -> dict[str, Any]:
     return service.table(table_id)

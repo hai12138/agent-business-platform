@@ -178,11 +178,15 @@ def session_extras(app: FastAPI, egress: object | None, dsn: str, event: Event) 
 def data_table_tools(app: FastAPI, dsn: str) -> DataTableTools:
     """The agent's data-table tools over the same store and external links as the API."""
     store = getattr(app.state, "data_space_store", None) or DataSpaceStore(dsn)
-    external = getattr(app.state, "data_space_external", None)
     service = DataSpaceService(
-        store, None, external, getattr(app.state, "data_space_on_change", None)
+        store,
+        None,
+        lambda: getattr(app.state, "data_space_external", None),
+        lambda table_id: (getattr(app.state, "data_space_on_change", None) or (lambda _t: None))(
+            table_id
+        ),
     )
-    return DataTableTools(service, external)
+    return DataTableTools(service, getattr(app.state, "data_space_external", None))
 
 
 def attach_api_extras(app: FastAPI, runtime: Callable[[], Any], dsn: str) -> None:

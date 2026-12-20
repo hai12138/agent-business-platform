@@ -394,26 +394,10 @@ class DataSpaceStore:
     def query(
         self, table_id: UUID, definition: TableDefinition, spec: TableQuery
     ) -> dict[str, Any]:
-        where, params = _where(definition, spec)
-        table = sql.Identifier(S, "rows")
         with self._tx() as c:
-            if spec.metrics:
-                return _aggregate(c, table, definition, spec, where, params, table_id)
-            total = c.execute(
-                sql.SQL("SELECT count(*) AS n FROM {} WHERE table_id = %s AND ").format(table)
-                + where,
-                (table_id, *params),
-            ).fetchone()
-            order = _order(definition, spec)
-            rows = c.execute(
-                sql.SQL("SELECT " + _ROW + " FROM {} WHERE table_id = %s AND ").format(table)
-                + where
-                + sql.SQL(" ORDER BY ")
-                + order
-                + sql.SQL(" LIMIT %s OFFSET %s"),
-                (table_id, *params, spec.limit, spec.offset),
-            ).fetchall()
-        return {"total": int(total["n"]) if total else 0, "rows": rows}
+            return run_query(
+                c, sql.Identifier(S, "rows"), sql.SQL("table_id = %s"), [table_id], definition, spec
+            )
 
     # -- proposals --------------------------------------------------------------------------
     def add_proposal(self, values: dict[str, Any]) -> dict[str, Any]:
@@ -631,14 +615,38 @@ def _order(definition: TableDefinition, spec: TableQuery) -> sql.Composable:
     return sql.SQL(", ").join(items)
 
 
-def _aggregate(
+def run_query(
     c: psycopg.Connection[dict[str, Any]],
-    table: sql.Identifier,
+    source: sql.Composable,
+    base: sql.Composable,
+    base_params: list[Any],
     definition: TableDefinition,
     spec: TableQuery,
-    where: sql.Composable,
+) -> dict[str, Any]:
+    """Rows (with the total) or grouped figures over `source`, a relation with the record
+    columns (`data` JSON keyed by field key, `state`, `created_at`, `id`)."""
+    where, params = _where(definition, spec)
+    head = sql.SQL(" FROM {} WHERE ").format(source) + base + sql.SQL(" AND ") + where
+    if spec.metrics:
+        return _aggregate(c, head, definition, spec, [*base_params, *params])
+    total = c.execute(sql.SQL("SELECT count(*) AS n") + head, (*base_params, *params)).fetchone()
+    rows = c.execute(
+        sql.SQL("SELECT " + _ROW)
+        + head
+        + sql.SQL(" ORDER BY ")
+        + _order(definition, spec)
+        + sql.SQL(" LIMIT %s OFFSET %s"),
+        (*base_params, *params, spec.limit, spec.offset),
+    ).fetchall()
+    return {"total": int(total["n"]) if total else 0, "rows": rows}
+
+
+def _aggregate(
+    c: psycopg.Connection[dict[str, Any]],
+    head: sql.Composable,
+    definition: TableDefinition,
+    spec: TableQuery,
     params: list[Any],
-    table_id: UUID,
 ) -> dict[str, Any]:
     groups = [definition.by_label(label) for label in spec.group_by]
     selects: list[sql.Composable] = [
@@ -660,19 +668,14 @@ def _aggregate(
             + _expr(field)
             + sql.SQL(") AS {}").format(alias)
         )
-    query = (
-        sql.SQL("SELECT ")
-        + sql.SQL(", ").join(selects)
-        + sql.SQL(" FROM {} WHERE table_id = %s AND ").format(table)
-        + where
-    )
+    query = sql.SQL("SELECT ") + sql.SQL(", ").join(selects) + head
     if groups:
         query += (
             sql.SQL(" GROUP BY ")
             + sql.SQL(", ").join(sql.Identifier("g" + str(i)) for i in range(len(groups)))
             + sql.SQL(" ORDER BY m0 DESC NULLS LAST LIMIT %s")
         )
-        rows = c.execute(query, (table_id, *params, min(spec.limit, 200))).fetchall()
+        rows = c.execute(query, (*params, min(spec.limit, 200))).fetchall()
     else:
-        rows = c.execute(query, (table_id, *params)).fetchall()
+        rows = c.execute(query, tuple(params)).fetchall()
     return {"groups": groups, "aggregates": rows}

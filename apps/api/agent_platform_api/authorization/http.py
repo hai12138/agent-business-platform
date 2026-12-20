@@ -1307,7 +1307,8 @@ def _route(method: str, path: str, body: bytes) -> _Route:
             _uuid(match[1])
             return _Route(None)
     if match := re.fullmatch(
-        r"/v1/data-tables/([^/]+)(/archive|/rows/query|/rows|/rows/[^/]+|/import|/history)?", path
+        r"/v1/data-tables/([^/]+)(/archive|/rows/query|/rows|/rows/[^/]+|/import|/history|/link)?",
+        path,
     ):
         allowed = {
             None: ("GET", "PUT"),

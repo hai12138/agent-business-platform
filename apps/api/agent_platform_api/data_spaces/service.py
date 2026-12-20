@@ -12,6 +12,8 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
+from psycopg.types.json import Jsonb
+
 from agent_platform_api.authorization.tenancy import creation_tenant, view_filter
 
 from .domain import (
@@ -63,6 +65,20 @@ ERROR_TEXT = {
     "external_write_unknown": "写入外部数据源的结果未知，请到数据源核对",
     "external_write_disabled": "该数据表关联的数据源没有开启写入",
     "import_empty": "文件中没有数据",
+    "linked_table_console_write": "关联外部数据源的表在数据源中维护，不能在这里直接修改",
+    "linked_dataset_not_synced": "只能关联已同步（落库）的数据集，请先完成同步",
+    "linked_dataset_unconfirmed": "数据集还没有已确认的修订",
+    "linked_dataset_no_fields": "数据集没有可用字段（敏感与受限字段不会关联）",
+    "linked_storage_unavailable": "分析库未配置，不能关联数据集",
+    "linked_write_requires_primary_key": "写入需要数据集设置主键",
+    "linked_write_unsupported": "这种数据集不支持写入",
+    "linked_write_method_invalid": "写入接口的请求方式无效",
+    "linked_write_path_invalid": "写入接口的路径无效",
+    "linked_table_required": "这张表没有关联外部数据源",
+    "external_deactivate_unsupported": "外部数据源的记录不能在对话中停用",
+    "external_row_mismatch": "更新没有恰好影响一行，已回滚",
+    "external_row_key_missing": "记录缺少主键，不能写回数据源",
+    "external_write_unavailable": "数据源运行未配置，不能写入",
 }
 
 
@@ -138,8 +154,14 @@ class DataSpaceService:
         external: Any = None,
         on_change: Callable[[UUID], None] | None = None,
     ) -> None:
-        self.store, self.authority, self.external = store, authority, external
+        self.store, self.authority, self._external = store, authority, external
         self.on_change = on_change
+
+    @property
+    def external(self) -> Any:
+        """The linked-table port; a zero-argument callable is resolved at use (late wiring)."""
+        found = self._external
+        return found() if callable(found) and not hasattr(found, "apply") else found
 
     # -- authority --------------------------------------------------------------------------
     def _require(self, action: str) -> None:
@@ -284,6 +306,61 @@ class DataSpaceService:
         )
         self._changed(table_id)
         return table_view(row)
+
+    def link_table(
+        self,
+        space_id: UUID,
+        dataset_id: UUID,
+        name: str | None,
+        write: dict[str, Any] | None,
+        actor: UUID,
+    ) -> dict[str, Any]:
+        """A table that reads an existing synced dataset (and optionally writes to its source)."""
+        from .external import link_from_dataset
+
+        self._require("create")
+        self.authority.require("read", "dataset", dataset_id)
+        self._space(space_id)
+        dataset, revision = self._dataset_revision(dataset_id)
+        definition, link = link_from_dataset(dataset, revision, write)
+        table = self.store.create_table(
+            space_id,
+            (name or dataset.name).strip()[:80],
+            dataset.description[:2000],
+            definition,
+            actor,
+            "console",
+            link=link,
+        )
+        return table_view(table)
+
+    def set_link_write(self, table_id: UUID, write: dict[str, Any] | None) -> dict[str, Any]:
+        from .external import _write_config
+
+        self._require("update")
+        table = self._table(table_id)
+        link = table.get("link")
+        if not link:
+            raise DataSpaceError("linked_table_required", 409)
+        if write and write.get("enabled") and len(link.get("primary_key") or []) == 0:
+            raise DataSpaceError("linked_write_requires_primary_key", 422)
+        return table_view(
+            self.store.set_link(table_id, {**link, "write": _write_config(link["kind"], write)})
+        )
+
+    def _dataset_revision(self, dataset_id: UUID) -> tuple[Any, Any]:
+        datasets = getattr(self.external, "datasets", None)
+        if datasets is None:
+            raise DataSpaceError("linked_storage_unavailable", 503)
+        dataset = datasets.get(dataset_id)
+        self._visible(dataset.tenant_id)
+        confirmed = [r for r in datasets.revisions(dataset_id) if r.state == "confirmed"]
+        if not confirmed:
+            raise DataSpaceError("linked_dataset_unconfirmed", 409)
+        latest = max(confirmed, key=lambda r: r.revision)
+        if latest.definition.fetch_mode != "synced":
+            raise DataSpaceError("linked_dataset_not_synced", 409)
+        return dataset, latest
 
     def archive_table(self, table_id: UUID) -> dict[str, Any]:
         self._require("update")
@@ -508,25 +585,80 @@ class DataSpaceService:
 
     def confirm(self, proposal_id: UUID, owner: UUID) -> dict[str, Any]:
         touched: UUID | None = None
+        external_job: tuple[dict[str, Any], dict[str, Any], TableDefinition] | None = None
         with self.store.transaction() as c:
             row = self.store.lock_proposal(c, proposal_id)
             if row is None or row["owner_id"] != owner:
                 raise DataSpaceError("proposal_not_found", 404)
             if row["state"] != "proposed":
                 raise DataSpaceError("proposal_decided", 409)
-            try:
-                with c.transaction():
-                    result, touched = self._apply(c, row)
-                state, code = (result.pop("_state", "confirmed"), result.pop("_code", None))
-                decided = self.store.decide(c, proposal_id, state, result, code)
-            except DataSpaceError as error:
-                touched = None
+            linked = self._linked_target(c, row)
+            if linked is not None:
+                # The write leaves the platform: record "unknown" first, decide after the source answers.
+                external_job = (row, *linked)
                 decided = self.store.decide(
-                    c, proposal_id, "failed", {"detail": error.detail}, error.code
+                    c, proposal_id, "unknown", {"detail": "正在写入外部数据源"}, None
                 )
+            else:
+                try:
+                    with c.transaction():
+                        result, touched = self._apply(c, row)
+                    decided = self.store.decide(c, proposal_id, "confirmed", result, None)
+                except DataSpaceError as error:
+                    touched = None
+                    decided = self.store.decide(
+                        c, proposal_id, "failed", {"detail": error.detail}, error.code
+                    )
+        if external_job is not None:
+            decided = self._external_write(*external_job)
         if touched is not None:
             self._changed(touched)
         return self.proposal_view(decided)
+
+    def _linked_target(
+        self, c: Any, row: dict[str, Any]
+    ) -> tuple[dict[str, Any], TableDefinition] | None:
+        if row["kind"] != "rows" or row["table_id"] is None:
+            return None
+        table = c.execute(
+            "SELECT id, tenant_id, name, definition, revision, link, archived_at FROM platform_data_space.tables WHERE id=%s",
+            (row["table_id"],),
+        ).fetchone()
+        if table is None or not table["link"]:
+            return None
+        return table, TableDefinition.model_validate(table["definition"])
+
+    def _external_write(
+        self, row: dict[str, Any], table: dict[str, Any], definition: TableDefinition
+    ) -> dict[str, Any]:
+        from .external import ExternalUnknown
+
+        state, result, code = "confirmed", None, None
+        try:
+            if table["archived_at"] is not None:
+                raise DataSpaceError("data_table_not_found", 404)
+            if self.external is None or not (table["link"].get("write") or {}).get("enabled"):
+                raise DataSpaceError("external_write_disabled", 409)
+            result = self.external.apply(table, definition, row["payload"]["changes"])
+        except ExternalUnknown as unknown:
+            state, result, code = "unknown", {"detail": unknown.detail}, "external_write_unknown"
+        except DataSpaceError as error:
+            state, result, code = "failed", {"detail": error.detail}, error.code
+        except Exception as error:  # noqa: BLE001 - an unexpected failure may have reached the source
+            logger.warning("linked write failed unexpectedly: %s", type(error).__name__)
+            state, result, code = (
+                "unknown",
+                {"detail": type(error).__name__},
+                "external_write_unknown",
+            )
+        with self.store.transaction() as c:
+            decided = c.execute(
+                "UPDATE platform_data_space.proposals SET state=%s, result=%s, error_code=%s, decided_at=now()"
+                " WHERE id=%s AND state='unknown' RETURNING id, tenant_id, space_id, table_id, kind, payload, state,"
+                " owner_id, agent_id, conversation_id, turn_id, run_id, result, error_code, created_at, decided_at",
+                (state, Jsonb(result) if result is not None else None, code, row["id"]),
+            ).fetchone()
+        return decided or (self.store.proposal(row["id"]) or row)
 
     def _apply(self, c: Any, row: dict[str, Any]) -> tuple[dict[str, Any], UUID | None]:
         payload, owner, pid = row["payload"], row["owner_id"], row["id"]
@@ -568,11 +700,6 @@ class DataSpaceService:
                 connection=c,
             )
             return {"table_id": str(table["id"])}, table["id"]
-        if table["link"] and table["link"].get("write"):
-            if self.external is None:
-                raise DataSpaceError("external_write_disabled", 409)
-            outcome = self.external.apply(table, definition, payload["changes"])
-            return outcome, table["id"]
         if table["link"]:
             raise DataSpaceError("external_write_disabled", 409)
         written: list[str] = []

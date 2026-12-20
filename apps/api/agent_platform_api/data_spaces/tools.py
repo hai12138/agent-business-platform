@@ -207,7 +207,11 @@ def _fail(error: DataSpaceError) -> AgentError:
 
 class DataTableTools:
     def __init__(self, service: DataSpaceService, external: Any = None) -> None:
-        self.service, self.store, self.external = service, service.store, external
+        self.service, self.store, self._external = service, service.store, external
+
+    @property
+    def external(self) -> Any:
+        return self._external if self._external is not None else self.service.external
 
     # -- offer ------------------------------------------------------------------------------
     def offered(self, assembled: tuple[tuple[UUID, str], ...]) -> list[dict[str, Any]]:
