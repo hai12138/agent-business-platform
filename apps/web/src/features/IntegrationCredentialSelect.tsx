@@ -37,6 +37,7 @@ export function IntegrationCredentialSelect({kind,sourceId,value,disabled,onChan
    {stored&&<Button variant="secondary" disabled={disabled} onClick={()=>setForm('create')}>新建凭据</Button>}
    {current&&<Button variant="secondary" disabled={disabled} onClick={()=>setForm('replace')}>替换</Button>}
    {current&&<Button variant="secondary" disabled={disabled} onClick={()=>setShowing(true)}>显示</Button>}
+   {current&&<Button variant="secondary" disabled={disabled} onClick={()=>{if(window.confirm('停用后这条凭据不再可用、不再列出，也不能再显示；使用它的数据源需要换用其他凭据。确定停用？'))void platform.http.integrations.disableCredential(current.id).then(()=>{onChange('');setTick(count=>count+1);},reason=>setError(resourceError(reason instanceof Error?reason.message:'停用失败')));}}>停用</Button>}
    <Button variant="secondary" disabled={disabled} onClick={()=>setTick(count=>count+1)}>刷新凭据</Button>
   </div>}
   {form&&stored&&<CredentialFormModal kind={stored} sourceId={sourceId} replaceId={form==='replace'?current?.id:undefined} initialName={form==='replace'?current?.name:undefined} onClose={()=>setForm(null)} onSaved={id=>{setTick(count=>count+1);onChange(id);}}/>}

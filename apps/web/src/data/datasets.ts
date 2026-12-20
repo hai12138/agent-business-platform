@@ -104,6 +104,7 @@ export function decodeProposal(job: DatasetJob): Proposal {
 }
 
 export const listDatasets = async (port: Port = lazy()) => { const rows = await port.request('/datasets'); if (!Array.isArray(rows)) throw invalid(); return rows.map(decodeDataset); };
+export const archiveDataset = async (id: string, port: Port = lazy()) => decodeDataset(await port.request('/datasets/' + platformId(id) + '/archive', 'POST', {}));
 export const loadDataset = async (id: string, port: Port = lazy()) => decodeDataset(await port.request('/datasets/' + platformId(id)));
 export const loadRevisions = async (id: string, port: Port = lazy()) => { const rows = await port.request('/datasets/' + platformId(id) + '/revisions'); if (!Array.isArray(rows)) throw invalid(); return rows.map(decodeRevision); };
 export const createDataset = async (body: Record<string, unknown>, port: Port = lazy()) => decodeDataset(await port.request('/datasets', 'POST', body));

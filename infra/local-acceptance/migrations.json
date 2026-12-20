@@ -661,6 +661,10 @@
     {
       "path": "migrations/platform/0172_data_spaces.up.sql",
       "sha256": "a6ed4a69d261223203f98de9a3027313d1e7c1dd159c49be56bfab010ddb2305"
+    },
+    {
+      "path": "migrations/platform/0173_source_credential_disable.up.sql",
+      "sha256": "0b320710003f095034a2ed3e032301c21a8d6edef8b4d511a85fbfe9a0dd2197"
     }
   ],
   "chain": [
@@ -1410,6 +1414,10 @@
     {
       "path": "migrations/platform/0172_data_spaces.up.sql",
       "sha256": "a6ed4a69d261223203f98de9a3027313d1e7c1dd159c49be56bfab010ddb2305"
+    },
+    {
+      "path": "migrations/platform/0173_source_credential_disable.up.sql",
+      "sha256": "0b320710003f095034a2ed3e032301c21a8d6edef8b4d511a85fbfe9a0dd2197"
     }
   ],
   "excluded": [

@@ -105,6 +105,43 @@ class PostgresDatasetRepository:
             raise DatasetError("dataset_not_found", 404)
         return Dataset.model_validate(row)
 
+    def archive(self, dataset_id: UUID) -> Dataset:
+        """Hidden from lists and pickers; refused while a business (问数 model) references it."""
+        needle = '"dataset_id": "' + str(dataset_id) + '"'
+        with self._connect() as c:
+            modeled = c.execute(
+                "SELECT to_regclass('platform_business.drafts') IS NOT NULL AS present"
+            ).fetchone()
+            used = (
+                modeled
+                and modeled["present"]
+                and c.execute(
+                    "SELECT 1 WHERE EXISTS (SELECT 1 FROM platform_business.drafts"
+                    " WHERE strpos(blueprint::text, %s) > 0) OR EXISTS (SELECT 1 FROM"
+                    " platform_business.versions WHERE strpos(snapshot::text, %s) > 0)",
+                    (needle, needle),
+                ).fetchone()
+            )
+            if used:
+                raise DatasetError("dataset_in_use", 409)
+            row = c.execute(
+                f"UPDATE {SCHEMA}.datasets SET archived_at = coalesce(archived_at, now()),"
+                f" updated_at = now() WHERE id = %s RETURNING {_DATASET}",
+                (dataset_id,),
+            ).fetchone()
+            synced = c.execute(
+                "SELECT to_regclass('platform_dataset.sync_config') IS NOT NULL AS present"
+            ).fetchone()
+            if synced and synced["present"]:
+                c.execute(
+                    "UPDATE platform_dataset.sync_config SET state = 'paused',"
+                    " state_reason = 'dataset_archived', updated_at = now() WHERE dataset_id = %s",
+                    (dataset_id,),
+                )
+        if row is None:
+            raise DatasetError("dataset_not_found", 404)
+        return Dataset.model_validate(row)
+
     def list_all(self) -> tuple[Dataset, ...]:
         with self._connect() as c:
             rows = c.execute(

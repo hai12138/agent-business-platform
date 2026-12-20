@@ -213,7 +213,22 @@ class SourceCredentialStore:
                 " WHERE (%s::text IS NULL OR kind = %s) ORDER BY created_at, id",
                 (kind, kind),
             ).fetchall()
-        return tuple(self._view(row) for row in rows)
+        return tuple(self._view(row) for row in rows if row.get("disabled_at") is None)
+
+    def disable(self, credential_id: UUID, *, actor_id: UUID, trace_id: UUID) -> CredentialView:
+        """No longer resolved, listed or revealed; the material stays sealed, the event is kept."""
+        with platform_connection(self._dsn, row_factory=_dict_row()) as c:
+            row = c.execute(
+                "UPDATE platform_integration.credentials SET updated_at = now(),"
+                " disabled_at = COALESCE(disabled_at, now()) WHERE id = %s RETURNING *",
+                (credential_id,),
+            ).fetchone()
+            if row is None:
+                raise CapabilityNotFound("credential_not_found")
+            self._event(
+                c, credential_id, row["source_id"], "disabled", row["revision"], actor_id, trace_id
+            )
+        return self._view(row)
 
     def reveal(self, credential_id: UUID, *, actor_id: UUID, trace_id: UUID) -> RevealedCredential:
         """Plaintext for an authorised caller; the event is written in the same transaction, so a
@@ -224,6 +239,8 @@ class SourceCredentialStore:
             ).fetchone()
             if row is None:
                 raise CapabilityNotFound("credential_not_found")
+            if row.get("disabled_at") is not None:
+                raise CapabilityConflict("credential_disabled")
             try:
                 payload = self._decrypt(row)
             except CredentialUnavailable:
@@ -271,7 +288,7 @@ class SourceCredentialStore:
             row = c.execute(
                 "SELECT * FROM platform_integration.credentials WHERE id = %s", (credential_id,)
             ).fetchone()
-        if row is None:
+        if row is None or row.get("disabled_at") is not None:
             raise CredentialUnavailable()
         payload = self._decrypt(row)
         kind = row["kind"]

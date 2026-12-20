@@ -64,9 +64,7 @@ class IntegrationApplication:
         return (
             *found,
             *(
-                CredentialReference(
-                    id=c.id, name=c.name, kind=kind, available=True, stored=True
-                )
+                CredentialReference(id=c.id, name=c.name, kind=kind, available=True, stored=True)
                 for c in self.credential_store.by_kind(kind)
                 if c.source_id is None or source_id is None or c.source_id == source_id
             ),
@@ -124,6 +122,13 @@ class IntegrationApplication:
                 if view.source_id is None
                 else self.authority.decision("read", "data_source", view.source_id).allowed
             )
+        )
+
+    def disable_credential(self, credential_id: UUID) -> CredentialView:
+        store = self._store()
+        self._manage(store.source_of(credential_id))
+        return store.disable(
+            credential_id, actor_id=self.access.current_subject().id, trace_id=uuid4()
         )
 
     def reveal_credential(self, credential_id: UUID) -> RevealedCredential:

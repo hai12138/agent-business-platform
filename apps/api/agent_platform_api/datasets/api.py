@@ -107,6 +107,11 @@ def get_dataset(dataset_id: UUID, app: DatasetDependency) -> Dataset:
     return app.dataset(dataset_id)
 
 
+@router.post("/v1/datasets/{dataset_id}/archive", response_model=Dataset)
+def archive_dataset(dataset_id: UUID, app: DatasetDependency) -> Dataset:
+    return app.archive(dataset_id)
+
+
 @router.get("/v1/datasets/{dataset_id}/revisions", response_model=tuple[DatasetRevision, ...])
 def revisions(dataset_id: UUID, app: DatasetDependency) -> tuple[DatasetRevision, ...]:
     return app.revisions(dataset_id)
@@ -230,4 +235,7 @@ def put_consent(source_id: UUID, body: ConsentInput, app: SyncDependency) -> Any
 
 async def dataset_error(_request: Request, error: Exception) -> JSONResponse:
     assert isinstance(error, DatasetError)
-    return JSONResponse(status_code=error.status, content={"code": error.code})
+    content: dict[str, str] = {"code": error.code}
+    if error.code == "dataset_in_use":
+        content["message"] = "数据集正被问数模型引用，请先从问数模型中移除后再归档"
+    return JSONResponse(status_code=error.status, content=content)

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   analysisLabel, analysisReminder, bindingLabel, suggestedName, relationKinds, sourceKindOf, suggestedFields, confirmSuggestions, attributeLabel, datasetChangeText, datasetKeyLabel, fieldChangeText, metricText, bindingChoices, latestAnalysis, loadLatestJob, droppedDataset, droppedFor, generalIssues, reasonText, classificationLabels, confirmRevision, createDataset, decodeProposal, definitionProblems, describeRest, fetchModeLabels, grainLabels, jobFailure,
   kindLabels, listDatasets, listRelations, loadDataset, loadJob, loadRevisions, loadSnapshot, mergeProposal, parseEnumValues, parseJson, proposalKeys, readStructure, relationsOf, roleLabels,
-  saveDraft, startAnalysis, statusText, timeSemanticsLabels, toWire, typeLabels,
+  saveDraft, startAnalysis, archiveDataset, statusText, timeSemanticsLabels, toWire, typeLabels,
   type Classification, type DatasetDefinition, type DatasetField, type DatasetJob, type DatasetKind, type DatasetRecord, type DatasetRevision, type FieldRole, type FieldType, type Proposal, type Relation, type Snapshot,
 } from '../data/datasets';
 import { platform } from '../data/service';
@@ -162,7 +162,7 @@ export function DatasetDetail({ id }: { id: string }) {
   const accept = (key: string, on: boolean) => setAccepted(current => { const next = new Set(current); if (on) next.add(key); else next.delete(key); return next; });
   const apply = (keys: ReadonlySet<string>) => { setDefinition(current => (current && proposal ? mergeProposal(current, proposal, keys) : current)); setDirty(true); setProposal(undefined); setNote({ tone: 'amber', text: '已合并到草稿，请检查后保存' }); };
   return <>
-    <PageHeader title={dataset.name} description={kindLabels[dataset.kind] + ' · ' + statusText(dataset, revisions)} actions={<Button variant="secondary" onClick={() => navigate('/data-qa/datasets')}>返回列表</Button>} />
+    <PageHeader title={dataset.name} description={kindLabels[dataset.kind] + ' · ' + statusText(dataset, revisions)} actions={<><Button variant="secondary" onClick={() => navigate('/data-qa/datasets')}>返回列表</Button><Button variant="ghost" onClick={() => { if (window.confirm('归档后数据集不再出现在列表和问数模型的选择中，同步暂停，已同步的数据保留。被问数模型引用时不能归档。确定归档？')) void archiveDataset(dataset.id).then(() => navigate('/data-qa/datasets'), reason => window.alert(message(reason))); }}>归档</Button></>} />
     {note && <Alert tone={note.tone}>{note.text}</Alert>}
     <Card title="结构" actions={<div className="actions">
       {relationKinds.includes(dataset.kind) && <Button variant="secondary" disabled={busy || pending(structureJob)} onClick={() => void run(async () => setStructureJob(await readStructure(id)))}>读取结构</Button>}

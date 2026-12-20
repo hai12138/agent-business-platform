@@ -115,6 +115,11 @@ def replace_credential(
     return app.replace_credential(credential_id, secret=request.secret, name=request.name)
 
 
+@credential_router.post("/{credential_id}/disable", response_model=CredentialView)
+def disable_credential(credential_id: UUID, app: IntegrationDependency) -> CredentialView:
+    return app.disable_credential(credential_id)
+
+
 @credential_router.post("/{credential_id}/reveal", response_model=RevealedCredential)
 def reveal_credential(credential_id: UUID, app: IntegrationDependency) -> JSONResponse:
     revealed = app.reveal_credential(credential_id)

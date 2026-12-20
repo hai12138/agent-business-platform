@@ -42,7 +42,7 @@ export async function readValidationText(response: Response): Promise<string | u
 }
 
 /** 资料库 answers carry a fixed Chinese `message` (CR-DATA-SPACES-20261221); never values from elsewhere. */
-export const hasMessageText = (path: string, status: number) => [404, 409, 413, 422].includes(status) && /^\/(?:data-spaces|data-tables|data-proposals)(?:\/|$|\?)/.test(path);
+export const hasMessageText = (path: string, status: number) => [404, 409, 413, 422].includes(status) && (/^\/(?:data-spaces|data-tables|data-proposals)(?:\/|$|\?)/.test(path) || /^\/datasets\/[^/]+\/archive$/.test(path));
 
 export async function readMessageText(response: Response): Promise<string | undefined> {
   try {

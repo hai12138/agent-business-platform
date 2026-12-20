@@ -49,6 +49,10 @@ class DatasetApplication:
         self.authority.require(action, "dataset", dataset_id)
         return self.repository.get(dataset_id)
 
+    def archive(self, dataset_id: UUID) -> Dataset:
+        self.authority.require("update", "dataset", dataset_id)
+        return self.repository.archive(dataset_id)
+
     # -- datasets ---------------------------------------------------------------------------
     def create(
         self,

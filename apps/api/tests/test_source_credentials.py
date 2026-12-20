@@ -589,3 +589,27 @@ def test_the_key_file_is_its_own_checked_file_created_only_by_tooling(
     assert load_source_key() == created
     path.write_text("{}")
     assert load_source_key() is None
+
+
+UP173 = (ROOT / "migrations/platform/0173_source_credential_disable.up.sql").read_text()
+DOWN173 = (ROOT / "migrations/platform/0173_source_credential_disable.down.sql").read_text()
+
+
+def test_a_disabled_credential_resolves_for_nothing_and_is_neither_listed_nor_revealed(
+    lab: SimpleNamespace,
+) -> None:
+    with psycopg.connect(lab.dsn) as c:
+        c.execute(UP173)
+    view = lab.store.create(
+        name="待停用", kind="bearer", secret=SECRETS["bearer"], source_id=lab.source,
+        actor_id=lab.actor, trace_id=uuid.uuid4(),
+    )  # fmt: skip
+    assert lab.store.available(view.id)
+    lab.store.disable(view.id, actor_id=lab.actor, trace_id=uuid.uuid4())
+    assert not lab.store.available(view.id)
+    assert view.id not in {item.id for item in lab.store.by_kind(None)}
+    with pytest.raises(CapabilityConflict, match="credential_disabled"):
+        lab.store.reveal(view.id, actor_id=lab.actor, trace_id=uuid.uuid4())
+    assert [e["action"] for e in lab.store.events(view.id)][-1] == "disabled"
+    with psycopg.connect(lab.dsn) as c, pytest.raises(psycopg.errors.RaiseException):
+        c.execute(DOWN173)

@@ -1528,3 +1528,18 @@ def test_latest_job_repository_service_and_route(stack: SimpleNamespace) -> None
     assert _route("GET", f"/v1/datasets/{one}/jobs/latest", b"").operation is None
     for method in ("POST", "PUT", "DELETE"):
         assert _route(method, f"/v1/datasets/{one}/jobs/latest", b"").operation is not None
+
+
+def test_a_dataset_can_be_archived_unless_a_business_references_it(stack: SimpleNamespace) -> None:
+    first, second = create_dataset(stack), create_dataset(stack)
+    archived = stack.repository.archive(first.id)
+    assert archived.archived_at is not None
+    assert first.id not in {d.id for d in stack.repository.list_all()}
+    with psycopg.connect(stack.meta) as c:
+        c.execute("CREATE SCHEMA IF NOT EXISTS platform_business;"
+                  " CREATE TABLE platform_business.drafts (blueprint jsonb);"
+                  " CREATE TABLE platform_business.versions (snapshot jsonb)")
+        c.execute("INSERT INTO platform_business.drafts VALUES (%s)",
+                  (psycopg.types.json.Jsonb({"data_qa": {"datasets": [{"dataset_id": str(second.id)}]}}),))
+    with pytest.raises(DatasetError, match="dataset_in_use"):
+        stack.repository.archive(second.id)

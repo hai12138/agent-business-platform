@@ -42,6 +42,9 @@ export class IntegrationRepository {
  async replaceCredential(id:string,input:{secret:CredentialSecret;name?:string}):Promise<StoredCredentialView>{
   return storedCredential(await this.http.request('/integration-credentials/'+platformId(id),'PUT',{secret:input.secret,...(input.name?{name:input.name}:{})}));
  }
+ async disableCredential(id:string):Promise<StoredCredentialView>{
+  return storedCredential(await this.http.request('/integration-credentials/'+platformId(id)+'/disable','POST',{}));
+ }
  async revealCredential(id:string):Promise<RevealedCredential>{
   const row=object(await this.http.request('/integration-credentials/'+platformId(id)+'/reveal','POST',{}));
   const secret=object(row.secret);if(Object.values(secret).some(value=>typeof value!=='string'))throw invalid();

@@ -933,7 +933,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "PUT" and re.fullmatch(r"/v1/datasets/[^/]+/draft", path):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/datasets/[^/]+/(?:confirm|structure|analyze)", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/datasets/[^/]+/(?:confirm|structure|analyze|archive)", path
+    ):
         return _Route(None)
     if method in ("GET", "PUT") and re.fullmatch(r"/v1/datasets/[^/]+/sync", path):
         return _Route(None)
@@ -954,7 +956,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method in ("GET", "PUT") and re.fullmatch(r"/v1/integration-credentials/[^/]+", path):
         return _Route(None)
-    if method == "POST" and re.fullmatch(r"/v1/integration-credentials/[^/]+/reveal", path):
+    if method == "POST" and re.fullmatch(
+        r"/v1/integration-credentials/[^/]+/(?:reveal|disable)", path
+    ):
         return _Route(None)
     if method == "PUT" and re.fullmatch(r"/v1/data-sources/[^/]+/network-permit", path):
         return _Route(None)
