@@ -720,13 +720,22 @@ def create_app(
                 )
             from .analytics.config import reader_dsn as analytics_reader_dsn
             from .analytics.config import writer_dsn as analytics_writer_dsn
+            from .data_spaces.dataqa_bridge import TableCopy, TableDatasets, TableSync
             from .dataqa.facts import PostgresDataQaFacts
             from .dataqa.ledger import QueryLedger
             from .dataqa.publication import DataQaPublications
             from .dataqa.viewsets import ViewSets
 
+            # 问数 sees platform data tables as datasets (CR-DATA-SPACES-20261221).
+            space_store = getattr(application.state, "data_space_store", None) or DataSpaceStore(
+                database_url
+            )
+            application.state.data_space_store = space_store
+            qa_datasets = TableDatasets(application.state.dataset_repository, space_store)
+            application.state.dataqa_dataset_repository = qa_datasets
             dataqa_facts = PostgresDataQaFacts(
-                application.state.dataset_repository, application.state.dataset_sync_repository
+                qa_datasets,  # type: ignore[arg-type]
+                TableSync(application.state.dataset_sync_repository, space_store),  # type: ignore[arg-type]
             )
             application.state.modeling_service.data_qa_facts = dataqa_facts
             application.state.dataqa_facts = dataqa_facts
@@ -741,7 +750,10 @@ def create_app(
                     database_url,
                     analytics_writer_dsn(),
                     analytics_reader_dsn(),
-                    application.state.dataset_repository,
+                    qa_datasets,  # type: ignore[arg-type]
+                )
+                application.state.data_space_on_change = TableCopy(
+                    space_store, analytics_writer_dsn()
                 )
             application.state.task_action_service = TaskActionService(
                 HumanTaskService(

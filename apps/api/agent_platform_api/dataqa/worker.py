@@ -429,7 +429,9 @@ def build_dataqa_worker(app: Any) -> DataQaWorker | None:
     service: Any = getattr(state, "modeling_service", None)
     facts: Any = getattr(state, "dataqa_facts", None)
     runs: Any = getattr(state, "dataqa_runs", None)
-    datasets: Any = getattr(state, "dataset_repository", None)
+    datasets: Any = getattr(state, "dataqa_dataset_repository", None) or getattr(
+        state, "dataset_repository", None
+    )
     if service is None or facts is None or runs is None or datasets is None:
         return None
 

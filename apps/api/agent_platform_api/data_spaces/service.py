@@ -232,11 +232,11 @@ class DataSpaceService:
         self._require("create")
         self._space(space_id)
         definition = definition_from(fields, identity)
-        return table_view(
-            self.store.create_table(
-                space_id, name.strip(), description, definition, actor, "console"
-            )
+        table = self.store.create_table(
+            space_id, name.strip(), description, definition, actor, "console"
         )
+        self._changed(table["id"])
+        return table_view(table)
 
     def table(self, table_id: UUID) -> dict[str, Any]:
         self._require("read")
