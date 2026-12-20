@@ -18,7 +18,7 @@ it('renders resource level-1 groups and the active level-2 destination', () => {
   h.location = '/resources/knowledge';
   const found = rows();
   expect(found).toHaveLength(2);
-  expect(labels(found[0])).toEqual([['/resources/knowledge', '知识库'], ['/resources/data-sources', '数据源'], ['/resources/data-sources?type=rest', 'API 接口']]);
+  expect(labels(found[0])).toEqual([['/resources/knowledge', '知识库'], ['/resources/data-spaces', '资料库'], ['/resources/data-sources', '数据源'], ['/resources/data-sources?type=rest', 'API 接口']]);
   expect(found[0].props.value).toBe('/resources/knowledge');
   expect(found[0].props.revealSelection).toBe(true);
   expect(labels(found[1])).toEqual([['/resources/knowledge', '知识库'], ['/resources/retrieval', '检索测试'], ['/resources/requirements', '知识需求']]);

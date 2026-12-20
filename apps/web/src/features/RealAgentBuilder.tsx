@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AgentDataSpaces } from './AgentDataSpaces';
 import { AgentDataQa } from './AgentDataQa';
 import { accessToken } from '../data/access';
 import { AgentAssemblyClient, agentFreezePrerequisites, type AgentBusinessGroup, type AgentDraft, type BaseCapability } from '../data/agent-assembly';
@@ -148,6 +149,7 @@ function BuilderSession({ id, generation }: { id: string; generation: number }) 
         <div className="actions spaced"><Button variant="secondary" onClick={() => navigate('/agents/' + id + '/capabilities')}>预览权限矩阵</Button></div>
       </Card>
       <div className="agent-side">
+      <Card title="资料库"><AgentDataSpaces selected={draft.configuration.data_spaces ?? []} disabled={busy || uncertain} onChange={next => void saveConfiguration({ data_spaces: next }, '')} /></Card>
       <Card title="问数能力"><AgentDataQa selected={draft.configuration.data_qa_models ?? []} disabled={busy || uncertain} onChange={next => void saveConfiguration({ data_qa_models: next }, '')} /></Card>
       {baseCatalogue.length > 0 && <Card title="基础能力"><AgentBaseCapabilities configuration={draft.configuration} catalogue={baseCatalogue} disabled={busy || uncertain} onChange={next => void saveConfiguration({ base_capabilities: next }, '')} /></Card>}
       <Card title="知识与模型">

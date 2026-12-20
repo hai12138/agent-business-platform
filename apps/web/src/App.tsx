@@ -34,6 +34,7 @@ import { Empty } from './ui/components';
 import { RealOperations } from './features/RealOperations';
 import {RealCapabilityState,realCapabilityState} from './features/RealCapabilityState';
 import {RealSecurityDirectories} from './features/RealSecurityDirectories';
+import {DataSpaceDetail,DataSpaceList,DataTableDetail} from './features/DataSpacePages';
 import {DatasetCreate,DatasetDetail,DatasetList} from './features/DatasetPages';
 import {DataQaDetail,DataQaList} from './features/DataQaPages';
 import {DataQaExplore} from './features/DataQaExplore';
@@ -71,6 +72,10 @@ function ProductRoutes() {
     if(scopedAgent.view==='references'&&realAccessEnabled)return <AppShell><AgentReferences id={scopedAgent.id}/></AppShell>;
   }
   if(realAccessEnabled&&(path==='/search'||path==='/settings/policy'||path==='/resources/assets'||path==='/resources/dependencies'||resource?.kind==='assets'))return <AppShell><RealResourceGovernance key={location} mode={path==='/search'?'search':path==='/settings/policy'?'policies':path==='/resources/dependencies'?'dependencies':'assets'} id={resource?.id}/></AppShell>;
+  if(realAccessEnabled&&path==='/resources/data-spaces') return <AppShell><DataSpaceList/></AppShell>;
+  const dataSpace=matchRoute('/resources/data-spaces/:id',path),dataTable=matchRoute('/resources/data-tables/:id',path);
+  if(realAccessEnabled&&dataSpace) return <AppShell><DataSpaceDetail key={dataSpace.id} id={dataSpace.id}/></AppShell>;
+  if(realAccessEnabled&&dataTable) return <AppShell><DataTableDetail key={dataTable.id} id={dataTable.id}/></AppShell>;
   const qaModel=matchRoute('/data-qa/models/:id',path);
   if(realAccessEnabled&&path==='/data-qa/models') return <AppShell><DataQaList/></AppShell>;
   if(realAccessEnabled&&qaModel) return <AppShell><DataQaDetail key={qaModel.id} id={qaModel.id}/></AppShell>;

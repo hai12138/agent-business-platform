@@ -40,3 +40,15 @@ export async function readValidationText(response: Response): Promise<string | u
     return validationReasons(JSON.parse(text));
   } catch { return undefined; }
 }
+
+/** 资料库 answers carry a fixed Chinese `message` (CR-DATA-SPACES-20261221); never values from elsewhere. */
+export const hasMessageText = (path: string, status: number) => [404, 409, 413, 422].includes(status) && /^\/(?:data-spaces|data-tables|data-proposals)(?:\/|$|\?)/.test(path);
+
+export async function readMessageText(response: Response): Promise<string | undefined> {
+  try {
+    const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+    if (type !== 'application/json') return undefined;
+    const body = JSON.parse((await response.clone().text()).slice(0, 8192)) as { message?: unknown };
+    return typeof body.message === 'string' && body.message ? body.message.slice(0, 300) : validationReasons(body);
+  } catch { return undefined; }
+}

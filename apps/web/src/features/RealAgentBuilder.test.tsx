@@ -74,7 +74,8 @@ it('preserves unknown references and blocks changing the assembly until the comp
 
 it.each(['publications','model','channel'] as const)('retains the %s freeze prerequisite with a translated action',async missing=>{
  const {draft,groups}=fixture();
- if(missing==='publications')draft.configuration.publication_ids=[];
+ // no target at all: no business, 问数 model, data space or knowledge base (a knowledge-only agent is valid)
+ if(missing==='publications'){draft.configuration.publication_ids=[];draft.configuration.extra_knowledge=[];}
  if(missing==='model')draft.configuration.model_policy=null;
  if(missing==='channel')draft.configuration.channel_intent=[];
  const freeze=vi.spyOn(AgentAssemblyClient.prototype,'freeze');const tree=await loaded(draft,groups);

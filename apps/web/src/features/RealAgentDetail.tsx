@@ -50,7 +50,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
   return <div className="formal-workspace">
     <PageHeader title={view==='capabilities'?'业务权限矩阵':configuration.name} description="查看装配与冻结版本。" actions={<><Link className="button button-secondary" href={test}>进入测试</Link><Link className="button button-primary" href={base+'/builder'}>编辑智能体装配</Link></>}/>
     <AgentTabs id={draft.id} view={view}/>
-    <Alert title={configuration.name+' · 草稿修订 '+draft.revision}>{configuration.publication_ids.length} 个已发布业务能力引用 · {configuration.data_qa_models?.length ?? 0} 个问数模型 · {versions.length} 个已冻结智能体版本</Alert>
+    <Alert title={configuration.name+' · 草稿修订 '+draft.revision}>{configuration.publication_ids.length} 个已发布业务能力引用 · {configuration.data_qa_models?.length ?? 0} 个问数模型 · {configuration.data_spaces?.length ?? 0} 个资料库 · {versions.length} 个已冻结智能体版本</Alert>
     {view==='overview'?<div className="formal-overview">
       <Card title="智能体定义"><p>{configuration.description||'尚未填写用途说明'}</p><p>智能体 ID：{draft.id}</p><p>当前草稿修订：{draft.revision}</p><p>创建人：<strong>{accountName(draft.created_by,labels)}</strong> <small>{draft.created_by}</small></p><p>更新：{formatDateTime(draft.updated_at)}</p>
         <h3 className="spaced">交互与路由</h3><p>渠道意图：{configuration.channel_intent.length?configuration.channel_intent.map(displayAgentChannel).join(' / '):'尚未配置'}</p>

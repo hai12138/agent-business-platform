@@ -15,6 +15,8 @@ export interface AgentConfiguration {
   base_capabilities?: BaseCapabilityId[];
   /** Assembled 问数 models (business ids); the agent follows each model's latest published version. */
   data_qa_models?: string[];
+  /** Assembled 资料库 with what the agent may do in each (CR-DATA-SPACES-20261221). */
+  data_spaces?: { space_id: string; access: 'read' | 'write' | 'build' }[];
   /** A registered Chat model chosen directly; legacy drafts keep only `model_policy`. */
   model?: AgentResourceReference;
 }
@@ -98,10 +100,16 @@ export function decodeAgentConfiguration(value: unknown): AgentConfiguration {
   if (base && new Set(base).size !== base.length) throw invalid();
   const dataQa = row.data_qa_models === undefined ? [] : array(row.data_qa_models, platformId, 20);
   if (new Set(dataQa).size !== dataQa.length) throw invalid();
+  const spaces = row.data_spaces === undefined ? [] : array(row.data_spaces, value => {
+    const item = object(value);
+    if (!['read', 'write', 'build'].includes(item.access as string)) throw invalid();
+    return { space_id: platformId(item.space_id), access: item.access as 'read' | 'write' | 'build' };
+  }, 20);
+  if (new Set(spaces.map(item => item.space_id)).size !== spaces.length) throw invalid();
   return { name: text(row.name, 160, true), description: text(row.description, 4000),
     instruction: text(row.instruction, 16000), model_policy: row.model_policy === null ? null : reference(row.model_policy),
     publication_ids: publications, extra_knowledge: knowledge, channel_intent: channels,
-    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, ...(base ? { base_capabilities: base } : {}), ...(dataQa.length ? { data_qa_models: dataQa } : {}), ...(row.model === undefined || row.model === null ? {} : { model: reference(row.model) }) };
+    router: { mode: 'authorized_intent', ambiguous: 'clarify', no_match: 'clarify' }, ...(base ? { base_capabilities: base } : {}), ...(dataQa.length ? { data_qa_models: dataQa } : {}), ...(spaces.length ? { data_spaces: spaces } : {}), ...(row.model === undefined || row.model === null ? {} : { model: reference(row.model) }) };
 }
 function decodeDraft(value: unknown): AgentDraft {
   const row = object(value);
@@ -263,7 +271,7 @@ export class AgentAssemblyClient {
 /** Local prerequisites are guidance; the authoritative freeze re-resolves every dependency. */
 export function agentFreezePrerequisites(configuration: AgentConfiguration): string[] {
   const issues: string[] = [];
-  if (!configuration.publication_ids.length && !configuration.data_qa_models?.length) issues.push('请选择至少一个已发布业务能力或问数能力');
+  if (!configuration.publication_ids.length && !configuration.data_qa_models?.length && !configuration.extra_knowledge.length && !configuration.data_spaces?.length) issues.push('请选择至少一个已发布业务能力、问数能力、资料库或知识库');
   if (!configuration.model_policy) issues.push('请保存精确模型策略引用');
   if (!configuration.channel_intent.length) issues.push('请选择至少一个网页或移动网页渠道意图');
   return issues;

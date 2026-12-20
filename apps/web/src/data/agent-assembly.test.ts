@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { HttpRepository } from './http';
-import { AgentAssemblyClient, agentFreezePrerequisites } from './agent-assembly';
+import { AgentAssemblyClient, agentFreezePrerequisites, decodeAgentConfiguration } from './agent-assembly';
 import { DataError } from './contracts';
 
 const id = 'a1100000-0000-4000-8000-000000000001';
@@ -144,7 +144,7 @@ it.each([
 it('reports missing freeze prerequisites without claiming dependency or runtime readiness', () => {
   const incomplete={ ...configuration, publication_ids: [], channel_intent: [] },before=structuredClone(incomplete);
   expect(agentFreezePrerequisites(incomplete)).toHaveLength(3);
-  expect(agentFreezePrerequisites(incomplete)).toEqual(['请选择至少一个已发布业务能力或问数能力','请保存精确模型策略引用','请选择至少一个网页或移动网页渠道意图']);
+  expect(agentFreezePrerequisites(incomplete)).toEqual(['请选择至少一个已发布业务能力、问数能力、资料库或知识库','请保存精确模型策略引用','请选择至少一个网页或移动网页渠道意图']);
   expect(incomplete).toEqual(before);
   expect(agentFreezePrerequisites({ ...configuration, model_policy: { resource_id: id, version: '1' } })).toEqual([]);
 });
@@ -220,8 +220,17 @@ it('reads the published knowledge options with the server-resolved version', asy
 it('treats an assembled 问数 model as a published capability for the freeze check', () => {
   const dataQaOnly = { ...configuration, publication_ids: [], data_qa_models: [id], model_policy: { resource_id: id, version: '1' } };
   expect(agentFreezePrerequisites(dataQaOnly)).toEqual([]);
-  expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: [] })).toEqual(['请选择至少一个已发布业务能力或问数能力']);
-  expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: undefined })).toEqual(['请选择至少一个已发布业务能力或问数能力']);
+  expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: [] })).toEqual(['请选择至少一个已发布业务能力、问数能力、资料库或知识库']);
+  expect(agentFreezePrerequisites({ ...dataQaOnly, data_qa_models: undefined })).toEqual(['请选择至少一个已发布业务能力、问数能力、资料库或知识库']);
+});
+
+it('decodes assembled data spaces and accepts a data-space-only agent for the freeze check', () => {
+  const spaceOnly = { ...configuration, publication_ids: [], data_spaces: [{ space_id: id, access: 'build' as const }], model_policy: { resource_id: id, version: '1' } };
+  expect(agentFreezePrerequisites(spaceOnly)).toEqual([]);
+  expect(decodeAgentConfiguration(spaceOnly).data_spaces).toEqual([{ space_id: id, access: 'build' }]);
+  expect(decodeAgentConfiguration({ ...spaceOnly, data_spaces: [] }).data_spaces).toBeUndefined();
+  expect(() => decodeAgentConfiguration({ ...spaceOnly, data_spaces: [{ space_id: id, access: 'admin' }] })).toThrow();
+  expect(() => decodeAgentConfiguration({ ...spaceOnly, data_spaces: [{ space_id: id, access: 'read' }, { space_id: id, access: 'write' }] })).toThrow();
 });
 
 it('reads where an agent is used and deletes it with one DELETE, rejecting a malformed usage list', async () => {

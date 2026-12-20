@@ -10,6 +10,7 @@ import { PendingBrowserCard } from './PendingBrowserCard';
 import { TakeoverCard } from './TakeoverCard';
 import { BrowserPlanCard } from './BrowserPlanCard';
 import { ScheduleProposalCard } from './ScheduleProposalCard';
+import { DataProposalCard, DataTableQueryCard } from './DataTableCards';
 import { ProcessChartCard, ProcessMetricsCard } from './ProcessAnalytics';
 
 export const RECEIPT_POLL_MS = 2000, RECEIPT_POLL_LIMIT_MS = 60000;
@@ -83,6 +84,8 @@ function SessionItemCard({ item, runtime, busy, onConfirmed, onContinue, plain }
   if (item.kind === 'text') return plain ? <div className="published-agent-message"><Markdown text={item.text} /></div> : <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
   if (item.toolName === 'browser_handoff' && typeof (item.result as { takeover_id?: unknown } | undefined)?.takeover_id === 'string') return <TakeoverCard takeoverId={(item.result as { takeover_id: string }).takeover_id} onContinue={onContinue} />;
   if (item.toolName === 'schedule_task_propose' && typeof (item.result as { proposal_id?: unknown } | undefined)?.proposal_id === 'string') return <ScheduleProposalCard taskId={(item.result as { proposal_id: string }).proposal_id} />;
+  if (item.toolName === 'data_table_query') return <DataTableQueryCard status={item.status} result={item.result} errorCode={item.errorCode} />;
+  if (item.toolName === 'data_table_propose_rows' || item.toolName === 'data_table_propose_table') return <DataProposalCard proposalId={(item.result as { proposal_id?: string } | undefined)?.proposal_id} status={item.status} errorCode={item.errorCode} />;
   if (item.toolName === 'browser_plan' && typeof (item.result as { plan_id?: unknown } | undefined)?.plan_id === 'string') return <BrowserPlanCard planId={(item.result as { plan_id: string }).plan_id} onContinue={onContinue} />;
   if ((item.toolName === 'browser_act' || item.toolName === 'browser_ask_user') && typeof (item.result as { pending_id?: unknown } | undefined)?.pending_id === 'string') return <PendingBrowserCard pendingId={(item.result as { pending_id: string }).pending_id} onContinue={onContinue} />;
   if (isBrowserTool(item.toolName)) return <BrowserStepCard toolName={item.toolName} status={item.status} result={item.result} errorCode={item.errorCode} />;

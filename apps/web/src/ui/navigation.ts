@@ -9,6 +9,7 @@ export const navigation: NavigationItem[] = [
   { label: '智能体中心', path: '/agents', icon: 'agent', children: [{ label: '智能体列表', path: '/agents' }] },
   { label: '资源中心', path: '/resources/knowledge', icon: 'db', children: [
     { label: '知识库', path: '/resources/knowledge', sub: [{ label: '知识库', path: '/resources/knowledge' }, { label: '检索测试', path: '/resources/retrieval' }, { label: '知识需求', path: '/resources/requirements' }] },
+    { label: '资料库', path: '/resources/data-spaces' },
     { label: '数据源', path: '/resources/data-sources', sub: [{ label: '数据源', path: '/resources/data-sources' }, { label: '能力与契约', path: '/resources/capabilities' }, { label: '事件接入', path: '/resources/events' }] },
     { label: 'API 接口', path: '/resources/data-sources?type=rest' },
   ] },
@@ -33,5 +34,6 @@ export function resourceNavigationActive(path:string,location:string):boolean {
   const [pathname,query]=location.split('?'),api=new URLSearchParams(query).get('type')==='rest';
   if(path==='/resources/data-sources?type=rest')return pathname==='/resources/data-sources'&&api;
   if(path==='/resources/data-sources'&&api&&pathname===path)return false;
+  if(path==='/resources/data-spaces'&&pathname.startsWith('/resources/data-tables/'))return true;
   return pathname===path||pathname.startsWith(path+'/');
 }
