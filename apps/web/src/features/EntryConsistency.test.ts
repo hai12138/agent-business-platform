@@ -74,6 +74,7 @@ it('has no live producer of the old /testing?agent= address', () => {
 it('points the former model-policy links at pages that exist', () => {
   expect(source('./RealAgents.tsx')).not.toContain('/model-policy');
   expect(source('./RealAgents.tsx')).toContain("navigate('/agents/' + agent.id + '/builder')}>查看模型设置");
+  expect(source('./RealAgentDetail.tsx')).not.toContain('/model-policy');
   expect(source('./RuntimeTracePanel.tsx')).not.toContain('model-policy');
   expect(source('./RealResourceGovernance.tsx')).not.toContain('/settings/model-policy');
   expect(source('../data/model-admission.ts')).not.toContain('/model-policy');

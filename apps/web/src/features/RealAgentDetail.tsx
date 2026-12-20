@@ -56,7 +56,7 @@ export function AgentDetailContent({detail,view}:{detail:AgentDetail;view:AgentD
         <h3 className="spaced">交互与路由</h3><p>渠道意图：{configuration.channel_intent.length?configuration.channel_intent.map(displayAgentChannel).join(' / '):'尚未配置'}</p>
         <h3 className="spaced">交互指令</h3><p style={{whiteSpace:'pre-wrap'}}>{configuration.instruction||'尚未填写'}</p>
       </Card>
-      <Card title="知识与模型"><p>模型策略：<ExactReference reference={configuration.model_policy}/></p><p>补充知识精确引用：{configuration.extra_knowledge.length} 项</p><p>暂无业务必需知识明细。</p><div className="actions spaced"><Link className="button button-secondary" href={base+'/knowledge'}>查看知识引用</Link><Link className="button button-secondary" href={base+'/model-policy'}>查看模型策略</Link></div></Card>
+      <Card title="知识与模型"><p>模型策略：<ExactReference reference={configuration.model_policy}/></p><p>补充知识精确引用：{configuration.extra_knowledge.length} 项</p><p>暂无业务必需知识明细。</p><div className="actions spaced"><Link className="button button-secondary" href={base+'/knowledge'}>查看知识引用</Link><Link className="button button-secondary" href={base+'/builder'}>查看模型设置</Link></div></Card>
       <Card title="发布与运行"><p>当前草稿{snapshot?'已有精确冻结快照':'尚无精确冻结快照'}。</p><p>运行状态请进入测试查看。</p><p>版本切换不迁移已有实例或撤销已执行动作。</p><Link className="button button-secondary" href={base+'/versions'}>查看冻结版本</Link></Card>
     </div>:view==='capabilities'?<div className="detail-layout">
       <Card title={configuration.name+' · 权限矩阵'}>
