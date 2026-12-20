@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DataSpaceClient, IMPORT_MAX_BYTES, accessLabels, displayValue, fieldBodyLabel, fieldTypes, fileBase64, viaLabels,
-  type DataRow, type DataTable, type FieldDraft, type FieldType, type HistoryEntry, type ImportResult, type TableField,
+  type DataRow, type DataTable, type FieldDraft, type FieldType, type HistoryEntry, type ImportResult, type LinkWrite, type TableField,
 } from '../data/data-spaces';
+import { kindLabels, listDatasets, type DatasetRecord } from '../data/datasets';
 import { formatDateTime } from '../ui/datetime';
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Table, Tabs, Textarea } from '../ui/components';
 import { Link, navigate } from '../ui/router';
@@ -55,7 +56,7 @@ function SpaceDialog({ open, onClose, onSaved, initial }: { open: boolean; onClo
 export function DataSpaceDetail({ id }: { id: string }) {
   const read = useCallback(() => client.space(id), [id]);
   const state = useRuntimeRead(read);
-  const [dialog, setDialog] = useState<'' | 'table' | 'import' | 'edit'>('');
+  const [dialog, setDialog] = useState<'' | 'table' | 'import' | 'edit' | 'link'>('');
   const [error, setError] = useState('');
   const space = state.data;
   const archive = async () => {
@@ -67,6 +68,7 @@ export function DataSpaceDetail({ id }: { id: string }) {
     <PageHeader title={space.name} description={space.description || '资料库'} actions={<>
       <Button onClick={() => setDialog('table')}>新建数据表</Button>
       <Button variant="secondary" onClick={() => setDialog('import')}>从文件导入建表</Button>
+      <Button variant="secondary" onClick={() => setDialog('link')}>关联数据集</Button>
       <Button variant="secondary" onClick={() => setDialog('edit')}>编辑</Button>
       <Button variant="ghost" onClick={() => void archive()}>归档</Button>
     </>} />
@@ -85,6 +87,7 @@ export function DataSpaceDetail({ id }: { id: string }) {
     <TableDialog open={dialog === 'table'} spaceId={space.id} onClose={() => setDialog('')} onSaved={table => navigate('/resources/data-tables/' + table.id)} />
     <ImportDialog open={dialog === 'import'} spaceId={space.id} onClose={() => setDialog('')} onDone={result => { if (result.table) navigate('/resources/data-tables/' + result.table.id); }} />
     <SpaceDialog open={dialog === 'edit'} initial={space} onClose={() => setDialog('')} onSaved={() => state.reload()} />
+    <LinkDialog open={dialog === 'link'} spaceId={space.id} onClose={() => setDialog('')} onSaved={table => navigate('/resources/data-tables/' + table.id)} />
   </div>;
 }
 
@@ -276,7 +279,62 @@ function HistoryPanel({ table }: { table: DataTable }) {
   </Card>;
 }
 
-/** Placeholder replaced by the external link editor (CR-DATA-SPACES phase 3). */
-function LinkPanel({ table }: { table: DataTable; onSaved(): void }) {
-  return <Card title="对接数据源"><p className="muted">{table.linked ? '已关联外部数据源。' : '这张表的数据保存在平台中。'}</p></Card>;
+function WriteEditor({ kind, value, onChange }: { kind: string; value: LinkWrite; onChange(next: LinkWrite): void }) {
+  const rest = kind === 'rest_endpoint';
+  const set = (action: 'create' | 'update', patch: Partial<{ method: string; path: string }>) => {
+    const current = value[action] ?? { method: action === 'create' ? 'POST' : 'PATCH', path: '' };
+    const next = { ...current, ...patch };
+    onChange({ ...value, [action]: next.path ? next : undefined });
+  };
+  return <div className="stack">
+    <Checkbox label="允许智能体在对话中写回数据源（用户确认后执行）" checked={value.enabled} onChange={event => onChange({ ...value, enabled: event.target.checked })} />
+    {value.enabled && (rest ? <>
+      <p className="muted">请求体为字段的 JSON（字段名用数据集的源字段名）；路径中的 {'{主键字段名}'} 会替换为记录的主键值。</p>
+      {(['create', 'update'] as const).map(action => <div key={action} className="actions">
+        <strong>{action === 'create' ? '新增接口' : '修改接口'}</strong>
+        <Select aria-label={action + ' 方式'} value={value[action]?.method ?? (action === 'create' ? 'POST' : 'PATCH')} onChange={event => set(action, { method: event.target.value })}>
+          {(action === 'create' ? ['POST', 'PUT'] : ['PATCH', 'PUT', 'POST']).map(m => <option key={m} value={m}>{m}</option>)}
+        </Select>
+        <Input aria-label={action + ' 路径'} placeholder={action === 'create' ? '/v1/suppliers' : '/v1/suppliers/{id}'} value={value[action]?.path ?? ''} onChange={event => set(action, { path: event.target.value.trim() })} />
+      </div>)}
+    </> : <p className="muted">新增写入一行；修改按主键更新，必须恰好影响一行，否则回滚。不支持在对话中停用外部记录。写入使用数据源的凭据，请确认该账号有写权限。</p>)}
+  </div>;
+}
+
+function LinkDialog({ open, spaceId, onClose, onSaved }: { open: boolean; spaceId: string; onClose(): void; onSaved(table: DataTable): void }) {
+  const [datasets, setDatasets] = useState<DatasetRecord[]>(), [datasetId, setDatasetId] = useState(''), [name, setName] = useState('');
+  const [write, setWrite] = useState<LinkWrite>({ enabled: false }), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    setDatasetId(''); setName(''); setWrite({ enabled: false }); setError('');
+    listDatasets().then(setDatasets, reason => setError(message(reason)));
+  }, [open]);
+  const chosen = datasets?.find(d => d.id === datasetId);
+  const save = async () => {
+    if (!datasetId || busy) return; setBusy(true); setError('');
+    try { onSaved(await client.linkTable(spaceId, datasetId, name.trim() || undefined, write.enabled ? write : null)); onClose(); }
+    catch (reason) { setError(message(reason)); } finally { setBusy(false); }
+  };
+  return <Modal open={open} title="关联数据集" onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>取消</Button><Button busy={busy} disabled={!datasetId} onClick={() => void save()}>保存</Button></>}>
+    <p className="muted">把已同步（落库）的数据集作为数据表：查询读取同步后的数据，字段来自数据集（敏感与受限字段不关联）。</p>
+    <Field label="数据集" required><Select value={datasetId} onChange={event => setDatasetId(event.target.value)}><option value="">请选择</option>{(datasets ?? []).map(d => <option key={d.id} value={d.id}>{d.name}（{kindLabels[d.kind] ?? d.kind}）</option>)}</Select></Field>
+    <Field label="表名" hint="默认用数据集名称"><Input value={name} maxLength={80} onChange={event => setName(event.target.value)} /></Field>
+    {chosen && <WriteEditor kind={chosen.kind} value={write} onChange={setWrite} />}
+    {error && <Alert tone="red">{error}</Alert>}
+  </Modal>;
+}
+
+function LinkPanel({ table, onSaved }: { table: DataTable; onSaved(): void }) {
+  const link = table.link as { kind?: string; dataset_id?: string; write?: LinkWrite | null } | null;
+  const [write, setWrite] = useState<LinkWrite>(link?.write ?? { enabled: false }), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  if (!link) return <Card title="对接数据源"><p className="muted">这张表的数据保存在平台中。要对接数据库或 API，请在资料库中“关联数据集”新建一张关联表。</p></Card>;
+  const save = async () => {
+    if (busy) return; setBusy(true); setError(''); setNotice('');
+    try { await client.setLinkWrite(table.id, write.enabled ? write : null); setNotice('已保存'); onSaved(); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
+  };
+  return <Card title="对接数据源" actions={<Button busy={busy} onClick={() => void save()}>保存</Button>}>
+    <p>关联数据集：<Link href={'/data-qa/datasets/' + link.dataset_id}>查看数据集</Link>（{kindLabels[link.kind as keyof typeof kindLabels] ?? link.kind}）。查询读取同步后的数据，写入成功后会自动排队同步一次。</p>
+    <WriteEditor kind={link.kind ?? ''} value={write} onChange={setWrite} />
+    {notice && <Alert tone="green">{notice}</Alert>}{error && <Alert tone="red">{error}</Alert>}
+  </Card>;
 }

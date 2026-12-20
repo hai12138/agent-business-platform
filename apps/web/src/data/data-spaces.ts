@@ -20,6 +20,7 @@ export interface DataTable {
   id: string; spaceId: string; name: string; description: string; revision: number; createdVia: string; fields: TableField[]; identity: string[];
   rowCount?: number; linked: boolean; link: Record<string, unknown> | null; archived: boolean; updatedAt: string; revisions: { revision: number; changedAt: string; via: string }[];
 }
+export interface LinkWrite { enabled: boolean; create?: { method: string; path: string }; update?: { method: string; path: string } }
 export interface DataRow { id: string; version: number; state: 'active' | 'inactive'; values: Record<string, unknown>; updatedAt: string }
 export interface RowsPage { total: number; rows: DataRow[] }
 export interface HistoryEntry { rowId: string; version: number; state: string; via: string; changedAt: string; values: Record<string, unknown> }
@@ -104,6 +105,10 @@ export class DataSpaceClient {
     return decodeImport(await this.port.request('/data-spaces/' + platformId(spaceId) + '/tables/import', 'POST', { file_name: fileName, content_base64: contentBase64, ...(name ? { name } : {}) }));
   }
   async table(id: string) { return decodeTable(await this.port.request('/data-tables/' + platformId(id))); }
+  async linkTable(spaceId: string, datasetId: string, name: string | undefined, write: LinkWrite | null) {
+    return decodeTable(await this.port.request('/data-spaces/' + platformId(spaceId) + '/tables/link', 'POST', { dataset_id: platformId(datasetId), ...(name ? { name } : {}), write }));
+  }
+  async setLinkWrite(id: string, write: LinkWrite | null) { return decodeTable(await this.port.request('/data-tables/' + platformId(id) + '/link', 'PUT', { write })); }
   async updateTable(id: string, expectedRevision: number, name: string, description: string, fields: FieldDraft[], identity: string[]) {
     return decodeTable(await this.port.request('/data-tables/' + platformId(id), 'PUT', { expected_revision: expectedRevision, name, description, fields: fields.map(fieldBody), identity }));
   }
