@@ -323,6 +323,14 @@ ENTRY
       || { echo "abp: backup of $label failed" >&2; return 1; }
     [ -s "$dir/$label.dump" ] || { echo "abp: backup of $label is empty" >&2; return 1; }
   done
+  # the analytics database (synced data sets, 问数 views, data-table copies) exists from 1.2.33 on
+  pw=$(secret ABP_PLATFORM_DB_PASSWORD)
+  if [ "$(pg_run "$pw" psql -h platform-db -U platform -d platform -tAc \
+      "SELECT 1 FROM pg_database WHERE datname = 'platform_analytics'")" = "1" ]; then
+    pg_run "$pw" pg_dump -Fc -h platform-db -U platform platform_analytics > "$dir/analytics.dump" \
+      || { echo "abp: backup of analytics failed" >&2; return 1; }
+    [ -s "$dir/analytics.dump" ] || { echo "abp: backup of analytics is empty" >&2; return 1; }
+  fi
   mysql_run mysqldump -h ragflow-mysql -uroot --single-transaction --routines rag_flow > "$dir/ragflow-mysql.sql" \
     || { echo "abp: backup of the RAGFlow MySQL failed" >&2; return 1; }
   [ -s "$dir/ragflow-mysql.sql" ] || { echo "abp: backup of the RAGFlow MySQL is empty" >&2; return 1; }
@@ -358,6 +366,14 @@ ENTRY
     pg_run "$pw" pg_restore -h "$host" -U "$user" -d "$name" --no-owner < "$dir/$label.dump" \
       || { echo "abp: restore of $label failed" >&2; return 1; }
   done
+  if [ -s "$dir/analytics.dump" ]; then
+    pw=$(secret ABP_PLATFORM_DB_PASSWORD)
+    pg_run "$pw" psql -h platform-db -U platform -d postgres -v ON_ERROR_STOP=1 \
+      -c 'DROP DATABASE IF EXISTS "platform_analytics" WITH (FORCE)' -c 'CREATE DATABASE "platform_analytics" OWNER "platform"' >/dev/null \
+      || { echo "abp: could not recreate platform_analytics" >&2; return 1; }
+    pg_run "$pw" pg_restore -h platform-db -U platform -d platform_analytics --no-owner < "$dir/analytics.dump" \
+      || { echo "abp: restore of analytics failed" >&2; return 1; }
+  fi
   if [ -s "$dir/run-secrets.tar" ]; then
     volume_run "$(project)_run-secrets" sh -c 'find /v -mindepth 1 -delete && tar -C /v -xf -' < "$dir/run-secrets.tar" \
       || { echo "abp: restore of the secrets volume failed" >&2; return 1; }
