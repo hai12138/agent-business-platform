@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTestReadback } from './agent-runtime-test';
-import { automaticTestRow, checklist, evidenceInput, evidenceRow } from './pre-release-check';
+import { automaticTestRow, checklist, dataQaRow, evidenceInput, evidenceRow } from './pre-release-check';
 import type { EvaluationListItem, RoutingGateView } from './routing-evaluation';
 
 const P1 = 'p1', P2 = 'p2';
@@ -44,5 +44,26 @@ describe('pre-release checklist', () => {
     expect(all.rows[3]).toEqual({ state: 'ok', text: '可以发布' });
     expect(checklist({ ...base, queryName: undefined })).toMatchObject({ canGenerate: false });
     expect(checklist({ ...base, run: null }).rows[3].text).toContain('自动测试通过');
+  });
+  it('recognizes a 问数-only agent: its 问数 test is the release evidence and can be generated and enabled', () => {
+    const base = { run: run(), test: null, availabilityEnabled: false, availabilityMatches: false };
+    const none = checklist({ ...base, dataQa: { evidence: null, usable: false } });
+    expect(none.rows[1]).toEqual({ state: 'none', text: '尚未运行问数测试' });
+    expect(none).toMatchObject({ generateKind: 'dataqa', canGenerate: true, canEnable: false });
+    const failed = checklist({ ...base, dataQa: { evidence: { state: 'failed', passed: 4, total: 5 }, usable: false } });
+    expect(failed.rows[1].text).toContain('4/5');
+    expect(failed).toMatchObject({ generateKind: 'dataqa', canEnable: false });
+    const passed = checklist({ ...base, dataQa: { evidence: { state: 'passed', passed: 5, total: 5 }, usable: true } });
+    expect(passed).toMatchObject({ generateKind: null, canGenerate: false, canEnable: true });
+    expect(dataQaRow({ evidence: { state: 'passed', passed: 5, total: 5 }, usable: false }).state).toBe('bad');
+  });
+  it('needs both the business evidence and the 问数 test when an agent has both, generating the business one first', () => {
+    const base = { run: run(), availabilityEnabled: false, availabilityMatches: false, queryName: '进度' };
+    const ok = { evidence: { state: 'passed' as const, passed: 2, total: 2 }, usable: true };
+    expect(checklist({ ...base, test: null, dataQa: { evidence: null, usable: false } })).toMatchObject({ generateKind: 'business', canEnable: false });
+    expect(checklist({ ...base, test: test({}), dataQa: { evidence: null, usable: false } })).toMatchObject({ generateKind: 'dataqa', canEnable: false });
+    const both = checklist({ ...base, test: test({}), dataQa: ok });
+    expect(both).toMatchObject({ generateKind: null, canEnable: true });
+    expect(both.rows[1].text).toBe('业务能力的测试证据与问数测试都已通过');
   });
 });

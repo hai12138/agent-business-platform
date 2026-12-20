@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { access } from '../data/access';
 import type { FrozenAgentVersion } from '../data/agent-assembly';
+import { deployWithDataQa, evidenceUsable, loadAvailabilityRevision, loadDataQaTests, runDataQaTest, type DataQaTestEvidence } from '../data/agent-dataqa-test';
 import { AgentAvailabilityJournal } from '../data/agent-availability-pending';
 import { testChannels, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore } from '../data/agent-test-pending';
@@ -16,7 +17,7 @@ const BADGE: Record<RowState, { text: string; tone: 'green' | 'amber' | 'blue' |
 };
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成';
 
-interface Facts { configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; carried?: { state: 'completed'; gate: RoutingGateView; carriedFromRevision: number }; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
+interface Facts { dataQa?: DataQaTestEvidence; configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; carried?: { state: 'completed'; gate: RoutingGateView; carriedFromRevision: number }; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
 
 export const firstQueryName = (version: FrozenAgentVersion, rows: readonly CapabilityResultRow[]) => {
   for (const capability of version.capabilities) {
@@ -41,12 +42,14 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
       const ownerId = (await access.session()).subject_id;
       const configuration = await client.configuration(version);
       if (!configuration) { if (live) setFacts({ configuration, ownerId, run: null, test: null, availability: null }); return; }
+      const dataQaModels = configuration.version.configuration.data_qa_models ?? [];
+      const dataQa = dataQaModels.length ? await loadDataQaTests(configuration.id).then(rows => rows[0]).catch(() => undefined) : undefined;
       const [runs, test, availability] = await Promise.all([new RoutingEvaluationClient(platform.http).list(configuration, 5), client.latest(configuration, ownerId), client.availability(configuration)]);
       const run = [...runs].filter(item => countsForRelease(item.run)).sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))[0] ?? null;
       // No own test: the server may carry over an earlier version's that differs only by channels.
       const found = run ? undefined : await new RoutingEvaluationClient(platform.http).releaseGate(configuration).catch(() => undefined);
       const carried = found?.carried ? { state: 'completed' as const, gate: found.gate, carriedFromRevision: found.revision } : undefined;
-      if (live && mounted.current) { setFacts({ configuration, ownerId, run, carried, test, availability }); setError(''); }
+      if (live && mounted.current) { setFacts({ configuration, ownerId, run, carried, test, availability, dataQa }); setError(''); }
     })().catch(reason => { if (live && mounted.current) setError(errorText(reason)); });
     return () => { live = false; };
   }, [version, tick]);
@@ -63,6 +66,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
   if (!facts.configuration) return <Card title="发布前检查"><Alert tone="amber">这个智能体版本还没有测试入口配置，请先在下方“手动调试与高级操作”中配置。</Alert></Card>;
   const { configuration, ownerId } = facts;
   const queryName = firstQueryName(version, rows);
+  const dataQaModels = configuration.version.configuration.data_qa_models ?? [];
   const availability = facts.availability;
   const capabilityName = (publicationId: string) => {
     const capability = version.capabilities.find(item => item.publication_id === publicationId);
@@ -70,11 +74,21 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
   };
   const view = checklist({
     run: facts.run ?? facts.carried ?? null, test: facts.test, queryName, capabilityName,
+    dataQa: dataQaModels.length ? { evidence: facts.dataQa ? { state: facts.dataQa.state, passed: facts.dataQa.cases.filter(c => c.outcome === 'passed').length, total: facts.dataQa.cases.length } : null, usable: evidenceUsable(facts.dataQa, configuration.revision, version.id, dataQaModels) } : undefined,
     availabilityEnabled: !!availability?.enabled,
     availabilityMatches: !!availability && availability.matches && availability.configurationRevision === configuration.revision && availability.configurationDigest === configuration.digest,
   });
 
+  async function generateDataQa() {
+    if (inFlight.current) return;
+    inFlight.current = true; setBusy('generate'); setError(''); setNotice('');
+    try { await runDataQaTest(configuration.id, configuration.revision, testChannels(configuration.channels)[0] ?? 'web'); setNotice('问数测试已运行'); }
+    catch (reason) { setError(errorText(reason)); }
+    finally { inFlight.current = false; if (mounted.current) { setBusy(''); refresh(); } }
+  }
+
   async function generate() {
+    if (view.generateKind === 'dataqa') return generateDataQa();
     if (inFlight.current || !queryName) return;
     inFlight.current = true; setBusy('generate'); setError(''); setNotice('');
     const input = evidenceInput(queryName);
@@ -92,9 +106,19 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
     } finally { inFlight.current = false; if (mounted.current) { setBusy(''); refresh(); } }
   }
 
+  async function enableWithDataQa(evidenceId: string, resultId?: string) {
+    inFlight.current = true; setBusy('enable'); setError(''); setNotice('');
+    try { await deployWithDataQa(configuration.id, configuration.revision, await loadAvailabilityRevision(configuration.id), evidenceId, resultId); setNotice('测试入口已启用'); }
+    catch (reason) { setError(errorText(reason)); }
+    finally { inFlight.current = false; if (mounted.current) { setBusy(''); refresh(); } }
+  }
+
   async function enable() {
     const test = facts?.test;
-    if (inFlight.current || !test || !view.canEnable) return;
+    if (inFlight.current || !view.canEnable) return;
+    // With assembled 问数 models the server requires the 问数 evidence (and the business result when there are capabilities).
+    if (dataQaModels.length && facts?.dataQa) return enableWithDataQa(facts.dataQa.id, queryName ? test?.resultId : undefined);
+    if (!test) return;
     inFlight.current = true; setBusy('enable'); setError(''); setNotice('');
     const journal = new AgentAvailabilityJournal();
     let action: ReturnType<AgentAvailabilityJournal['begin']> | undefined;

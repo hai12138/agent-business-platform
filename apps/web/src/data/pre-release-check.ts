@@ -37,18 +37,37 @@ export function evidenceRow(test: AgentTestReadback | null | undefined, hasQuery
   return { state: 'running', text: '正在生成证据…' };
 }
 
-export interface ChecklistInput { run: EvaluationReadback | null; test: AgentTestReadback | null; availabilityEnabled: boolean; availabilityMatches: boolean; capabilityName?: (publicationId: string) => string; queryName?: string }
-export interface Checklist { rows: [CheckRow, CheckRow, CheckRow, CheckRow]; canGenerate: boolean; canEnable: boolean; canRelease: boolean; missing: string[] }
+export interface ChecklistInput { run: EvaluationReadback | null; test: AgentTestReadback | null; availabilityEnabled: boolean; availabilityMatches: boolean; capabilityName?: (publicationId: string) => string; queryName?: string; dataQa?: DataQaFacts }
+/** What the 问数测试 of an agent with assembled 问数 models shows: its latest evidence and whether it fits this configuration. */
+export interface DataQaFacts { evidence: { state: 'passed' | 'failed'; passed: number; total: number } | null; usable: boolean }
+export type GenerateKind = 'business' | 'dataqa' | null;
+
+export function dataQaRow(facts: DataQaFacts): CheckRow {
+  const e = facts.evidence;
+  if (!e) return { state: 'none', text: '尚未运行问数测试' };
+  if (facts.usable) return { state: 'ok', text: '问数测试已通过（' + e.passed + '/' + e.total + ' 个用例）并与当前配置一致' };
+  if (e.state === 'failed') return { state: 'bad', text: '问数测试未通过（' + e.passed + '/' + e.total + ' 个用例），请修正示例或数据后重新运行' };
+  return { state: 'bad', text: '问数测试的证据与当前配置不一致或未覆盖全部问数模型，请重新运行' };
+}
+
+export interface Checklist { rows: [CheckRow, CheckRow, CheckRow, CheckRow]; generateKind: GenerateKind; canGenerate: boolean; canEnable: boolean; canRelease: boolean; missing: string[] }
 
 export function checklist(input: ChecklistInput): Checklist {
   const first = automaticTestRow(input.run, input.capabilityName);
-  const second = evidenceRow(input.test, !!input.queryName);
+  const business = evidenceRow(input.test, !!input.queryName);
+  const dataQa = input.dataQa ? dataQaRow(input.dataQa) : undefined;
+  const second: CheckRow = !dataQa ? business : !input.queryName ? dataQa
+    : business.state === 'ok' && dataQa.state === 'ok' ? { state: 'ok', text: '业务能力的测试证据与问数测试都已通过' }
+    : { state: business.state === 'bad' || dataQa.state === 'bad' ? 'bad' : business.state === 'running' ? 'running' : 'none', text: '业务能力：' + business.text + '；问数：' + dataQa.text };
+  const generateKind: GenerateKind = second.state === 'ok' || second.state === 'running' ? null
+    : input.queryName && business.state !== 'ok' && business.state !== 'running' ? 'business'
+    : dataQa && dataQa.state !== 'ok' && business.state !== 'running' && (!input.queryName || business.state === 'ok') ? 'dataqa' : null;
   const third: CheckRow = input.availabilityEnabled && input.availabilityMatches ? { state: 'ok', text: '测试入口已启用' } : { state: 'none', text: input.availabilityEnabled ? '已启用但与当前配置不一致' : '测试入口未启用' };
   const missing = [first.state === 'ok' ? '' : '自动测试通过', second.state === 'ok' ? '' : '发布测试证据', third.state === 'ok' ? '' : '启用测试入口'].filter(Boolean);
   const fourth: CheckRow = missing.length ? { state: 'none', text: '还需完成：' + missing.join('、') } : { state: 'ok', text: '可以发布' };
   return {
     rows: [first, second, third, fourth], missing,
-    canGenerate: !!input.queryName && second.state !== 'running' && second.state !== 'ok',
+    generateKind, canGenerate: generateKind !== null,
     canEnable: second.state === 'ok' && third.state !== 'ok',
     canRelease: missing.length === 0,
   };
