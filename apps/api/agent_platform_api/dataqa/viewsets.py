@@ -56,6 +56,25 @@ class ViewSets:
             found[item.alias] = DatasetFacts(item.alias, revision.definition, table)
         return found
 
+    def time_spans(self, model: DataQaModel) -> dict[str, tuple[str, str]]:
+        """Per synced dataset with a time field: the first and last day its stored data covers."""
+        spans: dict[str, tuple[str, str]] = {}
+        for item in model.datasets:
+            try:
+                revision = next(
+                    (r for r in self._datasets.revisions(item.dataset_id)
+                     if r.revision == item.revision),
+                    None,
+                )  # fmt: skip
+                field = revision.definition.time_field if revision else None
+                table = self._storage.table(item.dataset_id) if field else None
+                span = self._storage.time_span(table, field) if table and field else None
+            except Exception:  # noqa: BLE001 - a missing span only loses the hint
+                span = None
+            if span:
+                spans[item.alias] = span
+        return spans
+
     @staticmethod
     def signature(facts: dict[str, DatasetFacts]) -> str:
         shape = {

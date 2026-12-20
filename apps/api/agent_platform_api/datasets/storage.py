@@ -389,6 +389,22 @@ class ExternalStorage:
             ).rowcount
         return expired, purged
 
+    def time_span(self, info: TableInfo, field: str) -> tuple[str, str] | None:
+        """(first, last) calendar day of a stored time field, live rows only; None when empty."""
+        column = info.active().get(field)
+        if column is None or column.get("type") not in ("date", "datetime"):
+            return None
+        name = sql.Identifier(column["column"])
+        with self._connect() as c:
+            row = c.execute(
+                sql.SQL(
+                    "SELECT min({c})::date, max({c})::date FROM {t} WHERE _deleted_at IS NULL"
+                ).format(c=name, t=sql.Identifier(info.schema, info.table))
+            ).fetchone()
+        if not row or row[0] is None or row[1] is None:
+            return None
+        return row[0].isoformat(), row[1].isoformat()
+
     def count(self, info: TableInfo, include_deleted: bool = True) -> int:
         where = sql.SQL("") if include_deleted else sql.SQL(" WHERE _deleted_at IS NULL")
         with self._connect() as c:

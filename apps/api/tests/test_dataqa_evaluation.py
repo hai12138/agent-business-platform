@@ -764,3 +764,30 @@ def test_live_numeric_mismatch_caused_by_changing_source_data_is_not_an_error() 
     )  # a real mismatch: the expected query is stable
     real = evaluate_examples(model, chosen, lambda s: next(steady), volatile=True)[0]
     assert real.numeric_ok is False and real.detail == "选择一致但数值不一致"
+
+
+def test_drafted_examples_ask_about_periods_that_have_data() -> None:
+    spans = {"r": ("2026-01-01", "2026-11-30")}
+    described = draft_description(MODEL, DEFS, {}, spans)
+    assert described["datasets"][0]["time_span"] == {"from": "2026-01-01", "to": "2026-11-30"}
+    assert "time_span" not in described["datasets"][1]
+    assert "time_span" not in draft_description(MODEL, DEFS, {})["datasets"][0]
+    assert "time_span" in DRAFT_TASK
+    proposal = {
+        "examples": [
+            example("2025年平均温度", metrics=["avg_temp"], start="2025-01-01", end="2025-12-31"),
+            example("2026年平均温度", metrics=["avg_temp"], start="2026-01-01", end="2026-12-31"),
+            example("12月平均温度", metrics=["avg_temp"], start="2026-12-01", end="2026-12-31"),
+            example("11月以来的平均温度", metrics=["avg_temp"], start="2026-11-15"),
+            example("平均温度", metrics=["avg_temp"]),
+            example("2025年设备数", metrics=["equip_n"], start="2025-01-01", end="2025-12-31"),
+        ]
+    }
+    checked = validate_proposal(proposal, MODEL, DEFS, SYNCS, spans)
+    kept = [e["question"] for e in checked["items"]["examples"]]
+    assert kept == ["2026年平均温度", "11月以来的平均温度", "平均温度", "2025年设备数"]
+    assert [i["index"] for i in checked["invalid"]] == [0, 2]
+    assert checked["invalid"][0]["reasons"] == [
+        "示例问的时间段没有数据（数据覆盖 2026-01-01 至 2026-11-30）"
+    ]
+    assert len(validate_proposal(proposal, MODEL, DEFS, SYNCS)["items"]["examples"]) == 6

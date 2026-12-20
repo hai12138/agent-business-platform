@@ -136,7 +136,8 @@ class DataQaWorker:
             definitions.update({p.alias: process_definition(p) for p in model.processes})
             syncs = {a: (s.sync if s else None) for a, s in states.items()}
             names = {d.alias: self._names(d.dataset_id) for d in model.datasets}
-            description = draft_description(model, definitions, names)
+            spans = self._viewsets.time_spans(model) if self._viewsets is not None else {}
+            description = draft_description(model, definitions, names, spans)
             registry, revision = port.registry()
             proposal = run_outside_transaction(
                 lambda: port.draft(description, request["requested_by"], business_id)
@@ -145,7 +146,7 @@ class DataQaWorker:
             code = str(getattr(error, "code", None) or error.args[0:1] or type(error).__name__)
             self._runs.finish_draft(request_id, "failed", code=code[:120])
             return
-        checked = validate_proposal(proposal, model, definitions, syncs)
+        checked = validate_proposal(proposal, model, definitions, syncs, spans)
         valid = sum(len(v) for v in checked["items"].values())
         if not valid:
             self._runs.finish_draft(
