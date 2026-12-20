@@ -10,6 +10,7 @@ import type {RuntimeSubmission} from '../data/workflow-runtime';
 import {Alert,Button,Card,Checkbox,ErrorState,Field,Input,Modal,Select,Skeleton,Status,Textarea} from '../ui/components';
 import {runtimeLabel,runtimeRecoveryLabel} from './runtime-labels';
 import {FileFieldInput} from './FileFieldInput';
+import {referenceOptions} from '../data/data-spaces';
 import {TaskKnowledgePanel} from './TaskKnowledgePanel';
 import {TimeLimitLine} from './TimeLimitLine';
 
@@ -68,10 +69,17 @@ export function RuntimeFields({fields,values,onChange,disabled=false,readOnly=fa
    {field.field_type==='file'?(instanceId?<FileFieldInput fieldName={field.label} instanceId={instanceId} value={value===null||value===undefined?null:String(value)} disabled={disabled} readOnly={readonly} onChange={readonly?undefined:next=>change(next)}/>:<Input readOnly value={value?'已附加文件':'发起后在待办中上传'}/>):
    readonly?<Input readOnly value={value===null?'—':String(value)}/>:
     field.field_type==='boolean'?<Select disabled={disabled} value={value===null?'':String(value)} onChange={event=>change(event.target.value===''?null:event.target.value==='true')}><option value="">请选择</option><option value="true">是</option><option value="false">否</option></Select>:
+    validation.reference?<ReferenceInput reference={validation.reference} disabled={disabled} value={value===null||value===undefined?'':String(value)} onChange={next=>change(next||null)}/>:
     field.field_type==='choice'?<Select disabled={disabled} value={String(value??'')} onChange={event=>change(event.target.value||null)}><option value="">请选择</option>{validation.choices.map(choice=><option key={choice}>{choice}</option>)}</Select>:
     <Input disabled={disabled&&!readOnly} readOnly={readOnly} type={field.field_type==='integer'||field.field_type==='decimal'?'number':field.field_type==='date'?'date':'text'} placeholder={field.field_type==='datetime'?'ISO 8601，含时区（Z 或 +08:00）':undefined} value={String(value??'')} min={validation.minimum??undefined} max={validation.maximum??undefined} minLength={validation.min_length??undefined} maxLength={validation.max_length??undefined} step={field.field_type==='integer'?1:'any'} onChange={event=>change(event.target.value===''?null:field.field_type==='integer'||field.field_type==='decimal'?Number(event.target.value):event.target.value)}/>}
   </Field>;
  })}</div>;
+}
+/** A form value that must be an active record of a data table (资料库): typed with suggestions from that table. */
+function ReferenceInput({reference,value,disabled,onChange}:{reference:{table_id:string;field:string};value:string;disabled:boolean;onChange:(value:string)=>void}){
+ const [options,setOptions]=useState<string[]>([]);const listId='ref-'+reference.table_id.slice(0,8)+'-'+reference.field;
+ useEffect(()=>{let live=true;const timer=setTimeout(()=>{void referenceOptions(reference.table_id,reference.field,value).then(rows=>{if(live)setOptions(rows);},()=>undefined);},250);return()=>{live=false;clearTimeout(timer);};},[reference.table_id,reference.field,value]);
+ return <><Input disabled={disabled} list={listId} value={value} placeholder="输入关键字，从资料库中选择" onChange={event=>onChange(event.target.value)}/><datalist id={listId}>{options.map(option=><option key={option} value={option}/>)}</datalist></>;
 }
 export function CommandReceipt({receipt,error,onRefresh}:{receipt?:RuntimeCommand;error?:string;onRefresh?:()=>void}){
  return <div className="stack">{error&&<Alert tone="red">{error}</Alert>}{receipt&&<Alert tone={receipt.state==='succeeded'?'green':receipt.state==='failed'?'red':'amber'} title={receipt.state==='succeeded'?'操作已执行':receipt.state==='failed'?'操作未执行':'命令已受理，等待核实'}><p>回执 {receipt.id} · {runtimeLabel(receipt.state)}</p>{receipt.failure&&<p>{userError(receipt.failure.code)} · 恢复建议：{runtimeRecoveryLabel(receipt.failure.recovery)}</p>}</Alert>}{onRefresh&&<Button variant="secondary" onClick={onRefresh}>读取处理回执</Button>}</div>;

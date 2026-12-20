@@ -257,6 +257,8 @@ export const RUNTIME_REASON_TEXT: Record<string, string> = {
   field_too_long: '字段内容过长',
   field_too_short: '字段内容过短',
   invalid_choice: '所选项不在可选范围内',
+  reference_value_unknown: '取值不在引用的资料库数据表中，请从列表中选择',
+  reference_check_unavailable: '暂时无法核对资料库引用，请稍后重试',
   action_target_mismatch: '该动作需要指定目标对象，或不能携带目标对象，未执行。',
   invalid_action_request: '操作请求不符合动作契约，未执行。',
   reason_required: '该动作需要填写原因。',

@@ -187,3 +187,9 @@ export function dataToolError(code: string | null | undefined): string {
 
 const typeHints: Record<FieldType, string> = { text: '文本', integer: '整数', decimal: '数字，可带小数', boolean: '是 或 否', date: '日期 YYYY-MM-DD', datetime: '日期和时间', enum: '从可选值中选择' };
 export const fieldBodyLabel = (type: FieldType) => typeHints[type];
+
+/** Values a form field referencing a data table may take (GET /data-tables/{id}/options). */
+export async function referenceOptions(tableId: string, field: string, search: string, port: Port = http): Promise<string[]> {
+  const rows = await port.request('/data-tables/' + platformId(tableId) + '/options?field=' + encodeURIComponent(field) + '&q=' + encodeURIComponent(search.slice(0, 60)));
+  return Array.isArray(rows) ? rows.filter((v): v is string => typeof v === 'string') : [];
+}
