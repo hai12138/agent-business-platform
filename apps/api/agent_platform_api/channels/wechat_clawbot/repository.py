@@ -444,6 +444,25 @@ class ClawbotStore:
                 (task_id, binding_id, agent_id),
             )
 
+    def pending_data_proposal(self, binding_id: UUID, agent_id: UUID) -> UUID | None:
+        with self._connect() as c:
+            row = c.execute(
+                "SELECT pending_data_proposal_id FROM platform_channel_wechat.conversations "
+                "WHERE binding_id = %s AND agent_id = %s",
+                (binding_id, agent_id),
+            ).fetchone()
+        return None if row is None else row["pending_data_proposal_id"]
+
+    def set_pending_data_proposal(
+        self, binding_id: UUID, agent_id: UUID, proposal_id: UUID | None
+    ) -> None:
+        with self._connect() as c:
+            c.execute(
+                "UPDATE platform_channel_wechat.conversations SET pending_data_proposal_id = %s,"
+                " updated_at = now() WHERE binding_id = %s AND agent_id = %s",
+                (proposal_id, binding_id, agent_id),
+            )
+
     def link_message(self, message_id: UUID, conversation_id: UUID, turn_id: UUID | None) -> None:
         with self._connect() as c:
             c.execute(

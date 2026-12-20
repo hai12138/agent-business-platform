@@ -12,6 +12,8 @@ from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.browser import site_key
+from agent_platform_api.data_spaces.service import DataSpaceService
+from agent_platform_api.data_spaces.store import DataSpaceStore
 from agent_platform_api.schedules.store import ScheduledTasks
 
 from .bridge import CHANNEL, BridgeHandler
@@ -88,6 +90,12 @@ def install_wechat_clawbot(application: FastAPI, dsn: str, *, start_poller: bool
         ports,
         public_base_url=os.environ.get(PUBLIC_BASE_URL),
         schedules=ScheduledTasks(dsn),
+        data_proposals=DataSpaceService(
+            DataSpaceStore(dsn),
+            None,
+            getattr(state, "data_space_external", None),
+            getattr(state, "data_space_on_change", None),
+        ),
     )
     base = os.environ.get(PUBLIC_BASE_URL)
     delivery = ReminderDelivery(store, service, base)

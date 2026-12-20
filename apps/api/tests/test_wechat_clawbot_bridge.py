@@ -481,3 +481,68 @@ def test_a_scheduled_task_proposal_is_declined_by_replying_cancel() -> None:
     ]
     w.say("每天8点提醒我")
     assert w.say("取消") == "已放弃这个定时任务。" and schedules.decided == [("decline", task)]
+
+
+class FakeDataProposals:
+    """Shaped like DataSpaceService for the data-table proposal / confirmation path."""
+
+    def __init__(self) -> None:
+        self.decided: list[tuple[str, UUID]] = []
+        self.view = {
+            "id": str(uuid4()), "state": "proposed", "kind": "rows", "space_name": "采购资料",
+            "table_name": "供应目录", "error": None, "result": None,
+            "changes": [
+                {"op": "insert", "values": {"供应商": "鼎盛办公", "单价": 120}},
+                {"op": "update", "before": {"供应商": "联创网络", "单价": 8800}, "values": {"单价": 8500}},
+            ],
+        }  # fmt: skip
+
+    def proposal(self, identity: UUID, owner: UUID) -> dict[str, Any]:
+        return self.view
+
+    def confirm(self, identity: UUID, owner: UUID) -> dict[str, Any]:
+        self.decided.append(("confirm", identity))
+        return self.view | {"state": "confirmed"}
+
+    def decline(self, identity: UUID, owner: UUID) -> dict[str, Any]:
+        self.decided.append(("decline", identity))
+        return self.view | {"state": "declined"}
+
+
+def data_world() -> tuple[World, FakeDataProposals]:
+    w, data = World(), FakeDataProposals()
+    pending: dict[tuple[UUID, UUID], UUID | None] = {}
+    w.store.pending_data_proposal = lambda binding, agent: pending.get((binding, agent))  # type: ignore[attr-defined]
+    w.store.set_pending_data_proposal = lambda binding, agent, proposal: pending.__setitem__(  # type: ignore[attr-defined]
+        (binding, agent), proposal
+    )
+    w.handler._data = data  # noqa: SLF001
+    w.ports.items = [
+        {"kind": "text", "text": "已生成提议。"},
+        {"kind": "tool", "tool_name": "data_table_propose_rows", "status": "ok",
+         "result": {"proposal_id": data.view["id"]}},
+    ]  # fmt: skip
+    return w, data
+
+
+def test_a_data_table_proposal_is_listed_and_confirmed_by_replying_confirm() -> None:
+    w, data = data_world()
+    reply = w.say("新增鼎盛办公，联创网络降价到8500")
+    assert reply is not None and "待确认：修改数据表「供应目录」" in reply
+    assert "1. 新增 供应商：鼎盛办公，单价：120" in reply
+    assert "2. 修改（供应商：联创网络，单价：8800） 单价：8500" in reply
+    sent = len(w.ports.sent)
+    assert w.say("确认") == "已保存到「供应目录」。"
+    assert data.decided == [("confirm", UUID(data.view["id"]))] and len(w.ports.sent) == sent
+    w.ports.items = [{"kind": "text", "text": "好的"}]
+    assert w.say("确认") == "好的"
+
+
+def test_a_data_table_proposal_is_declined_or_dropped_by_other_text() -> None:
+    w, data = data_world()
+    w.say("新增一家供应商")
+    assert w.say("取消") == "已放弃这个提议。" and data.decided[0][0] == "decline"
+    w2, data2 = data_world()
+    w2.say("新增一家供应商")
+    w2.ports.items = [{"kind": "text", "text": "继续"}]
+    assert w2.say("再查一下") == "继续" and data2.decided == []

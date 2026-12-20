@@ -81,9 +81,11 @@ class BridgeHandler:
         receipt_timeout: float = 120.0,
         interval: float = 1.5,
         schedules: ScheduledTasks | None = None,
+        data_proposals: Any = None,
     ) -> None:
         self._store, self._ports = store, ports
         self._schedules = schedules
+        self._data = data_proposals
         self._base = (public_base_url or "").rstrip("/") or None
         self._sleep, self._clock = sleep, clock
         self._turn_timeout, self._receipt_timeout, self._interval = (
@@ -132,6 +134,17 @@ class BridgeHandler:
                 return self._confirm_schedule(scheduled, subject)
             if text in CANCEL_WORDS:
                 return self._decline_schedule(scheduled, subject)
+        data_pending = (
+            self._store.pending_data_proposal(current.id, agent_id)
+            if self._data is not None
+            else None
+        )
+        if data_pending is not None:
+            self._store.set_pending_data_proposal(current.id, agent_id, None)
+            if text in CONFIRM_WORDS:
+                return self._decide_data(data_pending, subject, True)
+            if text in CANCEL_WORDS:
+                return self._decide_data(data_pending, subject, False)
         pending = row.get("pending_offer_id") if row else None
         if pending is not None:
             if text in CONFIRM_WORDS:
@@ -238,6 +251,15 @@ class BridgeHandler:
         ]
         if proposals and self._schedules is not None:
             parts.append(self._proposal(binding, agent_id, proposals[-1], subject))
+        data_items = [
+            i
+            for i in items
+            if str(i.get("tool_name", "")).startswith("data_table_propose_")
+            and i.get("status") == "ok"
+            and (i.get("result") or {}).get("proposal_id")
+        ]
+        if data_items and self._data is not None:
+            parts.append(self._data_proposal(binding, agent_id, data_items[-1], subject))
         return "\n\n".join(p for p in parts if p) or "（智能体没有给出文字回复）"
 
     # -- offers ---------------------------------------------------------------------------------
@@ -335,6 +357,35 @@ class BridgeHandler:
             pass
         return "已放弃这个定时任务。"
 
+    # -- data-table proposals ---------------------------------------------------------------------
+    def _data_proposal(
+        self, binding: Binding, agent_id: UUID, item: dict[str, Any], subject: Subject
+    ) -> str:
+        try:
+            view = self._data.proposal(UUID(str(item["result"]["proposal_id"])), subject.id)
+        except Exception:  # noqa: BLE001 - an unreadable proposal is simply not offered here
+            return ""
+        if view["state"] != "proposed":
+            return ""
+        self._store.set_pending_data_proposal(binding.id, agent_id, UUID(view["id"]))
+        return data_proposal_text(view)
+
+    def _decide_data(self, proposal_id: UUID, subject: Subject, confirm: bool) -> str:
+        try:
+            view = (
+                self._data.confirm(proposal_id, subject.id)
+                if confirm
+                else self._data.decline(proposal_id, subject.id)
+            )
+        except Exception as error:  # noqa: BLE001 - fixed text for the person, code in the log
+            logger.warning("clawbot data proposal refused: %s", getattr(error, "code", error))
+            return "这个提议已不能处理，请重新发起。"
+        if not confirm:
+            return "已放弃这个提议。"
+        if view["state"] == "confirmed":
+            return f"已保存到「{view.get('table_name') or '数据表'}」。"
+        return "未能保存：" + str(view.get("error") or "请到网页端查看")
+
     def _capability_name(self, offer: Any, subject: Subject) -> str:
         try:
             items = (
@@ -347,3 +398,33 @@ class BridgeHandler:
         except Exception:  # noqa: BLE001
             pass
         return "操作"
+
+
+OP_TEXT = {"insert": "新增", "update": "修改", "deactivate": "停用"}
+
+
+def data_proposal_text(view: dict[str, Any]) -> str:
+    """A data-table proposal as WeChat text (at most 10 changes listed)."""
+    lines: list[str] = []
+    if view["kind"] == "create_table":
+        lines.append(f"待确认：在资料库「{view['space_name']}」新建数据表「{view['table_name']}」")
+        lines.append("字段：" + "、".join(str(f.get("label")) for f in view.get("fields", [])))
+    elif view["kind"] == "add_fields":
+        lines.append(f"待确认：给数据表「{view['table_name']}」增加字段")
+        lines.append("字段：" + "、".join(str(f.get("label")) for f in view.get("fields", [])))
+    else:
+        lines.append(f"待确认：修改数据表「{view['table_name']}」")
+        for index, change in enumerate(view.get("changes", [])[:10], start=1):
+            values = "，".join(f"{k}：{v}" for k, v in (change.get("values") or {}).items())
+            before = change.get("before") or {}
+            target = "，".join(f"{k}：{v}" for k, v in list(before.items())[:2])
+            text = OP_TEXT.get(change["op"], change["op"])
+            lines.append(
+                f"{index}. {text}"
+                + (f"（{target}）" if target else "")
+                + (f" {values}" if values else "")
+            )
+        if len(view.get("changes", [])) > 10:
+            lines.append(f"……共 {len(view['changes'])} 条")
+    lines.append("回复「确认」保存，回复「取消」放弃。")
+    return "\n".join(lines)
