@@ -38,7 +38,7 @@ from .service import ProviderExecutionService
 from .transport import ExecutionTransport
 
 PURPOSE = "business_analysis"
-PROMPT_SCHEMA = "routing-case-prompt/2"
+PROMPT_SCHEMA = "routing-case-prompt/3"
 
 TASK = (
     "Write realistic test utterances for checking which published capability an assistant should "
@@ -57,7 +57,9 @@ TASK = (
     "anything. "
     "For each positive also return follow_up: one complete message the user would send if the "
     "assistant asked for more details, restating the request with the missing specifics; the "
-    "assistant does not see earlier messages."
+    "assistant does not see earlier messages. "
+    "For a capability of kind data_qa, a positive may ask only for the metrics, dimensions and "
+    "synonyms its description lists; never ask for a metric or field it does not list."
 )
 
 

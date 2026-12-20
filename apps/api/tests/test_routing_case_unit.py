@@ -77,7 +77,13 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
     )
     normalised = " ".join(document.split())
     assert "routing-case-prompt/2" in normalised and appended in normalised
-    assert routing_cases.TASK == recorded + " " + appended
+    fixes = (ROOT / "docs/tasks/CR-LIVE-TEST-FIXES-20261221.md").read_text(encoding="utf-8")
+    data_qa = (
+        "For a capability of kind data_qa, a positive may ask only for the metrics, dimensions and "
+        "synonyms its description lists; never ask for a metric or field it does not list."
+    )
+    assert "routing-case-prompt/3" in fixes and data_qa in " ".join(fixes.split())
+    assert routing_cases.TASK == recorded + " " + appended + " " + data_qa
     prompt = routing_case_prompt(
         [{"name": "招聘", "description": "招聘流程"}],
         [
@@ -94,7 +100,7 @@ def test_prompt_text_is_the_recorded_text_and_egress_fields_are_exact() -> None:
         4,
     )
     assert prompt == {
-        "schema": "routing-case-prompt/2",
+        "schema": "routing-case-prompt/3",
         "task": routing_cases.TASK,
         "businesses": [{"name": "招聘", "description": "招聘流程"}],
         "capabilities": [
