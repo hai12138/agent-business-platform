@@ -5,6 +5,7 @@ import {
 } from '../data/data-qa';
 import { decodeProposal, loadLatestJob, listDatasets, loadRevisions, type DatasetDefinition, type DatasetRecord } from '../data/datasets';
 import { loadSync, type SyncOverview } from '../data/dataset-sync';
+import { DataSpaceClient, type DataTable } from '../data/data-spaces';
 import { emptySubjectForm, type SubjectForm } from '../data/subjects';
 import { formatDateTime } from '../ui/datetime';
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Radio, Select, Table } from '../ui/components';
@@ -19,6 +20,7 @@ const OPS = Object.entries(opLabels) as [FilterOp, string][];
 export function DatasetsTab({ content, setContent, modelId, disabled }: TabProps) {
   const [all, setAll] = useState<DatasetRecord[]>([]);
   const [ready, setReady] = useState<Record<string, { revision: number; sync: SyncOverview | undefined; live?: boolean; read?: boolean }>>({});
+  const [tables, setTables] = useState<(DataTable & { spaceName: string })[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -34,12 +36,19 @@ export function DatasetsTab({ content, setContent, modelId, disabled }: TabProps
       }
       if (live) { setAll(rows); setReady(found); }
     })().catch(reason => { if (live) setError(message(reason)); });
+    // platform data tables (资料库) answer as synced datasets; linked tables are offered as their dataset
+    const spaces = new DataSpaceClient();
+    spaces.spaces().then(list => Promise.all(list.map(space => spaces.space(space.id)))).then(details => {
+      if (live) setTables(details.flatMap(space => space.tables.filter(table => !table.linked).map(table => ({ ...table, spaceName: space.name }))));
+    }).catch(() => undefined);
     return () => { live = false; };
   }, []);
   const chosen = new Set(content.datasets.map(d => d.dataset_id));
   const add = (row: DatasetRecord) => setContent({ ...content, datasets: [...content.datasets, { alias: aliasFor(row.name, content.datasets.map(d => d.alias)), dataset_id: row.id, revision: ready[row.id].revision }] });
   const rename = (alias: string, next: string) => setContent({ ...content, datasets: content.datasets.map(d => (d.alias === alias ? { ...d, alias: next } : d)) });
-  const name = (id: string) => all.find(row => row.id === id)?.name ?? id.slice(0, 8);
+  const table = (id: string) => tables.find(row => row.id === id);
+  const name = (id: string) => all.find(row => row.id === id)?.name ?? (table(id) ? '资料库表：' + table(id)!.name : id.slice(0, 8));
+  const addTable = (row: DataTable) => setContent({ ...content, datasets: [...content.datasets, { alias: aliasFor(row.name, content.datasets.map(d => d.alias)), dataset_id: row.id, revision: row.revision }] });
   const run = (id: string) => ready[id]?.sync?.runs.find(r => r.state === 'completed');
   return <>
     {error && <Alert tone="red">{error}</Alert>}
@@ -48,7 +57,7 @@ export function DatasetsTab({ content, setContent, modelId, disabled }: TabProps
         <Table caption="已选数据集" rows={content.datasets} rowKey={row => row.alias} columns={[
           { key: 'alias', title: '别名（用于引用字段）', render: row => <><Input aria-label={'别名 ' + row.alias} value={row.alias} disabled={disabled} maxLength={30} onChange={event => rename(row.alias, event.target.value)} />{!validAlias(row.alias) && <span className="muted"> 只能用小写字母、数字和单下划线</span>}</> },
           { key: 'name', title: '数据集', render: row => name(row.dataset_id) + '（修订 ' + row.revision + '）' },
-          { key: 'sync', title: '取数', render: row => { if (ready[row.dataset_id]?.live) return <><Badge tone="blue">实时</Badge> {ready[row.dataset_id].read ? '结构读取成功' : '尚无成功的结构读取'}</>; const last = run(row.dataset_id); return last ? '数据截至 ' + (last.data_as_of ? formatDateTime(last.data_as_of) : '—') + ' · 主键重复 ' + (last.schema_check?.key_check?.duplicates ?? '—') : '尚未完成同步'; } },
+          { key: 'sync', title: '取数', render: row => { if (table(row.dataset_id)) return <><Badge tone="green">资料库</Badge> 随记录变更自动更新</>; if (ready[row.dataset_id]?.live) return <><Badge tone="blue">实时</Badge> {ready[row.dataset_id].read ? '结构读取成功' : '尚无成功的结构读取'}</>; const last = run(row.dataset_id); return last ? '数据截至 ' + (last.data_as_of ? formatDateTime(last.data_as_of) : '—') + ' · 主键重复 ' + (last.schema_check?.key_check?.duplicates ?? '—') : '尚未完成同步'; } },
           { key: 'remove', title: '操作', render: row => <Button variant="secondary" disabled={disabled} onClick={() => setContent(removeDataset(content, row.alias))}>移除</Button> },
         ]} />}
     </Card>
@@ -64,6 +73,13 @@ export function DatasetsTab({ content, setContent, modelId, disabled }: TabProps
         { key: 'add', title: '操作', render: row => <Button disabled={disabled} onClick={() => add(row)}>选用</Button> },
       ]} />
     </Card>
+    {tables.some(row => !chosen.has(row.id)) && <Card title="可选用的资料库数据表" description="保存在平台中的数据表，记录变更后自动更新问数使用的数据；字段增加后，请在这里重新选用以使用新修订。">
+      <Table caption="可选用的资料库数据表" rows={tables.filter(row => !chosen.has(row.id))} rowKey={row => row.id} columns={[
+        { key: 'name', title: '名称', render: row => row.spaceName + ' / ' + row.name }, { key: 'rev', title: '字段修订', render: row => row.revision },
+        { key: 'rows', title: '记录数', render: row => row.rowCount ?? '—' },
+        { key: 'add', title: '操作', render: row => <Button disabled={disabled} onClick={() => addTable(row)}>选用</Button> },
+      ]} />
+    </Card>}
   </>;
 }
 

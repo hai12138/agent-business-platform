@@ -70,7 +70,9 @@ def get_datasets(request: Request) -> DatasetApplication:
     repository = getattr(request.app.state, "dataset_repository", None)
     if not isinstance(repository, PostgresDatasetRepository):
         raise HTTPException(503, "dataset service is not configured")
-    return DatasetApplication(access, repository)
+    # Platform data tables answer the dataset reads 问数 makes (CR-DATA-SPACES-20261221).
+    facade = getattr(request.app.state, "dataqa_dataset_repository", None)
+    return DatasetApplication(access, facade if facade is not None else repository)
 
 
 DatasetDependency = Annotated[DatasetApplication, Depends(get_datasets)]
