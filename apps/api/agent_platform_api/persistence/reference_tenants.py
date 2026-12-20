@@ -40,6 +40,7 @@ _STATEMENTS = {
         "JOIN platform_business.businesses b ON b.id = v.business_id WHERE p.id = ANY(%s)"
     ),
     "agent": "SELECT id, tenant_id FROM platform_agent.agents WHERE id = ANY(%s)",
+    "data_space": "SELECT id, tenant_id FROM platform_data_space.spaces WHERE id = ANY(%s)",
     "organization_unit": (
         "SELECT id, organization_id FROM platform_organization.organization_units "
         "WHERE id = ANY(%s)"

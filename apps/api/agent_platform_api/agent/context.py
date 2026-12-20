@@ -18,7 +18,7 @@ from agent_platform_api.runtime.query_models import (
     TaskInteraction,
 )
 
-from .domain import AgentVersion, AssembledCapability
+from .domain import AgentVersion, AssembledCapability, DataSpaceGrant
 from .errors import AgentError
 from .model_selection import agent_policy_reference
 
@@ -97,6 +97,7 @@ class AgentInstructionLayer(_Layer):
         default=None, exclude_if=lambda value: value is None
     )
     data_qa_models: tuple[UUID, ...] = Field(default=(), exclude_if=lambda value: not value)
+    data_spaces: tuple[DataSpaceGrant, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class CapabilityLayer(_Layer):
@@ -239,6 +240,7 @@ class ContextBuilder:
                     extra_knowledge=agent.configuration.extra_knowledge,
                     base_capabilities=agent.configuration.base_capabilities,
                     data_qa_models=agent.configuration.data_qa_models,
+                    data_spaces=agent.configuration.data_spaces,
                 ),
                 CapabilityLayer(items=capabilities),
                 RuntimeLayer(items=runtime),

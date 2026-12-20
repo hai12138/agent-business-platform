@@ -32,6 +32,11 @@ from agent_platform_api.browser.tools import (
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.capability.invocation import InvocationSession
+from agent_platform_api.data_spaces.tools import (
+    DATA_TABLE_LINE,
+    DATA_TABLE_TOOL_NAMES,
+    DataTableTools,
+)
 from agent_platform_api.dataqa.agent_tools import DataQaTools, is_data_qa_tool, tool_name_of
 from agent_platform_api.events.context import event_context
 from agent_platform_api.persistence.agent_session_repository import PostgresAgentSessionRepository
@@ -260,9 +265,11 @@ class DshAgentSessionWorker:
         browser: BrowserTools | None = None,
         data_qa: DataQaTools | None = None,
         schedules: ScheduleTools | None = None,
+        data_tables: DataTableTools | None = None,
     ) -> None:
         self.data_qa = data_qa
         self.schedules = schedules
+        self.data_tables = data_tables
         self.analytics, self.business_names = analytics, business_names
         self.browser = browser
         self.turn_end = turn_end
@@ -357,6 +364,7 @@ class DshAgentSessionWorker:
             tools = build_tools(context)
             offered_analytics = self._analytics_offer(context, subject)
             offered_data_qa = self._data_qa_offer(context)
+            offered_spaces, space_catalog = self._data_space_offer(context)
             references = (
                 tuple(context.layers[1].extra_knowledge) if self.knowledge is not None else ()
             )
@@ -397,6 +405,7 @@ class DshAgentSessionWorker:
                             self.browser is not None,
                             offered_data_qa[1],
                             schedules=self.schedules is not None,
+                            data_tables=bool(offered_spaces),
                         ),
                     ),
                     "trace_id": str(accepted.trace_id),
@@ -417,6 +426,7 @@ class DshAgentSessionWorker:
                 self.browser is not None,
                 offered_data_qa[1],
                 schedules=self.schedules is not None,
+                data_tables=bool(offered_spaces),
             )
         )
         state: dict[str, Any] = {
@@ -433,6 +443,9 @@ class DshAgentSessionWorker:
             "analytics": offered_analytics,
             "data_qa": offered_data_qa[1],
             "data_qa_map": offered_data_qa[0],
+            "data_spaces": offered_spaces,
+            "data_space_catalog": space_catalog,
+            "agent_id": getattr(context.layers[1], "agent_id", None),
             "evidence": bool(self.evidence_link and self.evidence_link(conversation.id)),
         }
         status, error = "completed", None
@@ -558,6 +571,7 @@ class DshAgentSessionWorker:
             self.browser is not None,
             state["data_qa"],
             schedules=self.schedules is not None,
+            data_tables=bool(state["data_spaces"]),
         )
         start = {
             "session_id": str(run_id),
@@ -575,6 +589,11 @@ class DshAgentSessionWorker:
             + (BROWSER_LINE if OPEN_TOOL in offered else "")
             + (SCHEDULE_LINE if PROPOSE_SCHEDULE in offered else "")
             + (
+                DATA_TABLE_LINE + state["data_space_catalog"]
+                if "data_table_query" in offered
+                else ""
+            )
+            + (
                 self.browser.task_note(conversation_id, subject.id)
                 if OPEN_TOOL in offered and self.browser is not None
                 else ""
@@ -590,6 +609,7 @@ class DshAgentSessionWorker:
                     self.browser is not None,
                     state["data_qa"],
                     schedules=self.schedules is not None,
+                    data_tables=bool(state["data_spaces"]),
                 )
             ),
             "seed": [],
@@ -674,6 +694,23 @@ class DshAgentSessionWorker:
         declared = self.data_qa.offer(models)
         by_name = {tool_name_of(m): m for m in models}
         return {str(t["name"]): by_name[str(t["name"])] for t in declared}, declared
+
+    def _data_space_offer(
+        self, context: LayeredContext
+    ) -> tuple[tuple[tuple[UUID, str], ...], str]:
+        """The assembled data spaces that still exist, and their catalog line for the prompt."""
+        grants = tuple(getattr(context.layers[1], "data_spaces", ()) or ())
+        if self.data_tables is None or not grants:
+            return (), ""
+        assembled = tuple((g.space_id, g.access) for g in grants)
+        offered = self.data_tables.offered(assembled)
+        if not offered:
+            return (), ""
+        live = {item["space"]["id"] for item in offered}
+        return (
+            tuple(a for a in assembled if a[0] in live),
+            self.data_tables.catalog_line(offered),
+        )
 
     def _analytics_offer(
         self, context: LayeredContext, subject: Subject
@@ -771,6 +808,20 @@ class DshAgentSessionWorker:
                     owner_id=subject.id,
                     evaluation=bool(state["evaluation"]),
                 )
+            elif name in DATA_TABLE_TOOL_NAMES:
+                if self.data_tables is None or not state["data_spaces"]:
+                    raise AgentError("session_tool_input_invalid")
+                result = self.data_tables.run(
+                    name,
+                    args,
+                    assembled=state["data_spaces"],
+                    conversation_id=conversation_id,
+                    turn_id=turn_id,
+                    run_id=run_id,
+                    owner_id=subject.id,
+                    agent_id=state["agent_id"],
+                    evaluation=bool(state["evaluation"]),
+                )
             elif name in BROWSER_TOOL_NAMES:
                 if self.browser is None:
                     raise AgentError("session_tool_input_invalid")
@@ -848,6 +899,7 @@ class DshAgentSessionWorker:
             self.browser is not None,
             state["data_qa"],
             schedules=self.schedules is not None,
+            data_tables=bool(state["data_spaces"]),
         ):
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state

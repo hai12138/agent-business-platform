@@ -55,6 +55,7 @@ class AgentAssemblyService:
             owner, "knowledge_asset", {item.resource_id for item in config.extra_knowledge}
         )
         self.references.check(owner, "business", set(config.data_qa_models))
+        self.references.check(owner, "data_space", {item.space_id for item in config.data_spaces})
 
     def _require_published_models(self, config: AgentConfiguration) -> None:
         """Every assembled 问数 model needs an active publication."""
@@ -207,6 +208,7 @@ class AgentAssemblyService:
                 not config.publication_ids
                 and not config.data_qa_models
                 and not config.extra_knowledge
+                and not config.data_spaces
             ):
                 raise AgentError("published_capability_required")
             self._require_published_models(config)

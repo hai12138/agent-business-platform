@@ -21,6 +21,7 @@ KINDS = frozenset(
         "publication",
         "agent",
         "organization_unit",
+        "data_space",
     }
 )
 

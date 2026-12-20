@@ -17,6 +17,7 @@ from agent_platform_api.analytics.tools import analytics_tools
 from agent_platform_api.browser.tools import browser_tools
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.data_spaces.tools import DATA_TABLE_TOOLS
 from agent_platform_api.schedules.tools import SCHEDULE_TOOLS
 
 from .context import (
@@ -377,6 +378,7 @@ def fixed_tools(
     browser: bool = False,
     data_qa: tuple[dict[str, Any], ...] = (),
     schedules: bool = False,
+    data_tables: bool = False,
 ) -> tuple[dict[str, JsonValue], ...]:
     """Fixed tools. Legacy (None): the clock always, attachment/knowledge tools when configured.
 
@@ -406,6 +408,7 @@ def fixed_tools(
             if schedules and listed is not None and "scheduled_tasks" in listed
             else ()
         ),
+        *(DATA_TABLE_TOOLS if data_tables else ()),
         *data_qa,
         *(
             (_chart_tool(),)
@@ -423,6 +426,7 @@ def offered_fixed_tool_names(
     browser: bool = False,
     data_qa: tuple[dict[str, Any], ...] = (),
     schedules: bool = False,
+    data_tables: bool = False,
 ) -> frozenset[str]:
     return frozenset(
         str(tool["name"])
@@ -434,6 +438,7 @@ def offered_fixed_tool_names(
             browser,
             data_qa,
             schedules=schedules,
+            data_tables=data_tables,
         )
     )
 

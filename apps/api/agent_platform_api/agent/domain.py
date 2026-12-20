@@ -24,6 +24,13 @@ BaseCapabilityId = Literal[
 ]
 
 
+class DataSpaceGrant(Definition):
+    """An assembled data space and what the agent may do in it (CR-DATA-SPACES-20261221)."""
+
+    space_id: UUID
+    access: Literal["read", "write", "build"] = "read"
+
+
 class AgentConfiguration(Definition):
     """Composition only; current entry/availability policies are not immutable authority."""
 
@@ -42,6 +49,9 @@ class AgentConfiguration(Definition):
     data_qa_models: tuple[UUID, ...] = Field(
         default=(), max_length=20, exclude_if=lambda value: not value
     )
+    data_spaces: tuple[DataSpaceGrant, ...] = Field(
+        default=(), max_length=20, exclude_if=lambda value: not value
+    )
 
     @model_validator(mode="after")
     def unique_references(self) -> Self:
@@ -56,6 +66,7 @@ class AgentConfiguration(Definition):
             len(set(self.publication_ids)) != len(self.publication_ids)
             or len(set(self.base_capabilities or ())) != len(self.base_capabilities or ())
             or len(set(self.data_qa_models)) != len(self.data_qa_models)
+            or len({item.space_id for item in self.data_spaces}) != len(self.data_spaces)
             or len(set(self.channel_intent)) != len(self.channel_intent)
             or len({(r.resource_id, r.version) for r in self.extra_knowledge})
             != len(self.extra_knowledge)

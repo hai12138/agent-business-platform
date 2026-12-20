@@ -120,7 +120,10 @@ class AgentRuntimeAvailability:
                 knowledge_only=claim is None
                 and evidence is None
                 and not version.configuration.data_qa_models
-                and bool(version.configuration.extra_knowledge),
+                and bool(
+                    version.configuration.extra_knowledge
+                    or getattr(version.configuration, "data_spaces", ())
+                ),
                 revision=request.expected_availability_revision + 1,
                 actor_id=subject.id,
                 trace_id=trace_id,

@@ -21,6 +21,9 @@ from agent_platform_api.analytics.model_port import ProviderAnalyticsModelPort
 from agent_platform_api.analytics.model_worker import build_model_worker
 from agent_platform_api.analytics.session_wiring import analytics_session_args
 from agent_platform_api.browser.wiring import browser_session_args
+from agent_platform_api.data_spaces.service import DataSpaceService
+from agent_platform_api.data_spaces.store import DataSpaceStore
+from agent_platform_api.data_spaces.tools import DataTableTools
 from agent_platform_api.dataqa.model_port import ProviderDataQaModelPort
 from agent_platform_api.dataqa.worker import build_dataqa_worker
 from agent_platform_api.datasets.model_port import ProviderDatasetAnalysisPort
@@ -168,7 +171,18 @@ def session_extras(app: FastAPI, egress: object | None, dsn: str, event: Event) 
     arguments.update(browser_session_args(dsn))
     event("browser_sandbox", "init", "enabled" if "browser" in arguments else "disabled")
     arguments["schedules"] = ScheduleTools(ScheduledTasks(dsn))
+    arguments["data_tables"] = data_table_tools(app, dsn)
     return arguments
+
+
+def data_table_tools(app: FastAPI, dsn: str) -> DataTableTools:
+    """The agent's data-table tools over the same store and external links as the API."""
+    store = getattr(app.state, "data_space_store", None) or DataSpaceStore(dsn)
+    external = getattr(app.state, "data_space_external", None)
+    service = DataSpaceService(
+        store, None, external, getattr(app.state, "data_space_on_change", None)
+    )
+    return DataTableTools(service, external)
 
 
 def attach_api_extras(app: FastAPI, runtime: Callable[[], Any], dsn: str) -> None:
