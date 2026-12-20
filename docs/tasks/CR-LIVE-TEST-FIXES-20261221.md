@@ -28,9 +28,17 @@
    “For a capability of kind data_qa, a positive may ask only for the metrics, dimensions and synonyms its description
    lists; never ask for a metric or field it does not list.”
 
+5. 测试数据可以清理：数据源页面增加“停用数据源”（调用已有的停用接口）；页面录入的数据源凭据可以停用
+   （迁移 0173：`credentials.disabled_at` 与 `disabled` 事件；停用后不再解析、列出或显示）；数据集可以归档
+   （被问数模型草稿或版本引用时拒绝，归档时暂停同步，已同步数据保留）。问数模型与业务目前没有删除或归档，
+   属于平台现有范围，本次不改。
+6. `abp backup` / `abp restore` 在分析库存在时一并备份与恢复 `platform_analytics`（1.2.33 起存在）。
+7. 智能体概览页的“查看模型策略”指向不存在的页面，改为“查看模型设置”并打开装配页。
+
 ## 验证
 
-- 后端：`tests/test_rc2_local_edge.py`、`tests/test_dataqa_evaluation.py`、`tests/test_routing_case_unit.py`；
+- 后端：`tests/test_rc2_local_edge.py`、`tests/test_dataqa_evaluation.py`、`tests/test_routing_case_unit.py`、
+  `tests/test_source_credentials.py`（停用）、`tests/test_datasets.py`（归档）；
   `ExternalStorage.time_span` 用本地 PostgreSQL 实测。
 - 前端：`src/data/pre-release-check.test.ts` 等相关测试、类型检查。
 - 上线后在服务器复测：删除知识库文档、只有问数模型的智能体走发布前检查、AI 起草示例时间段。
