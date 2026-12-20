@@ -115,6 +115,10 @@ from .content.processing_service import ContentProcessingService
 from .content.published_knowledge import PlatformPublishedKnowledge
 from .content.reference_resolution import KnowledgeReferenceResolver
 from .content.service import ContentService
+from .data_spaces.api import data_space_error
+from .data_spaces.api import router as data_spaces_router
+from .data_spaces.domain import DataSpaceError
+from .data_spaces.store import DataSpaceStore
 from .dataqa.api import qa_error
 from .dataqa.api import router as dataqa_router
 from .dataqa.engine import QaError
@@ -404,6 +408,8 @@ def create_app(
     application.include_router(browser_takeover_router)
     application.include_router(browser_grants_router)
     application.include_router(scheduled_tasks_router)
+    application.include_router(data_spaces_router)
+    application.add_exception_handler(DataSpaceError, data_space_error)
     if database_url:
         application.state.reference_tenants = PostgresReferenceTenants(database_url)
     application.include_router(security_maintenance_router)
@@ -512,6 +518,7 @@ def create_app(
             application.state.browser_takeovers = Takeovers(database_url, site_key.discover())
             application.state.browser_grants = TaskGrants(database_url)
             application.state.scheduled_tasks = ScheduledTasks(database_url)
+            application.state.data_space_store = DataSpaceStore(database_url)
             discovered_key = site_key.discover()
             if discovered_key is not None:
                 application.state.site_accounts = SiteAccountStore(database_url, discovered_key)

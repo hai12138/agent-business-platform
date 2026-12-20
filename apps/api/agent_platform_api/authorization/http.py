@@ -1285,6 +1285,43 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[1])
         return _Route(None)
+    if (match := re.fullmatch(r"/v1/data-proposals/([^/]+)(?:/(confirm|decline))?", path)) and (
+        method == ("POST" if match[2] else "GET")
+    ):
+        _uuid(match[1])
+        return _Route(None)
+    if path == "/v1/data-spaces" and method in ("GET", "POST"):
+        return _Route(None)
+    if match := re.fullmatch(r"/v1/data-spaces/([^/]+)(/archive|/tables|/tables/import)?", path):
+        if (
+            method
+            == (
+                {
+                    None: method if method in ("GET", "PUT") else "",
+                    "/archive": "POST",
+                    "/tables": "POST",
+                    "/tables/import": "POST",
+                }[match[2]]
+            )
+        ):
+            _uuid(match[1])
+            return _Route(None)
+    if match := re.fullmatch(
+        r"/v1/data-tables/([^/]+)(/archive|/rows/query|/rows|/rows/[^/]+|/import|/history)?", path
+    ):
+        allowed = {
+            None: ("GET", "PUT"),
+            "/archive": ("POST",),
+            "/rows/query": ("POST",),
+            "/rows": ("POST",),
+            "/import": ("POST",),
+            "/history": ("GET",),
+        }.get(match[2], ("PUT",))
+        if method in allowed:
+            _uuid(match[1])
+            if match[2] and match[2].startswith("/rows/") and match[2] != "/rows/query":
+                _uuid(match[2].removeprefix("/rows/"))
+            return _Route(None)
     if (
         (path in ("/v1/wechat-clawbot/login", "/v1/wechat-clawbot/binding/current-agent"))
         and method == ("POST" if path.endswith("login") else "PUT")

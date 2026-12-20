@@ -214,3 +214,71 @@ def xlsx_parts(data: bytes) -> list[Part]:
         raise
     except (BadZipFile, KeyError, ValueError, IndexError, RuntimeError, ElementTree.ParseError):
         raise ContentError("document_parse_failed", 422) from None
+
+
+def _table(rows: list[list[str]]) -> tuple[list[str], list[list[str]]]:
+    """(headers, data rows) of the first non-empty row onwards; empty rows are left out."""
+    iterator = iter(rows)
+    for first in iterator:
+        if any(cell.strip() for cell in first):
+            headers = _headers(first)
+            body = [
+                [
+                    (row[i] if i < len(row) else "").strip()[:MAX_CELL_CHARS]
+                    for i in range(len(headers))
+                ]
+                for row in iterator
+                if any(cell.strip() for cell in row)
+            ]
+            if len(body) > MAX_ROWS:
+                raise ContentError("document_text_limit", 422)
+            return headers, body
+    return [], []
+
+
+def table_rows(data: bytes, name: str) -> tuple[list[str], list[list[str]]]:
+    """Headers and rows of a CSV file or of the first non-empty XLSX sheet (data-table import)."""
+    if name.lower().endswith(".csv"):
+        try:
+            text = data.decode("utf-8-sig", errors="strict")
+        except UnicodeError:
+            try:
+                text = data.decode("gb18030", errors="strict")
+            except UnicodeError:
+                raise ContentError("document_parse_failed", 422) from None
+        try:
+            dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t|")
+        except csv.Error:
+            dialect = csv.excel
+        try:
+            rows = list(csv.reader(StringIO(text, newline=""), dialect))
+        except csv.Error:
+            raise ContentError("document_parse_failed", 422) from None
+        if len(rows) > MAX_ROWS + 1:
+            raise ContentError("document_text_limit", 422)
+        return _table(rows)
+    if not name.lower().endswith(".xlsx"):
+        raise ContentError("document_type_unsupported", 422)
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            if len(archive.infolist()) > 1000:
+                raise ContentError("document_parse_failed", 422)
+            workbook = _xml(archive, "xl/workbook.xml")
+            relations = {
+                r.get("Id"): r.get("Target", "")
+                for r in _xml(archive, "xl/_rels/workbook.xml.rels").iter(
+                    PACKAGE_REL + "Relationship"
+                )
+            }
+            shared, dates = _shared(archive), _date_styles(archive)
+            for sheet in list(workbook.iter(MAIN + "sheet"))[:MAX_SHEETS]:
+                target = relations.get(sheet.get(REL + "id"), "")
+                path = target.lstrip("/") if target.startswith("/") else "xl/" + target
+                headers, body = _table(_sheet_rows(archive, path, shared, dates))
+                if headers:
+                    return headers, body
+            return [], []
+    except ContentError:
+        raise
+    except (BadZipFile, KeyError, ValueError, IndexError, RuntimeError, ElementTree.ParseError):
+        raise ContentError("document_parse_failed", 422) from None
