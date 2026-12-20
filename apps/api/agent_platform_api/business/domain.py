@@ -146,12 +146,20 @@ class SourceAuthority(Definition):
         return self
 
 
+class FieldReference(Definition):
+    """A value that must be an active record of a data table (CR-DATA-SPACES-20261221)."""
+
+    table_id: UUID
+    field: str = Field(pattern=r"^f[1-9][0-9]{0,2}$")
+
+
 class FieldValidation(Definition):
     minimum: float | None = None
     maximum: float | None = None
     min_length: int | None = Field(default=None, ge=0, le=100000)
     max_length: int | None = Field(default=None, ge=0, le=100000)
     choices: tuple[str, ...] = ()
+    reference: FieldReference | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def ordered_bounds(self) -> Self:

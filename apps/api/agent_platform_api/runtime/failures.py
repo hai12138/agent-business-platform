@@ -50,6 +50,8 @@ def classify_failure(code: str, *, uncertain_write: bool = False) -> RuntimeFail
         "field_too_long",
         "field_too_short",
         "invalid_choice",
+        "reference_value_unknown",
+        "reference_check_unavailable",
         "invalid_temporal_field",
         "field_type_not_supported",
         "field_not_editable_at_node",

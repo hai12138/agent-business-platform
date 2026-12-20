@@ -475,3 +475,41 @@ def test_migration_down_restores_an_empty_installation() -> None:
             assert c.execute("SELECT to_regnamespace('platform_data_space')").fetchone() == (None,)
     finally:
         drop_database(name)
+
+
+def test_form_fields_can_require_an_active_record_of_a_data_table(lab: SimpleNamespace) -> None:
+    from agent_platform_api.business.domain import DataField
+    from agent_platform_api.runtime import fields as runtime_fields
+    from agent_platform_api.runtime.domain import RuntimeValidationError
+
+    _space, table = setup_table(lab)
+    tid = uuid.UUID(table["id"])
+    lab.service.add_row(tid, {"供应商": "华信科技", "品类": "服务器"}, lab.owner)
+    row = lab.service.add_row(tid, {"供应商": "旧供应商"}, lab.owner)
+    lab.service.update_row(tid, uuid.UUID(row["id"]), 1, None, "inactive", lab.owner)
+    assert lab.store.value_exists(tid, "f1", " 华信科技 ") and not lab.store.value_exists(tid, "f1", "旧供应商")
+    assert lab.store.options(tid, "f1", "华", 10) == ["华信科技"] and lab.store.options(tid, "f1; DROP", "", 10) == []
+    assert lab.store.referenced_by_business(tid) is False  # no business schema in this database
+    with psycopg.connect(lab.dsn) as c:
+        c.execute("CREATE SCHEMA platform_business; CREATE TABLE platform_business.revisions (blueprint jsonb);"
+                  " CREATE TABLE platform_business.versions (snapshot jsonb)")
+        assert lab.store.referenced_by_business(tid) is False
+        c.execute("INSERT INTO platform_business.revisions VALUES (%s)", (psycopg.types.json.Jsonb({"fields": [{"validation": {"reference": {"table_id": str(tid), "field": "f1"}}}]}),))
+    assert lab.store.referenced_by_business(tid) is True
+    field = DataField.model_validate({
+        "id": str(uuid.uuid4()), "name": "供应商", "field_type": "choice", "required": True,
+        "validation": {"reference": {"table_id": str(tid), "field": "f1"}},
+        "source": {"kind": "PlatformOwned"},
+    })
+    plain = DataField.model_validate({**field.model_dump(mode="json"), "validation": {}})
+    assert "reference" not in plain.model_dump(mode="json")["validation"]  # absent stays absent (hash-stable)
+    runtime_fields.set_reference_check(None)
+    with pytest.raises(RuntimeValidationError, match="reference_check_unavailable"):
+        runtime_fields.validate_fields((field,), {str(field.id): "华信科技"})
+    runtime_fields.set_reference_check(lab.store.value_exists)
+    try:
+        runtime_fields.validate_fields((field,), {str(field.id): "华信科技"})
+        with pytest.raises(RuntimeValidationError, match="reference_value_unknown"):
+            runtime_fields.validate_fields((field,), {str(field.id): "旧供应商"})
+    finally:
+        runtime_fields.set_reference_check(None)

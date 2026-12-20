@@ -1290,6 +1290,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
     ):
         _uuid(match[1])
         return _Route(None)
+    if method == "GET" and (match := re.fullmatch(r"/v1/data-tables/([^/]+)/options", path)):
+        _uuid(match[1])
+        return _Route(None)
     if path == "/v1/data-spaces" and method in ("GET", "POST"):
         return _Route(None)
     if match := re.fullmatch(r"/v1/data-spaces/([^/]+)(/archive|/tables|/tables/import)?", path):

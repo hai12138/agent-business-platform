@@ -231,6 +231,23 @@ def history(
     return service.history(table_id, row, limit)
 
 
+@router.get("/v1/data-tables/{table_id}/options")
+def field_options(
+    table_id: UUID,
+    request: Request,
+    access: AccessDependency,
+    field: Annotated[str, Query(pattern=r"^f[1-9][0-9]{0,2}$")],
+    q: Annotated[str, Query(max_length=60)] = "",
+) -> list[str]:
+    """Values a form field referencing this table may take (any signed-in person filling a form);
+    only tables some business version references are answered."""
+    access.current_subject()
+    store = getattr(request.app.state, "data_space_store", None)
+    if not isinstance(store, DataSpaceStore) or not store.referenced_by_business(table_id):
+        raise HTTPException(404, {"code": "data_table_not_found"})
+    return store.options(table_id, field, q.strip(), 50)
+
+
 # -- proposals (the owner's card) ----------------------------------------------------------------
 def _proposals(request: Request) -> DataSpaceService:
     store = getattr(request.app.state, "data_space_store", None)

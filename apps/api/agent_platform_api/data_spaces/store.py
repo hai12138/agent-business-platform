@@ -399,6 +399,50 @@ class DataSpaceStore:
                 c, sql.Identifier(S, "rows"), sql.SQL("table_id = %s"), [table_id], definition, spec
             )
 
+    def value_exists(self, table_id: UUID, key: str, value: str) -> bool:
+        if not KEY.fullmatch(key):
+            return False
+        with self._tx() as c:
+            row = c.execute(
+                f"SELECT 1 FROM {S}.rows WHERE table_id=%s AND state='active'"
+                " AND lower(btrim(data->>%s)) = lower(btrim(%s)) LIMIT 1",
+                (table_id, key, value),
+            ).fetchone()
+        return row is not None
+
+    def options(self, table_id: UUID, key: str, search: str, limit: int) -> list[str]:
+        if not KEY.fullmatch(key):
+            return []
+        with self._tx() as c:
+            rows = c.execute(
+                f"SELECT DISTINCT data->>%s AS v FROM {S}.rows WHERE table_id=%s AND state='active'"
+                " AND data->>%s IS NOT NULL AND (data->>%s) ILIKE %s ORDER BY v LIMIT %s",
+                (
+                    key,
+                    table_id,
+                    key,
+                    key,
+                    "%" + _escape_like(search) + "%",
+                    limit,
+                ),
+            ).fetchall()
+        return [str(r["v"]) for r in rows]
+
+    def referenced_by_business(self, table_id: UUID) -> bool:
+        """Whether a business revision or version declares a field reference to this table."""
+        needle = '"table_id": "' + str(table_id) + '"'
+        with self._tx() as c:
+            present = c.execute("SELECT to_regclass('platform_business.revisions') AS r").fetchone()
+            if not present or present["r"] is None:
+                return False
+            row = c.execute(
+                "SELECT 1 WHERE EXISTS (SELECT 1 FROM platform_business.revisions"
+                " WHERE strpos(blueprint::text, %s) > 0) OR EXISTS (SELECT 1 FROM"
+                " platform_business.versions WHERE strpos(snapshot::text, %s) > 0)",
+                (needle, needle),
+            ).fetchone()
+        return row is not None
+
     # -- proposals --------------------------------------------------------------------------
     def add_proposal(self, values: dict[str, Any]) -> dict[str, Any]:
         with self._tx() as c:

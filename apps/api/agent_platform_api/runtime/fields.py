@@ -22,9 +22,7 @@ def edited_by_human_tasks(blueprint: Blueprint) -> frozenset[str]:
     if runtime is None:
         return frozenset()
     return frozenset(
-        str(identifier)
-        for task in runtime.human_tasks
-        for identifier in task.editable_field_ids
+        str(identifier) for task in runtime.human_tasks for identifier in task.editable_field_ids
     )
 
 
@@ -44,9 +42,7 @@ def phase_required_ids(
     """None keeps the historical rule: every required field. Claim checks no required field."""
     editable = {str(identifier) for identifier in editable_field_ids}
     node_required = frozenset(
-        str(field.id)
-        for field in blueprint.fields
-        if field.required and str(field.id) in editable
+        str(field.id) for field in blueprint.fields if field.required and str(field.id) in editable
     )
     if action in POSITIVE_COMPLETION:
         return node_required
@@ -57,6 +53,15 @@ def phase_required_ids(
         # Rejection must not require fields this node cannot edit.
         return start_required_ids(blueprint)
     return None
+
+
+_reference_check: Callable[[UUID, str, str], bool] | None = None
+
+
+def set_reference_check(check: Callable[[UUID, str, str], bool] | None) -> None:
+    """Installed once at startup: whether a value is an active record of a data table."""
+    global _reference_check
+    _reference_check = check
 
 
 def validate_fields(
@@ -78,8 +83,10 @@ def validate_fields(
                 raise RuntimeValidationError("required_business_field")
             continue
         if field.field_type in ("integer", "decimal"):
-            if not isinstance(value, int | float) or type(value) not in (int, float) or (
-                field.field_type == "integer" and type(value) is not int
+            if (
+                not isinstance(value, int | float)
+                or type(value) not in (int, float)
+                or (field.field_type == "integer" and type(value) is not int)
             ):
                 raise RuntimeValidationError("invalid_field_type")
             try:
@@ -109,8 +116,17 @@ def validate_fields(
                 raise RuntimeValidationError("field_too_long")
             if bounds.min_length is not None and len(value) < bounds.min_length:
                 raise RuntimeValidationError("field_too_short")
-            if field.field_type == "choice" and value not in bounds.choices:
+            if (
+                field.field_type == "choice"
+                and not bounds.reference
+                and value not in bounds.choices
+            ):
                 raise RuntimeValidationError("invalid_choice")
+            if bounds.reference is not None:
+                if _reference_check is None:
+                    raise RuntimeValidationError("reference_check_unavailable")
+                if not _reference_check(bounds.reference.table_id, bounds.reference.field, value):
+                    raise RuntimeValidationError("reference_value_unknown")
             try:
                 if field.field_type == "date":
                     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):

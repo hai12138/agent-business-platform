@@ -519,6 +519,9 @@ def create_app(
             application.state.browser_grants = TaskGrants(database_url)
             application.state.scheduled_tasks = ScheduledTasks(database_url)
             application.state.data_space_store = DataSpaceStore(database_url)
+            from .runtime.fields import set_reference_check
+
+            set_reference_check(application.state.data_space_store.value_exists)
             discovered_key = site_key.discover()
             if discovered_key is not None:
                 application.state.site_accounts = SiteAccountStore(database_url, discovered_key)
