@@ -147,3 +147,13 @@ it('keeps the egress refusal code of a model invocation 403 and only there',asyn
  await expect(refused.request('/model-registry/11111111-1111-4111-8111-111111111111/connection-tests/invoke','POST',{})).rejects.toMatchObject({status:403,reasonCode:'provider_egress_denied'});
  expect(await refused.request('/model-registry/x/other','POST',{}).catch(reason=>reason.reasonCode)).toBeUndefined();
 });
+it('keeps the fixed Chinese message of a 409 even though the refusal reason is read first', async () => {
+  // 409 bodies are read once for tenant reasons; the message must come from an untouched copy.
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ code: 'row_changed', message: '记录已被修改，请刷新后再试' }, { status: 409 }));
+  const error: unknown = await new HttpRepository('/api', fetcher).request('/data-tables/a6a00000-0000-4000-8000-000000000001/rows/x', 'PUT', {}).catch(reason => reason);
+  checkedFailure(error);
+  expect(error.message).toBe('记录已被修改，请刷新后再试');
+  const archived: unknown = await new HttpRepository('/api', vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ code: 'dataset_in_use', message: '数据集正被问数模型引用，请先从问数模型中移除后再归档' }, { status: 409 }))).request('/datasets/a6a00000-0000-4000-8000-000000000001/archive', 'POST', {}).catch(reason => reason);
+  checkedFailure(archived);
+  expect(archived.message).toContain('正被问数模型引用');
+});
