@@ -275,3 +275,25 @@ def test_engine_outcome_reads_only_a_well_formed_reply() -> None:
     assert engine_outcome(reply()) == "deleted"
     assert engine_outcome(Rc2WireResponse(200, b"not json")) == "knowledge_engine_delete_failed"
     assert engine_outcome(Rc2WireResponse(200, b'{"code":"0"}')) == "knowledge_engine_delete_failed"
+
+
+def test_the_engine_call_leaves_the_request_transaction_of_a_protected_request(
+    scene: Scene,
+) -> None:
+    """In an HTTP request the security layer holds an ambient platform connection, and the
+    transport refuses to dispatch inside it; the delete must still reach the engine."""
+    from agent_platform_api.persistence.connection import (
+        platform_connection,
+        require_standalone_dispatch,
+    )
+
+    original = scene.service.send
+
+    def guarded(request: Rc2WireRequest, current: Any) -> Rc2WireResponse:
+        require_standalone_dispatch()
+        return original(request, current)
+
+    scene.service.send = guarded  # type: ignore[method-assign]
+    with platform_connection(scene.dsn):  # the request's ambient transaction
+        state = scene.service.delete(scene.asset, scene.file, scene.actor, uuid4())
+    assert state["engine_state"] == "deleted" and len(scene.sent) == 1

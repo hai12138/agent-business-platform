@@ -14,6 +14,7 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
+from agent_platform_api.analytics.isolation import run_in_clean_thread
 from agent_platform_api.authorization.tenancy import creation_tenant, view_filter
 
 from .domain import (
@@ -639,7 +640,10 @@ class DataSpaceService:
                 raise DataSpaceError("data_table_not_found", 404)
             if self.external is None or not (table["link"].get("write") or {}).get("enabled"):
                 raise DataSpaceError("external_write_disabled", 409)
-            result = self.external.apply(table, definition, row["payload"]["changes"])
+            # the source is reached outside the request's platform transaction (dispatch rule)
+            result = run_in_clean_thread(
+                self.external.apply, table, definition, row["payload"]["changes"]
+            )
         except ExternalUnknown as unknown:
             state, result, code = "unknown", {"detail": unknown.detail}, "external_write_unknown"
         except DataSpaceError as error:

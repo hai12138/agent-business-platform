@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
+from agent_platform_api.analytics.isolation import run_in_clean_thread
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.knowledge_engine.domain import KnowledgeEngineError
 from agent_platform_api.knowledge_engine.rc2_codec import Rc2WireRequest, Rc2WireResponse
@@ -213,10 +214,11 @@ class DocumentDeletionService:
         try:
             documents = self.engine_documents(asset_id, file_id)
             for dataset, document in documents:
+                # The deletion fact is checked here, in the request; the one engine call then runs
+                # in a clean thread, because the transport refuses an ambient request transaction.
+                self._current(asset_id, file_id)
                 result = engine_outcome(
-                    self.send(
-                        delete_request(dataset, document), lambda: self._current(asset_id, file_id)
-                    )
+                    run_in_clean_thread(self.send, delete_request(dataset, document), _checked)
                 )
                 if result != "deleted":
                     outcome, code = "failed", result
@@ -233,6 +235,10 @@ class DocumentDeletionService:
     def _current(self, asset_id: UUID, file_id: UUID) -> None:
         if self.state(asset_id, file_id) is None:
             raise KnowledgeEngineError("knowledge_document_deletion_unrecorded")
+
+
+def _checked() -> None:
+    """The deletion was confirmed recorded just before the dispatch."""
 
 
 def _view(asset_id: UUID, row: Any) -> dict[str, Any]:

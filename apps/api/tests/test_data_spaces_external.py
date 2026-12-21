@@ -223,3 +223,27 @@ def test_mysql_and_rest_writes_send_parameterised_statements_and_requests(monkey
         ])
     assert sent[0][0:2] == ("POST", "/v1/suppliers") and b'"name": "\\u9f0e\\u76db"' not in sent[0][2] and "鼎盛".encode() in sent[0][2]
     assert sent[1][0:2] == ("PATCH", "/v1/suppliers/2") and sent[1][2] == b'{"price": 8500}'
+
+
+def test_a_confirm_inside_a_request_transaction_still_reaches_the_source(lab: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The confirm route runs inside the request's platform transaction; source drivers refuse to
+    dispatch there, so the write must leave that context."""
+    from agent_platform_api.persistence.connection import (
+        platform_connection,
+        require_standalone_dispatch,
+    )
+
+    calls: list[str] = []
+
+    def apply(*_a: Any) -> dict[str, Any]:
+        require_standalone_dispatch()
+        calls.append("apply")
+        return {"rows": 1, "external": True}
+
+    monkeypatch.setattr(lab.external, "apply", apply)
+    tools = DataTableTools(lab.service)
+    kw = {"assembled": ((uuid.UUID(lab.space["id"]), "write"),), "conversation_id": lab.conversation, "turn_id": uuid.uuid4(), "run_id": uuid.uuid4(), "owner_id": lab.owner, "agent_id": lab.agent}
+    pid = uuid.UUID(tools.run("data_table_propose_rows", {"table": "供应商表", "changes": [{"action": "add", "values": {"编号": 8, "供应商": "乙"}}]}, **kw)["proposal_id"])
+    with platform_connection(lab.dsn):
+        view = lab.service.confirm(pid, lab.owner)
+    assert view["state"] == "confirmed" and calls == ["apply"]
