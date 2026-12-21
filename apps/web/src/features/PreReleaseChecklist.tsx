@@ -9,6 +9,7 @@ import type { CapabilityResultRow } from '../data/business-testing';
 import { AgentAssemblyClient } from '../data/agent-assembly';
 import { checklist, evidenceInput, routingChanges, type NotCarried, type CheckRow, type RowState } from '../data/pre-release-check';
 import { RoutingEvaluationClient, countsForRelease, type EvaluationListItem, type RoutingGateView } from '../data/routing-evaluation';
+import { agentTestSignal } from '../data/agent-test-signal';
 import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Skeleton } from '../ui/components';
 import { navigate } from '../ui/router';
@@ -35,6 +36,21 @@ async function explainNotCarried(version: FrozenAgentVersion): Promise<NotCarrie
   return undefined;
 }
 
+export type PendingSettlement = 'none' | 'cleared' | 'retained' | 'kept';
+
+/** Before an evidence request: an envelope the server already acknowledged is settled (cleared); an in-doubt one of an
+ * older configuration revision is kept aside; an in-doubt one of this configuration stays and must be retried as it was. */
+export function settlePendingBeforeEvidence(store: AgentTestPendingStore, configuration: AgentTestConfiguration, ownerId: string): PendingSettlement {
+  const existing = store.load(ownerId, configuration.version.id);
+  if (!existing) return 'none';
+  if (existing.claimId) { store.clear(ownerId, configuration.version.id); return 'cleared'; }
+  if (existing.configurationId === configuration.id && (existing.revision !== configuration.revision || existing.digest !== configuration.digest)) {
+    store.retainForNewConfiguration(configuration, ownerId);
+    return 'retained';
+  }
+  return 'kept';
+}
+
 export const firstQueryName = (version: FrozenAgentVersion, rows: readonly CapabilityResultRow[]) => {
   for (const capability of version.capabilities) {
     const row = rows.find(item => item.capabilityId === capability.capability_id);
@@ -50,6 +66,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
   const mounted = useRef(true), inFlight = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const refresh = useCallback(() => setTick(value => value + 1), []);
+  useEffect(() => agentTestSignal.subscribe(version.id, refresh), [version.id, refresh]);
 
   useEffect(() => {
     let live = true;
@@ -99,7 +116,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
   async function generateDataQa() {
     if (inFlight.current) return;
     inFlight.current = true; setBusy('generate'); setError(''); setNotice('');
-    try { await runDataQaTest(configuration.id, configuration.revision, testChannels(configuration.channels)[0] ?? 'web'); setNotice('问数测试已运行'); }
+    try { await runDataQaTest(configuration.id, configuration.revision, testChannels(configuration.channels)[0] ?? 'web'); setNotice('问数测试已运行'); agentTestSignal.notify(version.id); }
     catch (reason) { setError(errorText(reason)); }
     finally { inFlight.current = false; if (mounted.current) { setBusy(''); refresh(); } }
   }
@@ -112,14 +129,16 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
     let store: AgentTestPendingStore | undefined, hadPending = false;
     try {
       store = new AgentTestPendingStore(sessionStorage);
-      hadPending = !!store.load(ownerId, version.id);
+      hadPending = settlePendingBeforeEvidence(store, configuration, ownerId) === 'kept';
       const pending = await store.prepare(configuration, ownerId, testChannels(configuration.channels)[0] ?? 'web', input);
       const saved = await new AgentRuntimeTestClient(platform.http).request(configuration, ownerId, pending.channel, input, pending.key);
       store.accepted(pending, saved.id);
       setNotice('已提交发布测试，正在生成证据…');
+      agentTestSignal.notify(version.id);
     } catch (reason) {
       if (!hadPending && !agentWriteUncertain(reason)) { try { store?.clear(ownerId, version.id); } catch { /* The retained key is then reused on the next attempt. */ } }
-      setError(errorText(reason) + (agentWriteUncertain(reason) ? '；请求标识已保留，再次点击会使用同一标识核对。' : ''));
+      const inDoubt = (() => { try { return !!store?.load(ownerId, version.id); } catch { return false; } })();
+      setError(errorText(reason) + (agentWriteUncertain(reason) && inDoubt ? '；请求标识已保留，再次点击会使用同一标识核对。' : ''));
     } finally { inFlight.current = false; if (mounted.current) { setBusy(''); refresh(); } }
   }
 
@@ -146,6 +165,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
       if (value.actorId !== ownerId) throw new Error('可用性回执的操作者不匹配；原请求继续待核实。');
       journal.clear(action, configuration);
       setNotice('测试入口已启用');
+      agentTestSignal.notify(version.id);
     } catch (reason) {
       if (action && !agentWriteUncertain(reason)) { try { journal.clear(action, configuration); } catch { /* A retained record keeps the lock. */ } }
       setError(errorText(reason));

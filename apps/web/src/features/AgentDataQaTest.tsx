@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { caseOutcomeLabel, deployWithDataQa, evidenceSummary, evidenceUsable, loadAvailabilityRevision, loadDataQaTests, runDataQaTest, type DataQaTestEvidence } from '../data/agent-dataqa-test';
 import { testChannels, type AgentTestConfiguration } from '../data/agent-runtime-test';
+import { agentTestSignal } from '../data/agent-test-signal';
 import { AgentTestChat } from './AgentTestChat';
 import { Alert, Badge, Button, Card, Table } from '../ui/components';
 
@@ -14,17 +15,18 @@ export function AgentDataQaTest({ configuration, resultId, onDeployed }: { confi
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const refresh = useCallback(() => { void loadDataQaTests(configuration.id).then(rows => setEvidence(rows[0])).catch(reason => setError(message(reason))); }, [configuration.id]);
   useEffect(() => { if (models.length) refresh(); }, [models.length, refresh]);
+  useEffect(() => agentTestSignal.subscribe(configuration.version.id, refresh), [configuration.version.id, refresh]);
   if (!models.length) return null;
   const hasCapabilities = configuration.version.capabilities.length > 0;
   const usable = evidenceUsable(evidence, configuration.revision, configuration.version.id, models);
   const run = async () => {
     setBusy(true); setError(''); setNotice('');
-    try { setEvidence(await runDataQaTest(configuration.id, configuration.revision, testChannels(configuration.channels)[0] ?? 'web')); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
+    try { setEvidence(await runDataQaTest(configuration.id, configuration.revision, testChannels(configuration.channels)[0] ?? 'web')); agentTestSignal.notify(configuration.version.id); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
   };
   const deploy = async () => {
     if (!evidence) return;
     setBusy(true); setError(''); setNotice('');
-    try { await deployWithDataQa(configuration.id, configuration.revision, await loadAvailabilityRevision(configuration.id), evidence.id, hasCapabilities ? resultId : undefined); setNotice('已启用测试入口；下方的对话测试已可使用。上方“测试入口可用性”请点“重新读取可用性”刷新。'); onDeployed?.(); }
+    try { await deployWithDataQa(configuration.id, configuration.revision, await loadAvailabilityRevision(configuration.id), evidence.id, hasCapabilities ? resultId : undefined); setNotice('已启用测试入口；下方的对话测试已可使用。上方“测试入口可用性”请点“重新读取可用性”刷新。'); onDeployed?.(); agentTestSignal.notify(configuration.version.id); }
     catch (reason) { setError(message(reason)); } finally { setBusy(false); }
   };
   return <Card title="问数测试" actions={<Button busy={busy} onClick={() => void run()}>运行问数测试</Button>}>

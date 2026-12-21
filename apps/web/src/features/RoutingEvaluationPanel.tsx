@@ -16,6 +16,7 @@ import { platform } from '../data/service';
 import { access } from '../data/access';
 import { ProgressBlock, type ProgressInfo } from '../ui/Progress';
 import { EvaluationCaseConversation } from './EvaluationCaseConversation';
+import { agentTestSignal } from '../data/agent-test-signal';
 import { Link } from '../ui/router';
 import { DataError } from '../data/contracts';
 import { BACKGROUND_TIMEOUT_MS } from '../data/http';
@@ -294,7 +295,7 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
         const finished = readback.summary.total - readback.summary.pending;
         if (finished !== progressMark.current.count) { progressMark.current = { count: finished, at: Date.now() }; setStalledRun(undefined); }
         else if (readback.state !== 'completed' && Date.now() - progressMark.current.at > STALL_MS) setStalledRun(id);
-        if (readback.state === 'completed') { setBusy(false); await refreshList(value); await finish(); return; }
+        if (readback.state === 'completed') { setBusy(false); agentTestSignal.notify(value.version.id); await refreshList(value); await finish(); return; }
       } catch (reason) {
         if (!mounted.current) return;
         // A slow or dropped poll is not a failure: keep waiting; stalling progress is judged separately.
@@ -360,6 +361,7 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
     const fieldValues = Object.fromEntries(Object.entries(dataRecord(data)).filter(([, value]) => value !== null && value !== '').map(([id, value]) => [id, String(value)]));
     const run = await client.request(target, testChannels(target.channels)[0] ?? 'web', runCases, 'routing-eval:' + randomId(), fieldValues, undefined, watch?.lineage);
     saveEntries(run.id, entriesRef.current.length ? entriesRef.current : preparationEntries(runCases, []));
+    agentTestSignal.notify(target.version.id);
     repairWatch.current = watch ? { ...watch, runId: run.id } : undefined;
     follow(run.id, target);
   };
@@ -594,7 +596,7 @@ export function RoutingEvaluationPanel({ businessName, version: initialVersion, 
       {rollback.leftUnreverted.some(item => item.kind === 'capability_added') && <p>智能体已改回使用修复前的 {rollback.leftUnreverted.filter(item => item.kind === 'capability_removed').length} 个能力；修复期间新发布的 {rollback.leftUnreverted.filter(item => item.kind === 'capability_added').length} 个能力仍保持发布，但智能体不再使用。</p>}
       <p>本页已切换到恢复后的版本，可以直接重新运行自动测试。</p>
     </Alert>}
-    {active && viewing !== undefined && active.results.some(item => item.caseIndex === viewing) && <EvaluationCaseConversation client={client} runId={active.run.id} caseIndex={viewing} utterance={active.run.cases[viewing].utterance} result={active.results.find(item => item.caseIndex === viewing)!} onClose={() => setViewing(undefined)} onChanged={() => void open(active.run.id)} />}
+    {active && viewing !== undefined && active.results.some(item => item.caseIndex === viewing) && <EvaluationCaseConversation client={client} runId={active.run.id} caseIndex={viewing} utterance={active.run.cases[viewing].utterance} result={active.results.find(item => item.caseIndex === viewing)!} onClose={() => setViewing(undefined)} onChanged={() => { agentTestSignal.notify(version.id); void open(active.run.id); }} />}
     {active && <div ref={resultsRef}>
       <p><strong>正在查看：{formatTime(active.run.createdAt)}</strong></p>
       <h4>{active.state === 'completed' ? '测试结果' : '测试进行中：已完成 ' + (active.summary.total - active.summary.pending) + ' / ' + active.summary.total}</h4>

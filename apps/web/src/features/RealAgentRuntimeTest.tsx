@@ -9,6 +9,7 @@ import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '.
 import { unusableKnowledge, testChannels, isKnowledgeOnly, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentAvailabilityJournal, type AgentAvailabilityPending } from '../data/agent-availability-pending';
 import { AgentTestPendingStore, type PendingAgentTest } from '../data/agent-test-pending';
+import { agentTestSignal } from '../data/agent-test-signal';
 import { platform } from '../data/service';
 import { Alert, Button, Card, Checkbox, Empty, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea } from '../ui/components';
 import { Link, navigate, useLocation } from '../ui/router';
@@ -126,7 +127,7 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedC
     {!!references.length && knowledge.state === 'ready' && knowledge.unusable.length > 0 && <Alert tone="amber">装配的知识库已停止发布或你无权访问（{knowledge.unusable.length} 个：{knowledge.unusable.map(item => item.name).join('、')}），测试和启用会被拒绝；请回到智能体装配更换或移除。</Alert>}
     {!!references.length && knowledge.state === 'failed' && <p className="muted">已装配知识库；知识库停止发布或你失去访问权限时，测试和启用会被拒绝。</p>}
   </Card>;
-  return <>{editing && <EntryEditor version={version} initial={configuration ?? null} ownerId={ownerId} client={client} onClose={() => setEditing(false)} onSaved={value => { setSaved(value); setEditing(false); }} />}
+  return <>{editing && <EntryEditor version={version} initial={configuration ?? null} ownerId={ownerId} client={client} onClose={() => setEditing(false)} onSaved={value => { setSaved(value); setEditing(false); agentTestSignal.notify(version.id); }} />}
   {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} advancedCollapsed={advancedCollapsed} inPlace={inPlace} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试入口配置"  /></Card></div><Card title="测试证据详情"><Empty title="等待测试申请"  /></Card></>}</>;
 }
 
@@ -191,11 +192,17 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
   const active = useRef(true), request = useRef<PendingAgentTest | null>(restored.pending), readSequence = useRef(0), inFlight = useRef(false), generation = useRef(accessToken.snapshot());
   const current = () => active.current && generation.current === accessToken.snapshot();
   const claimId = retainedId ?? claim?.id ?? restored.pending?.claimId;
+  const lastState = useRef<string | undefined>(undefined);
+  const observe = (state: string) => {
+    const before = lastState.current;
+    lastState.current = state;
+    if (before !== undefined && ['requested', 'accepted', 'routing'].includes(before) && !['requested', 'accepted', 'routing'].includes(state)) agentTestSignal.notify(configuration.version.id);
+  };
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
     if (!claimId) return;
     let valid = true; const sequence = ++readSequence.current;
-    void client.read(claimId, configuration, ownerId).then(value => { if (valid && sequence === readSequence.current && active.current && generation.current === accessToken.snapshot()) { setClaim(value.claim); setResult(value); setInput(value.claim.input); setChannel(value.claim.channel); } }, reason => { if (valid && sequence === readSequence.current && active.current && generation.current === accessToken.snapshot()) setError(errorText(reason)); });
+    void client.read(claimId, configuration, ownerId).then(value => { if (valid && sequence === readSequence.current && active.current && generation.current === accessToken.snapshot()) { setClaim(value.claim); setResult(value); observe(value.state); setInput(value.claim.input); setChannel(value.claim.channel); } }, reason => { if (valid && sequence === readSequence.current && active.current && generation.current === accessToken.snapshot()) setError(errorText(reason)); });
     return () => { valid = false; };
   }, [claimId, client, configuration, ownerId]);
   async function submit() {
@@ -208,7 +215,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
       request.current = pending;
       const saved = await client.request(configuration, ownerId, pending.channel, input.trim(), pending.key);
       if (!current()) return;
-      store.accepted(pending, saved.id); setClaim(saved);
+      store.accepted(pending, saved.id); setClaim(saved); lastState.current = 'requested'; agentTestSignal.notify(configuration.version.id);
       if (!inPlace) navigate(testingHref(configuration.version.agent_id, 'version=' + configuration.version.id + '&claim=' + saved.id));
     } catch (reason) { if (current()) {
       if (!hadPending && !agentWriteUncertain(reason)) {
@@ -223,7 +230,7 @@ export function TestForm({ configuration, draft, ownerId, client, retainedId, co
     if (!claimId || inFlight.current || !current()) return;
     const sequence = ++readSequence.current;
     inFlight.current = true; setBusy(true); setError(''); setResult(undefined);
-    try { const value = await client.read(claimId, configuration, ownerId); if (current() && sequence === readSequence.current) { setClaim(value.claim); setResult(value); setInput(value.claim.input); setChannel(value.claim.channel); } }
+    try { const value = await client.read(claimId, configuration, ownerId); if (current() && sequence === readSequence.current) { setClaim(value.claim); setResult(value); observe(value.state); setInput(value.claim.input); setChannel(value.claim.channel); } }
     catch (reason) { if (current()) setError(errorText(reason)); }
     finally { inFlight.current = false; if (current()) setBusy(false); }
   }
@@ -272,6 +279,10 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
   const current = () => active.current && generation.current === accessToken.snapshot();
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const availability = saved ?? state.data;
+  const ownChange = useRef(false);
+  const announce = () => { ownChange.current = true; try { agentTestSignal.notify(configuration.version.id); } finally { ownChange.current = false; } };
+  const reloadRead = state.reload;
+  useEffect(() => agentTestSignal.subscribe(configuration.version.id, () => { if (ownChange.current) return; setSaved(undefined); reloadRead(); }), [configuration.version.id, reloadRead]);
   // A verified mutation/readback supersedes the earlier initial GET, including its error.
   // Explicit refresh drops saved below, so a subsequent denial still closes both controls.
   const loading = saved === undefined && state.loading, readError = saved === undefined ? state.error : undefined;
@@ -296,6 +307,7 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
     try {
       const value = await client.deployWithoutResult(configuration, availability ?? null, ownerId);
       if (current()) { setSaved(value); setNotice('已保存：测试入口启用 · 修订 ' + value.revision); }
+      announce();
     } catch (reason) { if (current()) setError(errorText(reason)); }
     finally { inFlight.current = false; if (current()) setBusy(false); }
   }
@@ -317,6 +329,7 @@ export function AvailabilityControls({ configuration, result, client, ownerId, e
         : await (recover ? client.recoverDisable(configuration, action.previous!) : client.disable(configuration, action.previous!));
       if (value.actorId !== ownerId) throw new Error('可用性回执的操作者不匹配；原请求继续待核实。');
       settle(action);
+      announce();
       if (current()) { setSaved(value); setExternalId(''); setNotice((recover ? '已读到匹配的当前状态：' : '已保存：') + (value.enabled ? '测试入口启用' : '测试入口停用') + ' · 修订 ' + value.revision); }
     } catch (reason) {
       if (action && !recover && !agentWriteUncertain(reason)) { try { settle(action); } catch { /* A different or unreadable journal remains locked. */ } }
