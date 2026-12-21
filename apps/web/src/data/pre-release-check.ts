@@ -1,3 +1,4 @@
+import type { FrozenAgentVersion } from './agent-assembly';
 import type { AgentTestReadback } from './agent-runtime-test';
 import type { EvaluationListItem } from './routing-evaluation';
 
@@ -12,8 +13,33 @@ export interface CheckRow { state: RowState; text: string }
 export const ROUTING_PASS_THRESHOLD_TEXT = 90;
 
 /** Row 1 is exactly the server's `routing_gate`; the client never recomputes the rule. */
-export function automaticTestRow(run: EvaluationReadback | null | undefined, capabilityName: (publicationId: string) => string = id => id): CheckRow {
-  if (!run) return { state: 'none', text: '未运行' };
+export interface NotCarried { revision: number; changes: readonly string[] }
+
+const OPTIONAL_LISTS = ['data_qa_models', 'data_spaces'];
+const GROUPS: [string, string[]][] = [
+  ['名称或简介', ['name', 'description']], ['说明', ['instruction']], ['模型', ['model_policy', 'model']], ['业务能力', ['publication_ids']],
+  ['知识库', ['extra_knowledge']], ['基础能力', ['base_capabilities']], ['问数模型', ['data_qa_models']], ['资料库', ['data_spaces']], ['路由设置', ['router']],
+];
+const normal = (key: string, value: unknown) => (OPTIONAL_LISTS.includes(key) && Array.isArray(value) && !value.length ? undefined : value);
+
+/** What differs between the version whose automatic test ran and this one, ignoring channels (the only change the server carries a test over). */
+export function routingChanges(from: FrozenAgentVersion, to: FrozenAgentVersion): string[] {
+  const a = from.configuration as unknown as Record<string, unknown>, b = to.configuration as unknown as Record<string, unknown>;
+  const differs = (key: string) => JSON.stringify(normal(key, a[key])) !== JSON.stringify(normal(key, b[key]));
+  const known = new Set(['channel_intent', ...GROUPS.flatMap(([, keys]) => keys)]);
+  const labels: string[] = [];
+  for (const [label, keys] of GROUPS) {
+    if (keys.some(differs) || (label === '业务能力' && JSON.stringify(from.capabilities) !== JSON.stringify(to.capabilities))) labels.push(label);
+  }
+  if (Object.keys({ ...a, ...b }).some(key => !known.has(key) && differs(key))) labels.push('其他配置');
+  return labels;
+}
+
+export function automaticTestRow(run: EvaluationReadback | null | undefined, capabilityName: (publicationId: string) => string = id => id, notCarried?: NotCarried): CheckRow {
+  if (!run) {
+    if (!notCarried) return { state: 'none', text: '未运行' };
+    return { state: 'none', text: '未运行：修订 ' + notCarried.revision + ' 的自动测试不能沿用（本版本' + (notCarried.changes.length ? '改了' + notCarried.changes.join('、') : '配置有变化') + '；只有渠道变化时才能沿用），用例已带到自动测试，重新运行即可' };
+  }
   if (run.state !== 'completed') return { state: 'running', text: '自动测试进行中' };
   const gate = run.gate;
   if (!gate) return { state: 'bad', text: '未读取到服务端的发布门槛结果' };
@@ -37,7 +63,7 @@ export function evidenceRow(test: AgentTestReadback | null | undefined, hasQuery
   return { state: 'running', text: '正在生成证据…' };
 }
 
-export interface ChecklistInput { run: EvaluationReadback | null; test: AgentTestReadback | null; availabilityEnabled: boolean; availabilityMatches: boolean; capabilityName?: (publicationId: string) => string; queryName?: string; dataQa?: DataQaFacts }
+export interface ChecklistInput { run: EvaluationReadback | null; test: AgentTestReadback | null; availabilityEnabled: boolean; availabilityMatches: boolean; capabilityName?: (publicationId: string) => string; queryName?: string; dataQa?: DataQaFacts; notCarried?: NotCarried }
 /** What the 问数测试 of an agent with assembled 问数 models shows: its latest evidence and whether it fits this configuration. */
 export interface DataQaFacts { evidence: { state: 'passed' | 'failed'; passed: number; total: number } | null; usable: boolean }
 export type GenerateKind = 'business' | 'dataqa' | null;
@@ -53,7 +79,7 @@ export function dataQaRow(facts: DataQaFacts): CheckRow {
 export interface Checklist { rows: [CheckRow, CheckRow, CheckRow, CheckRow]; generateKind: GenerateKind; canGenerate: boolean; canEnable: boolean; canRelease: boolean; missing: string[] }
 
 export function checklist(input: ChecklistInput): Checklist {
-  const first = automaticTestRow(input.run, input.capabilityName);
+  const first = automaticTestRow(input.run, input.capabilityName, input.notCarried);
   const business = evidenceRow(input.test, !!input.queryName);
   const dataQa = input.dataQa ? dataQaRow(input.dataQa) : undefined;
   const second: CheckRow = !dataQa ? business : !input.queryName ? dataQa

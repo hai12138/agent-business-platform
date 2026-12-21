@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { access, accessToken, platformId } from '../data/access';
 import { accountName, type AccountLabel } from '../data/account-labels';
 import { AgentAssemblyClient, type AgentDraft, type FrozenAgentVersion } from '../data/agent-assembly';
-import { testChannels, isKnowledgeOnly, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
+import { unusableKnowledge, testChannels, isKnowledgeOnly, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, decodeAgentEntryPolicy, type AgentEntryPolicy, type AgentTestAvailability, type AgentTestClaim, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentAvailabilityJournal, type AgentAvailabilityPending } from '../data/agent-availability-pending';
 import { AgentTestPendingStore, type PendingAgentTest } from '../data/agent-test-pending';
 import { platform } from '../data/service';
@@ -106,6 +106,16 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedC
   const configuration = saved ?? config.data;
   const people = !config.loading && !config.error ? savedHumanIds(configuration) : [];
   const labels = useAccountLabels(people, people.length > 0);
+  const [knowledge, setKnowledge] = useState<{ state: 'loading' } | { state: 'failed' } | { state: 'ready'; unusable: { id: string; name: string }[] }>({ state: 'loading' });
+  const references = version.configuration.extra_knowledge;
+  useEffect(() => {
+    let live = true;
+    if (!references.length) return;
+    new AgentAssemblyClient(platform.http).knowledgeOptions().then(options => {
+      if (live) setKnowledge({ state: 'ready', unusable: unusableKnowledge(references, options).map(reference => ({ id: reference.resource_id, name: options.find(option => option.assetId === reference.resource_id)?.name ?? reference.resource_id.slice(0, 8) })) });
+    }).catch(() => { if (live) setKnowledge({ state: 'failed' }); });
+    return () => { live = false; };
+  }, [version.id, references]);
   if (config.loading) return <Card title="测试入口配置"><Skeleton /></Card>;
   if (config.error) return <Card title="测试入口配置"><Alert tone="red">{displayAgentError(config.error)}</Alert><Button onClick={config.reload}>重新读取配置</Button></Card>;
   const panel = <Card title="测试入口配置"><p>固定智能体版本 {version.id}</p>
@@ -113,7 +123,8 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedC
     <p>测试人员须同时满足访问选择器、受众和渠道条件。保存后仍需启用。</p>
     {configuration && <><p>访问对象：{configuration.policy.access.kind === 'users' ? <AccountPeople ids={configuration.policy.access.user_ids} labels={labels} /> : configuration.policy.access.kind === 'subjects' ? <>按人员 / 部门（{configuration.policy.access.subjects.length} 项）</> : <RoleNames ids={configuration.policy.access.role_ids} />}</p><p>测试人员：<AccountPeople ids={configuration.policy.test_audience_user_ids} labels={labels} /></p><p>渠道：{configuration.channels.map(displayAgentChannel).join(' / ')}</p></>}
     <Button variant="secondary" onClick={() => setEditing(true)}>配置测试入口</Button>
-    {!!version.configuration.extra_knowledge.length && <Alert tone="amber">补充知识版本失效或无权访问时，无法继续测试或启用。</Alert>}
+    {!!references.length && knowledge.state === 'ready' && knowledge.unusable.length > 0 && <Alert tone="amber">装配的知识库已停止发布或你无权访问（{knowledge.unusable.length} 个：{knowledge.unusable.map(item => item.name).join('、')}），测试和启用会被拒绝；请回到智能体装配更换或移除。</Alert>}
+    {!!references.length && knowledge.state === 'failed' && <p className="muted">已装配知识库；知识库停止发布或你失去访问权限时，测试和启用会被拒绝。</p>}
   </Card>;
   return <>{editing && <EntryEditor version={version} initial={configuration ?? null} ownerId={ownerId} client={client} onClose={() => setEditing(false)} onSaved={value => { setSaved(value); setEditing(false); }} />}
   {configuration ? <TestForm key={configuration.id + ':' + configuration.revision} configuration={configuration} draft={draft} ownerId={ownerId} client={client} retainedId={retainedId} configurationPanel={panel} advancedCollapsed={advancedCollapsed} inPlace={inPlace} /> : <><div className="stack agent-test-column">{panel}<Card title="调试工作台"><Empty title="等待测试入口配置"  /></Card></div><Card title="测试证据详情"><Empty title="等待测试申请"  /></Card></>}</>;

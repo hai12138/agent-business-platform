@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { FrozenAgentVersion } from './agent-assembly';
-import { AgentRuntimeTestClient, decodeAgentEntryPolicy, testChannels, type AgentTestConfiguration } from './agent-runtime-test';
+import { AgentRuntimeTestClient, decodeAgentEntryPolicy, testChannels, unusableKnowledge, type AgentTestConfiguration } from './agent-runtime-test';
 import { DataError, HttpResponseError } from './contracts';
 
 const id = 'a1100000-0000-4000-8000-000000000001', other = 'a1100000-0000-4000-8000-000000000002', digest = 'ab'.repeat(32);
@@ -252,4 +252,18 @@ it('never enables a version that has capabilities without a result', async () =>
   const client = new AgentRuntimeTestClient({ request: async () => { called = true; return knowledgeOnlyRow; } });
   await expect(client.deployWithoutResult(configuration, null, id)).rejects.toMatchObject({ code: 'validation' });
   expect(called).toBe(false);
+});
+
+describe('unusable assembled knowledge', () => {
+  const option = (assetId: string, publishedVersion: string) => ({ assetId, name: assetId, description: '', publishedVersion });
+  const reference = (resource_id: string, version: string) => ({ resource_id, version });
+  it('flags a missing knowledge base and an older published version, comparing numerically', () => {
+    expect(unusableKnowledge([reference('gone', '1')], [option('other', '5')])).toEqual([reference('gone', '1')]);
+    expect(unusableKnowledge([reference('a', '8')], [option('a', '8')])).toEqual([]);
+    expect(unusableKnowledge([reference('a', '8')], [option('a', '9')])).toEqual([]);
+    expect(unusableKnowledge([reference('a', '8')], [option('a', '7')])).toEqual([reference('a', '8')]);
+    expect(unusableKnowledge([reference('a', '9')], [option('a', '10')])).toEqual([]);
+    expect(unusableKnowledge([reference('a', '10')], [option('a', '9')])).toEqual([reference('a', '10')]);
+    expect(unusableKnowledge([], [])).toEqual([]);
+  });
 });

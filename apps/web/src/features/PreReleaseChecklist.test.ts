@@ -44,3 +44,15 @@ describe('pre-release checklist wiring', () => {
     expect(runtime).not.toContain('<Card title="执行链路">');
   });
 });
+
+describe('test page explanations', () => {
+  it('warns about assembled knowledge only when it is unusable, and keeps the checklist rendering if the lookup fails', () => {
+    expect(runtimeSource).not.toContain('补充知识版本失效或无权访问时，无法继续测试或启用。');
+    expect(runtimeSource).toContain("knowledge.state === 'ready' && knowledge.unusable.length > 0 && <Alert tone=\"amber\">装配的知识库已停止发布或你无权访问");
+    expect(runtimeSource).toContain('<p className="muted">已装配知识库；知识库停止发布或你失去访问权限时，测试和启用会被拒绝。</p>');
+    expect(checklistSource).toContain('explainNotCarried(version)');
+    expect(checklistSource).toContain('catch { /* The checklist renders without the explanation. */ }');
+    expect(checklistSource).toContain('.slice(0, 10)');
+    expect(checklistSource).toContain('notCarried: facts.notCarried');
+  });
+});

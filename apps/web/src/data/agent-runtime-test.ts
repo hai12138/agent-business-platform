@@ -1,6 +1,15 @@
 import { platformId } from './access';
 import { DataError, HttpResponseError } from './contracts';
-import type { AssembledCapability, FrozenAgentVersion } from './agent-assembly';
+import type { AgentResourceReference, AssembledCapability, FrozenAgentVersion, KnowledgeOption } from './agent-assembly';
+
+/** The server's rule (agent/knowledge.py): a reference is usable iff its knowledge base is readable and its
+ * published version is not older than the assembled one (versions are numeric strings). */
+export function unusableKnowledge(references: readonly AgentResourceReference[], options: readonly KnowledgeOption[]): AgentResourceReference[] {
+  return references.filter(reference => {
+    const found = options.find(option => option.assetId === reference.resource_id);
+    return !found || Number(found.publishedVersion) < Number(reference.version) || Number.isNaN(Number(found.publishedVersion));
+  });
+}
 
 interface Transport { request(path: string, method?: string, body?: unknown): Promise<unknown> }
 /** Test runs exist only for the web and H5 channels; a wechat entry is verified through the release channel. */

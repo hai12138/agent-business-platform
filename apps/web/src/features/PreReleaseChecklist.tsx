@@ -6,7 +6,8 @@ import { AgentAvailabilityJournal } from '../data/agent-availability-pending';
 import { testChannels, AgentRuntimeTestClient, agentDeploymentReference, agentWriteUncertain, type AgentTestAvailability, type AgentTestConfiguration, type AgentTestReadback } from '../data/agent-runtime-test';
 import { AgentTestPendingStore } from '../data/agent-test-pending';
 import type { CapabilityResultRow } from '../data/business-testing';
-import { checklist, evidenceInput, type CheckRow, type RowState } from '../data/pre-release-check';
+import { AgentAssemblyClient } from '../data/agent-assembly';
+import { checklist, evidenceInput, routingChanges, type NotCarried, type CheckRow, type RowState } from '../data/pre-release-check';
 import { RoutingEvaluationClient, countsForRelease, type EvaluationListItem, type RoutingGateView } from '../data/routing-evaluation';
 import { platform } from '../data/service';
 import { Alert, Badge, Button, Card, Skeleton } from '../ui/components';
@@ -17,7 +18,22 @@ const BADGE: Record<RowState, { text: string; tone: 'green' | 'amber' | 'blue' |
 };
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : '操作未完成';
 
-interface Facts { dataQa?: DataQaTestEvidence; configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; carried?: { state: 'completed'; gate: RoutingGateView; carriedFromRevision: number }; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
+interface Facts { notCarried?: NotCarried; dataQa?: DataQaTestEvidence; configuration: AgentTestConfiguration | null; ownerId: string; run: EvaluationListItem | null; carried?: { state: 'completed'; gate: RoutingGateView; carriedFromRevision: number }; test: AgentTestReadback | null; availability: AgentTestAvailability | null }
+
+/** Why an earlier version's automatic test is not carried over: the nearest earlier version that was tested, and what changed since. Never fails the checklist. */
+async function explainNotCarried(version: FrozenAgentVersion): Promise<NotCarried | undefined> {
+  try {
+    const routing = new RoutingEvaluationClient(platform.http), client = new AgentRuntimeTestClient(platform.http);
+    const earlier = (await new AgentAssemblyClient(platform.http).versions(version.agent_id)).filter(item => item.revision < version.revision).sort((a, b) => b.revision - a.revision).slice(0, 10);
+    for (const candidate of earlier) {
+      const other = await client.configuration(candidate).catch(() => null);
+      if (!other) continue;
+      const gate = await routing.releaseGate(other).catch(() => undefined);
+      if (gate) return { revision: gate.revision, changes: routingChanges(earlier.find(item => item.id === gate.versionId) ?? candidate, version) };
+    }
+  } catch { /* The checklist renders without the explanation. */ }
+  return undefined;
+}
 
 export const firstQueryName = (version: FrozenAgentVersion, rows: readonly CapabilityResultRow[]) => {
   for (const capability of version.capabilities) {
@@ -48,8 +64,9 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
       const run = [...runs].filter(item => countsForRelease(item.run)).sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))[0] ?? null;
       // No own test: the server may carry over an earlier version's that differs only by channels.
       const found = run ? undefined : await new RoutingEvaluationClient(platform.http).releaseGate(configuration).catch(() => undefined);
+      const notCarried = run || found ? undefined : await explainNotCarried(version);
       const carried = found?.carried ? { state: 'completed' as const, gate: found.gate, carriedFromRevision: found.revision } : undefined;
-      if (live && mounted.current) { setFacts({ configuration, ownerId, run, carried, test, availability, dataQa }); setError(''); }
+      if (live && mounted.current) { setFacts({ configuration, ownerId, run, carried, test, availability, dataQa, notCarried }); setError(''); }
     })().catch(reason => { if (live && mounted.current) setError(errorText(reason)); });
     return () => { live = false; };
   }, [version, tick]);
@@ -73,7 +90,7 @@ export function PreReleaseChecklist({ version, rows, onOpenAutomaticTest }: { ve
     return rows.find(item => item.capabilityId === capability?.capability_id)?.name ?? publicationId.slice(0, 8);
   };
   const view = checklist({
-    run: facts.run ?? facts.carried ?? null, test: facts.test, queryName, capabilityName,
+    run: facts.run ?? facts.carried ?? null, test: facts.test, queryName, capabilityName, notCarried: facts.notCarried,
     dataQa: dataQaModels.length ? { evidence: facts.dataQa ? { state: facts.dataQa.state, passed: facts.dataQa.cases.filter(c => c.outcome === 'passed').length, total: facts.dataQa.cases.length } : null, usable: evidenceUsable(facts.dataQa, configuration.revision, version.id, dataQaModels) } : undefined,
     availabilityEnabled: !!availability?.enabled,
     availabilityMatches: !!availability && availability.matches && availability.configurationRevision === configuration.revision && availability.configurationDigest === configuration.digest,
