@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DataSpaceClient, dataToolError, displayValue, opLabels, queryCardData, stateLabels, type DataProposal } from '../data/data-spaces';
+import { DataSpaceClient, dataToolError, displayValue, fieldTypes, opLabels, queryCardData, stateLabels, type DataProposal } from '../data/data-spaces';
 import { Alert, Button, Card, Table } from '../ui/components';
 
 const client = new DataSpaceClient();
@@ -46,7 +46,7 @@ export function DataProposalView({ proposal, busy, error, onConfirm, onDecline }
       {change.values && <span> {Object.entries(change.values).map(([k, v]) => k + '：' + displayValue(v)).join('，')}</span>}
     </li>)}</ol> : <>
       {proposal.description && <p>{proposal.description}</p>}
-      <ul>{proposal.fields.map(field => <li key={field.label}>{field.label}（{field.type}{field.required ? '，必填' : ''}{field.enum_values?.length ? '：' + field.enum_values.join('/') : ''}）</li>)}</ul>
+      <ul>{proposal.fields.map(field => <li key={field.label}>{field.label}（{fieldTypes.find(t => t.value === field.type)?.label ?? field.type}{field.required ? '，必填' : ''}{field.enum_values?.length ? '：' + field.enum_values.join('/') : ''}）</li>)}</ul>
       {!!proposal.identity.length && <p className="muted">唯一标识：{proposal.identity.join('、')}</p>}
     </>}
     {proposal.error && <Alert tone="amber">{proposal.error}</Alert>}

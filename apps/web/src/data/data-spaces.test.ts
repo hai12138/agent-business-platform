@@ -48,6 +48,10 @@ describe('data spaces client', () => {
     expect(done).toContain('未能保存');
     expect(done).toContain('记录已被他人修改');
     expect(done).not.toContain('确认保存');
+    const table = decodeProposal({ id, state: 'proposed', kind: 'create_table', space_name: '采购资料', table_name: '联系人', error: null, fields: [{ label: '电话', type: 'text' }, { label: '级别', type: 'enum', enum_values: ['A', 'B'] }] });
+    const created = renderToStaticMarkup(createElement(DataProposalView, { proposal: table, busy: false, error: '', onConfirm: () => undefined, onDecline: () => undefined }));
+    expect(created).toContain('电话（文本）');
+    expect(created).toContain('级别（枚举：A/B）');
   });
   it('routes the 资料库 pages (an unlisted path shows 页面不存在)', () => {
     for (const path of ['/resources/data-spaces', '/resources/data-spaces/' + id, '/resources/data-tables/' + id]) expect(isProductRoute(path)).toBe(true);
