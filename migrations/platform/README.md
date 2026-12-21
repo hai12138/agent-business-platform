@@ -330,3 +330,7 @@ Extends the tool-name check of `platform_conversation.session_attachment_calls` 
 ## 0120 browser takeover
 
 Stage D3: `platform_browser.takeover` (a human takeover of an agent browser context, one open per conversation), `takeover_frame` (the latest live frame) and `takeover_input` (ordered input queue: click, drag with its recorded path, wheel, text, key; typed text encrypted until used). Also adds `browser_handoff` to the tool-name checks of the browser step ledger and the session call ledger. Down refuses while takeovers or handoff calls exist.
+
+## 0174 runtime entry subjects selector
+
+CR-LIVE-TEST-FIXES-20261221: `platform_agent.runtime_subjects_complete()` (0032) accepted only the `users` and `business_roles` access kinds, so saving a test entry selected by people / departments (`subjects`, stored only in the revision payload) failed at commit with `runtime configuration selectors incomplete`. The function now also accepts `subjects` with a non-empty subjects array and no access rows. Down restores the 0032 body (a stored `subjects` revision would then no longer commit).

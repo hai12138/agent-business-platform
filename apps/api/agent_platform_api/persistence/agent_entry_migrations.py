@@ -11,6 +11,7 @@ class AgentEntryMigrationRunner:
 
     def up(self) -> None:
         self._execute("0032_agent_entry_configuration.up.sql")
+        self._execute("0174_runtime_entry_subjects_selector.up.sql")
 
     def down(self) -> None:
         """Fixture only; operational rollback retains configuration and selector history."""

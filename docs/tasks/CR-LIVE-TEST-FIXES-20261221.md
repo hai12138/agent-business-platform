@@ -42,3 +42,16 @@
   `ExternalStorage.time_span` 用本地 PostgreSQL 实测。
 - 前端：`src/data/pre-release-check.test.ts` 等相关测试、类型检查。
 - 上线后在服务器复测：删除知识库文档、只有问数模型的智能体走发布前检查、AI 起草示例时间段。
+
+## 补充：按人员 / 部门保存测试入口被数据库拒绝（迁移 0174）
+
+- 现象：智能体“配置测试入口”选“按人员 / 部门”（`policy.access.kind = subjects`）保存返回 503，服务端日志
+  `CheckViolation: runtime configuration selectors incomplete`，出自提交时的延迟约束触发器函数
+  `platform_agent.runtime_subjects_complete()`。
+- 原因：0032 里该函数只接受 `users` 和 `business_roles` 两种访问方式；`subjects` 是后来加的（35ccd53b），
+  仓库层正确地不为它写访问选择行（人员 / 部门只在修订载荷里），但数据库函数没有跟着放宽，所以每次保存都被拒绝。
+- 修复：迁移 `0174_runtime_entry_subjects_selector`（含 down）重新定义该函数，在访问条件里增加第三个分支：
+  `subjects` 且载荷里的 subjects 数组非空、没有 access_user / access_role 行；受众部分不变，其他函数不动。
+  down 恢复 0032 的函数体。已登记到 `infra/local-acceptance/migrations.json`。
+- 测试：`tests/test_agent_entry_integrity.py::test_a_configuration_selected_by_people_and_departments_is_stored_and_read_back`
+  经真实仓库保存并读回 `subjects`；未应用 0174 时该测试以 `selectors incomplete` 失败。

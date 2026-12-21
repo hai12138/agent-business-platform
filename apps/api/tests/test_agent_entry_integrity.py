@@ -22,8 +22,10 @@ from agent_platform_api.agent.entry_domain import (
     AgentRuntimeConfiguration,
     BusinessRoleEntrySelector,
     HumanEntrySelector,
+    SubjectEntrySelector,
 )
 from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.business.domain import SubjectOrgUnit, SubjectPerson
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.persistence.agent_entry_migrations import AgentEntryMigrationRunner
 from agent_platform_api.persistence.agent_entry_repository import PostgresAgentEntryRepository
@@ -403,3 +405,34 @@ def test_entry_migration_down_refuses_unknown_downstream_reference_atomically(
     finally:
         with psycopg.connect(entry_database) as connection:
             connection.execute("DROP TABLE platform_business.entry_rollback_probe")
+
+
+def test_a_configuration_selected_by_people_and_departments_is_stored_and_read_back(
+    entry_database: str, assembled_agent: AssemblyIntegrityScenario
+) -> None:
+    """0032 only knew users and business roles; saving this was refused at commit."""
+    scenario = assembled_agent
+    original = configuration_for(scenario)
+    policy = original.policy.model_copy(
+        update={
+            "access": SubjectEntrySelector(
+                subjects=(
+                    SubjectPerson(kind="person", user_ids=(scenario.source.subject.id,)),
+                    SubjectOrgUnit(kind="org_unit", unit_ids=(uuid4(),), include_descendants=True),
+                )
+            )
+        }
+    )
+    saved = signed(original.model_copy(update={"policy": policy}))
+    repository = PostgresAgentEntryRepository(entry_database)
+    repository.save(saved, 0)
+    assert repository.get(saved.id) == saved
+    assert repository.get(saved.id).policy.access.kind == "subjects"
+    assert repository.history(saved.id) == (saved,)
+    with psycopg.connect(entry_database) as connection:
+        stored = connection.execute(
+            "SELECT count(*) FROM platform_agent.runtime_entry_subjects"
+            " WHERE configuration_id = %s AND selector IN ('access_user', 'access_role')",
+            (saved.id,),
+        ).fetchone()
+    assert stored == (0,)

@@ -665,6 +665,10 @@
     {
       "path": "migrations/platform/0173_source_credential_disable.up.sql",
       "sha256": "0b320710003f095034a2ed3e032301c21a8d6edef8b4d511a85fbfe9a0dd2197"
+    },
+    {
+      "path": "migrations/platform/0174_runtime_entry_subjects_selector.up.sql",
+      "sha256": "1b087b61a5b177fbb432fae20185f84dfd7f0a74245c0f83a2f4e39cd86e6c80"
     }
   ],
   "chain": [
@@ -1418,6 +1422,10 @@
     {
       "path": "migrations/platform/0173_source_credential_disable.up.sql",
       "sha256": "0b320710003f095034a2ed3e032301c21a8d6edef8b4d511a85fbfe9a0dd2197"
+    },
+    {
+      "path": "migrations/platform/0174_runtime_entry_subjects_selector.up.sql",
+      "sha256": "1b087b61a5b177fbb432fae20185f84dfd7f0a74245c0f83a2f4e39cd86e6c80"
     }
   ],
   "excluded": [
