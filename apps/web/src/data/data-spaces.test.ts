@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { DataSpaceClient, dataToolError, decodeProposal, decodeTable, queryCardData, type Port } from './data-spaces';
 import { DataProposalView } from '../features/DataTableCards';
 import { resourceNavigationActive } from '../ui/navigation';
+import { isProductRoute } from '../ui/product-routes';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const table = { id, space_id: id, name: '供应目录', description: '', revision: 2, created_via: 'conversation', fields: [
@@ -47,6 +48,9 @@ describe('data spaces client', () => {
     expect(done).toContain('未能保存');
     expect(done).toContain('记录已被他人修改');
     expect(done).not.toContain('确认保存');
+  });
+  it('routes the 资料库 pages (an unlisted path shows 页面不存在)', () => {
+    for (const path of ['/resources/data-spaces', '/resources/data-spaces/' + id, '/resources/data-tables/' + id]) expect(isProductRoute(path)).toBe(true);
   });
   it('keeps 资料库 active on table pages', () => {
     expect(resourceNavigationActive('/resources/data-spaces', '/resources/data-tables/' + id)).toBe(true);
