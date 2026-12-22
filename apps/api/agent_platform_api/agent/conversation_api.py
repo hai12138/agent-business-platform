@@ -49,6 +49,7 @@ def list_owned(
     agent_id: UUID | None = None,
     mode: Annotated[Literal["runtime", "candidate_test"] | None, Query()] = None,
     order: Annotated[Literal["oldest", "newest"], Query()] = "oldest",
+    channel: Annotated[list[Literal["web", "h5", "wechat"]] | None, Query()] = None,
 ) -> tuple[Conversation, ...]:
     return service.list_owned(
         subject=actor,
@@ -59,6 +60,7 @@ def list_owned(
         agent_id=agent_id,
         mode=mode,
         newest=order == "newest",
+        channels=None if channel is None else tuple(channel),
     )
 
 

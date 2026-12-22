@@ -126,3 +126,43 @@ def test_conversation_owner_current_entry_fixed_version_and_archive_history(
         scenario.assembly.service.repository.version(created.agent_id, created.agent_version_id)
         == scenario.assembly.frozen
     )
+
+
+def test_the_owner_list_can_be_limited_to_channels_before_paging(
+    conversation_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    scenario = entry_authority
+    owner = scenario.assembly.source.other
+    configuration = scenario.configure(
+        AgentEntryPolicy(
+            access=HumanEntrySelector(user_ids=(owner.id,)),
+            test_audience_user_ids=(owner.id,),
+            channels=("web", "h5"),
+        )
+    )
+    repository = PostgresConversationRepository(conversation_database)
+    service = ConversationService(repository, scenario.entry)
+    made = {}
+    for channel in ("web", "h5"):
+        made[channel] = service.create_test(
+            ConversationRequest(
+                configuration_id=configuration.id,
+                channel=channel,  # type: ignore[arg-type]
+                title=f"{channel} conversation",
+                idempotency_key=f"create-{channel}",
+            ),
+            subject=owner,
+            trace_id=uuid4(),
+        )
+    listed = lambda **kw: service.list_owned(subject=owner, trace_id=uuid4(), **kw)  # noqa: E731
+    assert {c.id for c in listed()} == {made["web"].id, made["h5"].id}
+    assert listed(channels=("web",)) == (made["web"],)
+    assert listed(channels=("h5",)) == (made["h5"],)
+    assert {c.id for c in listed(channels=("web", "h5"))} == {made["web"].id, made["h5"].id}
+    assert listed(channels=("wechat",)) == ()
+    # the filter is applied before LIMIT/OFFSET, so a page of one keeps its place
+    assert listed(channels=("h5",), limit=1, offset=0) == (made["h5"],)
+    assert listed(channels=("h5",), limit=1, offset=1) == ()
+    assert listed(channels=("web",), limit=1, offset=0, newest=True) == (made["web"],)
+    with pytest.raises(AgentError, match="invalid_conversation_page"):
+        listed(channels=("web", "sms"))

@@ -94,8 +94,14 @@ class ConversationService:
         agent_id: UUID | None = None,
         mode: str | None = None,
         newest: bool = False,
+        channels: tuple[str, ...] | None = None,
     ) -> tuple[Conversation, ...]:
-        if not 1 <= limit <= 100 or offset < 0 or mode not in (None, "runtime", "candidate_test"):
+        if (
+            not 1 <= limit <= 100
+            or offset < 0
+            or mode not in (None, "runtime", "candidate_test")
+            or (channels is not None and not set(channels) <= {"web", "h5", "wechat"})
+        ):
             raise AgentError("invalid_conversation_page")
         with (
             self.repository.transaction(),
@@ -110,7 +116,7 @@ class ConversationService:
             ):
                 raise AccessDeniedError()
             rows = self.repository.list_owned(
-                subject.id, include_archived, limit, offset, agent_id, mode, newest
+                subject.id, include_archived, limit, offset, agent_id, mode, newest, channels
             )
             permitted = []
             for row in rows:

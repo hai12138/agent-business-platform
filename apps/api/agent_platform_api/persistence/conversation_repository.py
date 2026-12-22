@@ -69,6 +69,7 @@ class PostgresConversationRepository:
         agent_id: UUID | None = None,
         mode: str | None = None,
         newest: bool = False,
+        channels: tuple[str, ...] | None = None,
     ) -> tuple[Conversation, ...]:
         order = "created_at DESC,id DESC" if newest else "created_at,id"
         with platform_connection(self._dsn) as connection:
@@ -77,8 +78,20 @@ class PostgresConversationRepository:
                 "WHERE owner_id=%s AND (%s OR status='active') "
                 "AND (%s::uuid IS NULL OR agent_id=%s::uuid) "
                 "AND (%s::text IS NULL OR mode=%s::text) "
+                "AND (%s::text[] IS NULL OR channel = ANY(%s::text[])) "
                 f"ORDER BY {order} LIMIT %s OFFSET %s",
-                (owner_id, include_archived, agent_id, agent_id, mode, mode, limit, offset),
+                (
+                    owner_id,
+                    include_archived,
+                    agent_id,
+                    agent_id,
+                    mode,
+                    mode,
+                    None if channels is None else list(channels),
+                    None if channels is None else list(channels),
+                    limit,
+                    offset,
+                ),  # fmt: skip
             ).fetchall()
         return tuple(self._conversation(row[0], row[1]) for row in rows)
 

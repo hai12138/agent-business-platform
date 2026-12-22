@@ -64,6 +64,7 @@ class Conversations:
         agent_id: UUID | None = None,
         mode: str | None = None,
         newest: bool = False,
+        channels: tuple[str, ...] | None = None,
     ) -> tuple[Conversation, ...]:
         rows = [
             r
@@ -71,6 +72,7 @@ class Conversations:
             if r.owner_id == owner_id
             and (agent_id is None or r.agent_id == agent_id)
             and (mode is None or r.mode == mode)
+            and (channels is None or r.channel in channels)
         ]
         return tuple(reversed(rows) if newest else rows)[offset : offset + limit]
 

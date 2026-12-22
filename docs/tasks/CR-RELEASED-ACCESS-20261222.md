@@ -40,3 +40,16 @@
 - “我的智能体”（`ReleasedConversationService.my_agents`）经 `require_entry` → `_context` 判断，没有端到端的 PostgreSQL 夹具，
   由上面两组用例分别覆盖。
 - 前端：文案断言（`PreReleaseChecklist.test.ts`）。
+
+## 补充：网页 / H5 的会话列表不含微信会话
+
+- 现象：用户绑定微信后，已发布的网页（`PublishedAgentPage`）会话列表整体失败，提示“会话回执无效”。
+- 原因：页面请求 `GET /v1/conversations?mode=runtime&order=newest&agent_id=…`，服务端同时返回该用户同一智能体在微信渠道
+  （`channel: "wechat"`）的运行会话；前端 `decodeConversation` 只接受 web / h5，遇到 wechat 行就抛出，整页列表失败。
+  `list()`、`listAll()` 有同样的隐患。
+- 决定：网页 / H5 只显示 web / h5 会话，微信会话留在微信里。单个会话的读取（`get` 等）仍拒绝非 web / h5。
+- 修复：`GET /v1/conversations` 增加可重复的查询参数 `channel`（web / h5 / wechat），在 SQL 的 LIMIT/OFFSET 之前过滤；
+  `list_owned` 校验取值（否则 `invalid_conversation_page`）。前端 `listPage` 请求 `channel=web&channel=h5`，`listPage`/`list`/`listAll`
+  对服务端仍返回的其他渠道运行会话行直接跳过，真正格式错误的行仍然报错。
+- 测试：`tests/test_conversation_service.py`（真实 PostgreSQL：渠道过滤、分页偏移、非法渠道）、`tests/test_conversation_http.py`
+  （`channel` 参数透传与非法值 422）、前端 `data/conversation-runtime.test.ts`。

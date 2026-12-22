@@ -131,3 +131,17 @@ def test_conversation_http_has_no_actor_nomination_or_runtime_to_test_fallback(
         app.openapi()["components"]["schemas"]["ConversationRequest"]["additionalProperties"]
         is False
     )
+
+
+def test_the_list_route_passes_the_channel_filter_to_the_service() -> None:
+    from unittest.mock import Mock
+
+    from agent_platform_api.agent.conversation_api import list_owned
+
+    service, actor = Mock(), Mock()
+    service.list_owned.return_value = ()
+    list_owned(service, actor, channel=["web", "h5"], order="newest")
+    assert service.list_owned.call_args.kwargs["channels"] == ("web", "h5")
+    assert service.list_owned.call_args.kwargs["newest"] is True
+    list_owned(service, actor)
+    assert service.list_owned.call_args.kwargs["channels"] is None

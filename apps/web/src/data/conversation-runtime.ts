@@ -98,21 +98,21 @@ export class ConversationRuntimeClient {
     for (let page = 0; page < maxPages; page++) {
       const rows = await this.transport.request('/conversations?limit=100&offset=' + page * 100);
       if (!Array.isArray(rows)) throw new DataError('validation', '会话目录无效');
-      out.push(...rows.flatMap(value => object(value).mode === 'runtime' ? [decodeConversation(value)] : []));
+      out.push(...webRuntimeRows(rows));
       if (rows.length < 100) break;
     }
     return out;
   }
   /** One page of this user's runtime conversations of one agent, newest first (filtered and ordered by the server). */
   async listPage(agentId: string, limit = 50, offset = 0): Promise<RuntimeConversation[]> {
-    const rows = await this.transport.request('/conversations?mode=runtime&order=newest&agent_id=' + platformId(agentId) + '&limit=' + limit + '&offset=' + offset);
+    const rows = await this.transport.request('/conversations?mode=runtime&order=newest&channel=web&channel=h5&agent_id=' + platformId(agentId) + '&limit=' + limit + '&offset=' + offset);
     if (!Array.isArray(rows)) throw new DataError('validation', '会话目录无效');
-    return rows.flatMap(value => object(value).mode === 'runtime' ? [decodeConversation(value)] : []);
+    return webRuntimeRows(rows);
   }
   async list(): Promise<RuntimeConversation[]> {
     const rows = await this.transport.request('/conversations');
     if (!Array.isArray(rows)) throw new DataError('validation', '会话目录无效');
-    return rows.flatMap(value => object(value).mode === 'runtime' ? [decodeConversation(value)] : []);
+    return webRuntimeRows(rows);
   }
   async open(request: { configurationId: string; channel: 'web' | 'h5'; title: string; idempotencyKey: string }) {
     const created = decodeConversation(await this.transport.request('/conversations', 'POST', {
@@ -410,6 +410,16 @@ function decodeTestConversation(value: unknown): TestConversation {
   const row = object(value);
   if (row.mode !== 'candidate_test' || (row.channel !== 'web' && row.channel !== 'h5') || !Number.isInteger(row.revision)) throw new DataError('validation', '测试会话回执无效');
   return { id: platformId(String(row.id)), channel: row.channel, title: String(row.title), revision: Number(row.revision) };
+}
+
+/** Web and H5 pages list only their own conversations; a runtime row of another channel (e.g. WeChat) is skipped, a malformed row still fails. */
+function webRuntimeRows(rows: unknown[]): RuntimeConversation[] {
+  return rows.flatMap(value => {
+    const row = object(value);
+    if (row.mode !== 'runtime') return [];
+    if (typeof row.channel === 'string' && row.channel !== 'web' && row.channel !== 'h5') return [];
+    return [decodeConversation(value)];
+  });
 }
 
 function decodeConversation(value: unknown): RuntimeConversation {

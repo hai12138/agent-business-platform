@@ -670,3 +670,32 @@ it('does not retry or confirm an unknown optional-field offer after synthetic HT
   expect(calls[1].body).toMatchObject({ idempotency_key: 'unknown-phase', fields: {} });
   expect(calls.some(call => call.path.endsWith('/confirm'))).toBe(false);
 });
+
+const wechat = { ...conversation, id: 'a1100000-0000-4000-8000-000000000003', channel: 'wechat', title: '微信里的会话' };
+const clientFor = (rows: unknown[], paths: string[] = []) => new ConversationRuntimeClient(new HttpRepository('/api', async input => {
+  paths.push(String(input));
+  return Response.json(rows);
+}));
+
+it('lists a page of web and H5 conversations only: asks the server for those channels and skips a WeChat row', async () => {
+  const paths: string[] = [];
+  const rows = await clientFor([wechat, conversation], paths).listPage(id, 20, 40);
+  expect(rows.map(row => row.id)).toEqual([id]);
+  expect(paths[0]).toContain('mode=runtime');
+  expect(paths[0]).toContain('order=newest');
+  expect(paths[0]).toContain('channel=web&channel=h5');
+  expect(paths[0]).toContain('agent_id=' + id);
+  expect(paths[0]).toContain('limit=20&offset=40');
+});
+
+it('skips WeChat runtime rows in list and listAll too, and still rejects a malformed row', async () => {
+  expect((await clientFor([wechat, conversation]).list()).map(row => row.id)).toEqual([id]);
+  expect((await clientFor([conversation, wechat]).listAll()).map(row => row.id)).toEqual([id]);
+  await expect(clientFor([wechat, { ...conversation, revision: 'x' }]).list()).rejects.toMatchObject({ code: 'validation' });
+  await expect(clientFor([wechat, 'not a row']).listPage(id)).rejects.toMatchObject({ code: 'validation' });
+  await expect(clientFor([{ ...conversation, channel: 7 }]).list()).rejects.toMatchObject({ code: 'validation' });
+});
+
+it('still refuses to read a single WeChat conversation as a web conversation', async () => {
+  await expect(new ConversationRuntimeClient(new HttpRepository('/api', async () => Response.json(wechat))).get(wechat.id)).rejects.toMatchObject({ code: 'validation' });
+});
