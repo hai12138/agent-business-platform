@@ -781,6 +781,19 @@ class Blueprint(Definition):
         default="process", exclude_if=lambda value: value == "process"
     )
     data_qa: DataQaModel | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 摘要: up to three fields that identify an application in lists and reminders.
+    summary_field_ids: tuple[UUID, ...] = Field(
+        default=(), max_length=3, exclude_if=lambda value: not value
+    )
+
+    @model_validator(mode="after")
+    def summary_fields_exist(self) -> Self:
+        known = {field.id for field in self.fields}
+        if len(set(self.summary_field_ids)) != len(self.summary_field_ids) or not set(
+            self.summary_field_ids
+        ) <= known:
+            raise ValueError("summary_fields_must_reference_distinct_existing_fields")
+        return self
 
     @model_validator(mode="after")
     def data_qa_is_workflow_free(self) -> Self:

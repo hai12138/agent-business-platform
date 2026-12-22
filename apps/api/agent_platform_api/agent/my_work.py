@@ -110,7 +110,7 @@ class AgentMyWorkService:
                         }
                     ),
                 )
-            tasks = self.queries.my_work(subject, after_id=query.after_id)
+            tasks = self.queries.my_work(subject, after_id=query.after_id, with_summary=True)
             selected = []
             for task in tasks.items:
                 instance = self.queries.human.runtime.instance(task.instance_id)

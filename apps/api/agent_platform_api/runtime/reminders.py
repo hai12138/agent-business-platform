@@ -4,7 +4,8 @@ and due-soon / overdue notices from the node's business time limit.
 
 Same style as `NodeNotificationWorker`: each task is handled in its own connection, every insert is
 idempotent per (kind, task, recipient) and a failure is retried by the next cycle. Messages are
-fixed templates; no business field value is ever read or written."""
+templates plus the applicant and the key values of the application (the blueprint's 摘要 fields the
+handlers may see, never a Sensitive or Restricted field) so a handler can recognise the work."""
 
 from __future__ import annotations
 
@@ -15,8 +16,12 @@ from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from agent_platform_api.business.domain import TIME_LIMIT_UNIT_SECONDS
+from agent_platform_api.business.domain import TIME_LIMIT_UNIT_SECONDS, Blueprint
 from agent_platform_api.persistence.connection import platform_connection
+from agent_platform_api.persistence.task_repository import PostgresTaskRepository
+
+from .summary import shorten, summary_items
+from .visibility import shown_at
 
 logger = logging.getLogger(__name__)
 
@@ -50,16 +55,35 @@ def lead_time(seconds: int) -> timedelta:
     return min(DUE_SOON_LEAD, timedelta(seconds=seconds * DUE_SOON_SHARE))
 
 
-def assigned_message(business: str, node: str, instance_id: UUID) -> str:
-    return f"【新待办】{business}·{node}，请及时处理（流程编号 {str(instance_id)[:8]}）"
+NOTIFICATION_VALUE_LIMIT = 40
+NOTIFICATION_DETAIL_LIMIT = 200
+UNCLASSIFIED_FOR_EGRESS = ("Sensitive", "Restricted")
 
 
-def due_soon_message(business: str, node: str, instance_id: UUID, due: datetime) -> str:
-    return f"【即将超时】{business}·{node}将于 {due.astimezone(LOCAL_ZONE):%H:%M} 到期（流程编号 {str(instance_id)[:8]}）"
+def detail_text(applicant: str | None, items: list[tuple[str, str]]) -> str:
+    """｜申请人 …｜label：value；… — the part that identifies the application; the business, node and
+    number around it are never shortened."""
+    parts: list[str] = []
+    if applicant:
+        parts.append(f"申请人 {applicant}")
+    if items:
+        parts.append("；".join(f"{label}：{value}" for label, value in items))
+    return shorten("｜" + "｜".join(parts), NOTIFICATION_DETAIL_LIMIT) if parts else ""
 
 
-def overdue_message(business: str, node: str, instance_id: UUID) -> str:
-    return f"【已超时】{business}·{node}已超过办理时限（流程编号 {str(instance_id)[:8]}）"
+def assigned_message(business: str, node: str, instance_id: UUID, detail: str = "") -> str:
+    head = f"{business}·{node}{detail}" if detail else f"{business}·{node}，请及时处理"
+    return f"【新待办】{head}（流程编号 {str(instance_id)[:8]}）"
+
+
+def due_soon_message(
+    business: str, node: str, instance_id: UUID, due: datetime, detail: str = ""
+) -> str:
+    return f"【即将超时】{business}·{node}将于 {due.astimezone(LOCAL_ZONE):%H:%M} 到期{detail}（流程编号 {str(instance_id)[:8]}）"
+
+
+def overdue_message(business: str, node: str, instance_id: UUID, detail: str = "") -> str:
+    return f"【已超时】{business}·{node}已超过办理时限{detail}（流程编号 {str(instance_id)[:8]}）"
 
 
 def time_limit_seconds(blueprint: dict[str, Any], node_id: str) -> int | None:
@@ -126,20 +150,62 @@ class ReminderWorker:
                 node_id,
             )
             made: list[str] = []
+            detail = self._detail(connection, blueprint, task_id, instance_id)
             for kind in kinds:
                 if kind == "task_assigned":
-                    message = assigned_message(business, node, instance_id)
+                    message = assigned_message(business, node, instance_id, detail)
                 elif kind == "task_overdue":
-                    message = overdue_message(business, node, instance_id)
+                    message = overdue_message(business, node, instance_id, detail)
                 else:
                     message = due_soon_message(
-                        business, node, instance_id, due_at(created_at, seconds or 0)
+                        business, node, instance_id, due_at(created_at, seconds or 0), detail
                     )
                 if self._insert(
                     connection, kind, task_id, instance_id, handlers, business, node, message, now
                 ):
                     made.append(kind)
             return made
+
+    def _detail(
+        self, connection: Any, blueprint: dict[str, Any], task_id: UUID, instance_id: UUID
+    ) -> str:
+        """The applicant and summary values the handlers may see; empty when anything is missing."""
+        try:
+            model = Blueprint.model_validate(blueprint)
+            row = connection.execute(
+                "SELECT fields, applicant_id FROM platform_runtime.instances WHERE id = %s",
+                (instance_id,),
+            ).fetchone()
+            if row is None:
+                return ""
+            siblings = PostgresTaskRepository(self._dsn).list_tasks(instance_id=instance_id)
+            task = next((t for t in siblings if t.id == task_id), None)
+            if task is None:
+                return ""
+            items = summary_items(
+                model,
+                row[0] or {},
+                visible=shown_at(model, task, siblings),
+                exclude_classifications=UNCLASSIFIED_FOR_EGRESS,
+                limit=NOTIFICATION_VALUE_LIMIT,
+            )
+            present = connection.execute(
+                "SELECT to_regclass('platform_identity.human_profiles') IS NOT NULL"
+            ).fetchone()
+            profile = (
+                connection.execute(
+                    "SELECT name FROM platform_identity.human_profiles WHERE platform_user_id = %s",
+                    (row[1],),
+                ).fetchone()
+                if present and present[0]
+                else None
+            )
+            return detail_text(
+                str(profile[0]) if profile else None, [(i.label, i.value) for i in items]
+            )
+        except Exception:  # noqa: BLE001 - a reminder never fails because its detail could not be read
+            logger.warning("reminder detail unavailable for one task", exc_info=True)
+            return ""
 
     @staticmethod
     def _handlers(connection: Any, task_id: UUID, state: str, candidates: list[UUID]) -> list[UUID]:

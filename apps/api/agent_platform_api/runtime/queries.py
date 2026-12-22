@@ -29,11 +29,12 @@ from .query_models import (
     TaskPage,
 )
 from .rules import evaluate_rule
+from .summary import summary_items
 from .task_action_service import TaskActionService
 from .task_lifecycle import plan_action
-from .tasks import HumanTask, TaskActionRequest
+from .tasks import HumanTask, TaskActionRequest, TaskSummary
 from .time_limits import instance_status, task_status, utcnow
-from .visibility import OwnVisibility, own_visibility, shown_at
+from .visibility import OPEN_STATES, OwnVisibility, own_visibility, shown_at
 
 IntegrationStatus = Literal["pending", "succeeded", "failed", "outcome_unknown"]
 
@@ -127,6 +128,7 @@ class RuntimeQueries:
         instance_id: UUID | None = None,
         after_id: UUID | None = None,
         open_only: bool = False,
+        with_summary: bool = False,
     ) -> TaskPage:
         if instance_id is not None and business_id is None and after_id is None and not open_only:
             found, page = remembered(("my_work_instance", id(self), subject.id, instance_id))
@@ -151,10 +153,41 @@ class RuntimeQueries:
                     except RuntimeConflict as error:
                         if str(error) != "workflow_environment_mismatch":
                             raise
+                if with_summary:
+                    visible = self._with_summaries(visible)
                 return TaskPage(
                     items=tuple(visible),
                     next_cursor=rows[-1].id if len(rows) == 100 else None,
                 )
+
+    def _with_summaries(self, tasks: list[HumanTask]) -> list[HumanTask]:
+        """Applicant and key values for the open tasks of a page, read once per instance."""
+        name_of = getattr(self.human.people, "person_name", None)
+        cache: dict[
+            UUID, tuple[BusinessInstance, Blueprint, tuple[HumanTask, ...], str | None]
+        ] = {}
+        result: list[HumanTask] = []
+        for task in tasks:
+            if task.state not in OPEN_STATES:
+                result.append(task)
+                continue
+            if task.instance_id not in cache:
+                instance = self.human.runtime.instance(task.instance_id)
+                blueprint = self.human.versions.version(
+                    instance.business_id, instance.version_id
+                ).blueprint
+                name = name_of(instance.applicant_id) if name_of else None
+                cache[task.instance_id] = (
+                    instance, blueprint, self.instance_tasks(instance.id), name,
+                )  # fmt: skip
+            instance, blueprint, siblings, name = cache[task.instance_id]
+            items = summary_items(
+                blueprint, instance.fields, visible=shown_at(blueprint, task, siblings)
+            )
+            result.append(
+                task.model_copy(update={"summary": TaskSummary(applicant_name=name, items=items)})
+            )
+        return result
 
     def instances(
         self, subject: Subject, *, business_id: UUID | None = None, after_id: UUID | None = None
@@ -261,7 +294,9 @@ class RuntimeQueries:
             if scope is not None:
                 fields = tuple(field for field in fields if field.id in scope.field_ids)
             return InstanceDetail(
-                summary=self.summary(instance, blueprint),
+                summary=self.summary(
+                    instance, blueprint, visible=None if scope is None else scope.field_ids
+                ),
                 fields=fields,
                 workflow_nodes=tuple(
                     RuntimeNode(id=node.id, name=node.name, kind=node.kind)
@@ -417,28 +452,43 @@ class RuntimeQueries:
                         failure=failure,
                     )
                 )
+            shown = shown_at(blueprint, task, self.instance_tasks(instance.id))
             fields = self.fields(
                 blueprint,
                 instance.fields,
-                shown_ids=shown_at(blueprint, task, self.instance_tasks(instance.id)),
+                shown_ids=shown,
                 editable_ids=frozenset(definition.editable_field_ids)
                 if any(o.enabled for o in options)
                 else frozenset(),
             )
             return TaskInteraction(
                 task=task.model_copy(update={"time_limit": task_status(task, blueprint, utcnow())}),
-                summary=self.summary(instance, blueprint),
+                summary=self.summary(instance, blueprint, visible=shown),
                 node_name=node.name,
                 fields=fields,
                 actions=tuple(options),
             )
 
-    def summary(self, instance: BusinessInstance, blueprint: Blueprint) -> RuntimeSummary:
+    def summary(
+        self,
+        instance: BusinessInstance,
+        blueprint: Blueprint,
+        *,
+        visible: frozenset[UUID] | None | Literal["none"] = "none",
+    ) -> RuntimeSummary:
+        """`visible` given (None = everything) adds the key values the reader may see."""
         label = next(s.label for s in blueprint.statuses if s.id == instance.business_status_id)
         summary = RuntimeSummary.from_instance(
             instance, name=blueprint.metadata.name, status_label=label
         )
         summary = summary.model_copy(update=self._header(instance, blueprint))
+        if visible != "none":
+            summary = summary.model_copy(
+                update={
+                    "summary_items": summary_items(blueprint, instance.fields, visible=visible)
+                    or None
+                }
+            )
         limit = instance_status(instance, blueprint, utcnow())
         if limit is not None:
             summary = summary.model_copy(update={"time_limit": limit})

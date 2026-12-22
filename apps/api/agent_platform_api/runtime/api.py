@@ -123,6 +123,7 @@ def my_work(
         business_id=business_id,
         instance_id=instance_id,
         after_id=after_id,
+        with_summary=True,
     )
 
 

@@ -18,6 +18,18 @@ class TimeLimitStatus(Definition):
     overdue: bool
 
 
+class SummaryItem(Definition):
+    label: str
+    value: str
+
+
+class TaskSummary(Definition):
+    """Who applied and the key values, for open tasks in lists (never stored)."""
+
+    applicant_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    items: tuple[SummaryItem, ...] = ()
+
+
 class TaskParticipant(Definition):
     id: UUID
     user_id: UUID
@@ -47,6 +59,7 @@ class HumanTask(Definition):
     created_at: datetime
     updated_at: datetime
     time_limit: TimeLimitStatus | None = Field(default=None, exclude_if=lambda value: value is None)
+    summary: TaskSummary | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TaskObservation(Definition):

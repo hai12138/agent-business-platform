@@ -22,6 +22,7 @@ from agent_platform_api.persistence.enterprise_action_migrations import (
 from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
 from agent_platform_api.persistence.runtime_diagnostics import PostgresRuntimeDiagnostics
 from agent_platform_api.runtime.queries import RuntimeQueries
+from agent_platform_api.runtime.summary import effective_summary_ids as summary_ids
 
 pytestmark = [
     pytest.mark.integration,
@@ -388,3 +389,27 @@ def test_a_task_shows_what_came_before_read_only_and_only_a_restricted_field_sta
     assert shown == ui_ids - set(restricted)  # everything else filled before it is shown
     readonly = {str(field.id) for field in view.fields if field.readonly}
     assert not editable & readonly or not any(a.enabled for a in view.actions)
+
+
+def test_open_task_rows_carry_the_summary_only_when_asked_and_finished_tasks_never(runtime_database: str) -> None:
+    from test_runtime_queries import grant_query_read
+    from test_runtime_task_effects import TaskEngine
+
+    from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+
+    scenario = aggregation_scenario(runtime_database, "designated")
+    grant_query_read(scenario)
+    task = observe_synthetic_engine(scenario)
+    handler = scenario.humans[0]
+    query = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
+    subject = Subject(handler, SubjectKind.HUMAN)
+    assert [row.summary for row in query.my_work(subject).items] == [None]  # internal listings stay lean
+    (row,) = query.my_work(subject, with_summary=True).items
+    assert row.id == task.id and row.summary is not None
+    blueprint = scenario.version.blueprint
+    expected = {str(i) for i in summary_ids(blueprint)}
+    assert {i.label for i in row.summary.items} <= {u.label for u in blueprint.ui_fields if str(u.field_id) in expected}
+    worker = TaskDispatcher(scenario.actions, TaskEngine())
+    assert worker.dispatch(scenario.submit(task.id, handler, "complete").id).state == "succeeded"
+    finished = [r for r in query.my_work(subject, with_summary=True).items if r.id == task.id]
+    assert finished and finished[0].state == "completed" and finished[0].summary is None

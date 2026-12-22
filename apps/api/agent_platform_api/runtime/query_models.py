@@ -9,7 +9,7 @@ from agent_platform_api.business.domain import Definition, FieldValidation, Task
 from .diagnostics import RuntimeDiagnostic
 from .domain import BusinessInstance, FieldValue, RuntimeEvent
 from .failures import RuntimeFailure
-from .tasks import HumanTask, TimeLimitStatus
+from .tasks import HumanTask, SummaryItem, TimeLimitStatus
 
 
 class TaskPage(Definition):
@@ -38,6 +38,9 @@ class RuntimeSummary(Definition):
     created_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
     updated_at: datetime
     time_limit: TimeLimitStatus | None = Field(default=None, exclude_if=lambda value: value is None)
+    summary_items: tuple[SummaryItem, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @classmethod
     def from_instance(
