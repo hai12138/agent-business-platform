@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import page from './PublishedAgentPage.tsx?raw';
 import composerSource from './PublishedComposer.tsx?raw';
-import { PublishedComposer, ThinkingDots, shouldSendOnEnter } from './PublishedComposer';
+import { PublishedComposer, ThinkingDots, acceptsFileDrag, leftTheForm, shouldSendOnEnter } from './PublishedComposer';
 
 const props = { text: '', onText: () => undefined, onSend: () => undefined, running: false, onStop: () => undefined, disabled: false, canSend: false, conversationId: '', subjectId: 's', ensureConversation: async () => 'c', hero: true, error: '' };
 
@@ -176,5 +176,35 @@ describe('turn navigator hover label', () => {
     expect(page).toContain('title={turn.text} aria-label={turn.text}');
     expect(page).toContain('<span className="turn-nav-label" aria-hidden="true">{truncateTurn(turn.text)}</span>');
     expect(page).not.toContain('turn-nav-card');
+  });
+});
+
+describe('dropping files onto the composer', () => {
+  it('accepts only a file drag onto an enabled composer; text drags keep their normal behaviour', () => {
+    expect(acceptsFileDrag({ types: ['Files'] }, false)).toBe(true);
+    expect(acceptsFileDrag({ types: ['text/plain', 'Files'] }, false)).toBe(true);
+    expect(acceptsFileDrag({ types: ['text/plain'] }, false)).toBe(false);
+    expect(acceptsFileDrag({ types: ['Files'] }, true)).toBe(false);
+    expect(acceptsFileDrag(null, false)).toBe(false);
+    expect(acceptsFileDrag({}, false)).toBe(false);
+  });
+  it('clears the highlight only when the pointer really leaves the form', () => {
+    const child = {}, form = { contains: (node: unknown) => node === child };
+    expect(leftTheForm(form, child)).toBe(false);
+    expect(leftTheForm(form, {})).toBe(true);
+    expect(leftTheForm(form, null)).toBe(true);
+  });
+  it('is not highlighted at rest and carries the highlight class and the overlay text when dragging', () => {
+    expect(renderToStaticMarkup(<PublishedComposer {...props} />)).not.toContain('pc-dragging');
+    expect(renderToStaticMarkup(<PublishedComposer {...props} disabled />)).not.toContain('松开即可上传');
+    expect(composerSource).toContain("(dragging ? ' pc-dragging' : '')");
+    expect(composerSource).toContain('松开即可上传');
+  });
+  it('drops into the same upload path as the picker, and a disabled or text drop does nothing', () => {
+    expect(composerSource).toContain('void add(event.dataTransfer.files);');
+    expect(composerSource).toContain("event.dataTransfer.dropEffect = 'copy';");
+    expect(composerSource).toContain('if (!acceptsFileDrag(event.dataTransfer, disabled)) { setDragging(false); return; }');
+    expect(composerSource).toContain('void add(event.target.files)');
+    expect(composerSource).toMatch(/onDragEnter=\{onDragOver\} onDragOver=\{onDragOver\} onDragLeave=\{onDragLeave\} onDrop=\{onDrop\}/);
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { accessToken } from '../data/access';
 import { AttachmentClient, type Attachment } from '../data/attachments';
 import { ContentClient } from '../data/content';
@@ -32,6 +32,12 @@ export type ComposerChips = ReturnType<typeof useComposerChips>;
 /** Chips that were uploaded and sent leave the composer; uploading and failed chips stay. */
 export const sentChips = (chips: readonly Chip[]) => chips.filter(chip => chip.state === 'done');
 export const withoutChips = (chips: readonly Chip[], sent: readonly Chip[]) => chips.filter(chip => !sent.some(item => item.id === chip.id));
+
+/** Only a drag that carries files, onto an enabled composer, may be dropped here; text drags keep their normal behaviour. */
+export const acceptsFileDrag = (transfer: { types?: ArrayLike<string> } | null | undefined, disabled: boolean): boolean =>
+  !disabled && !!transfer?.types && Array.from(transfer.types).includes('Files');
+/** The pointer really left the form (not just moved onto one of its children). */
+export const leftTheForm = (form: { contains(node: unknown): boolean }, related: unknown): boolean => !related || !form.contains(related);
 
 export function PublishedComposer({ chipState, text, onText, onSend, running, onStop, disabled, canSend, conversationId, subjectId, ensureConversation, hero, error }: {
   chipState?: ComposerChips; text: string; onText: (value: string) => void; onSend: () => void; running: boolean; onStop: () => void; disabled: boolean; canSend: boolean;
@@ -68,6 +74,21 @@ export function PublishedComposer({ chipState, text, onText, onSend, running, on
     } finally { working.current = false; }
   }, [patch, subjectId]);
 
+  const [dragging, setDragging] = useState(false);
+  const onDragOver = (event: DragEvent<HTMLFormElement>) => {
+    if (!acceptsFileDrag(event.dataTransfer, disabled)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDragging(true);
+  };
+  const onDragLeave = (event: DragEvent<HTMLFormElement>) => { if (leftTheForm(event.currentTarget, event.relatedTarget)) setDragging(false); };
+  const onDrop = (event: DragEvent<HTMLFormElement>) => {
+    if (!acceptsFileDrag(event.dataTransfer, disabled)) { setDragging(false); return; }
+    event.preventDefault();
+    setDragging(false);
+    void add(event.dataTransfer.files);
+  };
+
   async function add(files: FileList | null) {
     const picked = [...(files ?? [])];
     if (picked.length === 0) return;
@@ -98,9 +119,10 @@ export function PublishedComposer({ chipState, text, onText, onSend, running, on
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (shouldSendOnEnter({ key: event.key, shiftKey: event.shiftKey, keyCode: event.keyCode, nativeEvent: event.nativeEvent })) { event.preventDefault(); if (canSend && !uploading) onSend(); }
   };
-  return <form className={'pc-root' + (hero ? ' pc-hero' : '')} onSubmit={event => { event.preventDefault(); if (canSend && !uploading) onSend(); }}>
+  return <form className={'pc-root' + (hero ? ' pc-hero' : '') + (dragging ? ' pc-dragging' : '')} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onSubmit={event => { event.preventDefault(); if (canSend && !uploading) onSend(); }}>
     {error && <div className="pc-error" role="alert">{error}</div>}
     <div className="pc-box">
+      {dragging && <div className="pc-drop-hint" aria-hidden="true">松开即可上传</div>}
       {chips.length > 0 && <ul className="pc-chips" aria-label="已选附件">{chips.map(chip => <li key={chip.id} className={'pc-chip pc-' + chip.state}>
         {chip.state === 'uploading' && <span className="spinner" aria-label="上传中" />}
         <span className="pc-name" title={chip.name}>{chip.name}</span>
