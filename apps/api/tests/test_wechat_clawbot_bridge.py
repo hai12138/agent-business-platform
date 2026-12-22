@@ -568,7 +568,7 @@ def test_an_unreadable_offer_summary_does_not_block_the_confirmation() -> None:
     def broken(*_args: Any) -> Any:
         raise RuntimeError("context unavailable")
 
-    w.ports.offer_summary = broken  # type: ignore[method-assign]
+    w.ports.offer_summary = broken  # type: ignore[method-assign,assignment]
     reply = w.say("帮我报修") or ""
     assert "待确认：发起报修\n事项：报修" in reply
     assert w.store.bridges[(w.binding.id, AGENT)]["pending_offer_id"] == offer_id

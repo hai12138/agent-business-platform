@@ -91,3 +91,12 @@
 - 测试：`tests/test_approver_visibility_postgres.py`（真实三步流程：时间线、详情、办理意见、附件下载）、`test_runtime_visibility.py`、
   `test_runtime_summary.py`、`test_session_egress.py`、`test_reminders_postgres.py`、`test_wechat_clawbot_bridge.py`、
   `test_conversation_task_action_execution.py`，以及对应前端测试。
+
+## 验证记录（返工后）
+
+- `tools/validate_baseline.py`：PASS。
+- 前端全量 vitest：412 个文件、5775 个用例通过；tsc、改动文件 eslint 通过。
+- 后端运行 / 业务 / 智能体 / 提醒 / 附件 / ClawBot 测试文件（147 个，隔离 PostgreSQL）：14 个失败，在改动前提交 b521f6b5 上以相同断言失败。
+- `test_business_policy_*`、`test_analyst_question_postgres_guards` 需要不带 `S1_TEST_*`、`PG*`、`DOCKER_*` 等变量的环境，它们自建一次性 PostgreSQL 容器。
+  按此运行：当前与 b521f6b5 的结果完全一致（271 个装置错误、2 个失败）；错误原因是测试装置插入 `businesses` 时没有 `tenant_id`
+  （与现有迁移不一致），因此这些用例实际上没有被执行。
