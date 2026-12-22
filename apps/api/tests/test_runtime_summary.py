@@ -8,8 +8,9 @@ from uuid import uuid4
 
 import pytest
 
+from agent_platform_api.business import domain as business_domain
 from agent_platform_api.business.domain import Blueprint
-from agent_platform_api.runtime import reminders
+from agent_platform_api.persistence import task_repository
 from agent_platform_api.runtime.reminders import (
     NOTIFICATION_DETAIL_LIMIT,
     ReminderWorker,
@@ -66,7 +67,7 @@ def blueprint(configured: tuple[Any, ...] = ()) -> Any:
     )
 
 
-VALUES = {
+VALUES: dict[str, Any] = {
     str(NAME): "采购笔记本", str(AMOUNT): 12000, str(NOTE): "x" * 300, str(SECRET): "110101",
     str(LATE): "审批意见", str(OPTIONAL): "",
 }  # fmt: skip
@@ -148,8 +149,8 @@ def test_the_reminder_detail_uses_what_the_handlers_see_and_never_a_sensitive_fi
         id=uuid4(), instance_id=uuid4(), engine_task_id="t", node_id="approve", state="unclaimed",
         revision=1, created_at=datetime(2026, 12, 22, tzinfo=UTC), updated_at=datetime(2026, 12, 22, tzinfo=UTC),
     )  # fmt: skip
-    monkeypatch.setattr(reminders.Blueprint, "model_validate", staticmethod(lambda _data: b))
-    monkeypatch.setattr(reminders.PostgresTaskRepository, "list_tasks", lambda self, **kw: (task,))
+    monkeypatch.setattr(business_domain.Blueprint, "model_validate", staticmethod(lambda _data: b))
+    monkeypatch.setattr(task_repository.PostgresTaskRepository, "list_tasks", lambda self, **kw: (task,))
     applicant = uuid4()
 
     class Connection:
@@ -170,5 +171,5 @@ def test_the_reminder_detail_uses_what_the_handlers_see_and_never_a_sensitive_fi
     def broken(_data: Any) -> Any:
         raise ValueError("unreadable blueprint")
 
-    monkeypatch.setattr(reminders.Blueprint, "model_validate", staticmethod(broken))
+    monkeypatch.setattr(business_domain.Blueprint, "model_validate", staticmethod(broken))
     assert ReminderWorker("memory")._detail(Connection(), {}, task.id, task.instance_id) == ""  # noqa: SLF001
