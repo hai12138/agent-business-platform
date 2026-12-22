@@ -125,8 +125,9 @@ class RuntimeQueries:
         business_id: UUID | None = None,
         instance_id: UUID | None = None,
         after_id: UUID | None = None,
+        open_only: bool = False,
     ) -> TaskPage:
-        if instance_id is not None and business_id is None and after_id is None:
+        if instance_id is not None and business_id is None and after_id is None and not open_only:
             found, page = remembered(("my_work_instance", id(self), subject.id, instance_id))
             if found:
                 return page  # type: ignore[no-any-return]
@@ -134,7 +135,10 @@ class RuntimeQueries:
             self.require_human(subject)
             with runtime_decision_batch(self.human.authorization.repository) as batch:
                 rows = self.human.tasks.list_tasks(
-                    business_id=business_id, instance_id=instance_id, after_id=after_id
+                    business_id=business_id,
+                    instance_id=instance_id,
+                    after_id=after_id,
+                    open_only=open_only,
                 )
                 batch.tasks.update({task.id: task for task in rows})
                 visible: list[HumanTask] = []

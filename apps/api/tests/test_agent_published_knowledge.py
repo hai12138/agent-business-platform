@@ -1,5 +1,6 @@
 """Memory source/governance seams: no PostgreSQL, provider or engine invocation."""
 
+from collections.abc import Iterator
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -14,6 +15,7 @@ from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import ResourceReference
+from agent_platform_api.content import extraction
 from agent_platform_api.content.domain import (
     AssetRecord,
     ContentError,
@@ -121,6 +123,13 @@ class CurrentAuthorityContent(ContentService):
 type KnowledgeCase = tuple[
     MemorySources, CurrentAuthorityContent, LocalAgentKnowledge, Subject, ResourceReference
 ]
+
+
+@pytest.fixture(autouse=True)
+def fresh_extraction_cache() -> Iterator[None]:
+    extraction.clear_extraction_cache()
+    yield
+    extraction.clear_extraction_cache()
 
 
 @pytest.fixture
@@ -298,3 +307,96 @@ def test_an_assembled_knowledge_base_follows_its_newest_published_revision(
     )
     assert reply is not None and f"{reference.resource_id}@3" in reply and "修订 3" in reply
     assert 3 in memory.read_revisions
+
+
+def count_extractions(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
+    original = extraction.extract_document
+
+    def counted(file: FileRecord, data: bytes) -> extraction.DocumentText:
+        calls.append(1)
+        return original(file, data)
+
+    monkeypatch.setattr(extraction, "extract_document", counted)
+    return calls
+
+
+def test_the_same_published_original_is_extracted_once_but_downloaded_and_authorized_every_time(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, content, knowledge, actor, reference = setup
+    extracted = count_extractions(monkeypatch)
+    downloads: list[int] = []
+    read_bytes = memory.read_bytes
+
+    def counted_read(identity: UUID) -> bytes:
+        downloads.append(1)
+        return read_bytes(identity)
+
+    memory.read_bytes = counted_read  # type: ignore[method-assign]
+    for _ in range(3):
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    assert len(extracted) == 1
+    assert len(downloads) == 3
+    assert content.checked.count("file") >= 3 and content.checked.count("knowledge_asset") >= 3
+
+
+def test_another_original_is_extracted_again(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, _content, knowledge, actor, reference = setup
+    extracted = count_extractions(monkeypatch)
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    memory.raw = "新的原文：报修单由主管处理。".encode()
+    checksum = sha256(memory.raw).hexdigest()
+    memory.original = memory.original.model_copy(
+        update={"sha256": checksum, "byte_length": len(memory.raw)}
+    )
+    memory.pinned = memory.pinned.model_copy(
+        update={"sources": (memory.source.model_copy(update={"sha256": checksum}),)}
+    )
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    assert len(extracted) == 2
+
+
+def test_a_cached_entry_never_hides_changed_bytes(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, _content, knowledge, actor, reference = setup
+    extracted = count_extractions(monkeypatch)
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    with pytest.raises(ContentError, match="document_original_changed"):
+        extraction.extract_document_cached(memory.original, b"x" * len(memory.raw))
+    with pytest.raises(ContentError, match="document_original_changed"):
+        extraction.extract_document_cached(memory.original, memory.raw + b"!")
+    assert len(extracted) == 1
+
+
+def test_a_failed_extraction_is_not_cached_and_the_cache_is_bounded(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, _content, _knowledge, _actor, _reference = setup
+    original = extraction.extract_document
+    attempts: list[int] = []
+
+    def flaky(file: FileRecord, data: bytes) -> extraction.DocumentText:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise ContentError("document_parse_failed", 422)
+        return original(file, data)
+
+    monkeypatch.setattr(extraction, "extract_document", flaky)
+    with pytest.raises(ContentError, match="document_parse_failed"):
+        extraction.extract_document_cached(memory.original, memory.raw)
+    first = extraction.extract_document_cached(memory.original, memory.raw)
+    assert len(attempts) == 2
+    assert extraction.extract_document_cached(memory.original, memory.raw) is first
+    assert len(attempts) == 2
+    monkeypatch.setattr(extraction, "extract_document", original)
+    for index in range(40):
+        raw = f"原文 {index}".encode()
+        record = memory.original.model_copy(
+            update={"id": uuid4(), "sha256": sha256(raw).hexdigest(), "byte_length": len(raw)}
+        )
+        extraction.extract_document_cached(record, raw)
+    assert len(extraction._cache) == 32

@@ -88,7 +88,9 @@ def make_router(
             business_id=UUID(int=1), version_id=UUID(int=2), workflow_state="running"
         )
 
-    def my_work(_subject: Subject, *, business_id: UUID, after_id: UUID | None) -> SimpleNamespace:
+    def my_work(
+        _subject: Subject, *, business_id: UUID, after_id: UUID, open_only: bool = False
+    ) -> SimpleNamespace:
         counts.my_work += 1
         return SimpleNamespace(items=tasks, next_cursor=None)
 

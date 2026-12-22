@@ -23,11 +23,14 @@ export class SseLines {
   }
 }
 
-/** Accumulated preview of the assistant text; text from earlier steps stays, in order. */
-export function applyEvent(state: { text: string; thinking: boolean; ended: boolean }, event: StreamEvent) {
-  if (event.k === 'text') return { ...state, text: state.text + (event.d ?? ''), thinking: false };
+/** `settled`: the step that streamed `text` has ended; a following step's first text replaces it instead of appending. */
+export type StreamPreview = { text: string; thinking: boolean; ended: boolean; settled?: boolean };
+
+/** Accumulated preview of the assistant text; the last step's text stays visible after its step ends. */
+export function applyEvent(state: StreamPreview, event: StreamEvent): StreamPreview {
+  if (event.k === 'text') return { ...state, text: state.settled ? (event.d ?? '') : state.text + (event.d ?? ''), thinking: false, settled: false };
   if (event.k === 'thinking') return { ...state, thinking: state.text === '' };
-  if (event.k === 'step_end') return { ...state, text: '', thinking: false };
+  if (event.k === 'step_end') return { ...state, thinking: false, settled: true };
   if (event.k === 'turn_end') return { ...state, ended: true, thinking: false };
   return state;
 }

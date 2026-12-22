@@ -661,8 +661,10 @@ class AgentRouter:
         contexts: list[RuntimeContext] = []
         tasks = self._listing(
             listings,
-            ("work", business_id),
-            lambda after: actions.queries.my_work(subject, business_id=business_id, after_id=after),
+            ("open_work", business_id),
+            lambda after: actions.queries.my_work(
+                subject, business_id=business_id, after_id=after, open_only=True
+            ),
         )
         candidates: list[tuple[Any, Any]] = []
         for task in tasks:

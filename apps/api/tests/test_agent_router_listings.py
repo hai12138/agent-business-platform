@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -42,7 +43,9 @@ def _router(
     ]
     pages = {None: (tasks[:3], UUID(int=500)), UUID(int=500): (tasks[3:], None)}
 
-    def my_work(_subject: Subject, *, business_id: UUID, after_id: UUID | None):
+    def my_work(
+        _subject: Subject, *, business_id: UUID, after_id: UUID | None, open_only: bool = False
+    ):
         work_calls.append((business_id, after_id))
         items, nxt = pages[after_id]
         return SimpleNamespace(items=items, next_cursor=nxt)
@@ -179,3 +182,31 @@ def test_instances_are_read_once_per_task_across_capabilities() -> None:
         _run(router, listings, publication, "a")
     assert len(reads) == 3 and len(set(reads)) == 3
     assert len(inspected) == 9
+
+
+def test_the_action_listing_asks_for_open_tasks_only_and_is_kept_apart_from_the_query_listing() -> (
+    None
+):
+    router, _, _ = _router(set())
+    assert router.actions is not None
+    real = router.actions.queries.my_work
+    asked: list[bool] = []
+
+    def spy(subject: Subject, **kwargs: Any) -> object:
+        asked.append(bool(kwargs.get("open_only", False)))
+        return real(subject, **kwargs)
+
+    router.actions.queries.my_work = spy  # type: ignore[assignment]
+    listings: dict = {}  # type: ignore[type-arg]
+    _run(router, listings, 10, "a")
+    assert asked == [True, True]  # two pages, both for open tasks
+    assert ("open_work", BUSINESS) in listings and ("work", BUSINESS) not in listings
+    subject = Subject(uuid4(), SubjectKind.HUMAN)
+    actions = router.actions
+    full = router._listing(  # noqa: SLF001
+        listings,
+        ("work", BUSINESS),
+        lambda after: actions.queries.my_work(subject, business_id=BUSINESS, after_id=after),
+    )
+    assert asked == [True, True, False, False]  # a task query still reads the full listing
+    assert len(full) == 6 and ("open_work", BUSINESS) in listings

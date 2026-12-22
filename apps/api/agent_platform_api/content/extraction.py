@@ -1,5 +1,7 @@
 """Versioned read-only text projection; original binary bytes remain authoritative."""
 
+import threading
+from collections import OrderedDict
 from hashlib import sha256
 from io import BytesIO
 from typing import Final, Literal
@@ -105,6 +107,38 @@ def _docx(data: bytes) -> list[tuple[str, str, int]]:
         raise
     except (BadZipFile, KeyError, ValueError, RuntimeError, ElementTree.ParseError):
         raise ContentError("document_parse_failed", 422) from None
+
+
+_CACHE_SIZE = 32
+_cache: OrderedDict[tuple[UUID, str, int, str, str], DocumentText] = OrderedDict()
+_cache_lock = threading.Lock()
+
+
+def clear_extraction_cache() -> None:
+    with _cache_lock:
+        _cache.clear()
+
+
+def extract_document_cached(file: FileRecord, data: bytes) -> DocumentText:
+    """`extract_document` for immutable originals read again and again (published knowledge).
+
+    A content-addressed derivation cache, not an authorization cache: the caller still downloads and
+    authorizes every time, the integrity check runs on every call, and only successes are kept."""
+    if len(data) != file.byte_length or sha256(data).hexdigest() != file.sha256:
+        raise ContentError("document_original_changed")
+    key = (file.id, file.sha256, file.byte_length, file.media_type, file.name)
+    with _cache_lock:
+        found = _cache.get(key)
+        if found is not None:
+            _cache.move_to_end(key)
+            return found
+    result = extract_document(file, data)
+    with _cache_lock:
+        _cache[key] = result
+        _cache.move_to_end(key)
+        while len(_cache) > _CACHE_SIZE:
+            _cache.popitem(last=False)
+    return result
 
 
 def extract_document(file: FileRecord, data: bytes) -> DocumentText:

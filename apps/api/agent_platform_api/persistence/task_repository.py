@@ -137,6 +137,7 @@ class PostgresTaskRepository:
         business_id: UUID | None = None,
         instance_id: UUID | None = None,
         after_id: UUID | None = None,
+        open_only: bool = False,
     ) -> tuple[HumanTask, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
             selected = connection.execute(
@@ -144,8 +145,13 @@ class PostgresTaskRepository:
                    JOIN platform_runtime.instances i ON i.id = t.instance_id
                    WHERE (%s::uuid IS NULL OR i.business_id = %s)
                    AND (%s::uuid IS NULL OR i.id = %s)
-                   AND (%s::uuid IS NULL OR t.id > %s) ORDER BY t.id LIMIT %s""",
-                (business_id, business_id, instance_id, instance_id, after_id, after_id, 100),
+                   AND (%s::uuid IS NULL OR t.id > %s)
+                   AND (NOT %s OR t.state NOT IN ('completed', 'cancelled'))
+                   ORDER BY t.id LIMIT %s""",
+                (
+                    business_id, business_id, instance_id, instance_id, after_id, after_id,
+                    open_only, 100,
+                ),  # fmt: skip
             ).fetchall()
             ids = [row["id"] for row in selected]
             if not ids:

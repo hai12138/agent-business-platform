@@ -19,6 +19,17 @@ describe('turn stream client', () => {
     expect(state).toMatchObject({ text: 'b', thinking: false });
     expect(applyEvent(applyEvent(state, { k: 'thinking' }), { k: 'turn_end' })).toMatchObject({ ended: true, thinking: false });
   });
+  it('keeps the streamed reply visible after its step ends, without the thinking dots, until the next step replaces it', () => {
+    let state = applyEvent(applyEvent(initial, { k: 'text', d: 'a' }), { k: 'step_end' });
+    expect(state).toMatchObject({ text: 'a', thinking: false, settled: true });
+    state = applyEvent(state, { k: 'thinking' });
+    expect(state).toMatchObject({ text: 'a', thinking: false });
+    state = applyEvent(state, { k: 'text', d: 'b' });
+    expect(state).toMatchObject({ text: 'b', thinking: false, settled: false });
+    state = applyEvent(state, { k: 'text', d: 'c' });
+    expect(state.text).toBe('bc');
+    expect(applyEvent(applyEvent(state, { k: 'step_end' }), { k: 'turn_end' })).toMatchObject({ text: 'bc', ended: true, thinking: false });
+  });
   it('falls back (returns false) on a refused ticket, a refused stream or a network error, without throwing', async () => {
     const ok = async () => 'ticket-value';
     const signal = new AbortController().signal;

@@ -18,6 +18,7 @@ class TaskRepository(Protocol):
         business_id: UUID | None = None,
         instance_id: UUID | None = None,
         after_id: UUID | None = None,
+        open_only: bool = False,
     ) -> tuple[HumanTask, ...]: ...
     def store_task(self, task: HumanTask, *, trace_id: UUID) -> None: ...
     def resolve_assignment(

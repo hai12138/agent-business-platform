@@ -87,6 +87,11 @@ def test_required_work_survives_restart_and_advances_once(
     task = observe_synthetic_engine(scenario)
     first, second, added = scenario.humans
     assert task.state == "assigned" and len(task.participants) == 2
+    from agent_platform_api.persistence.task_repository import PostgresTaskRepository
+
+    repository = PostgresTaskRepository(runtime_database)
+    business_id = scenario.actions.human.runtime.instance(task.instance_id).business_id
+    assert task.id in {t.id for t in repository.list_tasks(business_id=business_id, open_only=True)}
     engine = TaskEngine()
     worker = TaskDispatcher(scenario.actions, engine)
 
@@ -124,9 +129,12 @@ def test_required_work_survives_restart_and_advances_once(
         intermediate = act(added)
     assert intermediate.state == "completed" and engine.writes == 1
     assert next(p for p in intermediate.participants if p.user_id == first) == completed_first
-    from agent_platform_api.persistence.task_repository import PostgresTaskRepository
-
-    assert PostgresTaskRepository(runtime_database).task(task.id) == intermediate
+    assert repository.task(task.id) == intermediate
+    # finished work stays in the full listing but not in the open-only one the router asks for
+    assert task.id in {t.id for t in repository.list_tasks(business_id=business_id)}
+    assert task.id not in {
+        t.id for t in repository.list_tasks(business_id=business_id, open_only=True)
+    }
     runtime = scenario.actions.human.runtime
     assert (
         runtime.instance(task.instance_id).business_status_id

@@ -11,7 +11,7 @@ from agent_platform_api.business.domain import ResourceReference
 
 from .document_deletion import deleted_in
 from .domain import ContentError
-from .extraction import DocumentText, extract_document
+from .extraction import DocumentText, extract_document_cached
 from .service import ContentService
 
 MAX_ORIGINAL_CHARACTERS = 12000
@@ -102,7 +102,7 @@ class PlatformPublishedKnowledge:
                     )
                 ):
                     raise ContentError("knowledge_published_source_unavailable")
-                projection = extract_document(file, raw)
+                projection = extract_document_cached(file, raw)
                 text = projection.text
                 if not text.strip() or (not self.documents and len(text) > MAX_ORIGINAL_CHARACTERS):
                     raise ContentError("knowledge_original_text_unavailable")
