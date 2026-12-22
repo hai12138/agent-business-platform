@@ -306,3 +306,53 @@ def test_version_pinned_rows_and_carry_forward_apply_to_each_version(runtime_dat
         with psycopg.connect(runtime_database, autocommit=True) as connection:
             connection.execute("DROP TABLE IF EXISTS platform_access.business_subject_policies, platform_business_policy.subject_dependencies")
             connection.execute("DROP FUNCTION IF EXISTS platform_access.protect_subject_policy_history()")
+
+
+def test_current_candidates_of_an_open_task_read_the_instance_until_it_is_finished(runtime_database: str) -> None:
+    """The 'unclaimed task' case: candidates read (not write) while the task is open, then lose access."""
+    from test_runtime_task_effects import TaskEngine
+
+    from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
+    from agent_platform_api.runtime.task_dispatch import TaskDispatcher
+
+    def configure(data: dict[str, object], role: UUID) -> None:
+        node = data["runtime_definition"]["human_tasks"][0]  # type: ignore[index]
+        node["assignment"] = {"mode": "pool", "user_ids": [], "scope": {"role_ids": [str(role)]}}
+        node["actions"].append({"action": "claim", "actor": "candidate"})
+
+    scenario = aggregation_scenario(runtime_database, "designated", configure_extra=configure)
+    task = observe_synthetic_engine(scenario)
+    first, second, third = scenario.humans
+    repository = PostgresRuntimeRepository(runtime_database)
+    candidates = set(task.candidate_ids)
+    assert candidates and not candidates & set(repository.instance_participants(task.instance_id))
+    assert set(repository.instance_open_candidates(task.instance_id)) == candidates
+    candidate = sorted(candidates)[0]
+    outsider = next(user for user in (first, second, third, uuid4()) if user not in candidates)
+    # the instance-participant data scope is what the participant list feeds
+    install(scenario, runtime_database, [rule(person(user), "allow", "business_resource", data_scope="instance_participant", field_scope="own_nodes") for user in (candidate, outsider)])
+    try:
+        query = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
+        as_user = lambda user: Subject(user, SubjectKind.HUMAN)  # noqa: E731
+        assert query.instance_detail(task.instance_id, as_user(candidate)).summary.id == task.instance_id
+        assert query.timeline(task.instance_id, as_user(candidate)).events is not None
+        with pytest.raises(AccessDeniedError):
+            query.instance_detail(task.instance_id, as_user(outsider))
+        with pytest.raises(AccessDeniedError):
+            query.timeline(task.instance_id, as_user(outsider))
+        # someone else claims and completes the task: the former candidate is no participant any more
+        claimer = next((user for user in sorted(candidates) if user != candidate), None)
+        if claimer is None:
+            pytest.skip("the fixture pool has a single candidate")
+        install(scenario, runtime_database, [rule(person(user), "allow", "business_resource", data_scope="instance_participant", field_scope="own_nodes") for user in (candidate, claimer)])
+        worker = TaskDispatcher(scenario.actions, TaskEngine())
+        assert worker.dispatch(scenario.submit(task.id, claimer, "claim").id).state == "succeeded"
+        assert worker.dispatch(scenario.submit(task.id, claimer, "complete").id).state == "succeeded"
+        assert repository.instance_open_candidates(task.instance_id) == ()
+        with pytest.raises(AccessDeniedError):
+            query.instance_detail(task.instance_id, as_user(candidate))
+        assert query.instance_detail(task.instance_id, as_user(claimer)).summary.id == task.instance_id
+    finally:
+        with psycopg.connect(runtime_database, autocommit=True) as connection:
+            connection.execute("DROP TABLE IF EXISTS platform_access.business_subject_policies, platform_business_policy.subject_dependencies")
+            connection.execute("DROP FUNCTION IF EXISTS platform_access.protect_subject_policy_history()")

@@ -615,3 +615,30 @@ def test_real_tcp_receipt_queries_closed_inputs_and_original_binary(scenario):
         server.should_exit = True
         thread.join(timeout=5)
         assert not thread.is_alive()
+
+
+def test_an_open_task_candidate_counts_as_a_participant_for_reading_attachments_only(
+    scenario, monkeypatch
+):
+    s = scenario
+    monkeypatch.setattr(
+        PostgresRuntimePeople, "field_scope", lambda self, business, user, version=None: "all_nodes"
+    )
+    monkeypatch.setattr(
+        PostgresRuntimeRepository, "instance_open_candidates", lambda self, instance: (s.other.id,)
+    )
+    seen = []
+    authorization = s.secured.access.authorization
+    real = authorization.authorize
+
+    def spy(context, *args, **kwargs):
+        if context.resource.resource_type == "business_attachment":
+            seen.append((context.action, s.other.id in context.resource.participant_ids))
+        return real(context, *args, **kwargs)
+
+    monkeypatch.setattr(authorization, "authorize", spy)
+    s.service.context(s.instance, s.other, uuid4(), action="attach")
+    assert seen == [("read", True), ("attach", False)]  # candidates read; only handlers write
+    seen.clear()
+    s.service.context(s.instance, s.other, uuid4(), action="read")
+    assert seen == [("read", True)]

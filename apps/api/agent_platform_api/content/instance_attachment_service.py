@@ -81,6 +81,11 @@ class InstanceAttachmentService:
         self.authorization.require_instance_read(actor, value, trace)
         access = self.content.access
         snapshot = access.repository.policy_snapshot()
+        repository = cast(PostgresRuntimeRepository, self.runtime.repository)
+        handlers = repository.instance_participants(value.id)
+        candidates_of = getattr(repository, "instance_open_candidates", None)
+        extra = set(candidates_of(value.id)) if candidates_of is not None else set()
+        readers = tuple(sorted(set(handlers) | extra))
         for required in dict.fromkeys(("read", action)):
             decision = access.authorization.authorize(
                 AuthorizationContext(
@@ -94,9 +99,7 @@ class InstanceAttachmentService:
                         business_id=value.business_id,
                         business_version_id=value.version_id,
                         owner=Subject(value.applicant_id, SubjectKind.HUMAN),
-                        participant_ids=cast(
-                            PostgresRuntimeRepository, self.runtime.repository
-                        ).instance_participants(value.id),
+                        participant_ids=readers if required == "read" else handlers,
                     ),
                 ),
                 snapshot.policies,

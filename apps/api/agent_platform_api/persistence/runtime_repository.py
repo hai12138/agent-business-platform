@@ -210,6 +210,16 @@ class PostgresRuntimeRepository:
             ).fetchall()
         return tuple(sorted(row[0] for row in rows))
 
+    def instance_open_candidates(self, instance_id: UUID) -> tuple[UUID, ...]:
+        """Current candidates of the instance's open tasks (they may read it, read-only)."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT unnest(candidate_ids) FROM platform_runtime.human_tasks "
+                "WHERE instance_id = %s AND state NOT IN ('completed', 'cancelled')",
+                (instance_id,),
+            ).fetchall()
+        return tuple(sorted(row[0] for row in rows))
+
     def instance_attachment_attached(self, instance_id: UUID, attachment_id: UUID) -> bool:
         """Read-only: the attachment belongs to this instance and has no removal row."""
         with platform_connection(self._dsn) as connection:

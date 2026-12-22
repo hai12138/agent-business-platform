@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import appShell from '../ui/AppShell.tsx?raw';
+import slaRuntime from './SlaRuntime.tsx?raw';
+import localNotifications from './LocalNotifications.tsx?raw';
 import userRuntime from './RealUserRuntime.tsx?raw';
 import agentTest from './RealAgentRuntimeTest.tsx?raw';
 import businessTesting from './BusinessTestingDetail.tsx?raw';
@@ -27,13 +29,16 @@ const source = (path: string) => sources[path];
 afterEach(() => vi.restoreAllMocks());
 
 it('opens each notification in the shell of whoever reads it, and keeps a conversation on its channel', () => {
-  expect(notificationLinks({ endUser: false, mobile: false }).instance('i-1')).toBe('/runtime/i-1');
+  expect(notificationLinks({ endUser: false, mobile: false }).instance('i-1')).toBe('/my-work/instances/i-1');
+  expect(notificationLinks({ endUser: false, mobile: false }).instance('a b')).toBe('/my-work/instances/a%20b');
+  expect(notificationLinks({ endUser: false, mobile: true }).instance('i-1')).toBe('/h5/instances/i-1');
+  expect(notificationLinks({ endUser: false, mobile: true }).instance(null)).toBe('/h5');
   expect(notificationLinks({ endUser: true, mobile: false }).instance('i-1')).toBe('/my-work/instances/i-1');
   expect(notificationLinks({ endUser: true, mobile: true }).instance('i-1')).toBe('/h5/instances/i-1');
   expect(notificationLinks({ endUser: true, mobile: false }).conversation('a-1', 'c-1')).toBe('/conversation/a-1?conversation=c-1');
   expect(notificationLinks({ endUser: true, mobile: true }).conversation('a-1', 'c-1')).toBe('/h5?agent=a-1&conversation=c-1');
   expect(notificationLinks({ endUser: true, mobile: true }).conversation('a-1', null)).toBe('/h5?agent=a-1');
-  expect(notificationLinks({ endUser: false, mobile: false }).instance(null)).toBe('/runtime');
+  expect(notificationLinks({ endUser: false, mobile: false }).instance(null)).toBe('/my-work');
 });
 
 it('passes the context from each place the bell is mounted, and sends the admin 我的待办 to the approvals list', () => {
@@ -100,4 +105,10 @@ it('links to no retired or unmounted role page from live code', () => {
   for (const file of ['./RealResourceGovernance.tsx', '../data/business-wizard.ts', './RealAgents.tsx', './RealAgentDetail.tsx', '../ui/AppShell.tsx']) {
     expect(source(file)).not.toMatch(/\/security\/(?:business|platform)-roles/);
   }
+});
+
+it('opens the SLA inbox work item through the same link as the bell, never the admin runtime monitor', () => {
+  expect(slaRuntime).toContain('<Link href={instanceHref(i.occurrence.instance_id)} onClick={onNavigate}>查看工单</Link>');
+  expect(slaRuntime).not.toContain("'/runtime/'+i.occurrence.instance_id");
+  expect(localNotifications).toContain('<SlaInbox onNavigate={()=>setOpen(false)} instanceHref={id=>links.instance(id)}/>');
 });

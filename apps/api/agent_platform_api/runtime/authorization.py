@@ -216,6 +216,9 @@ class RuntimeAuthorization:
                 raise AccessDeniedError()
             lookup = getattr(self.runtime, "instance_participants", None)
             participants = tuple(lookup(instance.id)) if lookup is not None else ()
+            candidates_of = getattr(self.runtime, "instance_open_candidates", None)
+            candidates = tuple(candidates_of(instance.id)) if candidates_of is not None else ()
+            participants = tuple(sorted(set(participants) | set(candidates)))
             context = AuthorizationContext(
                 self._principal(subject),
                 "read",
