@@ -8,7 +8,7 @@ import {HttpRepository} from '../data/http';
 import {RealWorkItems} from './RealRuntime';
 import type {RuntimeCommand,RuntimeFailure,RuntimeField,TaskInteraction} from '../data/workflow-runtime-contract';
 import {Alert,Button,Checkbox,Field,Input,Modal,Select,Textarea} from '../ui/components';
-import {CommandReceipt,RuntimeFields,RuntimeInteraction,runtimeError} from './RuntimeInteraction';
+import {CommandReceipt,RuntimeFields,RuntimeInteraction,runtimeError,readOnlyText} from './RuntimeInteraction';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,clock:0,cleanups:new Set<()=>void>(),lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:'',labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
 vi.mock('../data/access',async original=>{const actual=await original<typeof import('../data/access')>();return {...actual,accessToken:new actual.MemoryAccessToken(()=>h.clock)};});
@@ -260,4 +260,13 @@ it('read-only file fields never print the attachment id',()=>{
 it('the task dialog passes its task instance to the fields',async()=>{
  const view=await open();
  expect(find<Parameters<typeof RuntimeFields>[0]>(view(),RuntimeFields).props.instanceId).toBe(id('2'));
+});
+
+it('shows read-only values as people read them',()=>{
+  expect(readOnlyText(true)).toBe('是');
+  expect(readOnlyText(false)).toBe('否');
+  expect(readOnlyText(null)).toBe('—');
+  expect(readOnlyText('')).toBe('—');
+  expect(readOnlyText(0)).toBe('0');
+  expect(readOnlyText('采购笔记本')).toBe('采购笔记本');
 });

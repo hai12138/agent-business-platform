@@ -292,3 +292,22 @@ it('rejects role, capability and node-kind changes from ordinary node editing',a
   await expect(workspace.saveNode(draft,{...node,kind:'action'})).rejects.toMatchObject({code:'unsupported'});
   expect(paths).toHaveLength(before);
 });
+
+it('saves a restricted field and up to three summary fields, and clears them again',async()=>{
+  const fieldId='a1100000-0000-4000-8000-000000000008';
+  const http=new HttpRepository('/api',async(_input,init)=>{
+    const body=init?.body?JSON.parse(String(init.body)):undefined;
+    return Response.json(body?{...receipt,revision:2,blueprint:body.blueprint}:receipt);
+  });
+  const workspace=new BusinessWorkspaceService(new PlatformService(new MockRepository(),http,'mock',{businesses:'api'}));
+  const base={id:fieldId,name:'Quantity',code:'quantity',type:'integer',required:true,sensitive:false,validation:''};
+  const draft=await http.get('businesses',id);
+  const confined=realBlueprint(await workspace.saveField(draft,{...base,nodes:['review'],restricted:true,summary:true}));
+  expect(confined.ui_fields[0]).toMatchObject({field_id:fieldId,node_ids:['review'],restricted:true});
+  expect(confined.summary_field_ids).toEqual([fieldId]);
+  const open=realBlueprint(await workspace.saveField(draft,{...base,nodes:[],restricted:true}));
+  expect('restricted' in open.ui_fields[0]).toBe(false); // a restriction needs nodes; nothing is stored without them
+  expect('summary_field_ids' in open).toBe(false);
+  const plain=realBlueprint(await workspace.saveField(draft,{...base,nodes:['review']}));
+  expect('restricted' in plain.ui_fields[0]).toBe(false);
+});

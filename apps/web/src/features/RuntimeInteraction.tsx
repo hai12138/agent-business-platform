@@ -61,13 +61,15 @@ function useRuntimeGuard(key:unknown){
  };
  return {generation,epoch,current};
 }
+/** A read-only value as people read it: yes/no for a boolean, a dash for nothing. */
+export const readOnlyText=(value:RuntimeValue|undefined)=>value===null||value===undefined||value===''?'—':typeof value==='boolean'?(value?'是':'否'):String(value);
 export function RuntimeFields({fields,values,onChange,disabled=false,readOnly=false,instanceId}:{instanceId?:string;fields:RuntimeField[];values:Record<string,RuntimeValue>;onChange?:(id:string,value:RuntimeValue)=>void;disabled?:boolean;readOnly?:boolean}){
  return <div className="form-layout">{fields.map(field=>{
   const value=Object.hasOwn(values,field.id)?values[field.id]:field.value,readonly=field.readonly||!onChange,validation=field.validation;
   const change=(value:RuntimeValue)=>onChange?.(field.id,value);
   return <Field key={field.id} label={field.label} required={field.required} hint={field.section||undefined}>
    {field.field_type==='file'?(instanceId?<FileFieldInput fieldName={field.label} instanceId={instanceId} value={value===null||value===undefined?null:String(value)} disabled={disabled} readOnly={readonly} onChange={readonly?undefined:next=>change(next)}/>:<Input readOnly value={value?'已附加文件':'发起后在待办中上传'}/>):
-   readonly?<Input readOnly value={value===null?'—':String(value)}/>:
+   readonly?<Input readOnly value={readOnlyText(value)}/>:
     field.field_type==='boolean'?<Select disabled={disabled} value={value===null?'':String(value)} onChange={event=>change(event.target.value===''?null:event.target.value==='true')}><option value="">请选择</option><option value="true">是</option><option value="false">否</option></Select>:
     validation.reference?<ReferenceInput reference={validation.reference} disabled={disabled} value={value===null||value===undefined?'':String(value)} onChange={next=>change(next||null)}/>:
     field.field_type==='choice'?<Select disabled={disabled} value={String(value??'')} onChange={event=>change(event.target.value||null)}><option value="">请选择</option>{validation.choices.map(choice=><option key={choice}>{choice}</option>)}</Select>:

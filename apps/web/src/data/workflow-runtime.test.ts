@@ -96,3 +96,13 @@ it('posts one TEST workflow deployment for the exact frozen version',async()=>{
  expect((await repository.deploy(instance,cursor,'deploy-once')).state).toBe('pending');
  expect(writes).toEqual([{business_id:instance,version_id:cursor,environment:'TEST',idempotency_key:'deploy-once'}]);
 });
+
+it('decodes the application summary of a task row and strictly rejects a malformed one',async()=>{
+ const withSummary={...task,summary:{applicant_name:'张三',items:[{label:'事项',value:'采购笔记本'},{label:'金额',value:'12000'}]}};
+ const service=new RuntimeService(new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({items:[withSummary,{...task,id:cursor}],next_cursor:null}))));
+ const rows=await service.tasks();
+ expect(rows[0].summary).toEqual({applicant_name:'张三',items:[{label:'事项',value:'采购笔记本'},{label:'金额',value:'12000'}]});
+ expect(rows[1].summary).toBeUndefined();
+ const bad=new RuntimeService(new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({items:[{...task,summary:{items:[{label:1,value:'x'}]}}],next_cursor:null}))));
+ await expect(bad.tasks()).rejects.toThrow();
+});

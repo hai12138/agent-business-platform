@@ -57,6 +57,13 @@ const stateLabel = (state: string) => STATE_LABELS[state] ?? state;
 function errorText(reason: unknown) { return adminError(reason instanceof Error ? reason.message : String(reason)); }
 
 /** Readable label for a readiness fact key, resolved against the current blueprint. */
+/** What a step asks the handler to fill: the task's editable fields; before a runtime definition exists, the fields named for the step. */
+export function stepFillNames(definition: BusinessBlueprint, nodeId: string, fieldName: (id: string) => string): string[] {
+  const task = definition.runtime_definition?.human_tasks.find(item => item.node_id === nodeId);
+  if (task?.editable_field_ids?.length) return task.editable_field_ids.map(fieldName);
+  return definition.ui_fields.filter(uiField => !uiField.restricted && uiField.node_ids?.includes(nodeId)).map(uiField => fieldName(uiField.field_id));
+}
+
 export function completionFactLabel(key: string, definition: BusinessBlueprint, ready = false): string {
   const requirement = key.match(/^requirement\/(.+)$/);
   if (requirement) {
@@ -137,11 +144,13 @@ export function ProcessStep({ ctx }: { ctx: WizardContext }) {
             {stepRows.map(node => {
               const roleNeed = definition.requirements.find(item => item.kind === 'business_role' && item.source_node_id === node.id);
               const binding = roleNeed && definition.bindings.find(item => item.requirement_id === roleNeed.id);
-              const materials = definition.ui_fields.filter(uiField => uiField.node_ids?.includes(node.id)).map(uiField => fieldName(uiField.field_id));
+              const fills = stepFillNames(definition, node.id, fieldName);
+              const confined = definition.ui_fields.filter(uiField => uiField.restricted && uiField.node_ids?.includes(node.id)).map(uiField => fieldName(uiField.field_id));
               return <li key={node.id}>
                 <strong>{node.name}</strong>
                 <span className="muted">处理人：{(blueprint && (() => { const item = blueprint.nodes.find(value => value.id === node.id); return item ? nodeHandlerLabel(item, roleNameOf, laneNames) : undefined; })()) ?? (binding ? roleNameOf(binding.reference.resource_id) : node.role_need?.trim() || '待确认')}</span>
-                <span className="muted">需要的资料：{materials.length ? materials.join('、') : '—'}</span>
+                <span className="muted">需要填写：{fills.length ? fills.join('、') : '—'}</span>
+                <span className="muted">可查看：前面步骤填写的内容（自动）{confined.length ? '；仅限本步骤：' + confined.join('、') : ''}</span>
                 {stepTimeLimitLine(definition, node.id) && <span className="muted">{stepTimeLimitLine(definition, node.id)}</span>}
                 {!!node.knowledge_needs?.length && <span className="muted">参考资料：{node.knowledge_needs.join('、')}</span>}
               </li>;

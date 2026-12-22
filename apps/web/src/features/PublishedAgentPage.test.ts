@@ -5,6 +5,7 @@ import app from '../App.tsx?raw';
 import menu from './MyAgentsMenu.tsx?raw';
 import page from './PublishedAgentPage.tsx?raw';
 import { myAgentItems, MY_AGENTS_EMPTY } from './MyAgentsMenu';
+import { taskLine } from './PublishedAgentPage';
 
 describe('published agent page and platform entry', () => {
   it('labels sign-out 注销 and drops the portal and global work menu items', () => {
@@ -62,5 +63,25 @@ describe('published agent page and platform entry', () => {
     expect(page).toContain('setViews(current => ({ ...current, [view.task.id]: view }));');
     expect(page).toContain('?? (deepTask?.id === taskParam ? deepTask : undefined)');
     expect(page).toContain('}).catch(() => undefined);'); // a failed read keeps the current behaviour
+  });
+});
+
+describe('what an approver sees of a work item (CR-APPROVER-VISIBILITY)', () => {
+  const task = (state: string, summary?: unknown) => ({ id: 't', instance_id: 'i', state, updated_at: '2026-12-22T08:00:00Z', ...(summary ? { summary } : {}) }) as never;
+  const view = (extra: object = {}) => ({ summary: { business_name: '采购', ...extra } }) as never;
+  it('shows the applicant and the first summary values for an open task, else the business and time', () => {
+    expect(taskLine(task('assigned', { applicant_name: '张三', items: [{ label: '事项', value: '采购笔记本' }, { label: '金额', value: '12000' }] }), undefined)).toBe('申请人 张三 · 采购笔记本 · 12000');
+    expect(taskLine(task('assigned'), view({ applicant_name: '李四', summary_items: [{ label: '事项', value: '办公桌' }] }))).toBe('申请人 李四 · 办公桌');
+    expect(taskLine(task('assigned', { items: [] }), view())).toMatch(/^采购 /);
+    expect(taskLine(task('completed', { applicant_name: '张三', items: [{ label: '事项', value: 'x' }] }), view())).toMatch(/^采购 /);
+  });
+  it('lays the detail out as applicant, start time, summary, the fields, the attachments and the record', () => {
+    expect(page).toContain("<dt>申请人</dt><dd>{view.summary.applicant_name}</dd>");
+    expect(page).toContain("<dt>发起时间</dt><dd>{shortTime(view.summary.created_at)}</dd>");
+    expect(page).toContain("<dt>摘要</dt>");
+    expect(page).toContain('<RuntimeInteraction taskId={task.id} onChanged={onChanged} />');
+    expect(page).toContain('<InstanceAttachments instance={task.instance_id} />');
+    expect(page).toContain('查看办理记录');
+    expect(page).not.toContain('该待办已结束，不能再办理。');
   });
 });

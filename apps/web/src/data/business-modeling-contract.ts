@@ -50,7 +50,7 @@ export interface RuntimeDefinition {
  capability_actions?:CapabilityActionBinding[]|null;
  process_time_limit?:import('./time-limit').TimeLimit;
 }
-interface BlueprintFields {metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;permission_policies:ResourceReference[]}
+interface BlueprintFields {metadata:Metadata;requirements:Requirement[];bindings:ResourceBinding[];fields:DataField[];ui_fields:UiField[];workflow:Workflow|null;rules:Rule[];statuses:BusinessStatus[];transitions:Transition[];configuration:Configuration;permission_policies:ResourceReference[];summary_field_ids?:string[]}
 export type BusinessBlueprint = BlueprintFields & (
  | {schema_version:'1';capabilities:CapabilityDeclaration[];runtime_definition?:never;plugin_runtime?:never}
  | {schema_version:'2';capabilities:CapabilityDeclaration[];runtime_definition:Omit<RuntimeDefinition,'capability_nodes'> & {capability_nodes?:never};plugin_runtime?:never}

@@ -1,3 +1,4 @@
+import wizardSteps from './BusinessWizardSteps.tsx?raw';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
@@ -9,7 +10,7 @@ import { platform } from '../data/service';
 import { frozenVersionFor } from '../data/business-wizard';
 import { BusinessWizard, DescribeStep } from './BusinessWizard';
 import { tenantSelection } from '../data/tenant-selection';
-import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, completionFactLabel, type WizardContext } from './BusinessWizardSteps';
+import { CapabilitiesStep, CompleteStep, ProcessStep, ResourcesStep, completionFactLabel, stepFillNames, type WizardContext } from './BusinessWizardSteps';
 import { EgressSection } from './BusinessWizardEgress';
 import { HttpResponseError } from '../data/contracts';
 import { ModelApprovalsClient } from '../data/model-approvals';
@@ -274,7 +275,8 @@ it('navigates between enabled steps through the stepper', () => {
   fresh();
   const page = html(render(() => ProcessStep({ ctx: (step!.props as { ctx: WizardContext }).ctx })));
   expect(page).toContain('流程步骤');
-  expect(page).toContain('需要的资料');
+  expect(page).toContain('需要填写');
+  expect(page).toContain('可查看：前面步骤填写的内容（自动）');
 });
 
 it('confirms a pending proposal through the existing decide path and rejects with a reason handoff', async () => {
@@ -804,5 +806,25 @@ describe('returning to the wizard after a test version was generated', () => {
   it('picks the newest version of the revision', () => {
     expect(frozenVersionFor([version(4, '2026-12-14T00:00:00Z', id(1)), version(4, '2026-12-15T00:00:00Z', id(2))], 4)?.id).toBe(id(2));
     expect(frozenVersionFor([version(3)], 4)).toBeUndefined();
+  });
+});
+
+describe('what each process step asks for and shows (CR-APPROVER-VISIBILITY)', () => {
+  const names: Record<string, string> = { a: '事项', b: '金额', c: '审批意见' };
+  const name = (id: string) => names[id] ?? id;
+  const definition = (human: object[]) => ({
+    runtime_definition: { human_tasks: human },
+    ui_fields: [{ field_id: 'a', node_ids: ['submit'] }, { field_id: 'b', node_ids: ['submit'], restricted: true }],
+  }) as never;
+  it('lists the editable fields of the step, and falls back to the fields named for it before a runtime definition', () => {
+    expect(stepFillNames(definition([{ node_id: 'approve', editable_field_ids: ['c'] }]), 'approve', name)).toEqual(['审批意见']);
+    expect(stepFillNames(definition([]), 'submit', name)).toEqual(['事项']); // a restricted field is not "to fill" by this fallback
+  });
+  it('tells the designer that later steps see earlier content automatically and which fields are confined', () => {
+    const source = wizardSteps;
+    expect(source).toContain('需要填写：');
+    expect(source).toContain('可查看：前面步骤填写的内容（自动）');
+    expect(source).toContain("'；仅限本步骤：'");
+    expect(source).not.toContain('需要的资料：');
   });
 });

@@ -27,6 +27,7 @@ import { prefersReducedMotion, splitPartial, useRevealedText } from './stream-re
 import { PublishedComposer, sentChips as chipsToSend, ThinkingDots, useComposerChips, withoutChips } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
+import { InstanceAttachments } from './InstanceAttachments';
 import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
 import { runtimeLabel } from './runtime-labels';
@@ -54,6 +55,15 @@ export function shortTime(value: string | undefined): string {
 }
 /** A title equal to the agent name carries no information; show 对话 instead. */
 export const conversationTitle = (title: string, agentName: string) => !title.trim() || title.trim() === agentName ? '对话' : title;
+/** The sidebar line of a work item: for an open one the applicant and the first summary values, else the business and time. */
+export function taskLine(item: RuntimeTask, view: TaskInteraction | undefined): string {
+  const fromView = view?.summary.summary_items;
+  const summary = item.summary ?? (fromView || view?.summary.applicant_name ? { applicant_name: view?.summary.applicant_name, items: fromView ?? [] } : undefined);
+  if (ACTIVE(item) && summary && (summary.applicant_name || summary.items.length)) {
+    return [summary.applicant_name ? '申请人 ' + summary.applicant_name : '', summary.items.map(entry => entry.value).join(' · ')].filter(Boolean).join(' · ');
+  }
+  return (view?.summary.business_name ?? '') + ' ' + shortTime(item.updated_at);
+}
 export const taskReference = (view: TaskInteraction | undefined, task: RuntimeTask) => (view?.summary.business_name ?? '业务事项') + ' ' + task.instance_id.slice(0, 8);
 
 export function PublishedAgentPage({ mobile = false }: { mobile?: boolean }) {
@@ -409,7 +419,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const taskItem = (item: RuntimeTask) => {
     const view = views[item.id];
     return <Link key={item.id} className={'published-item' + (item.id === taskParam ? ' active' : '') + (ACTIVE(item) ? '' : ' muted')} href={agentPageHref(agent.agentId, channel, { task: item.id })}>
-      <span>{view?.node_name ?? '待办'}</span><small>{(view?.summary.business_name ?? '') + ' ' + shortTime(item.updated_at)}</small></Link>;
+      <span>{view?.node_name ?? '待办'}</span><small title={taskLine(item, view)}>{taskLine(item, view)}</small></Link>;
   };
   const side = <>
     <div className="published-side-head"><strong>{agent.name}</strong></div>
@@ -498,8 +508,9 @@ function TaskDetail({ task, view, busy, onHandle, onChanged }: { task: RuntimeTa
     <header className="published-task-head"><h1>{view?.node_name ?? '待办'}</h1><Badge tone={active ? 'amber' : 'muted'}>{runtimeLabel(task.state)}</Badge>
       {active && <Button disabled={busy} onClick={onHandle}>在对话中办理</Button>}</header>
     <div className="published-task-card">
-      {view && <dl className="record-details"><div><dt>业务事项</dt><dd>{taskReference(view, task)}</dd></div><div><dt>业务状态</dt><dd>{view.summary.business_status_label}</dd></div><div><dt>更新时间</dt><dd>{shortTime(task.updated_at)}</dd></div></dl>}
-      {active ? <RuntimeInteraction taskId={task.id} onChanged={onChanged} /> : <p className="muted">该待办已结束，不能再办理。</p>}
+      {view && <dl className="record-details"><div><dt>业务事项</dt><dd>{taskReference(view, task)}</dd></div>{view.summary.applicant_name && <div><dt>申请人</dt><dd>{view.summary.applicant_name}</dd></div>}{view.summary.created_at && <div><dt>发起时间</dt><dd>{shortTime(view.summary.created_at)}</dd></div>}{!!view.summary.summary_items?.length && <div><dt>摘要</dt><dd>{view.summary.summary_items.map(entry => entry.label + '：' + entry.value).join('；')}</dd></div>}<div><dt>业务状态</dt><dd>{view.summary.business_status_label}</dd></div><div><dt>更新时间</dt><dd>{shortTime(task.updated_at)}</dd></div></dl>}
+      <RuntimeInteraction taskId={task.id} onChanged={onChanged} />
+      <div className="published-task-attachments"><h3>附件</h3><InstanceAttachments instance={task.instance_id} /></div>
     </div>
     <details onToggle={event => setTimeline((event.target as HTMLDetailsElement).open)}><summary>查看办理记录</summary>{timeline && <InstanceTimeline id={task.instance_id} />}</details>
   </section>;

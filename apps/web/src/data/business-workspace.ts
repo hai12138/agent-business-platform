@@ -7,7 +7,7 @@ import { PlatformService, platform } from './service';
 import {appendReminderXml,projectBpmnXml,workflowXml} from './business';
 import { randomId } from './webcrypto';
 
-export interface BusinessField { id: string; name: string; code: string; type: string; required: boolean; sensitive: boolean; nodes: string[]; validation: string }
+export interface BusinessField { id: string; name: string; code: string; type: string; required: boolean; sensitive: boolean; nodes: string[]; validation: string; restricted?: boolean; summary?: boolean }
 /** Who handles a human step without a business role: the applicant, named people and/or subjects. */
 export interface NodeAssignee { applicant?: boolean; userIds: string[]; subjects: import('./subjects').SubjectModel[] }
 export interface BusinessNode { id: string; name: string; kind: 'human' | 'action' | 'query' | 'reminder'; roleRef: string; roleConfirmed?:boolean; assignee?: NodeAssignee; capabilityRef: string; mode: 'internal' | 'external' | 'hybrid'; precondition: string; hours?: number }

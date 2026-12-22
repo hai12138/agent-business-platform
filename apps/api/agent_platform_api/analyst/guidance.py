@@ -6,7 +6,7 @@ it carries no Business fact, user or prompt-only product logic. Version every ch
 
 from typing import Final
 
-ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/9"
+ANALYST_GUIDANCE_VERSION: Final = "analyst-modeling-guidance/10"
 
 # Exact /8 rules (Directory handlers), retained so stored /8 contexts stay verifiable.
 ANALYST_GUIDANCE_RULES_V8: tuple[str, ...] = (
@@ -89,7 +89,7 @@ ANALYST_GUIDANCE_RULES_V8: tuple[str, ...] = (
     "departments that may receive the task (person or org_unit subjects only).",
 )
 
-ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
+ANALYST_GUIDANCE_RULES_V9: tuple[str, ...] = (
     *ANALYST_GUIDANCE_RULES_V8,
     "Handling time limits are optional and never invented. When the Human states how long a "
     "human task may take, set that task's time_limit "
@@ -99,6 +99,16 @@ ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
     "handling tasks and the Human has not said whether handling has time limits, ask once in "
     "questions whether there are time limits (suggest options such as no time limits / set per "
     "task) and omit time_limit until answered.",
+)
+
+ANALYST_GUIDANCE_RULES: tuple[str, ...] = (
+    *ANALYST_GUIDANCE_RULES_V9,
+    "A field's editable_field_ids entry decides who fills it; later human tasks automatically "
+    "see earlier content read-only, so do not list a field in ui_fields.node_ids just to let "
+    "approvers see it. Set ui_fields.node_ids together with restricted: true only to confine a "
+    "field to specific nodes. Propose 1-3 summary_field_ids (the key identifying or amount "
+    "fields, such as the item and the amount) so lists and reminders show what each "
+    "application is about.",
 )
 
 # Exact /7 rules (Business Role handlers), retained so stored /1–/7 contexts stay verifiable.

@@ -73,7 +73,12 @@ export class RealBusinessWorkspace {
    classification:field.sensitive?(previous?.classification==='Restricted'?'Restricted':'Sensitive'):previous?.classification==='Public'?'Public':'Internal',
    source:previous?.source??{kind:'PlatformOwned',source:null,external_key:null,sync_direction:null},egress_policy:previous?.egress_policy??null};
   const ui=blueprint.ui_fields.find(f=>f.field_id===field.id);
-  return this.repository.save(record,{...blueprint,fields:[...blueprint.fields.filter(f=>f.id!==field.id),modeled],ui_fields:[...blueprint.ui_fields.filter(f=>f.field_id!==field.id),{field_id:field.id,label:field.name,section:ui?.section??'details',order:ui?.order??blueprint.ui_fields.length,visible:ui?.visible??true,editable:ui?.editable??true,node_ids:field.nodes}]});
+  const restricted=!!field.restricted&&field.nodes.length>0;
+  const others=(blueprint.summary_field_ids??[]).filter(identifier=>identifier!==field.id);
+  if(field.summary&&others.length>=3)throw new DataError('validation','摘要最多选择 3 个字段');
+  const summaryIds=field.summary?[...others,field.id]:others;
+  const {summary_field_ids:_previousSummary,...rest}=blueprint;void _previousSummary;
+  return this.repository.save(record,{...rest,...(summaryIds.length?{summary_field_ids:summaryIds}:{}),fields:[...blueprint.fields.filter(f=>f.id!==field.id),modeled],ui_fields:[...blueprint.ui_fields.filter(f=>f.field_id!==field.id),{field_id:field.id,label:field.name,section:ui?.section??'details',order:ui?.order??blueprint.ui_fields.length,visible:ui?.visible??true,editable:ui?.editable??true,node_ids:field.nodes,...(restricted?{restricted:true}:{})}]});
  }
  async saveNode(record:RecordModel,node:BusinessNode){
   const blueprint=realBlueprint(record),workflow=blueprint.workflow;
