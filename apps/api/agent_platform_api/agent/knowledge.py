@@ -15,8 +15,10 @@ from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.content.domain import ContentError
 from agent_platform_api.content.published_knowledge import (
     PublishedKnowledge,
+    PublishedKnowledgeHead,
     PublishedKnowledgeReader,
 )
+from agent_platform_api.request_scope import memoized
 
 from .errors import AgentError
 
@@ -194,11 +196,35 @@ class LocalAgentKnowledge:
             raise AgentError("agent_knowledge_source_mismatch")
         return result
 
+    def _check(
+        self, references: tuple[ResourceReference, ...], subject: Subject, trace_id: UUID
+    ) -> tuple[PublishedKnowledgeHead, ...]:
+        """`_read` without the file contents (same checks, same errors, metadata only)."""
+        if len(references) > 100 or len(set(references)) != len(references):
+            raise AgentError("agent_knowledge_policy_unresolved")
+        try:
+            result = tuple(
+                self.reader.check(reference, subject=subject, trace_id=trace_id)
+                for reference in references
+            )
+        except ContentError as error:
+            raise AgentError(error.code) from error
+        if any(
+            item.reference.resource_id != reference.resource_id
+            or int(item.reference.version) < int(reference.version)
+            for item, reference in zip(result, references, strict=True)
+        ):
+            raise AgentError("agent_knowledge_source_mismatch")
+        return result
+
     def validate(
         self, references: tuple[ResourceReference, ...], *, subject: Subject, trace_id: UUID
     ) -> None:
-        with self.reader.transaction():
-            self._read(references, subject, trace_id)
+        def run() -> None:
+            with self.reader.transaction():
+                self._read(references, subject, trace_id)
+
+        memoized(("knowledge_validate", id(self), subject.id, references), run)
 
     def answer(
         self,

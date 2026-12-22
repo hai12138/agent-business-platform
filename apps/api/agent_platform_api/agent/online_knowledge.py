@@ -8,6 +8,7 @@ from agent_platform_api.content.agent_retrieval import AgentKnowledgeRetrieval
 from agent_platform_api.content.execution_domain import ExecutionError
 from agent_platform_api.content.execution_sources import SourceCitation
 from agent_platform_api.content.published_knowledge import PublishedKnowledgeReader, PublishedSource
+from agent_platform_api.request_scope import memoized
 
 from .errors import AgentError
 from .knowledge import (
@@ -75,13 +76,18 @@ class OnlineAgentKnowledge(LocalAgentKnowledge):
     def validate(
         self, references: tuple[ResourceReference, ...], *, subject: Subject, trace_id: UUID
     ) -> None:
-        with self.reader.transaction():
-            assets = self._read(references, subject, trace_id)
-            legacy = tuple(
-                a.reference for a in assets if self.retrieval.publication(a.reference) is None
-            )
-            # A legacy publication never acquires new format/size eligibility by installation.
-            self.local.validate(legacy, subject=subject, trace_id=trace_id)
+        """Per-turn current check on metadata only, once per request; contents load for search."""
+
+        def run() -> None:
+            with self.reader.transaction():
+                heads = self._check(references, subject, trace_id)
+                legacy = tuple(
+                    h.reference for h in heads if self.retrieval.publication(h.reference) is None
+                )
+                # A legacy publication never acquires new format/size eligibility by installation.
+                self.local.validate(legacy, subject=subject, trace_id=trace_id)
+
+        memoized(("knowledge_validate", id(self), subject.id, references), run)
 
     def answer(
         self,

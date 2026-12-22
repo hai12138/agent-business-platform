@@ -4,18 +4,20 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
 
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.knowledge import LocalAgentKnowledge
+from agent_platform_api.agent.online_knowledge import OnlineAgentKnowledge
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.content import extraction
+from agent_platform_api.content import published_knowledge as published
 from agent_platform_api.content.domain import (
     AssetRecord,
     ContentError,
@@ -26,6 +28,7 @@ from agent_platform_api.content.domain import (
 from agent_platform_api.content.published_knowledge import PlatformPublishedKnowledge
 from agent_platform_api.content.service import ContentService
 from agent_platform_api.persistence.content_repository import PostgresContentRepository
+from agent_platform_api.request_scope import request_read_memo
 
 
 class MemorySources:
@@ -400,3 +403,208 @@ def test_a_failed_extraction_is_not_cached_and_the_cache_is_bounded(
         )
         extraction.extract_document_cached(record, raw)
     assert len(extraction._cache) == 32
+
+
+# -- the per-turn metadata-only check ------------------------------------------------------------
+def forbid_contents(monkeypatch: pytest.MonkeyPatch, memory: MemorySources) -> None:
+    def no_bytes(identity: UUID) -> bytes:
+        raise AssertionError("the per-turn check must not read file contents")
+
+    def no_extraction(file: FileRecord, data: bytes) -> extraction.DocumentText:
+        raise AssertionError("the per-turn check must not extract text")
+
+    monkeypatch.setattr(memory, "read_bytes", no_bytes)
+    monkeypatch.setattr(extraction, "extract_document", no_extraction)
+
+
+def outcome(call: Any) -> tuple[str, str] | None:
+    try:
+        call()
+    except (ContentError, AccessDeniedError) as error:
+        return type(error).__name__, str(getattr(error, "code", ""))
+    return None
+
+
+def test_check_authorizes_the_asset_and_each_file_but_never_reads_contents(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, content, _knowledge, actor, reference = setup
+    forbid_contents(monkeypatch, memory)
+    head = PlatformPublishedKnowledge(content).check(reference, subject=actor, trace_id=uuid4())
+    assert head.reference == reference and head.name == memory.pinned.name
+    assert head.coverage == ("报修单提交后由谁处理",)
+    (source,) = head.sources
+    assert (source.file_id, source.sha256, source.byte_length) == (
+        memory.file_id,
+        memory.hash,
+        len(memory.raw),
+    )
+    assert source.media_type == "text/markdown" and source.label == "处理规范"
+    assert "knowledge_asset" in content.checked and "file" in content.checked
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "disabled_file",
+        "disabled_asset",
+        "source_hash",
+        "file_hash",
+        "media_type",
+        "missing_coverage",
+        "foreign_revision",
+        "deleted_source",
+        "denied_file",
+        "denied_asset",
+    ],
+)
+def test_check_refuses_exactly_what_read_refuses(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    memory, content, _knowledge, actor, reference = setup
+    if case == "disabled_file":
+        memory.original = memory.original.model_copy(update={"disabled": True})
+    elif case == "disabled_asset":
+        memory.pinned = memory.pinned.model_copy(update={"disabled": True})
+    elif case == "source_hash":
+        memory.pinned = memory.pinned.model_copy(
+            update={"sources": (memory.source.model_copy(update={"sha256": "0" * 64}),)}
+        )
+    elif case == "file_hash":
+        memory.original = memory.original.model_copy(update={"sha256": "1" * 64})
+    elif case == "media_type":
+        memory.original = memory.original.model_copy(update={"media_type": "application/pdf"})
+    elif case == "missing_coverage":
+        memory.publications.clear()
+    elif case == "foreign_revision":
+        memory.pinned = memory.pinned.model_copy(update={"selected_revision": 3})
+    elif case == "deleted_source":
+        monkeypatch.setattr(published, "deleted_in", lambda _content, _asset: {memory.file_id})
+    elif case == "denied_file":
+        content.denied.add("file")
+    else:
+        content.denied.add("knowledge_asset")
+    reader = PlatformPublishedKnowledge(content)
+    read = outcome(lambda: reader.read(reference, subject=actor, trace_id=uuid4()))
+    checked = outcome(lambda: reader.check(reference, subject=actor, trace_id=uuid4()))
+    assert read is not None
+    assert checked == read
+
+
+def test_check_follows_the_newest_published_revision_like_read(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, content, _knowledge, actor, reference = setup
+    memory.publications[(memory.asset_id, 3)] = ("报修单提交后由谁处理",)
+    newer = memory.pinned.model_copy(update={"selected_revision": 3})
+    original = memory.asset
+
+    def asset(identity: UUID, revision: int | None = None) -> AssetRecord:
+        return (
+            newer if identity == memory.asset_id and revision == 3 else original(identity, revision)
+        )
+
+    monkeypatch.setattr(memory, "asset", asset)
+    forbid_contents(monkeypatch, memory)
+    head = PlatformPublishedKnowledge(content).check(reference, subject=actor, trace_id=uuid4())
+    assert head.reference.version == "3"
+
+
+class Retrieval:
+    def __init__(self, indexed: bool) -> None:
+        self.indexed = indexed
+
+    def publication(self, reference: ResourceReference) -> object | None:
+        return object() if self.indexed else None
+
+
+def online(content: CurrentAuthorityContent, indexed: bool) -> OnlineAgentKnowledge:
+    local = LocalAgentKnowledge(PlatformPublishedKnowledge(content))
+    return OnlineAgentKnowledge(local, Retrieval(indexed))  # type: ignore[arg-type]
+
+
+def test_online_validate_reads_no_bytes_for_an_engine_publication_but_the_legacy_one_still_does(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, content, _knowledge, actor, reference = setup
+    downloads: list[int] = []
+    read_bytes = memory.read_bytes
+
+    def counted(identity: UUID) -> bytes:
+        downloads.append(1)
+        return read_bytes(identity)
+
+    monkeypatch.setattr(memory, "read_bytes", counted)
+    online(content, True).validate((reference,), subject=actor, trace_id=uuid4())
+    assert downloads == []
+    online(content, False).validate((reference,), subject=actor, trace_id=uuid4())
+    assert downloads == [1]  # the legacy publication still gets its full local validation
+
+
+def test_online_validate_still_refuses_what_the_full_read_refused(setup: KnowledgeCase) -> None:
+    memory, content, _knowledge, actor, reference = setup
+    memory.original = memory.original.model_copy(update={"disabled": True})
+    with pytest.raises(AgentError):
+        online(content, True).validate((reference,), subject=actor, trace_id=uuid4())
+    with pytest.raises(AgentError, match="agent_knowledge_policy_unresolved"):
+        online(content, True).validate((reference, reference), subject=actor, trace_id=uuid4())
+
+
+def count_checks(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
+    original = PlatformPublishedKnowledge.check
+
+    def counted(self: PlatformPublishedKnowledge, *args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(PlatformPublishedKnowledge, "check", counted)
+    return calls
+
+
+def test_validate_checks_once_per_request_scope_and_every_time_outside_one(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _memory, content, _knowledge, actor, reference = setup
+    calls = count_checks(monkeypatch)
+    knowledge = online(content, True)
+    with request_read_memo():
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    assert len(calls) == 1
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    assert len(calls) == 3
+    with request_read_memo():  # a new scope checks again
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+    assert len(calls) == 4
+
+
+def test_a_denied_validation_is_not_remembered(
+    setup: KnowledgeCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory, content, local, actor, reference = setup
+    calls = count_checks(monkeypatch)
+    knowledge = online(content, True)
+    memory.original = memory.original.model_copy(update={"disabled": True})
+    with request_read_memo():
+        for _ in range(2):
+            with pytest.raises(AgentError):
+                knowledge.validate((reference,), subject=actor, trace_id=uuid4())
+        assert len(calls) == 2
+        memory.original = memory.original.model_copy(update={"disabled": False})
+        knowledge.validate((reference,), subject=actor, trace_id=uuid4())  # recovers at once
+        assert len(calls) == 3
+    # the pure local validation is deduplicated the same way
+    reads: list[int] = []
+    original = PlatformPublishedKnowledge.read
+
+    def counted(self: PlatformPublishedKnowledge, *a: Any, **k: Any) -> Any:
+        reads.append(1)
+        return original(self, *a, **k)
+
+    monkeypatch.setattr(PlatformPublishedKnowledge, "read", counted)
+    with request_read_memo():
+        local.validate((reference,), subject=actor, trace_id=uuid4())
+        local.validate((reference,), subject=actor, trace_id=uuid4())
+    assert len(reads) == 1
