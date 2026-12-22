@@ -6,7 +6,7 @@ export interface Requirement {id:string;kind:ResourceKind;description:string;sou
 export interface ResourceBinding {requirement_id:string;reference:ResourceReference;confirmed_by:string;confirmed_at:string}
 export interface Metadata {name:string;purpose:string}
 export interface DataField {id:string;name:string;code?:string|null;field_type:'text'|'integer'|'decimal'|'boolean'|'date'|'datetime'|'choice'|'file';required:boolean;validation:{minimum:number|null;maximum:number|null;min_length:number|null;max_length:number|null;choices:string[]};classification:'Public'|'Internal'|'Sensitive'|'Restricted';source:{kind:'PlatformOwned'|'ExternalReference'|'Snapshot'|'ControlledSync';source:ResourceReference|null;external_key:string|null;sync_direction:'inbound'|'outbound'|null};egress_policy:ResourceReference|null}
-export interface UiField {field_id:string;label:string;section:string;order:number;visible:boolean;editable:boolean;node_ids?:string[]}
+export interface UiField {field_id:string;label:string;section:string;order:number;visible:boolean;editable:boolean;node_ids?:string[];restricted?:boolean}
 export interface Condition {field_id:string;operator:'eq'|'ne'|'gt'|'gte'|'lt'|'lte'|'in'|'present';value:string|number|boolean|string[]|null}
 export interface Rule {id:string;name:string;group:string;revision:number;match:'all'|'any';conditions:Condition[];decision:string}
 export interface BusinessStatus {id:string;code:string;label:string;initial:boolean;terminal:boolean;display_tone:'neutral'|'info'|'success'|'warning'|'danger'}

@@ -16,10 +16,12 @@ from agent_platform_api.persistence.instance_attachment_repository import (
 )
 from agent_platform_api.persistence.runtime_people import PostgresRuntimePeople
 from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
+from agent_platform_api.persistence.task_repository import PostgresTaskRepository
 from agent_platform_api.runtime.authorization import RuntimeAuthorization
 from agent_platform_api.runtime.domain import BusinessInstance, RuntimeNotFound
-from agent_platform_api.runtime.queries import visible_own_field_ids
 from agent_platform_api.runtime.service import RuntimeService
+from agent_platform_api.runtime.tasks import HumanTask
+from agent_platform_api.runtime.visibility import own_visibility
 
 from .domain import ContentError, FileRecord, digest
 from .instance_attachments import (
@@ -127,10 +129,19 @@ class InstanceAttachmentService:
         blueprint = self.runtime.versions.version(
             instance.business_id, instance.version_id
         ).blueprint
-        handled = people.handled_nodes(instance.id, actor.id)
-        visible = visible_own_field_ids(
-            blueprint, handled, applicant=instance.applicant_id == actor.id
-        )
+        task_store = PostgresTaskRepository(self.repository.dsn)
+        found: list[HumanTask] = []
+        while True:
+            page = task_store.list_tasks(
+                instance_id=instance.id, after_id=found[-1].id if found else None
+            )
+            found.extend(page)
+            if len(page) < 100:
+                break
+        tasks = tuple(found)
+        visible = own_visibility(
+            blueprint, actor.id, applicant=instance.applicant_id == actor.id, tasks=tasks
+        ).field_ids
         if record.purpose not in {f.name for f in blueprint.fields if f.id in visible}:
             raise AccessDeniedError()
 

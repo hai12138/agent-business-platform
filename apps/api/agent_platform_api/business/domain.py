@@ -193,6 +193,14 @@ class UiField(Definition):
     visible: bool = True
     editable: bool = True
     node_ids: tuple[str, ...] = Field(default=(), max_length=300)
+    # Only the named nodes may see the field; later nodes otherwise see earlier content read-only.
+    restricted: bool = Field(default=False, exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def restriction_names_nodes(self) -> Self:
+        if self.restricted and not self.node_ids:
+            raise ValueError("restricted_field_requires_nodes")
+        return self
 
 
 class Condition(Definition):

@@ -33,6 +33,7 @@ from .task_action_service import TaskActionService
 from .task_lifecycle import plan_action
 from .tasks import HumanTask, TaskActionRequest
 from .time_limits import instance_status, task_status, utcnow
+from .visibility import OwnVisibility, own_visibility, shown_at
 
 IntegrationStatus = Literal["pending", "succeeded", "failed", "outcome_unknown"]
 
@@ -256,11 +257,9 @@ class RuntimeQueries:
             tasks = self.my_work(subject, instance_id=instance.id)
             now = utcnow()
             fields = self.fields(blueprint, instance.fields)
-            handled = self.own_nodes(instance, subject)
-            if handled is not None:
-                fields = visible_own_fields(
-                    blueprint, fields, handled, applicant=instance.applicant_id == subject.id
-                )
+            scope = self.own_scope(instance, blueprint, subject)
+            if scope is not None:
+                fields = tuple(field for field in fields if field.id in scope.field_ids)
             return InstanceDetail(
                 summary=self.summary(instance, blueprint),
                 fields=fields,
@@ -277,15 +276,31 @@ class RuntimeQueries:
                 next_task_cursor=tasks.next_cursor,
             )
 
-    def own_nodes(self, instance: BusinessInstance, subject: Subject) -> frozenset[str] | None:
-        """None when the caller sees every node; otherwise the nodes the caller handled."""
+    def instance_tasks(self, instance_id: UUID) -> tuple[HumanTask, ...]:
+        found: list[HumanTask] = []
+        after: UUID | None = None
+        while True:
+            page = self.human.tasks.list_tasks(instance_id=instance_id, after_id=after)
+            found.extend(page)
+            if len(page) < 100:
+                return tuple(found)
+            after = page[-1].id
+
+    def own_scope(
+        self, instance: BusinessInstance, blueprint: Blueprint, subject: Subject
+    ) -> OwnVisibility | None:
+        """None when the caller sees every node; otherwise what they handle or may handle."""
         scope_of = getattr(self.human.people, "field_scope", None)
         if scope_of is None or self.human.authorization.holds_all_tenants(subject):
             return None
         if scope_of(instance.business_id, subject.id, instance.version_id) != "own_nodes":
             return None
-        handled = getattr(self.human.people, "handled_nodes")(instance.id, subject.id)  # noqa: B009
-        return frozenset(handled)
+        return own_visibility(
+            blueprint,
+            subject.id,
+            applicant=instance.applicant_id == subject.id,
+            tasks=self.instance_tasks(instance.id),
+        )
 
     def timeline(self, instance_id: UUID, subject: Subject) -> RuntimeTimeline:
         with self.human.runtime.transaction():
@@ -298,17 +313,20 @@ class RuntimeQueries:
             if len(events) > 10000:
                 raise RuntimeConflict("timeline_limit_exceeded")
             # Technical observation diagnostics have a separate explicitly typed projection.
-            handled = self.own_nodes(instance, subject)
+            blueprint = self.human.versions.version(
+                instance.business_id, instance.version_id
+            ).blueprint
+            scope = self.own_scope(instance, blueprint, subject)
             ordered = causal_order(
                 event
                 for event in events
                 if not event.event_type.startswith("runtime.")
-                and (handled is None or event.node_id is None or event.node_id in handled)
+                and (scope is None or event.node_id is None or event.node_id in scope.node_ids)
             )
             return RuntimeTimeline(
                 instance_id=instance.id,
                 events=tuple(ordered),
-                diagnostics=self.diagnostics.current(instance.id) if handled is None else (),
+                diagnostics=self.diagnostics.current(instance.id) if scope is None else (),
             )
 
     def interaction(self, task_id: UUID, subject: Subject) -> TaskInteraction:
@@ -402,7 +420,7 @@ class RuntimeQueries:
             fields = self.fields(
                 blueprint,
                 instance.fields,
-                node_id=task.node_id,
+                shown_ids=shown_at(blueprint, task, self.instance_tasks(instance.id)),
                 editable_ids=frozenset(definition.editable_field_ids)
                 if any(o.enabled for o in options)
                 else frozenset(),
@@ -450,7 +468,7 @@ class RuntimeQueries:
         blueprint: Blueprint,
         values: dict[str, FieldValue],
         *,
-        node_id: str | None = None,
+        shown_ids: frozenset[UUID] | None = None,
         editable_ids: frozenset[UUID] = frozenset(),
         required_ids: frozenset[str] | None = None,
     ) -> tuple[RuntimeField, ...]:
@@ -473,7 +491,7 @@ class RuntimeQueries:
                 value=values.get(str(ui.field_id)),
             )
             for ui in sorted(blueprint.ui_fields, key=lambda ui: (ui.order, str(ui.field_id)))
-            if ui.visible and (node_id is None or not ui.node_ids or node_id in ui.node_ids)
+            if ui.visible and (shown_ids is None or ui.field_id in shown_ids)
         )
 
 

@@ -356,3 +356,35 @@ def test_current_candidates_of_an_open_task_read_the_instance_until_it_is_finish
         with psycopg.connect(runtime_database, autocommit=True) as connection:
             connection.execute("DROP TABLE IF EXISTS platform_access.business_subject_policies, platform_business_policy.subject_dependencies")
             connection.execute("DROP FUNCTION IF EXISTS platform_access.protect_subject_policy_history()")
+
+
+def test_a_task_shows_what_came_before_read_only_and_only_a_restricted_field_stays_away(runtime_database: str) -> None:
+    """CR-APPROVER-VISIBILITY: node_ids says who fills a field, not who may see it."""
+    editable: set[str] = set()
+    restricted: list[str] = []
+
+    def configure(data: dict[str, object], role: UUID) -> None:
+        node = data["runtime_definition"]["human_tasks"][0]  # type: ignore[index]
+        editable.update(str(f) for f in node["editable_field_ids"])
+        for ui in data["ui_fields"]:  # type: ignore[attr-defined]
+            ui["node_ids"] = ["start"]  # listed for the start node only
+        starts = [ui for ui in data["ui_fields"] if str(ui["field_id"]) not in editable]  # type: ignore[attr-defined]
+        if starts:
+            starts[0]["restricted"] = True
+            restricted.append(str(starts[0]["field_id"]))
+
+    scenario = aggregation_scenario(runtime_database, "designated", configure_extra=configure)
+    from test_runtime_queries import grant_query_read
+
+    grant_query_read(scenario)  # the handler role may read the tasks of the business
+    task = observe_synthetic_engine(scenario)
+    handler = scenario.humans[0]
+    query = RuntimeQueries(scenario.actions, PostgresRuntimeDiagnostics(runtime_database))
+    view = query.interaction(task.id, Subject(handler, SubjectKind.HUMAN))
+    shown = {str(field.id) for field in view.fields}
+    assert editable and editable <= shown  # edited at this node: shown although listed for 'start'
+    assert not shown & set(restricted)
+    ui_ids = {str(ui.field_id) for ui in scenario.version.blueprint.ui_fields}
+    assert shown == ui_ids - set(restricted)  # everything else filled before it is shown
+    readonly = {str(field.id) for field in view.fields if field.readonly}
+    assert not editable & readonly or not any(a.enabled for a in view.actions)
