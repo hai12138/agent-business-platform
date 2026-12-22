@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import page from './PublishedAgentPage.tsx?raw';
 import composerSource from './PublishedComposer.tsx?raw';
+import mark from './ChatAttachment.tsx?raw';
+import { kindLabel } from './ChatAttachment';
+import { FileChips, openStoredAttachment } from './PublishedAgentPage';
 import { PublishedComposer, ThinkingDots, acceptsFileDrag, leftTheForm, shouldSendOnEnter } from './PublishedComposer';
 
 const props = { text: '', onText: () => undefined, onSend: () => undefined, running: false, onStop: () => undefined, disabled: false, canSend: false, conversationId: '', subjectId: 's', ensureConversation: async () => 'c', hero: true, error: '' };
@@ -206,5 +209,50 @@ describe('dropping files onto the composer', () => {
     expect(composerSource).toContain('if (!acceptsFileDrag(event.dataTransfer, disabled)) { setDragging(false); return; }');
     expect(composerSource).toContain('void add(event.target.files)');
     expect(composerSource).toMatch(/onDragEnter=\{onDragOver\} onDragOver=\{onDragOver\} onDragLeave=\{onDragLeave\} onDrop=\{onDrop\}/);
+  });
+});
+
+describe('attachment previews', () => {
+  const file = (name: string, type: string) => new File(['x'], name, { type });
+  const chipsOf = (...files: File[]) => ({ chips: files.map((item, index) => ({ id: 'c' + index, name: item.name, state: 'done' as const, file: item })), setChips: () => undefined, queued: { current: [] }, working: { current: false } });
+  const out = () => renderToStaticMarkup(<PublishedComposer {...props} chipState={chipsOf(file('照片.png', 'image/png'), file('合同.pdf', 'application/pdf'), file('说明.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), file('图.svg', 'image/svg+xml'))} />);
+  it('gives each chip a real preview button and a mark: a thumbnail only for the whitelisted image types', () => {
+    const markup = out();
+    for (const name of ['照片.png', '合同.pdf', '说明.docx', '图.svg']) expect(markup).toMatch(new RegExp('<button type="button" class="pc-open" aria-label="预览 ' + name + '"'));
+    expect(markup.match(/pc-thumb/g)).toHaveLength(1); // the png only; svg is never shown inline
+    expect(markup).toContain('>PDF</span>');
+    expect(markup).toContain('>Word</span>');
+    expect(markup).toContain('>文件</span>');
+    expect(kindLabel('清单.XLSX')).toBe('Excel');
+  });
+  it('keeps the preview outside the form so none of its buttons can submit', () => {
+    const markup = out();
+    expect(markup.indexOf('<dialog')).toBeGreaterThan(markup.indexOf('</form>'));
+    expect(markup.match(/type="submit"/g)).toHaveLength(1);
+  });
+  it('previews the local file and revokes the thumbnail URL it made', () => {
+    expect(composerSource).toContain('onClick={() => setOpened(chip.file)}');
+    expect(composerSource).toContain('<AttachmentPreview blob={opened ?? null}');
+    expect(mark).toContain('const created = URL.createObjectURL(file);');
+    expect(mark).toContain('return () => { URL.revokeObjectURL(created);');
+    expect(mark).toContain('}, [file, image]);'); // one URL per file, not per render
+  });
+});
+
+describe('opening a sent attachment', () => {
+  it('downloads it only on click and names it after the stored file', async () => {
+    const blob = new Blob(['%PDF'], { type: 'application/pdf' });
+    const download = vi.fn(async () => blob);
+    const row = { id: 'r', file_name: '合同.pdf', purpose: 'p' } as never;
+    expect(download).not.toHaveBeenCalled();
+    await expect(openStoredAttachment({ download }, row)).resolves.toEqual({ blob, name: '合同.pdf' });
+    expect(download).toHaveBeenCalledExactlyOnceWith(row);
+  });
+  it('renders persisted files as buttons and optimistic ones as plain text', () => {
+    const persisted = renderToStaticMarkup(<FileChips names={['合同.pdf']} onOpen={() => undefined} />);
+    expect(persisted).toContain('<button type="button" aria-label="预览 合同.pdf">合同.pdf</button>');
+    expect(renderToStaticMarkup(<FileChips names={['合同.pdf']} />)).not.toContain('<button');
+    expect(page).toContain('<FileChips names={optimisticFiles} />');
+    expect(page).toContain('onOpen={index => void openFile(filesByTurn[message.turnId][index])}');
   });
 });

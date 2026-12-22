@@ -5,6 +5,8 @@ import { ContentClient } from '../data/content';
 import { platform } from '../data/service';
 import { userError } from '../data/user-display';
 import { randomId } from '../data/webcrypto';
+import { AttachmentPreview } from './AttachmentPreview';
+import { FileMark } from './ChatAttachment';
 import './published-composer.css';
 
 /** Enter sends; Shift+Enter and IME composition (including keyCode 229) never send. */
@@ -75,6 +77,8 @@ export function PublishedComposer({ chipState, text, onText, onSend, running, on
   }, [patch, subjectId]);
 
   const [dragging, setDragging] = useState(false);
+  // The local file of a chip, so it previews while uploading or after a failed upload too.
+  const [opened, setOpened] = useState<File>();
   const onDragOver = (event: DragEvent<HTMLFormElement>) => {
     if (!acceptsFileDrag(event.dataTransfer, disabled)) return;
     event.preventDefault();
@@ -119,13 +123,14 @@ export function PublishedComposer({ chipState, text, onText, onSend, running, on
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (shouldSendOnEnter({ key: event.key, shiftKey: event.shiftKey, keyCode: event.keyCode, nativeEvent: event.nativeEvent })) { event.preventDefault(); if (canSend && !uploading) onSend(); }
   };
-  return <form className={'pc-root' + (hero ? ' pc-hero' : '') + (dragging ? ' pc-dragging' : '')} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onSubmit={event => { event.preventDefault(); if (canSend && !uploading) onSend(); }}>
+  // The preview sits outside the form: its buttons must never submit a message.
+  return <><form className={'pc-root' + (hero ? ' pc-hero' : '') + (dragging ? ' pc-dragging' : '')} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} onSubmit={event => { event.preventDefault(); if (canSend && !uploading) onSend(); }}>
     {error && <div className="pc-error" role="alert">{error}</div>}
     <div className="pc-box">
       {dragging && <div className="pc-drop-hint" aria-hidden="true">松开即可上传</div>}
       {chips.length > 0 && <ul className="pc-chips" aria-label="已选附件">{chips.map(chip => <li key={chip.id} className={'pc-chip pc-' + chip.state}>
         {chip.state === 'uploading' && <span className="spinner" aria-label="上传中" />}
-        <span className="pc-name" title={chip.name}>{chip.name}</span>
+        <button type="button" className="pc-open" aria-label={'预览 ' + chip.name} title={chip.name} onClick={() => setOpened(chip.file)}><FileMark file={chip.file} /><span className="pc-name">{chip.name}</span></button>
         {chip.state === 'failed' && <><span className="pc-fail" title={chip.error}>上传失败</span><button type="button" onClick={() => retry(chip)}>重试</button></>}
         {chip.state !== 'uploading' && <button type="button" aria-label={'移除 ' + chip.name} onClick={() => void detach(chip)}>×</button>}
       </li>)}</ul>}
@@ -141,7 +146,9 @@ export function PublishedComposer({ chipState, text, onText, onSend, running, on
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>}
       </div>
     </div>
-  </form>;
+  </form>
+    <AttachmentPreview blob={opened ?? null} fallbackName={opened?.name ?? ''} onClose={() => setOpened(undefined)} />
+  </>;
 }
 
 /** Three animated dots; static under reduced motion. */

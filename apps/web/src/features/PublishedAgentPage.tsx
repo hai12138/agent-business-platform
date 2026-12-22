@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { accessToken } from '../data/access';
 import { AttachmentClient, type Attachment } from '../data/attachments';
-import { attachmentsByTurn } from '../data/turn-attachments';
+import { attachmentName, attachmentRowsByTurn } from '../data/turn-attachments';
 import { AgentMyWorkRepository, AgentMyWorkService } from '../data/agent-my-work';
 import { agentWriteUncertain } from '../data/agent-runtime-test';
 import { DataError, HttpResponseError } from '../data/contracts';
@@ -28,6 +28,8 @@ import { PublishedComposer, sentChips as chipsToSend, ThinkingDots, useComposerC
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
 import { InstanceAttachments } from './InstanceAttachments';
+import { AttachmentPreview } from './AttachmentPreview';
+import { userError } from '../data/user-display';
 import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
 import { runtimeLabel } from './runtime-labels';
@@ -528,9 +530,15 @@ function StreamingText({ text, ended }: { text: string; ended: boolean }) {
   </div>;
 }
 
-export function FileChips({ names }: { names: string[] }) {
+/** Sent files are buttons that open them; optimistic chips (no stored row yet) stay plain. */
+export function FileChips({ names, onOpen }: { names: string[]; onOpen?: (index: number) => void }) {
   if (names.length === 0) return null;
-  return <ul className="published-turn-files" aria-label="本条消息的附件">{names.map((name, index) => <li key={index} className="published-turn-file" title={name}>{name}</li>)}</ul>;
+  return <ul className="published-turn-files" aria-label="本条消息的附件">{names.map((name, index) => <li key={index} className="published-turn-file" title={name}>{onOpen ? <button type="button" aria-label={'预览 ' + name} onClick={() => onOpen(index)}>{name}</button> : name}</li>)}</ul>;
+}
+
+/** Downloads a stored attachment only when it is asked for. */
+export async function openStoredAttachment(client: Pick<AttachmentClient, 'download'>, row: Attachment): Promise<{ blob: Blob; name: string }> {
+  return { blob: await client.download(row), name: attachmentName(row) };
 }
 
 function Transcript({ runtime, conversationId, subjectId, reload, optimistic, optimisticFiles, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onContinue, onLoaded }: { onContinue: (key: string, text: string) => void; onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimisticFiles: string[]; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (list: RetainedMessage[]) => void }) {
@@ -555,7 +563,17 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, op
       .then(rows => { if (valid) setAttachments(rows); }).catch(() => { if (valid) setAttachments([]); });
     return () => { valid = false; };
   }, [conversationId, subjectId, messages]);
-  const filesByTurn = useMemo(() => attachmentsByTurn(messages ?? [], attachments), [messages, attachments]);
+  const filesByTurn = useMemo(() => attachmentRowsByTurn(messages ?? [], attachments), [messages, attachments]);
+  const [opened, setOpened] = useState<{ blob: Blob; name: string }>();
+  const [fileError, setFileError] = useState('');
+  useEffect(() => { setOpened(undefined); setFileError(''); }, [conversationId]);
+  async function openFile(row: Attachment) {
+    setFileError('');
+    try {
+      const client = new AttachmentClient(platform.http, conversationId, subjectId, window.sessionStorage, accessToken);
+      setOpened(await openStoredAttachment(client, row));
+    } catch (reason) { setFileError(userError(messageOf(reason))); }
+  }
   const shown = messages?.slice(-count) ?? [];
   const lastId = messages?.at(-1)?.turnId;
   useEffect(() => { onTurns((messages ?? []).map(item => ({ id: item.turnId, text: item.text }))); }, [messages]);
@@ -603,7 +621,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, op
       const isLast = message.turnId === lastId;
       return <article key={message.id} className="published-turn" data-turn-id={message.turnId}>
         <div className="published-user-message">{message.text}</div>
-        <FileChips names={filesByTurn[message.turnId] ?? []} />
+        <FileChips names={(filesByTurn[message.turnId] ?? []).map(attachmentName)} onOpen={index => void openFile(filesByTurn[message.turnId][index])} />
         {view?.session ? <SessionTurnCards plain view={view.session} runtime={runtime} busy={false} canCancel={isLast} onCancel={onCancel} onConfirmed={() => undefined} onContinue={onContinue} />
           : view?.reply ? <div className="published-agent-message"><Markdown text={view.reply} /></div> : view || isLast ? null : <Skeleton />}
         {isLast && !optimistic && previewBlock}
@@ -611,6 +629,8 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, op
       </article>;
     })}
     {optimisticArticle}
+    {fileError && <Alert tone="red">附件打开失败：{fileError}</Alert>}
+    <AttachmentPreview blob={opened?.blob ?? null} fallbackName={opened?.name ?? ''} onClose={() => setOpened(undefined)} />
   </div>;
 }
 
