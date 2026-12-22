@@ -200,10 +200,38 @@ class ClawbotService:
         self._apply_enrollment(user, attempt_id, binding.id)
         if self.on_bound:
             self.on_bound(binding.id)
+        self.retire_other_accounts(binding.id)
         return {
             "state": "confirmed",
             "binding": self._view(self.store.binding(binding.id) or binding),
         }
+
+    def retire_other_accounts(self, binding_id: UUID) -> None:
+        """A WeChat bound to a new account leaves its other accounts (CR-CHANNEL-CLAWBOT 4.9)."""
+        try:
+            binding = self.store.binding(binding_id)
+            if binding is None:
+                return
+            for old in self.store.active_for_wechat_user(binding.ilink_user_id, binding_id):
+                self._retire(old)
+        except Exception as error:  # noqa: BLE001 - never fails the new binding
+            logger.warning("clawbot rebinding cleanup failed: %s", type(error).__name__)
+
+    def retire_superseded(self) -> None:
+        """Existing data: bindings that a newer binding of another account already replaced."""
+        for old in self.store.superseded_ids():
+            self._retire(old)
+
+    def _retire(self, binding_id: UUID) -> None:
+        try:
+            credentials = self.store.credentials(binding_id)
+            self._stop(self._client(), credentials, binding_id)
+        except Exception as error:  # noqa: BLE001 - the old session is usually already dead
+            logger.warning("clawbot rebound notifystop skipped: %s", type(error).__name__)
+        self.store.unbind(binding_id, "rebound")
+        if self.on_unbound:
+            self.on_unbound(binding_id)
+        logger.info("clawbot binding retired after rebinding: binding=%s", binding_id)
 
     @staticmethod
     def _stop(client: ILinkClient, credentials: Credentials, binding_id: UUID) -> None:
@@ -313,6 +341,16 @@ class ClawbotService:
     def binding_view(self, user: UUID) -> dict[str, Any] | None:
         binding = self.store.binding_of(user)
         return None if binding is None else self._view(binding)
+
+    def binding_status(self, user: UUID) -> dict[str, Any]:
+        view = self.binding_view(user)
+        if view is not None:
+            return view
+        status: dict[str, Any] = {"state": "none"}
+        at = self.store.rebound_notice(user)
+        if at is not None:
+            status["notice"] = {"kind": "rebound", "at": at.isoformat()}
+        return status
 
     def set_current_agent(self, user: UUID, agent_id: UUID | None) -> dict[str, Any]:
         binding = self.store.binding_of(user)

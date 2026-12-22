@@ -86,8 +86,7 @@ def verify_code(
 
 @router.get("/binding")
 def get_binding(request: Request, access: AccessDependency) -> dict[str, Any]:
-    view = _service(request).binding_view(_user(access))
-    return view if view is not None else {"state": "none"}
+    return _service(request).binding_status(_user(access))
 
 
 @router.get("/binding/agents")

@@ -12,6 +12,8 @@ const maybe = (value: unknown) => value === null || value === undefined ? null :
 export const ENROLLMENT_INVALID = 'clawbot_enrollment_invalid';
 export interface WechatBinding {
   state: 'none' | 'active'; bot: string | null; currentAgentId: string | null; lastInboundAt: string | null; pushReady: boolean; pausedUntil: string | null;
+  /** The WeChat was bound to another platform account; shown on the page of the account that lost it. */
+  notice?: { kind: 'rebound'; at: string };
 }
 export type LoginStateName = 'wait' | 'scanned' | 'need_verify_code' | 'expired' | 'binded_redirect' | 'confirmed' | 'failed';
 export interface LoginView { state: LoginStateName; code?: string; qrContent?: string; refreshed?: boolean; binding?: WechatBinding }
@@ -23,7 +25,12 @@ export interface CreatedLink { id: string; code: string; path: string; expiresAt
 
 export function decodeBinding(value: unknown): WechatBinding {
   const row = object(value);
-  if (row.state === 'none') return { state: 'none', bot: null, currentAgentId: null, lastInboundAt: null, pushReady: false, pausedUntil: null };
+  if (row.state === 'none') {
+    const empty: WechatBinding = { state: 'none', bot: null, currentAgentId: null, lastInboundAt: null, pushReady: false, pausedUntil: null };
+    const notice = row.notice === undefined || row.notice === null ? undefined : object(row.notice);
+    if (notice && notice.kind === 'rebound' && typeof notice.at === 'string' && !Number.isNaN(Date.parse(notice.at))) empty.notice = { kind: 'rebound', at: notice.at };
+    return empty;
+  }
   if (row.state !== 'active') throw invalid();
   return {
     state: 'active', bot: text(row.bot), currentAgentId: row.current_agent_id === null ? null : platformId(row.current_agent_id),

@@ -10,6 +10,7 @@ const message = (reason: unknown) => reason instanceof Error && reason.message ?
 export function BindingStatus({ binding }: { binding: WechatBinding }) {
   const active = binding.state === 'active';
   return <>
+    {!active && binding.notice?.kind === 'rebound' && <Alert tone="amber">{'你的微信已改绑到其他平台账号（' + formatDateTime(binding.notice.at) + '），如需在本账号继续使用，请重新绑定。'}</Alert>}
     <p><Status value={active ? '已绑定' : '未绑定'} />{active && <> · Bot {binding.bot} · 最近消息 {binding.lastInboundAt ? formatDateTime(binding.lastInboundAt) : '暂无'}</>}</p>
     {active && (binding.pushReady ? <p>提醒推送就绪。</p> : <Alert tone="amber">请先给 Bot 发一条消息，才能接收提醒。</Alert>)}
     {active && binding.pausedUntil && <p className="muted">收消息暂停到 {formatDateTime(binding.pausedUntil)}</p>}

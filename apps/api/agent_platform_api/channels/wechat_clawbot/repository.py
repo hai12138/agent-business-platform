@@ -11,7 +11,7 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -239,12 +239,47 @@ class ClawbotStore:
             ).fetchall()
         return [r["id"] for r in rows]
 
-    def unbind(self, binding_id: UUID) -> None:
+    def active_for_wechat_user(self, ilink_user_id: str, exclude_binding_id: UUID) -> list[UUID]:
+        """Active bindings of the same WeChat user that belong to a different platform user."""
+        with self._connect() as c:
+            rows = c.execute(
+                "SELECT b.id FROM platform_channel_wechat.bindings b WHERE b.state = 'active' "
+                "AND b.ilink_user_id = %s AND b.id <> %s AND b.platform_user_id <> ("
+                "SELECT platform_user_id FROM platform_channel_wechat.bindings WHERE id = %s) "
+                "ORDER BY b.created_at",
+                (ilink_user_id, exclude_binding_id, exclude_binding_id),
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def superseded_ids(self) -> list[UUID]:
+        """Active bindings whose WeChat user has a newer active binding of another platform user."""
+        with self._connect() as c:
+            rows = c.execute(
+                "SELECT o.id FROM platform_channel_wechat.bindings o WHERE o.state = 'active' "
+                "AND EXISTS (SELECT 1 FROM platform_channel_wechat.bindings n WHERE n.state = 'active' "
+                "AND n.ilink_user_id = o.ilink_user_id AND n.platform_user_id <> o.platform_user_id "
+                "AND n.created_at > o.created_at) ORDER BY o.created_at"
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def rebound_notice(self, user: UUID) -> datetime | None:
+        """When the user's most recent binding was retired by a rebinding, if they have no active one."""
+        with self._connect() as c:
+            row = c.execute(
+                "SELECT state, unbound_reason, unbound_at FROM platform_channel_wechat.bindings "
+                "WHERE platform_user_id = %s ORDER BY created_at DESC LIMIT 1",
+                (user,),
+            ).fetchone()
+        if row is None or row["state"] != "unbound" or row["unbound_reason"] != "rebound":
+            return None
+        return row["unbound_at"]  # type: ignore[no-any-return]
+
+    def unbind(self, binding_id: UUID, reason: Literal["user", "rebound"] = "user") -> None:
         with self._connect() as c:
             c.execute(
-                "UPDATE platform_channel_wechat.bindings SET state = 'unbound', unbound_at = now() "
-                "WHERE id = %s AND state = 'active'",
-                (binding_id,),
+                "UPDATE platform_channel_wechat.bindings SET state = 'unbound', unbound_at = now(), "
+                "unbound_reason = %s WHERE id = %s AND state = 'active'",
+                (reason, binding_id),
             )
             c.execute(
                 "UPDATE platform_channel_wechat.poll_state SET context_ciphertext = NULL, context_nonce = NULL, "

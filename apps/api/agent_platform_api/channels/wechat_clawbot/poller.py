@@ -178,6 +178,10 @@ class ClawbotPoller:
             known[1].set()
 
     def reconcile(self) -> None:
+        try:
+            self.service.retire_superseded()
+        except Exception as error:  # noqa: BLE001
+            logger.warning("clawbot rebinding reconcile failed: %s", type(error).__name__)
         active = set(self.store.active_ids())
         for binding_id in active:
             self.start_binding(binding_id)

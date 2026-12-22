@@ -165,3 +165,23 @@ describe('enrollment card by declared channel', () => {
     }
   });
 });
+
+describe('rebound notice', () => {
+  it('decodes the notice of a binding that was moved to another account and omits it otherwise', () => {
+    expect(decodeBinding({ state: 'none', notice: { kind: 'rebound', at: '2026-12-22T03:00:00+00:00' } }).notice).toEqual({ kind: 'rebound', at: '2026-12-22T03:00:00+00:00' });
+    expect(decodeBinding({ state: 'none' }).notice).toBeUndefined();
+    expect(decodeBinding({ state: 'none', notice: null }).notice).toBeUndefined();
+    expect(decodeBinding({ state: 'none', notice: { kind: 'other', at: '2026-12-22T03:00:00Z' } }).notice).toBeUndefined();
+    expect(decodeBinding({ state: 'none', notice: { kind: 'rebound', at: 'not a time' } }).notice).toBeUndefined();
+    expect(decodeBinding({ ...binding, notice: { kind: 'rebound', at: '2026-12-22T03:00:00Z' } }).notice).toBeUndefined();
+  });
+  it('shows the notice text without naming the other account, and not for an active binding', () => {
+    const moved = decodeBinding({ state: 'none', notice: { kind: 'rebound', at: '2026-12-22T03:00:00Z' } });
+    const html = renderToStaticMarkup(createElement(BindingStatus, { binding: moved }));
+    expect(html).toContain('你的微信已改绑到其他平台账号（');
+    expect(html).toContain('），如需在本账号继续使用，请重新绑定。');
+    expect(html).toContain('未绑定');
+    expect(renderToStaticMarkup(createElement(BindingStatus, { binding: decodeBinding({ state: 'none' }) }))).not.toContain('改绑');
+    expect(renderToStaticMarkup(createElement(BindingStatus, { binding: decodeBinding(binding) }))).not.toContain('改绑');
+  });
+});

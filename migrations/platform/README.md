@@ -334,3 +334,7 @@ Stage D3: `platform_browser.takeover` (a human takeover of an agent browser cont
 ## 0174 runtime entry subjects selector
 
 CR-LIVE-TEST-FIXES-20261221: `platform_agent.runtime_subjects_complete()` (0032) accepted only the `users` and `business_roles` access kinds, so saving a test entry selected by people / departments (`subjects`, stored only in the revision payload) failed at commit with `runtime configuration selectors incomplete`. The function now also accepts `subjects` with a non-empty subjects array and no access rows. Down restores the 0032 body (a stored `subjects` revision would then no longer commit).
+
+## 0175 wechat binding unbound reason
+
+CR-CHANNEL-CLAWBOT 4.9: `platform_channel_wechat.bindings.unbound_reason` (`user` or `rebound`, NULL for bindings unbound before this). `rebound` marks a binding retired because the same WeChat user was bound to another platform account; the old account's binding page shows a notice from it. Down drops the column.

@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from collections.abc import Iterator
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from test_access_postgres import DSN
 from test_access_postgres import database as database  # noqa: F401  (fixture)
 
 from agent_platform_api.browser import site_key
-from agent_platform_api.channels.wechat_clawbot.client import ILinkClient
+from agent_platform_api.channels.wechat_clawbot.client import ClawbotError, ILinkClient
 from agent_platform_api.channels.wechat_clawbot.domain import ChannelError
 from agent_platform_api.channels.wechat_clawbot.poller import (
     NO_AGENT,
@@ -43,6 +44,7 @@ UP = (MIGRATION_ROOT / "0145_wechat_clawbot.up.sql").read_text(encoding="utf-8")
 DOWN = (MIGRATION_ROOT / "0145_wechat_clawbot.down.sql").read_text(encoding="utf-8")
 UP_0146 = (MIGRATION_ROOT / "0146_wechat_channel.up.sql").read_text(encoding="utf-8")
 UP_0148 = (MIGRATION_ROOT / "0148_wechat_enrollment.up.sql").read_text(encoding="utf-8")
+UP_0175 = (MIGRATION_ROOT / "0175_wechat_binding_unbound_reason.up.sql").read_text(encoding="utf-8")
 DOWN_0146 = (MIGRATION_ROOT / "0146_wechat_channel.down.sql").read_text(encoding="utf-8")
 BRIDGE_ONLY = UP_0146[UP_0146.index("CREATE TABLE platform_channel_wechat.conversations") :]
 TOKEN, CONTEXT = "bot-token-SECRET-1", "context-token-SECRET-1"
@@ -158,6 +160,7 @@ def world(database: str, fake: FakeILink, tmp_path: Path) -> Iterator[dict[str, 
         c.execute(BRIDGE_ONLY)
         c.execute("ALTER TABLE platform_channel_wechat.messages ADD COLUMN purpose text NULL")
         c.execute(UP_0148)
+        c.execute(UP_0175)
     key_path = tmp_path / ".local" / "browser" / "site-credentials.key"
     site_key.create(key_path)
     store = ClawbotStore(database, key_path)
@@ -495,7 +498,7 @@ def test_pause_backoff_state_and_thread_lifecycle(world: dict[str, Any]) -> None
 def test_reconcile_starts_active_bindings_and_stops_removed_ones(world: dict[str, Any]) -> None:
     poller: ClawbotPoller = world["poller"]
     first = bind(world, 0)
-    second = bind(world, 1, ilink_bot_id="other-bot@im.bot")
+    second = bind(world, 1, ilink_bot_id="other-bot@im.bot", ilink_user_id="another-wechat-user")
     poller.reconcile()
     assert poller.running() == {first, second}
     world["store"].unbind(second)
@@ -651,3 +654,109 @@ def test_migration_0146_relaxes_the_channel_checks_and_refuses_to_go_down_with_r
             c.execute(
                 "DROP SCHEMA IF EXISTS platform_conversation CASCADE; DROP SCHEMA IF EXISTS platform_release CASCADE"
             )
+
+
+def reason_of(world: dict[str, Any], binding: UUID) -> tuple[str, str | None]:
+    with psycopg.connect(world["dsn"]) as c:
+        row = c.execute(
+            "SELECT state, unbound_reason FROM platform_channel_wechat.bindings WHERE id = %s",
+            (binding,),
+        ).fetchone()
+    assert row is not None
+    return row[0], row[1]
+
+
+def test_binding_a_wechat_to_another_account_retires_the_old_account_binding(
+    world: dict[str, Any],
+) -> None:
+    fake: FakeILink = world["fake"]
+    first = bind(world, 0)
+    second = bind(world, 1, ilink_bot_id="bot-second@im.bot")
+    assert reason_of(world, first) == ("unbound", "rebound")
+    assert reason_of(world, second) == ("active", None)
+    assert world["store"].active_ids() == [second]
+    assert ("unbound", first) in world["events"] and ("bound", second) in world["events"]
+    assert len(fake.paths("notifystop")) == 1  # the old session was told to stop (best effort)
+    assert world["store"].credentials(second) is not None
+
+
+def test_a_failing_notifystop_still_retires_the_old_binding_and_keeps_the_new_one(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = bind(world, 0)
+
+    class Dead(ILinkClient):
+        def notifystop(self, credentials: Any) -> None:
+            raise ClawbotError("clawbot_session_paused", "paused")
+
+    fake: FakeILink = world["fake"]
+    service: ClawbotService = world["service"]
+    monkeypatch.setattr(service, "_client", lambda: Dead(fake.origin, test_origin=fake.origin))
+    second = bind(world, 1, ilink_bot_id="bot-second@im.bot")
+    assert reason_of(world, first) == ("unbound", "rebound")
+    assert reason_of(world, second)[0] == "active"
+    # even a credential lookup that fails does not stop the retirement
+    third_first = bind(world, 0, ilink_bot_id="bot-third@im.bot")
+    monkeypatch.setattr(
+        world["store"], "credentials", lambda _i: (_ for _ in ()).throw(ChannelError("x", 409))
+    )
+    world["service"].retire_other_accounts(third_first)
+    assert reason_of(world, second) == ("unbound", "rebound")
+
+
+def test_the_same_person_or_another_wechat_retires_nothing_extra(world: dict[str, Any]) -> None:
+    first = bind(world, 0)
+    other_wechat = bind(world, 1, ilink_bot_id="bot-b@im.bot", ilink_user_id="another-wechat-user")
+    assert reason_of(world, first) == ("active", None)
+    assert reason_of(world, other_wechat) == ("active", None)
+    again = bind(world, 0, ilink_bot_id="bot-c@im.bot")  # the same person rebinding: existing rule
+    assert reason_of(world, first)[0] == "unbound" and reason_of(world, first)[1] is None
+    assert reason_of(world, again)[0] == "active"
+
+
+def test_reconcile_retires_the_older_binding_that_a_newer_account_replaced(
+    world: dict[str, Any],
+) -> None:
+    first = bind(world, 0)
+    second = bind(world, 1, ilink_bot_id="bot-second@im.bot")
+    with psycopg.connect(world["dsn"], autocommit=True) as c:  # the state before this rule existed
+        c.execute(
+            "UPDATE platform_channel_wechat.bindings SET state = 'active', unbound_at = NULL, "
+            "unbound_reason = NULL WHERE id = %s",
+            (first,),
+        )
+    assert sorted(world["store"].active_ids()) == sorted([first, second])
+    world["poller"].reconcile()
+    assert reason_of(world, first) == ("unbound", "rebound")
+    assert reason_of(world, second) == ("active", None)
+    before = list(world["events"])
+    world["poller"].reconcile()
+    world["service"].retire_superseded()
+    assert world["events"] == before
+    assert world["store"].superseded_ids() == []
+
+
+def test_the_old_account_sees_a_rebound_notice_until_it_binds_again(world: dict[str, Any]) -> None:
+    first_user, second_user = world["users"]
+    service: ClawbotService = world["service"]
+    bind(world, 0)
+    assert "notice" not in service.binding_status(first_user)
+    bind(world, 1, ilink_bot_id="bot-second@im.bot")
+    status = service.binding_status(first_user)
+    assert status["state"] == "none" and status["notice"]["kind"] == "rebound"
+    assert datetime.fromisoformat(status["notice"]["at"]).tzinfo is not None
+    assert "notice" not in service.binding_status(
+        second_user
+    )  # the new owner sees a normal binding
+    assert service.binding_status(second_user)["state"] == "active"
+    bind(world, 0, ilink_bot_id="bot-third@im.bot")  # takes it back
+    assert service.binding_status(first_user)["state"] == "active"
+    assert service.binding_status(second_user)["notice"]["kind"] == "rebound"
+
+
+def test_a_user_unbind_shows_no_notice_and_records_the_reason(world: dict[str, Any]) -> None:
+    user = world["users"][0]
+    binding = bind(world, 0)
+    world["service"].unbind(user)
+    assert reason_of(world, binding) == ("unbound", "user")
+    assert world["service"].binding_status(user) == {"state": "none"}
