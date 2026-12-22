@@ -180,6 +180,10 @@ class NewEntryAdmission(Protocol):
         trace: UUID,
     ) -> None: ...
 
+    def serves(
+        self, configuration: AgentRuntimeConfiguration, channel_kind: str, subject: Subject
+    ) -> bool: ...
+
 
 class AgentEntryService:
     """Current Human/selector intersection; an entry is never a Business execution grant."""
@@ -312,7 +316,12 @@ class AgentEntryService:
             or channel not in ("web", "h5", "wechat")
             or channel not in config.policy.channels
             or channel not in version.configuration.channel_intent
-            or subject.id not in config.policy.test_audience_user_ids
+        ):
+            raise AccessDeniedError()
+        if subject.id not in config.policy.test_audience_user_ids and not (
+            mode == "runtime"
+            and self.new_admission is not None
+            and self.new_admission.serves(config, channel, subject)
         ):
             raise AccessDeniedError()
         self._require_tenant(config, principal)

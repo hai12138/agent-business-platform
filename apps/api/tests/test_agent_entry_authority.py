@@ -17,6 +17,7 @@ from test_runtime_postgres import runtime_database as runtime_database
 
 from agent_platform_api.agent.entry import AgentEntryService, AgentRuntimeAdministration
 from agent_platform_api.agent.entry_domain import (
+    AgentEntryContext,
     AgentEntryPolicy,
     AgentRuntimeConfiguration,
     BusinessRoleEntrySelector,
@@ -375,3 +376,85 @@ def test_entry_policy_is_closed_and_rejects_empty_or_duplicate_selectors(invalid
         payload[invalid] = True
     with pytest.raises(ValidationError):
         AgentEntryPolicy.model_validate(payload)
+
+
+class _Admission:
+    def __init__(self, serves: bool) -> None:
+        self.answer = serves
+        self.asked: list[tuple[UUID, str, UUID]] = []
+
+    def serves(
+        self, configuration: AgentRuntimeConfiguration, channel_kind: str, subject: Subject
+    ) -> bool:
+        self.asked.append((configuration.id, channel_kind, subject.id))
+        return self.answer
+
+    def require_new_entry(
+        self,
+        configuration: AgentRuntimeConfiguration,
+        channel_kind: str,
+        subject: Subject,
+        trace: UUID,
+    ) -> None:
+        return None
+
+
+@pytest.mark.integration
+@integration
+def test_a_live_release_binding_lets_the_access_selector_decide_not_the_test_audience(
+    entry_authority: EntryAuthorityScenario,
+) -> None:
+    """CR-RELEASED-ACCESS-20261222: after publication the test audience stops limiting use."""
+    scenario = entry_authority
+    owner, other = scenario.assembly.source.subject, scenario.assembly.source.other
+    configured = scenario.configure(
+        AgentEntryPolicy(
+            access=HumanEntrySelector(user_ids=(owner.id, other.id)),
+            test_audience_user_ids=(owner.id,),
+            channels=("web",),
+        )
+    )
+    entry = scenario.entry
+
+    def runtime(subject: Subject) -> AgentEntryContext:
+        return entry._context(configured, "web", subject, "runtime", uuid4())
+
+    # a) nothing serves it: the test audience still decides (unchanged)
+    with pytest.raises(AccessDeniedError):
+        runtime(other)
+    # b) a live binding serves exactly this configuration
+    entry.new_admission = serving = _Admission(True)
+    assert runtime(other).mode == "runtime"
+    assert serving.asked == [(configured.id, "web", other.id)]
+    # the cheap path first: a member of the test audience never asks the release
+    serving.asked.clear()
+    assert runtime(owner).mode == "runtime"
+    assert serving.asked == []
+    # not serving (older revision, disabled channel, narrower channel audience ...): denied
+    entry.new_admission = _Admission(False)
+    with pytest.raises(AccessDeniedError):
+        runtime(other)
+    # candidate_test mode never consults the release
+    entry.new_admission = serving = _Admission(True)
+    with pytest.raises(AccessDeniedError):
+        entry._context(configured, "web", other, "candidate_test", uuid4())
+    assert serving.asked == []
+
+
+@pytest.mark.integration
+@integration
+def test_a_serving_binding_does_not_bypass_the_access_selector(
+    entry_authority: EntryAuthorityScenario,
+) -> None:
+    scenario = entry_authority
+    owner, other = scenario.assembly.source.subject, scenario.assembly.source.other
+    configured = scenario.configure(
+        AgentEntryPolicy(
+            access=HumanEntrySelector(user_ids=(owner.id,)),
+            test_audience_user_ids=(owner.id,),
+            channels=("web",),
+        )
+    )
+    scenario.entry.new_admission = _Admission(True)
+    with pytest.raises(AccessDeniedError):
+        scenario.entry._context(configured, "web", other, "runtime", uuid4())

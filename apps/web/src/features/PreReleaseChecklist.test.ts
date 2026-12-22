@@ -122,3 +122,11 @@ describe('every writer on the test page tells the checklist', () => {
     expect(dataQaSource).toContain('agentTestSignal.subscribe(configuration.version.id, refresh)');
   });
 });
+
+describe('entry copy after the released-access rule', () => {
+  it('says the test audience only limits pre-release testing', () => {
+    expect(runtimeSource).toContain('发布前，只有同时在访问对象和测试人员里的人可以测试；发布后，访问对象里的人都可以使用（发布渠道另设了人员范围时以渠道为准）。保存后仍需启用。');
+    expect(runtimeSource).toContain('发布前可以进入对话测试的人员，必须同时满足上面的访问条件。发布后不再按这里限制，访问对象里的人都可以使用。');
+    expect(runtimeSource).not.toContain('测试人员须同时满足访问选择器、受众和渠道条件');
+  });
+});

@@ -121,7 +121,7 @@ function ConfiguredTest({ version, draft, ownerId, client, retainedId, advancedC
   if (config.error) return <Card title="测试入口配置"><Alert tone="red">{displayAgentError(config.error)}</Alert><Button onClick={config.reload}>重新读取配置</Button></Card>;
   const panel = <Card title="测试入口配置"><p>固定智能体版本 {version.id}</p>
     <p>{configuration ? '已保存配置 ' + configuration.id + ' · 修订 ' + configuration.revision : '尚未配置入口，不能申请测试'}</p>
-    <p>测试人员须同时满足访问选择器、受众和渠道条件。保存后仍需启用。</p>
+    <p>发布前，只有同时在访问对象和测试人员里的人可以测试；发布后，访问对象里的人都可以使用（发布渠道另设了人员范围时以渠道为准）。保存后仍需启用。</p>
     {configuration && <><p>访问对象：{configuration.policy.access.kind === 'users' ? <AccountPeople ids={configuration.policy.access.user_ids} labels={labels} /> : configuration.policy.access.kind === 'subjects' ? <>按人员 / 部门（{configuration.policy.access.subjects.length} 项）</> : <RoleNames ids={configuration.policy.access.role_ids} />}</p><p>测试人员：<AccountPeople ids={configuration.policy.test_audience_user_ids} labels={labels} /></p><p>渠道：{configuration.channels.map(displayAgentChannel).join(' / ')}</p></>}
     <Button variant="secondary" onClick={() => setEditing(true)}>配置测试入口</Button>
     {!!references.length && knowledge.state === 'ready' && knowledge.unusable.length > 0 && <Alert tone="amber">装配的知识库已停止发布或你无权访问（{knowledge.unusable.length} 个：{knowledge.unusable.map(item => item.name).join('、')}），测试和启用会被拒绝；请回到智能体装配更换或移除。</Alert>}
@@ -168,7 +168,7 @@ export function EntryEditor({ version, initial, ownerId, client, onClose, onSave
     <p className="muted">决定谁可以使用这个智能体：「指定人员」只允许列出的人员；「按人员 / 部门」还可以选择部门（可含下级），部门成员变动后自动生效。</p>
     <Field label={kind === 'users' ? '访问人员' : kind === 'subjects' ? '访问人员 / 部门' : '访问业务角色'}>{kind === 'subjects' ? <SubjectPicker form={formOfSubjects(subjects)} allowLeader={false} disabled={busy || locked} onChange={(_form, next) => setSubjects(next)} /> : kind === 'users' ? <PeoplePicker label="访问人员" ids={selectors} disabled={busy || locked} onChange={setSelectors} /> : <RolePicker label="访问业务角色" ids={selectors} disabled onChange={setSelectors} />}</Field>
     <Field label="测试人员"><PeoplePicker label="测试人员" ids={audience} disabled={busy || locked} onChange={setAudience} /></Field>
-    <p className="muted">测试阶段实际可以进入对话测试的人员，必须同时满足上面的访问条件。</p>
+    <p className="muted">发布前可以进入对话测试的人员，必须同时满足上面的访问条件。发布后不再按这里限制，访问对象里的人都可以使用。</p>
     {version.configuration.channel_intent.map(channel => <Checkbox key={channel} label={'测试渠道 ' + displayAgentChannel(channel)} checked={channels.includes(channel)} disabled={busy || locked} onChange={event => setChannels(previous => event.target.checked ? [...previous, channel] : previous.filter(item => item !== channel))} />)}
     <Checkbox label="对外开放（访客可用）" checked={publicVisitor} disabled={busy || locked} onChange={event => setPublicVisitor(event.target.checked)} />
     <p className="muted">开启后，发布中心可以为这个智能体生成公开链接，任何人无需登录即可咨询。开启要求这个版本只装配“公开”的知识库、交互说明和常见问题，不能装配业务能力、问数模型、附件、流程分析或浏览器；不满足时保存会被拒绝。</p>

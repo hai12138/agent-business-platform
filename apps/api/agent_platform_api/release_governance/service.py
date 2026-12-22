@@ -413,6 +413,43 @@ class ReleaseService:
                 raise ReleaseError("release_visitor_ineligible")
         return candidate
 
+    def serves(
+        self, configuration: AgentRuntimeConfiguration, channel_kind: str, subject: Subject
+    ) -> bool:
+        """Whether a live release binding serves exactly this configuration for this person.
+
+        Then the access selector, not the test audience, decides (CR-RELEASED-ACCESS-20261222)."""
+        try:
+            with self.repository.transaction():
+                channel = self.repository.binding(
+                    configuration.agent_id, configuration.environment, channel_kind
+                )
+                if (
+                    channel is None
+                    or getattr(channel.configuration.settings, "audience", "entry") == "visitor"
+                    or current_grant() is not None
+                    or not channel.enabled
+                    or channel.deployment_id is None
+                ):
+                    return False
+                audience = channel.configuration.audience_user_ids
+                if audience and subject.id not in audience:
+                    return False
+                deployment = self.repository.deployment(channel.deployment_id)
+                if deployment.state != "active" or (channel.agent_id, channel.environment) != (
+                    deployment.agent_id,
+                    deployment.environment,
+                ):
+                    return False
+                source = self.repository.candidate(deployment.candidate_id).source.configuration
+                return (source.id, source.revision, source.digest) == (
+                    configuration.id,
+                    configuration.revision,
+                    configuration.digest,
+                )
+        except (ReleaseError, AccessDeniedError, LookupError):
+            return False
+
     def require_new_entry(
         self,
         configuration: AgentRuntimeConfiguration,

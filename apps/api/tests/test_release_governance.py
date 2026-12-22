@@ -680,3 +680,70 @@ def test_web_and_h5_routes_are_independent_and_never_accept_another_channels_aud
     assert s.repo.channel(h5.id).deployment_id == h5_deployment.result_id
     assert s.repo.deployment(h5_deployment.result_id).state == "active"
     assert len(s.repo.channel_history(h5.id)) == 3
+
+
+def _bound(
+    s: Scenario, kind: Literal["web", "h5"] = "web", audience: tuple[UUID, ...] | None = None
+) -> tuple[Receipt, Channel]:
+    deployment, channel = s.publish(), s.channel(kind, audience)
+    s.run(
+        "channel_bind",
+        BindChannel(
+            **base(),
+            expected_revision=2,
+            deployment_id=deployment.result_id,
+            expected_deployment_revision=1,
+        ),
+        channel.id,
+    )
+    return deployment, s.repo.channel(channel.id)
+
+
+def test_a_live_binding_serves_only_the_exact_configuration_on_its_own_channel() -> None:
+    s = Scenario()
+    outsider = Subject(uuid4(), SubjectKind.HUMAN)
+    assert s.service.serves(s.source.configuration, "web", s.actor) is False  # nothing published
+    _bound(s, audience=())
+    assert s.service.serves(s.source.configuration, "web", s.actor) is True
+    assert s.service.serves(s.source.configuration, "web", outsider) is True  # no channel audience
+    assert s.service.serves(s.source.configuration, "h5", outsider) is False  # no binding there
+    older = s.source.configuration.model_copy(update={"revision": 2})
+    assert s.service.serves(older, "web", outsider) is False
+    other_digest = s.source.configuration.model_copy(update={"digest": "f" * 64})
+    assert s.service.serves(other_digest, "web", outsider) is False
+    other = s.source.configuration.model_copy(update={"id": uuid4()})
+    assert s.service.serves(other, "web", outsider) is False
+
+
+def test_the_channels_own_audience_limits_who_a_live_binding_serves() -> None:
+    s = Scenario()
+    outsider = Subject(uuid4(), SubjectKind.HUMAN)
+    _bound(s, audience=(s.actor.id,))
+    assert s.service.serves(s.source.configuration, "web", s.actor) is True
+    assert s.service.serves(s.source.configuration, "web", outsider) is False
+
+
+def test_a_paused_deployment_or_disabled_channel_serves_nobody() -> None:
+    s = Scenario()
+    outsider = Subject(uuid4(), SubjectKind.HUMAN)
+    deployment, channel = _bound(s, audience=())
+    assert s.service.serves(s.source.configuration, "web", outsider) is True
+    s.repo.channels[channel.id] = channel.model_copy(update={"enabled": False})
+    assert s.service.serves(s.source.configuration, "web", outsider) is False
+    s.repo.channels[channel.id] = channel
+    s.run("pause", Lifecycle(**base(), expected_revision=1), deployment.result_id)
+    assert s.service.serves(s.source.configuration, "web", outsider) is False
+
+
+def test_a_visitor_channel_or_a_missing_deployment_never_serves_people() -> None:
+    s = Scenario()
+    outsider = Subject(uuid4(), SubjectKind.HUMAN)
+    _, channel = _bound(s, audience=())
+    visitor = channel.configuration.model_copy(
+        update={"settings": BrowserSettings(kind="web", audience="visitor")}
+    )
+    s.repo.channels[channel.id] = channel.model_copy(update={"configuration": visitor})
+    assert s.service.serves(s.source.configuration, "web", outsider) is False
+    s.repo.channels[channel.id] = channel
+    s.repo.deployments.clear()
+    assert s.service.serves(s.source.configuration, "web", outsider) is False
