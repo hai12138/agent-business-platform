@@ -19,6 +19,8 @@ class TimeLimitStatus(Definition):
 
 
 class SummaryItem(Definition):
+    # the field: model egress filters decide per field id
+    id: UUID
     label: str
     value: str
 

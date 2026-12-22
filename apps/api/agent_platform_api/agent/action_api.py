@@ -12,6 +12,7 @@ from .action_confirmation_domain import (
     ActionOffer,
     ActionPreparation,
     ConfirmedActionInvocation,
+    OfferContext,
 )
 from .action_confirmations import ConversationActions
 from .action_execution import ConversationActionExecution
@@ -70,6 +71,11 @@ def offer_display(
     offer_id: UUID, service: Confirmations, actor: Actor
 ) -> dict[str, dict[str, str | None]]:
     return service.offer_display(offer_id, subject=actor, trace_id=uuid4())
+
+
+@router.get("/v1/conversation-action-offers/{offer_id}/context", response_model=OfferContext)
+def offer_context(offer_id: UUID, service: Confirmations, actor: Actor) -> OfferContext:
+    return service.offer_context(offer_id, subject=actor, trace_id=uuid4())
 
 
 @router.post(

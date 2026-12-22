@@ -79,6 +79,22 @@ class ActionOffer(Definition):
         return self
 
 
+class OfferContextField(Definition):
+    id: UUID
+    label: str
+    value: FieldValue
+    # `value` is then an attachment id; show `file_name`, never the id
+    is_file: bool = False
+    file_name: str | None = None
+
+
+class OfferContext(Definition):
+    """The application a task offer acts on, as the current person may see it."""
+
+    applicant_name: str | None = None
+    fields: tuple[OfferContextField, ...] = ()
+
+
 class ActionConfirmationRequest(Definition):
     offer_hash: str = Field(pattern="^[a-f0-9]{64}$")
     expected_conversation_revision: int = Field(ge=1)

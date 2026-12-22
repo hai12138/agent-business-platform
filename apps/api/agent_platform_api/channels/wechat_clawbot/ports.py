@@ -89,6 +89,14 @@ class PlatformPorts:
                 )
             )
 
+    def offer_summary(self, offer_id: UUID, subject: Subject) -> list[tuple[str, str]]:
+        with self._access.acting_as(subject):
+            return list(
+                self._state.conversation_actions.offer_egress_summary(
+                    offer_id, subject=subject, trace_id=uuid4()
+                )
+            )
+
     def confirm(self, offer: Any, revision: int, key: str, subject: Subject) -> Any:
         request = ActionConfirmationRequest(
             offer_hash=offer.integrity_hash,

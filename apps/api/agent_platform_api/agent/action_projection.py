@@ -62,6 +62,18 @@ class ProjectedAction(Definition):
     interaction: StartInteraction | TaskInteraction | EnterpriseActionInteraction
 
 
+def _narrowed(
+    interaction: StartInteraction | TaskInteraction, fields: frozenset[UUID]
+) -> StartInteraction | TaskInteraction:
+    """Only the mapped input fields are the action's contract: no other value goes with it."""
+    update: dict[str, object] = {
+        "fields": tuple(field for field in interaction.fields if field.id in fields)
+    }
+    if isinstance(interaction, TaskInteraction):
+        update["summary"] = interaction.summary.model_copy(update={"summary_items": None})
+    return interaction.model_copy(update=update)
+
+
 class BusinessActionProjection:
     def __init__(
         self,
@@ -180,11 +192,7 @@ class BusinessActionProjection:
                 raise PublicationError("action_field_mapping_required")
             return ProjectedAction(
                 candidate=candidate,
-                interaction=interaction.model_copy(
-                    update={
-                        "fields": tuple(field for field in interaction.fields if field.id in fields)
-                    }
-                ),
+                interaction=_narrowed(interaction, fields),
             )
 
     def _enterprise(

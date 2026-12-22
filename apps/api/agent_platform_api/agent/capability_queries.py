@@ -33,6 +33,7 @@ from agent_platform_api.events.context import event_context
 from agent_platform_api.runtime.domain import RuntimeValidationError
 from agent_platform_api.runtime.fields import validate_fields
 from agent_platform_api.runtime.queries import RuntimeQueries
+from agent_platform_api.runtime.query_models import RuntimeSummary
 
 from .authorization import BusinessCapabilityAuthorization
 from .errors import PublicationError
@@ -591,6 +592,7 @@ class BusinessCapabilityQueries:
             interaction = self.queries.interaction(request.target_id, subject)
             return interaction.model_copy(
                 update={
+                    "summary": _declared_summary(interaction.summary, candidate),
                     "fields": tuple(
                         field
                         for field in interaction.fields
@@ -601,6 +603,7 @@ class BusinessCapabilityQueries:
         detail = self.queries.instance_detail(request.target_id, subject)
         return detail.model_copy(
             update={
+                "summary": _declared_summary(detail.summary, candidate),
                 "fields": tuple(
                     field
                     for field in detail.fields
@@ -632,6 +635,15 @@ class BusinessCapabilityQueries:
             ),
             trace_id,
         )
+
+
+def _declared_summary(
+    summary: RuntimeSummary, candidate: PublicationCandidate
+) -> RuntimeSummary:
+    """A capability returns only its declared output fields, the summary values included."""
+    declared = set(candidate.declaration.output_fields)
+    items = tuple(item for item in summary.summary_items or () if item.id in declared)
+    return summary.model_copy(update={"summary_items": items or None})
 
 
 def _size(rows: list[EnterpriseRow]) -> int:

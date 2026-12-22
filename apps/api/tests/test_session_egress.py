@@ -127,3 +127,35 @@ def test_a_reference_to_a_platform_policy_follows_it_by_id_with_the_current_deci
         result([current]), tool(), POLICY
     )
     assert narrow["fields"][0]["value"] == WITHHELD
+
+
+def test_summary_values_pass_the_same_field_egress_as_the_fields_themselves() -> None:
+    public, sensitive = field("Public"), field("Sensitive")
+    data: Any = result([public, sensitive])
+    data["summary"]["summary_items"] = [
+        {"id": str(public.id), "label": "事项", "value": "采购笔记本"},
+        {"id": str(sensitive.id), "label": "身份证", "value": "110101199001011234"},
+    ]
+    out: Any = egress(
+        [public, sensitive], [policy("platform", ("Public",)), policy("business", ALL)]
+    )(data, tool(), POLICY)
+    assert [i["value"] for i in out["summary"]["summary_items"]] == ["采购笔记本", WITHHELD]
+    assert "110101199001011234" not in str(out) and "身份证" in out["withheld"]
+
+
+def test_a_capability_result_carries_only_the_summary_values_it_declares() -> None:
+    from agent_platform_api.agent.capability_queries import _declared_summary
+    from agent_platform_api.runtime.query_models import RuntimeSummary
+    from agent_platform_api.runtime.tasks import SummaryItem
+
+    declared, other = uuid4(), uuid4()
+    summary = RuntimeSummary.model_construct(
+        summary_items=(
+            SummaryItem(id=declared, label="事项", value="a"),
+            SummaryItem(id=other, label="金额", value="1"),
+        )
+    )
+    candidate: Any = SimpleNamespace(declaration=SimpleNamespace(output_fields=(declared,)))
+    assert [i.id for i in _declared_summary(summary, candidate).summary_items or ()] == [declared]
+    nothing: Any = SimpleNamespace(declaration=SimpleNamespace(output_fields=()))
+    assert _declared_summary(summary, nothing).summary_items is None

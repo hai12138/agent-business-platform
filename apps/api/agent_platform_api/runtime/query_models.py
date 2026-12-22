@@ -103,9 +103,15 @@ class InstanceDetail(Definition):
     next_task_cursor: UUID | None = None
 
 
+class RuntimeTimelineEvent(RuntimeEvent):
+    """An event as read on the timeline; the handler's comment is joined, never stored on events."""
+
+    comment: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class RuntimeTimeline(Definition):
     instance_id: UUID
-    events: tuple[RuntimeEvent, ...]
+    events: tuple[RuntimeTimelineEvent, ...]
     diagnostics: tuple[RuntimeDiagnostic, ...]
 
 

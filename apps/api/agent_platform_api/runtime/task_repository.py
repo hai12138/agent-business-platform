@@ -26,5 +26,15 @@ class TaskRepository(Protocol):
     ) -> None: ...
 
 
+def all_instance_tasks(tasks: TaskRepository, instance_id: UUID) -> tuple[HumanTask, ...]:
+    """Every task of one instance, past the page size of `list_tasks`."""
+    found: list[HumanTask] = []
+    while True:
+        page = tasks.list_tasks(instance_id=instance_id, after_id=found[-1].id if found else None)
+        found.extend(page)
+        if len(page) < 100:
+            return tuple(found)
+
+
 class RuntimePeople(Protocol):
     def principals(self, assignment: TaskAssignment) -> tuple[PrincipalFacts, ...]: ...

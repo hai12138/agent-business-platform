@@ -64,6 +64,7 @@ class Ports(Protocol):
     def offer_display(
         self, offer_id: UUID, subject: Subject
     ) -> dict[str, dict[str, str | None]]: ...
+    def offer_summary(self, offer_id: UUID, subject: Subject) -> list[tuple[str, str]]: ...
     def confirm(self, offer: Any, revision: int, key: str, subject: Subject) -> Any: ...
     def receipt(self, invocation_id: UUID, subject: Subject) -> Any: ...
 
@@ -278,7 +279,13 @@ class BridgeHandler:
                 if x
             )
         self._store.set_pending_offer(binding.id, agent_id, offer_id)
-        return offer_message(str(item.get("capability_name") or "操作"), fields, display)
+        try:
+            summary = self._ports.offer_summary(offer_id, subject)
+        except Exception:  # noqa: BLE001 - the confirmation is offered without the extra context
+            logger.warning("offer summary unavailable for one offer", exc_info=True)
+            summary = []
+        name = str(item.get("capability_name") or "操作")
+        return offer_message(name, fields, display, summary)
 
     def _confirm(
         self,

@@ -296,7 +296,8 @@ class PostgresRuntimeRepository:
 
     def append_event(self, receipt: CommandReceipt, event_type: str) -> None:
         automated = receipt.kind == "start" and self.instance(receipt.target_id).source in (
-            "event", "schedule"
+            "event",
+            "schedule",
         )
         PostgresRuntimeEvents(self._dsn).append(
             RuntimeEvent(
@@ -323,6 +324,16 @@ class PostgresRuntimeRepository:
                 (aggregate_id, aggregate_id, limit),
             ).fetchall()
         return causal_order(RuntimeEvent.model_validate(row) for row in rows)
+
+    def command_comments(self, instance_id: UUID) -> dict[UUID, str]:
+        """The non-empty handling comment of each task command of one instance."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                "SELECT id, payload->'request'->>'comment' FROM platform_runtime.task_commands "
+                "WHERE instance_id = %s AND coalesce(payload->'request'->>'comment', '') <> ''",
+                (instance_id,),
+            ).fetchall()
+        return {row[0]: row[1] for row in rows}
 
     def outbox(self) -> tuple[RuntimeEvent, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:

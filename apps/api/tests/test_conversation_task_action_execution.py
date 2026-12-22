@@ -1,7 +1,7 @@
 """Confirmed Conversation task actions use the original My Work command and task."""
 
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from starlette.types import Receive, Scope, Send
@@ -44,7 +44,7 @@ from agent_platform_api.agent.gateway_authentication import VerifiedForward
 from agent_platform_api.agent.invocations import AgentInvocationService
 from agent_platform_api.agent.operations import ConversationOperationRecovery, RetainedAction
 from agent_platform_api.authorization.application import AccessApplication
-from agent_platform_api.authorization.domain import PermissionDomain
+from agent_platform_api.authorization.domain import PermissionDomain, Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.identity.service import IdentityService
@@ -68,6 +68,7 @@ from agent_platform_api.persistence.identity_repository import PostgresIdentityR
 from agent_platform_api.persistence.role_repository import PostgresPlatformRoleRepository
 from agent_platform_api.role.service import PlatformRoleService
 from agent_platform_api.runtime.admission import DispatchAdmission
+from agent_platform_api.runtime.query_models import TaskInteraction
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher
 
 pytestmark = [
@@ -529,3 +530,74 @@ def test_owner_operation_recovery_reads_original_completed_task_and_omits_revoke
                 engine.writes) == execution_before
     finally:
         migration.down()
+
+
+def test_a_task_offer_carries_its_application_context_and_hides_sensitive_values_from_egress(
+    task_action_scenario: TaskActionScenario,
+) -> None:
+    """CR-APPROVER-VISIBILITY: what is filled but not submitted by the offer is shown beside it."""
+    scenario = task_action_scenario
+    owner = scenario.source.subject
+    queries = scenario.source.services.testing.queries
+    confirmations = ConversationActions(
+        PostgresActionConfirmationRepository(scenario.dsn), scenario.routing, scenario.projection
+    )
+    field = scenario.source.version.blueprint.fields[0]
+    scenario.routing.run(scenario.turn.id)
+    offer = confirmations.prepare(
+        scenario.conversation.id,
+        scenario.turn.id,
+        TaskActionPreparation(
+            publication_id=scenario.publication_id,
+            target=TaskTarget(task_id=scenario.task.id),
+            expected_task_revision=queries.human.tasks.task(scenario.task.id).revision,
+            fields={str(field.id): "Reviewed in Conversation"},
+            expected_conversation_revision=scenario.conversation.revision,
+            idempotency_key="context-offer",
+        ),
+        subject=owner,
+        trace_id=uuid4(),
+    )
+    # the scenario's instance holds no values: give the current view some
+    real = queries.interaction
+
+    def valued(task_id: UUID, subject: Subject) -> TaskInteraction:
+        view = real(task_id, subject)
+        return view.model_copy(
+            update={"fields": tuple(f.model_copy(update={"value": "已填"}) for f in view.fields)}
+        )
+
+    queries.interaction = valued  # type: ignore[method-assign]
+    filled = [(f.id, f.value) for f in valued(scenario.task.id, owner).fields]
+    assert len(filled) == 2
+    # the real read_offer ran when the offer was made; the faked values would trip its hash check
+    confirmations.read_offer = lambda identifier, **_kw: offer  # type: ignore[method-assign]
+    # a field the offer itself submits is not repeated as context
+    context = confirmations.offer_context(offer.id, subject=owner, trace_id=uuid4())
+    assert [(f.id, f.value) for f in context.fields] == [
+        (identifier, value) for identifier, value in filled if identifier != field.id
+    ]
+    submitted = offer.model_copy(
+        update={"request": offer.request.model_copy(update={"fields": {}})}
+    )
+    confirmations.read_offer = lambda identifier, **_kw: submitted  # type: ignore[method-assign]
+    context = confirmations.offer_context(offer.id, subject=owner, trace_id=uuid4())
+    assert [(f.id, f.value) for f in context.fields] == filled
+    summary = confirmations.offer_egress_summary(offer.id, subject=owner, trace_id=uuid4())
+    assert all(label for label, _ in summary)
+    app = create_app(
+        access_application=AccessApplication(
+            scenario.source.services.publications.authority.repository,
+            scenario.source.services.publications.authority.directory,
+            SyntheticVerifier(),
+            scenario.source.services.publications.authority.authorization,
+        )
+    )
+    app.state.conversation_actions = confirmations
+    status, body = access_request(
+        app,
+        "GET",
+        f"/v1/conversation-action-offers/{offer.id}/context",
+        headers=bearer("reader-token"),
+    )
+    assert status == 200 and body == context.model_dump(mode="json")

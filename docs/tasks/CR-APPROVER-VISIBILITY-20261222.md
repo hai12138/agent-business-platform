@@ -19,14 +19,18 @@
 
 定义（对实例 I）：
 - `start_fields` = 蓝图字段中不在任何人工任务 `editable_field_ids` 里的字段（与现在相同）。
-- 对节点 N 的任务 T：`upstream_nodes(T)` = I 中 `state == 'completed'` 且 `updated_at <= T.created_at` 的任务 X 的节点；
-  `upstream_fields(T)` = `start_fields` ∪ `upstream_nodes(T)` 中各节点的 `editable_field_ids`。
+- 对节点 N 的任务 T：`upstream_nodes(T)` = I 中 `state == 'completed'` 且 `updated_at <= T.created_at` 的任务 X 的节点（上游任务）；
+  `written_after(T)` = 除 T 与上游任务之外、`state == 'completed'` 或有任一参与人 `state == 'completed'` 的任务的节点。
+- **开单时已填写的值**（返工修正，见下）：开单表单接受每一个字段，所以“没有任何人工节点可编辑”不等于“开单时填写”。
+  `filled_before(T)` = `start_fields` ∪ 上游节点的 `editable_field_ids` ∪ {在实例值里非空、且不在 `written_after(T)` 任何节点的可编辑字段里的字段}。
+  因此未结束任务能看到此前已填写的全部内容；已结束任务对“之后节点可能改写过”的值保持隐藏（保守：它和开单值无法区分）。
 - `shown_at(T)`：字段 f（界面项 u）显示，当且仅当 `u.visible` 且（`u.node_ids` 为空，或 `N ∈ u.node_ids`，或 f 是 N 的可编辑字段，
-  或（f ∈ `upstream_fields(T)` 且不是 `u.restricted`））。只读规则不变（仅当 `u.editable`、f 是 N 的可编辑字段且来源为 PlatformOwned 才可编辑）。
+  或（f ∈ `filled_before(T)` 且不是 `u.restricted`））。只读规则不变（仅当 `u.editable`、f 是 N 的可编辑字段且来源为 PlatformOwned 才可编辑）。
 - 新增 `UiField.restricted`（“仅限指定节点查看”）：默认 False，为 False 时不序列化（已存储的蓝图、版本快照和完整性哈希逐字节不变，有测试）；
   `restricted=True` 必须带非空 `node_ids`。
 - `own_nodes`（实例详情字段、附件可见性、时间线）对用户 U：相关任务 R = U 实际处理过的任务（与 `handled_nodes` 的参与人 / 受托人语义相同）
-  ∪ U 是候选人的未结束任务。可见字段 = （U 是申请人 ⇒ `start_fields`）∪ ⋃_{T∈R} `shown_at(T)`。
+  ∪ U 是候选人的未结束任务。可见字段 = （U 是申请人 ⇒ `start_fields` ∪ {非空且不在任何“已有完成任务 / 完成参与人的节点”可编辑字段里的字段}，
+  遵守 `u.visible`；申请人仍能看到自己开单时填写的受限字段）∪ ⋃_{T∈R} `shown_at(T)`。
   时间线：`node_id` 为空，或属于 节点(R) ∪ ⋃ `upstream_nodes(T)` 的事件。附件：本人上传，或其用途字段在可见字段里。
 - `all_nodes` 与全租户管理员：不变。
 
@@ -68,3 +72,22 @@
   后面的节点自动只读看到前面内容、只有为了限定字段才设置 `ui_fields.node_ids` 与 `restricted`，并建议 1–3 个 `summary_field_ids`。
 - 没有做：智能体对话里的“确认办理”卡片只显示要提交的字段值（`offer.fields`，本来就是值而不是输入框），不包含前面节点的只读内容——模型从任务交互的投影里
   已经能拿到这些只读字段（随第一阶段自动包含），但把它们也展示在确认卡上需要扩展 offer 展示接口，留待另行决定。
+
+## 返工（用户评审后，2026-12-22）
+
+1. **开单值规则**（上面“规则”已改写）。线上实例中合同金额、成本开单时就填了，但只在总经理节点可编辑，方案部审批人原规则下看不到。
+2. **摘要回退**：不再要求“发起字段”（线上采购业务的申请字段全部在提交节点可编辑）。回退 = `ui` 顺序前 3 个必填、可见、未受限、标量字段。
+3. **模型出域**：`SummaryItem` 带字段 `id`，能力查询结果里的摘要值与字段走同一套出域过滤（敏感值返回“已屏蔽”）；查询结果只含能力声明的
+   `output_fields` 对应的摘要；动作投影 `summary_items=None`（其契约只有映射的输入字段）。核对过的其他模型路径：会话目标标签与工具参数只用平台元数据与字段名；
+   真实意图模型的提示不含运行投影；关键字查找经出域过滤且结果不进模型；`HumanTask.summary` 只由 `/human-tasks` 与“我的待办”接口生成。
+4. **提醒**：摘要读取放在保存点内（SQL 出错不再中止写提醒的事务）；任务清单分页读完（与详情、附件共用 `all_instance_tasks`）；
+   只在某个（类型，接收人）还没有记录时才计算摘要。
+5. **办理意见**：时间线事件增加只读的 `comment`（仅 `task.action_executed`，取自 `task_commands` 请求里的意见，不写入事件表），按时间线原有范围过滤；
+   页面显示“处理意见：…”及处理人账号名。
+6. **对话确认卡**：新增 `GET /v1/conversation-action-offers/{id}/context`（与读取该提议同一授权；只对任务目标的提议返回；任务不可读时返回空），
+   卡片在待提交值之上显示申请人与已填写内容；读取失败不阻止确认。微信确认消息只增加申请人与摘要，排除敏感 / 受限字段、每值 40 字。
+7. **附件**：任务页传入实例编号，审批人可预览 / 下载上游文件字段的附件（用途 = 字段名），受限字段与无关人员仍被拒绝。
+   前提不变：下载仍需要现有的文件读取权限。
+- 测试：`tests/test_approver_visibility_postgres.py`（真实三步流程：时间线、详情、办理意见、附件下载）、`test_runtime_visibility.py`、
+  `test_runtime_summary.py`、`test_session_egress.py`、`test_reminders_postgres.py`、`test_wechat_clawbot_bridge.py`、
+  `test_conversation_task_action_execution.py`，以及对应前端测试。

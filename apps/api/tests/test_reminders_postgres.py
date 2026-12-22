@@ -6,17 +6,21 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
 from test_access_postgres import DSN
 from test_access_postgres import database as database  # noqa: F401  (fixture)
+from test_runtime_blueprint_contract import runtime_blueprint_payload
 
 from agent_platform_api.identity.domain import LifecycleStatus
 from agent_platform_api.identity.service import IdentityService
+from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.persistence.identity_repository import PostgresIdentityRepository
 from agent_platform_api.persistence.migrations import MIGRATION_ROOT
+from agent_platform_api.runtime import reminders
 from agent_platform_api.runtime.reminders import ReminderWorker
 
 pytestmark = [
@@ -30,11 +34,13 @@ UP_0147_RUNTIME = UP_0147[: UP_0147.index("-- ## wechat")]
 STUBS = """
 CREATE SCHEMA platform_runtime; CREATE SCHEMA platform_business;
 CREATE TABLE platform_business.versions (id uuid PRIMARY KEY, snapshot jsonb NOT NULL);
-CREATE TABLE platform_runtime.instances (id uuid PRIMARY KEY, applicant_id uuid, version_id uuid NOT NULL, source text NOT NULL DEFAULT 'api');
+CREATE TABLE platform_runtime.instances (id uuid PRIMARY KEY, applicant_id uuid, version_id uuid NOT NULL, source text NOT NULL DEFAULT 'api', fields jsonb NOT NULL DEFAULT '{}', business_id uuid NOT NULL DEFAULT gen_random_uuid());
 CREATE TABLE platform_runtime.human_tasks (id uuid PRIMARY KEY, instance_id uuid NOT NULL REFERENCES platform_runtime.instances(id),
   node_id text NOT NULL, state text NOT NULL, candidate_ids uuid[] NOT NULL DEFAULT '{}', revision int NOT NULL DEFAULT 1,
-  created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
-CREATE TABLE platform_runtime.task_participants (id uuid PRIMARY KEY, task_id uuid NOT NULL, user_id uuid NOT NULL, state text NOT NULL, delegate_id uuid);
+  created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL,
+  engine_task_id text NOT NULL DEFAULT 'engine', pending_command_id uuid, error_code text);
+CREATE TABLE platform_runtime.task_participants (id uuid PRIMARY KEY, task_id uuid NOT NULL, user_id uuid NOT NULL, state text NOT NULL, delegate_id uuid,
+  placement text NOT NULL DEFAULT 'original', delegated_outcome text, outcome text, "order" int NOT NULL DEFAULT 0);
 """
 BLUEPRINT = {
     "metadata": {"name": "报修"},
@@ -280,3 +286,61 @@ def test_tasks_of_admin_test_instances_get_no_reminder(world: World) -> None:
     written = world.worker.run_once()
     assert {task for task, _ in written} == {normal}
     assert world.inbox(test_task) == [] and world.inbox(normal)
+
+
+# -- the applicant and summary in the message ----------------------------------------------------
+def detailed(world: World) -> tuple[UUID, str]:
+    """A task of a version whose blueprint names a summary field, with a value on its instance."""
+    data = runtime_blueprint_payload()
+    data["metadata"]["name"] = "采购"
+    field = data["fields"][0]["id"]
+    data["summary_field_ids"] = [field]
+    version = uuid4()
+    with psycopg.connect(world.dsn, autocommit=True) as c:
+        c.execute(
+            "INSERT INTO platform_business.versions VALUES (%s, %s)",
+            (version, json.dumps({"blueprint": data})),
+        )
+    world.version = version
+    task = world.task(node="review", participants=[(world.person(), "active", None)])
+    with psycopg.connect(world.dsn, autocommit=True) as c:
+        c.execute(
+            "UPDATE platform_runtime.instances SET fields = %s WHERE version_id = %s",
+            (json.dumps({field: "采购笔记本"}), version),
+        )
+    return task, data["ui_fields"][0]["label"]
+
+
+def test_the_message_carries_the_summary_and_a_later_cycle_does_not_read_it_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, label = detailed(world)
+    reads: list[int] = []
+    original = ReminderWorker._detail
+
+    def counted(self: ReminderWorker, *args: Any) -> str:
+        reads.append(1)
+        return original(self, *args)
+
+    monkeypatch.setattr(ReminderWorker, "_detail", counted)
+    assert world.worker.run_once() == [(task, "task_assigned")]
+    ((_, _, message),) = world.inbox(task)
+    assert message.startswith(f"【新待办】采购·Review｜{label}：采购笔记本（流程编号 ")
+    assert reads == [1]
+    assert world.worker.run_once() == []
+    assert reads == [1]  # nothing is missing, so the detail is not computed again
+
+
+def test_a_failing_read_of_the_detail_still_writes_the_plain_reminder(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, _label = detailed(world)
+
+    def broken(_tasks: Any, _instance: UUID) -> Any:
+        with platform_connection(world.dsn) as connection:
+            connection.execute("SELECT * FROM platform_runtime.no_such_table")
+
+    monkeypatch.setattr(reminders, "all_instance_tasks", broken)
+    assert world.worker.run_once() == [(task, "task_assigned")]
+    ((_, _, message),) = world.inbox(task)
+    assert message.startswith("【新待办】采购·Review，请及时处理（流程编号 ")

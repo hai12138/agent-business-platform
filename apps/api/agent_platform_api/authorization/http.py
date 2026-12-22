@@ -1101,7 +1101,9 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         return _Route(None)
     if method == "POST" and re.fullmatch(r"/v1/conversation-action-offers/[^/]+/confirm", path):
         return _Route(None)
-    if method == "GET" and re.fullmatch(r"/v1/conversation-action-offers/[^/]+(?:/display)?", path):
+    if method == "GET" and re.fullmatch(
+        r"/v1/conversation-action-offers/[^/]+(?:/(?:display|context))?", path
+    ):
         return _Route(None)
     if method == "GET" and re.fullmatch(r"/v1/conversation-action-invocations/[^/]+/receipt", path):
         return _Route(None)

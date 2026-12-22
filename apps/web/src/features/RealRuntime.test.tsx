@@ -117,3 +117,11 @@ it('offers 终止测试流程 on the instance card only for non-ended instances'
   expect(renderToStaticMarkup(<TerminateTestInstance instance={current}/>).includes('终止测试流程')).toBe(visible);
  }
 });
+
+it('shows the handling comment and the handler name of a timeline event when they are known',()=>{
+ const actor='a1100000-0000-4000-8000-000000000099';
+ const value:Timeline={instance_id:summary.id,events:[{...event('task.action_executed',1,'human','accepted'),actor_id:actor,comment:'同意，请总经理审批'}],diagnostics:[]};
+ const markup=html(<RuntimeTimeline value={value} actorNames={new Map([[actor,'王经理']])}/>);
+ expect(markup).toContain('处理意见：同意，请总经理审批');expect(markup).toContain('处理人 王经理');
+ expect(html(<RuntimeTimeline value={{...value,events:[{...value.events[0],comment:undefined}]}}/>)).not.toContain('处理意见');
+});

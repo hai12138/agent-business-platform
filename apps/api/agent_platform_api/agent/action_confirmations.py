@@ -10,13 +10,20 @@ from pydantic import TypeAdapter
 from agent_platform_api.authorization.domain import Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.version import snapshot_hash
+from agent_platform_api.content.domain import ContentError
 from agent_platform_api.events.context import event_context
+from agent_platform_api.runtime.domain import RuntimeNotFound
 from agent_platform_api.runtime.fields import (
     phase_required_ids,
     start_required_ids,
     validate_fields,
 )
 from agent_platform_api.runtime.query_models import StartInteraction, TaskInteraction
+from agent_platform_api.runtime.summary import (
+    EGRESS_EXCLUDED_CLASSIFICATIONS,
+    EGRESS_VALUE_LIMIT,
+    summary_items,
+)
 
 from .action_confirmation_domain import (
     ActionConfirmationRepository,
@@ -26,6 +33,8 @@ from .action_confirmation_domain import (
     ConfirmedActionInvocation,
     EnterpriseActionPreparation,
     ExecutedActionAuthority,
+    OfferContext,
+    OfferContextField,
     StartActionPreparation,
     TaskActionPreparation,
 )
@@ -312,6 +321,78 @@ class ConversationActions:
                 name = self.attachments.file_name(offer.conversation_id, subject.id, value)
             result[key] = {"label": field.name if field is not None else None, "file_name": name}
         return result
+
+    def offer_context(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> OfferContext:
+        """Applicant and already filled fields behind a task offer, beside what it submits."""
+        offer = self.read_offer(identifier, subject=subject, trace_id=trace_id)
+        interaction = self._offer_interaction(offer, subject)
+        if interaction is None:
+            return OfferContext()
+        fields: list[OfferContextField] = []
+        for field in interaction.fields:
+            if field.value in (None, "") or str(field.id) in offer.request.fields:
+                continue
+            name = None
+            if field.field_type == "file":
+                name = self._instance_file_name(
+                    interaction.task.instance_id, str(field.value), subject, trace_id
+                )
+            fields.append(
+                OfferContextField(
+                    id=field.id,
+                    label=field.label,
+                    value=field.value,
+                    is_file=field.field_type == "file",
+                    file_name=name,
+                )
+            )
+        return OfferContext(applicant_name=interaction.summary.applicant_name, fields=tuple(fields))
+
+    def offer_egress_summary(
+        self, identifier: UUID, *, subject: Subject, trace_id: UUID
+    ) -> list[tuple[str, str]]:
+        """(label, value) of the applicant and summary for text leaving the app: never a
+        Sensitive or Restricted field, values shortened like reminders."""
+        offer = self.read_offer(identifier, subject=subject, trace_id=trace_id)
+        interaction = self._offer_interaction(offer, subject)
+        if interaction is None:
+            return []
+        reference = offer.capability
+        blueprint = self.projections.queries.human.versions.version(
+            reference.business_id, reference.business_version_id
+        ).blueprint
+        items = summary_items(
+            blueprint,
+            {str(field.id): field.value for field in interaction.fields},
+            visible={field.id for field in interaction.fields},
+            exclude_classifications=EGRESS_EXCLUDED_CLASSIFICATIONS,
+            limit=EGRESS_VALUE_LIMIT,
+        )
+        applicant = interaction.summary.applicant_name
+        return ([("申请人", applicant)] if applicant else []) + [
+            (item.label, item.value) for item in items
+        ]
+
+    def _offer_interaction(self, offer: ActionOffer, subject: Subject) -> TaskInteraction | None:
+        """The current task view of a task offer; None for other offers or a task no longer
+        readable (e.g. after execution)."""
+        if not isinstance(offer.request, TaskActionPreparation):
+            return None
+        try:
+            return self.projections.queries.interaction(offer.request.target.task_id, subject)
+        except (AccessDeniedError, RuntimeNotFound):
+            return None
+
+    def _instance_file_name(
+        self, instance_id: UUID, value: str, subject: Subject, trace_id: UUID
+    ) -> str | None:
+        if self.attachments is None:
+            return None
+        try:
+            record = self.attachments.instances.get(instance_id, UUID(value), subject, trace_id)
+        except (ValueError, ContentError, AccessDeniedError):
+            return None
+        return record.file_name
 
     def read_offer(self, identifier: UUID, *, subject: Subject, trace_id: UUID) -> ActionOffer:
         with self.repository.transaction():

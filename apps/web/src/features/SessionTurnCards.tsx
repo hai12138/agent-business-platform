@@ -2,7 +2,8 @@ import { Markdown } from '../ui/markdown';
 import { dataQaToolError, isDataQaTool } from '../data/data-qa';
 import { useEffect, useState } from 'react';
 import { userError } from '../data/user-display';
-import type { ConversationRuntimeClient, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
+import type { ConversationRuntimeClient, OfferContext, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
+import { readOnlyText } from './RuntimeInteraction';
 import { HttpResponseError } from '../data/contracts';
 import { Alert, Button, Card } from '../ui/components';
 import { BrowserStepCard, isBrowserTool } from './BrowserStepCard';
@@ -115,6 +116,16 @@ function QueryResult({ result }: { result: unknown }) {
   </div>;
 }
 
+/** 申请人 and 申请内容 above the values an offer submits; a failed read never blocks confirming. */
+export function OfferContextView({ context, failed }: { context: OfferContext | undefined; failed: boolean }) {
+  if (failed) return <p className="muted">申请内容暂时无法读取，请到待办页查看。</p>;
+  if (!context || (!context.applicantName && context.fields.length === 0)) return null;
+  return <>
+    {context.applicantName && <p>申请人：{context.applicantName}</p>}
+    {context.fields.length > 0 && <><p>申请内容</p><dl>{context.fields.map(field => <div key={field.id}><dt>{field.label}</dt><dd>{field.isFile ? field.fileName ?? '已附加文件' : readOnlyText(field.value)}</dd></div>)}</dl><p>本次提交</p></>}
+  </>;
+}
+
 function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: string; state?: 'pending_confirmation' | 'confirmed'; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   const [offer, setOffer] = useState<SessionOffer>();
   const [display, setDisplay] = useState<Record<string, { label: string | null; fileName: string | null }>>({});
@@ -123,6 +134,8 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
   const [done, setDone] = useState(state === 'confirmed');
   const [invocationId, setInvocationId] = useState<string>();
   const [execution, setExecution] = useState<OfferExecution>();
+  const [context, setContext] = useState<OfferContext>();
+  const [contextFailed, setContextFailed] = useState(false);
   useEffect(() => {
     if (!invocationId) return undefined;
     let valid = true;
@@ -133,6 +146,7 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
     let valid = true;
     void runtime.sessionOffer(offerId).then(value => { if (valid) setOffer(value); }, reason => { if (valid) setError(messageOf(reason)); });
     void runtime.sessionOfferDisplay(offerId).then(value => { if (valid) setDisplay(value); }, () => undefined);
+    void runtime.sessionOfferContext(offerId).then(value => { if (valid) setContext(value); }, () => { if (valid) setContextFailed(true); });
     return () => { valid = false; };
   }, [runtime, offerId]);
   async function confirm() {
@@ -144,6 +158,7 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
   }
   return <div>
     <p>智能体已生成待确认的操作，需你在此确认后才会执行。</p>
+    <OfferContextView context={context} failed={contextFailed} />
     {offer && <dl>{Object.entries(offer.fields).map(([id, value]) => <div key={id}><dt>{display[id]?.label ?? id}</dt><dd>{value === null ? '—' : display[id]?.fileName ?? String(value)}</dd></div>)}</dl>}
     {offer?.comment && <p>处理意见：{offer.comment}</p>}
     {error && <Alert tone="red">{error}</Alert>}

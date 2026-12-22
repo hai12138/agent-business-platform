@@ -10,7 +10,13 @@ from agent_platform_api.request_scope import memoized, remember, remembered, req
 
 from .decision_batch import runtime_decision_batch
 from .diagnostics import RuntimeDiagnosticRepository
-from .domain import BusinessInstance, FieldValue, RuntimeConflict, WorkflowDeployment
+from .domain import (
+    BusinessInstance,
+    FieldValue,
+    RuntimeConflict,
+    RuntimeEvent,
+    WorkflowDeployment,
+)
 from .event_order import causal_order
 from .failures import classify_failure
 from .fields import start_required_ids
@@ -24,6 +30,7 @@ from .query_models import (
     RuntimeNode,
     RuntimeSummary,
     RuntimeTimeline,
+    RuntimeTimelineEvent,
     StartInteraction,
     TaskInteraction,
     TaskPage,
@@ -32,6 +39,7 @@ from .rules import evaluate_rule
 from .summary import summary_items
 from .task_action_service import TaskActionService
 from .task_lifecycle import plan_action
+from .task_repository import all_instance_tasks
 from .tasks import HumanTask, TaskActionRequest, TaskSummary
 from .time_limits import instance_status, task_status, utcnow
 from .visibility import OPEN_STATES, OwnVisibility, own_visibility, shown_at
@@ -178,11 +186,13 @@ class RuntimeQueries:
                 ).blueprint
                 name = name_of(instance.applicant_id) if name_of else None
                 cache[task.instance_id] = (
-                    instance, blueprint, self.instance_tasks(instance.id), name,
+                    instance, blueprint, all_instance_tasks(self.human.tasks, instance.id), name,
                 )  # fmt: skip
             instance, blueprint, siblings, name = cache[task.instance_id]
             items = summary_items(
-                blueprint, instance.fields, visible=shown_at(blueprint, task, siblings)
+                blueprint,
+                instance.fields,
+                visible=shown_at(blueprint, task, siblings, instance.fields),
             )
             result.append(
                 task.model_copy(update={"summary": TaskSummary(applicant_name=name, items=items)})
@@ -311,16 +321,6 @@ class RuntimeQueries:
                 next_task_cursor=tasks.next_cursor,
             )
 
-    def instance_tasks(self, instance_id: UUID) -> tuple[HumanTask, ...]:
-        found: list[HumanTask] = []
-        after: UUID | None = None
-        while True:
-            page = self.human.tasks.list_tasks(instance_id=instance_id, after_id=after)
-            found.extend(page)
-            if len(page) < 100:
-                return tuple(found)
-            after = page[-1].id
-
     def own_scope(
         self, instance: BusinessInstance, blueprint: Blueprint, subject: Subject
     ) -> OwnVisibility | None:
@@ -334,7 +334,8 @@ class RuntimeQueries:
             blueprint,
             subject.id,
             applicant=instance.applicant_id == subject.id,
-            tasks=self.instance_tasks(instance.id),
+            tasks=all_instance_tasks(self.human.tasks, instance.id),
+            values=instance.fields,
         )
 
     def timeline(self, instance_id: UUID, subject: Subject) -> RuntimeTimeline:
@@ -360,9 +361,25 @@ class RuntimeQueries:
             )
             return RuntimeTimeline(
                 instance_id=instance.id,
-                events=tuple(ordered),
+                events=self._commented(instance.id, ordered),
                 diagnostics=self.diagnostics.current(instance.id) if scope is None else (),
             )
+
+    def _commented(
+        self, instance_id: UUID, events: tuple[RuntimeEvent, ...]
+    ) -> tuple[RuntimeTimelineEvent, ...]:
+        """Join each executed task action to its handler's comment (already scope-filtered)."""
+        comments_of = getattr(self.human.runtime, "command_comments", None)
+        comments = comments_of(instance_id) if comments_of else {}
+        return tuple(
+            RuntimeTimelineEvent(
+                **event.model_dump(),
+                comment=comments.get(event.command_id)
+                if event.event_type == "task.action_executed" and event.command_id
+                else None,
+            )
+            for event in events
+        )
 
     def interaction(self, task_id: UUID, subject: Subject) -> TaskInteraction:
         with self.human.tasks.transaction():
@@ -452,7 +469,12 @@ class RuntimeQueries:
                         failure=failure,
                     )
                 )
-            shown = shown_at(blueprint, task, self.instance_tasks(instance.id))
+            shown = shown_at(
+                blueprint,
+                task,
+                all_instance_tasks(self.human.tasks, instance.id),
+                instance.fields,
+            )
             fields = self.fields(
                 blueprint,
                 instance.fields,

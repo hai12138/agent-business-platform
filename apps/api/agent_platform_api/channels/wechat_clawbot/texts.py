@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 MAX_OFFER_FIELDS = 12
@@ -62,9 +62,15 @@ def offer_needs_web(
 
 
 def offer_message(
-    capability_name: str, fields: Mapping[str, Any], display: Mapping[str, Mapping[str, str | None]]
+    capability_name: str,
+    fields: Mapping[str, Any],
+    display: Mapping[str, Mapping[str, str | None]],
+    summary: Sequence[tuple[str, str]] = (),
 ) -> str:
     lines = [f"待确认：{capability_name}"]
+    lines.extend(f"{label}：{value}" for label, value in summary)
+    if summary and fields:
+        lines.append("本次提交：")
     for key, value in fields.items():
         shown = display.get(key) or {}
         label = shown.get("label") or "字段"

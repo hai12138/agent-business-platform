@@ -98,11 +98,19 @@ it('posts one TEST workflow deployment for the exact frozen version',async()=>{
 });
 
 it('decodes the application summary of a task row and strictly rejects a malformed one',async()=>{
- const withSummary={...task,summary:{applicant_name:'张三',items:[{label:'事项',value:'采购笔记本'},{label:'金额',value:'12000'}]}};
+ const withSummary={...task,summary:{applicant_name:'张三',items:[{id,label:'事项',value:'采购笔记本'},{id:cursor,label:'金额',value:'12000'}]}};
  const service=new RuntimeService(new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({items:[withSummary,{...task,id:cursor}],next_cursor:null}))));
  const rows=await service.tasks();
- expect(rows[0].summary).toEqual({applicant_name:'张三',items:[{label:'事项',value:'采购笔记本'},{label:'金额',value:'12000'}]});
+ expect(rows[0].summary).toEqual({applicant_name:'张三',items:[{id,label:'事项',value:'采购笔记本'},{id:cursor,label:'金额',value:'12000'}]});
  expect(rows[1].summary).toBeUndefined();
- const bad=new RuntimeService(new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({items:[{...task,summary:{items:[{label:1,value:'x'}]}}],next_cursor:null}))));
+ const bad=new RuntimeService(new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({items:[{...task,summary:{items:[{id,label:1,value:'x'}]}}],next_cursor:null}))));
  await expect(bad.tasks()).rejects.toThrow();
+});
+
+it('decodes the handling comment a timeline event carries and leaves events without one as they were',async()=>{
+ const event={id,aggregate_id:instance,instance_id:instance,business_id:id,version_id:id,actor_id:null,event_type:'task.action_executed',revision:1,command_id:cursor,trace_id:id,occurred_at:now,source:'human',node_id:'review',outcome:'accepted',cause_event_id:null,engine_occurrence_id:null,from_status_id:null,to_status_id:null,error_code:null};
+ const service=new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({instance_id:instance,events:[{...event,comment:'同意'},{...event,id:cursor}],diagnostics:[]})));
+ const value=await service.timeline(instance);
+ expect(value.events[0].comment).toBe('同意');
+ expect('comment' in value.events[1]).toBe(false);
 });

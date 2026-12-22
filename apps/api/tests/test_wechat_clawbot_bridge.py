@@ -96,6 +96,7 @@ class FakePorts:
 
     def __init__(self) -> None:
         self.enabled = True
+        self.summary: list[tuple[str, str]] = []
         self.selectable = [(AGENT, "报修助手"), (OTHER_AGENT, "问数助手")]
         self.denied = False
         self.conversations: dict[UUID, SimpleNamespace] = {}
@@ -147,6 +148,9 @@ class FakePorts:
 
     def offer_display(self, offer_id: UUID, subject: Subject) -> dict[str, dict[str, str | None]]:
         return self.display
+
+    def offer_summary(self, offer_id: UUID, subject: Subject) -> list[tuple[str, str]]:
+        return list(self.summary)
 
     def confirm(self, offer: Any, revision: int, key: str, subject: Subject) -> Any:
         if self.confirm_error is not None:
@@ -546,3 +550,25 @@ def test_a_data_table_proposal_is_declined_or_dropped_by_other_text() -> None:
     w2.say("新增一家供应商")
     w2.ports.items = [{"kind": "text", "text": "继续"}]
     assert w2.say("再查一下") == "继续" and data2.decided == []
+
+
+def test_a_pending_offer_names_the_applicant_and_summary_before_what_it_submits() -> None:
+    w, _ = offer_world()
+    w.ports.summary = [("申请人", "张三"), ("事项", "采购笔记本")]
+    reply = w.say("帮我报修") or ""
+    assert (
+        "待确认：发起报修\n申请人：张三\n事项：采购笔记本\n本次提交：\n事项：报修\n地点：3号楼\n"
+        in reply
+    )
+
+
+def test_an_unreadable_offer_summary_does_not_block_the_confirmation() -> None:
+    w, offer_id = offer_world()
+
+    def broken(*_args: Any) -> Any:
+        raise RuntimeError("context unavailable")
+
+    w.ports.offer_summary = broken  # type: ignore[method-assign]
+    reply = w.say("帮我报修") or ""
+    assert "待确认：发起报修\n事项：报修" in reply
+    assert w.store.bridges[(w.binding.id, AGENT)]["pending_offer_id"] == offer_id

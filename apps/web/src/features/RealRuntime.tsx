@@ -16,12 +16,19 @@ import {InstanceAttachments} from './InstanceAttachments';
 import {TerminateTestInstance} from './TerminateTestInstances';
 import {CapabilityExecutions} from './CapabilityExecutions';
 
-export function RuntimeTimeline({value}:{value:Timeline}){
- return <><div className="timeline">{value.events.length?value.events.map(event=><div key={event.id}><small className="muted">{formatDateTime(event.occurred_at)}</small><h3>{runtimeEventLabel(event.event_type)}</h3><p>{event.node_id?'节点 '+event.node_id+' · ':''}{event.outcome?'结果 '+event.outcome+' · ':''}{event.source==='human'?'人员操作':event.source==='engine'?'引擎事实':'平台事实'}</p>{event.to_status_id&&<p>业务状态标识 {event.to_status_id}</p>}{event.error_code&&<p>{userError(event.error_code)}</p>}<small className="muted">事件 {event.id}</small></div>):<Empty title="暂无已记录事件"/>}</div>
+export function RuntimeTimeline({value,actorNames}:{value:Timeline;actorNames?:ReadonlyMap<string,string>}){
+ return <><div className="timeline">{value.events.length?value.events.map(event=><div key={event.id}><small className="muted">{formatDateTime(event.occurred_at)}</small><h3>{runtimeEventLabel(event.event_type)}</h3><p>{event.node_id?'节点 '+event.node_id+' · ':''}{event.outcome?'结果 '+event.outcome+' · ':''}{event.source==='human'?'人员操作':event.source==='engine'?'引擎事实':'平台事实'}</p>{event.actor_id&&actorNames?.has(event.actor_id)&&<p>处理人 {actorNames.get(event.actor_id)}</p>}{event.comment&&<p>处理意见：{event.comment}</p>}{event.to_status_id&&<p>业务状态标识 {event.to_status_id}</p>}{event.error_code&&<p>{userError(event.error_code)}</p>}<small className="muted">事件 {event.id}</small></div>):<Empty title="暂无已记录事件"/>}</div>
   {value.diagnostics.some(d=>d.failure)&&<div className="stack spaced"><h3>运行诊断</h3>{value.diagnostics.filter(d=>d.failure).map(d=><Alert key={d.id} tone="amber" title={runtimeScopeLabel(d.scope)}>{d.failure&&userError(d.failure.code)} · {runtimeRecoveryLabel(d.failure?.recovery)}。此诊断不是业务结论。</Alert>)}</div>}
  </>;
 }
-export function InstanceTimeline({id}:{id:string}){const read=useCallback(()=>runtimeClient.timeline(id),[id]),state=useRuntimeRead(read);return state.loading?<Skeleton/>:state.error?<ErrorState message={userError(state.error)} onRetry={state.reload}/>:state.data?<RuntimeTimeline value={state.data}/>:null;}
+/** The timeline with the handlers' account names; rendered only when an event has a human actor. */
+function NamedTimeline({value,actors}:{value:Timeline;actors:string[]}){
+ const labels=useAccountLabels(actors);
+ return <RuntimeTimeline value={value} actorNames={new Map(actors.filter(actor=>labels.has(actor)).map(actor=>[actor,accountName(actor,labels)]))}/>;
+}
+export function InstanceTimeline({id}:{id:string}){const read=useCallback(()=>runtimeClient.timeline(id),[id]),state=useRuntimeRead(read);
+ const actors=[...new Set((state.data?.events??[]).flatMap(event=>event.actor_id?[event.actor_id]:[]))];
+ return state.loading?<Skeleton/>:state.error?<ErrorState message={userError(state.error)} onRetry={state.reload}/>:state.data?actors.length?<NamedTimeline value={state.data} actors={actors}/>:<RuntimeTimeline value={state.data}/>:null;}
 export const instanceTitle=(summary:RuntimeSummary)=>summary.business_name+' · '+summary.id.slice(0,8);
 export function RuntimeStateCards({summary,tasks}:{summary:RuntimeSummary;tasks:RuntimeTask[]}){
  const open=tasks.filter(t=>t.state!=='completed'&&t.state!=='cancelled');

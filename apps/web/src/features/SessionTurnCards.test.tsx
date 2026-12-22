@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ConversationRuntimeClient, type SessionTurnView } from '../data/conversation-runtime';
 import { HttpResponseError } from '../data/contracts';
-import { executionLabels, followReceipt, RECEIPT_POLL_LIMIT_MS, RECEIPT_POLL_MS, SessionTurnCards } from './SessionTurnCards';
+import { HttpRepository } from '../data/http';
+import { executionLabels, followReceipt, RECEIPT_POLL_LIMIT_MS, RECEIPT_POLL_MS, OfferContextView, SessionTurnCards } from './SessionTurnCards';
 
 const conversation = 'a1100000-0000-4000-8000-000000000001';
 const turn = 'a1100000-0000-4000-8000-000000000002';
@@ -99,4 +100,29 @@ describe('offer execution receipt polling', () => {
   it('labels every state in Chinese', () => {
     expect(Object.values(executionLabels)).toEqual(['执行中', '已完成', '执行失败', '结果待核实', '执行中，暂未得到结果，请稍后刷新查看', '执行状态暂时无法读取，请稍后刷新查看']);
   });
+});
+
+it('shows the applicant and the application above what an offer submits, and says so when it cannot be read', () => {
+  const html = renderToStaticMarkup(<OfferContextView failed={false} context={{ applicantName: '张三', fields: [
+    { id: offer, label: '事项', value: '采购笔记本', fileName: null, isFile: false },
+    { id: offer.replace(/.$/, '1'), label: '合同', value: offer, fileName: null, isFile: true },
+    { id: offer.replace(/.$/, '2'), label: '报价单', value: offer, fileName: 'q.pdf', isFile: true },
+    { id: offer.replace(/.$/, '3'), label: '加急', value: true, fileName: null, isFile: false },
+  ] }} />);
+  for (const text of ['申请人：张三', '申请内容', '采购笔记本', '已附加文件', 'q.pdf', '是', '本次提交']) expect(html).toContain(text);
+  expect(html).not.toContain(offer);
+  expect(renderToStaticMarkup(<OfferContextView failed context={undefined} />)).toContain('申请内容暂时无法读取，请到待办页查看。');
+  expect(renderToStaticMarkup(<OfferContextView failed={false} context={{ applicantName: null, fields: [] }} />)).toBe('');
+});
+
+it('decodes the offer context strictly', async () => {
+  const offerId = 'a1100000-0000-4000-8000-000000000041';
+  const client = (body: unknown) => new ConversationRuntimeClient(new HttpRepository('/api', async input => {
+    expect(String(input)).toBe('/api/v1/conversation-action-offers/' + offerId + '/context');
+    return Response.json(body);
+  }));
+  await expect(client({ applicant_name: null, fields: [{ id: offerId, label: '事项', value: 1, is_file: false, file_name: null }] }).sessionOfferContext(offerId))
+    .resolves.toEqual({ applicantName: null, fields: [{ id: offerId, label: '事项', value: 1, fileName: null, isFile: false }] });
+  await expect(client({ applicant_name: 2, fields: [] }).sessionOfferContext(offerId)).rejects.toMatchObject({ code: 'validation' });
+  await expect(client({ applicant_name: null, fields: [{ id: offerId, label: 1, value: 1 }] }).sessionOfferContext(offerId)).rejects.toMatchObject({ code: 'validation' });
 });

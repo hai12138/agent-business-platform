@@ -20,7 +20,13 @@ from agent_platform_api.business.domain import TIME_LIMIT_UNIT_SECONDS, Blueprin
 from agent_platform_api.persistence.connection import platform_connection
 from agent_platform_api.persistence.task_repository import PostgresTaskRepository
 
-from .summary import shorten, summary_items
+from .summary import (
+    EGRESS_EXCLUDED_CLASSIFICATIONS,
+    EGRESS_VALUE_LIMIT,
+    shorten,
+    summary_items,
+)
+from .task_repository import all_instance_tasks
 from .visibility import shown_at
 
 logger = logging.getLogger(__name__)
@@ -55,9 +61,7 @@ def lead_time(seconds: int) -> timedelta:
     return min(DUE_SOON_LEAD, timedelta(seconds=seconds * DUE_SOON_SHARE))
 
 
-NOTIFICATION_VALUE_LIMIT = 40
 NOTIFICATION_DETAIL_LIMIT = 200
-UNCLASSIFIED_FOR_EGRESS = ("Sensitive", "Restricted")
 
 
 def detail_text(applicant: str | None, items: list[tuple[str, str]]) -> str:
@@ -149,9 +153,12 @@ class ReminderWorker:
                 ),
                 node_id,
             )
+            missing = self._missing(connection, kinds, task_id, handlers)
+            if not missing:
+                return []
             made: list[str] = []
             detail = self._detail(connection, blueprint, task_id, instance_id)
-            for kind in kinds:
+            for kind in missing:
                 if kind == "task_assigned":
                     message = assigned_message(business, node, instance_id, detail)
                 elif kind == "task_overdue":
@@ -171,41 +178,60 @@ class ReminderWorker:
     ) -> str:
         """The applicant and summary values the handlers may see; empty when anything is missing."""
         try:
-            model = Blueprint.model_validate(blueprint)
-            row = connection.execute(
-                "SELECT fields, applicant_id FROM platform_runtime.instances WHERE id = %s",
-                (instance_id,),
-            ).fetchone()
-            if row is None:
-                return ""
-            siblings = PostgresTaskRepository(self._dsn).list_tasks(instance_id=instance_id)
-            task = next((t for t in siblings if t.id == task_id), None)
-            if task is None:
-                return ""
-            items = summary_items(
-                model,
-                row[0] or {},
-                visible=shown_at(model, task, siblings),
-                exclude_classifications=UNCLASSIFIED_FOR_EGRESS,
-                limit=NOTIFICATION_VALUE_LIMIT,
-            )
-            present = connection.execute(
-                "SELECT to_regclass('platform_identity.human_profiles') IS NOT NULL"
-            ).fetchone()
-            profile = (
-                connection.execute(
-                    "SELECT name FROM platform_identity.human_profiles WHERE platform_user_id = %s",
-                    (row[1],),
-                ).fetchone()
-                if present and present[0]
-                else None
-            )
-            return detail_text(
-                str(profile[0]) if profile else None, [(i.label, i.value) for i in items]
-            )
-        except Exception:  # noqa: BLE001 - a reminder never fails because its detail could not be read
+            # A savepoint: a failed read must not abort the transaction that inserts the reminder.
+            with connection.transaction():
+                return self._read_detail(connection, blueprint, task_id, instance_id)
+        except Exception:  # noqa: BLE001 - a reminder never fails because of its detail
             logger.warning("reminder detail unavailable for one task", exc_info=True)
             return ""
+
+    def _read_detail(
+        self, connection: Any, blueprint: dict[str, Any], task_id: UUID, instance_id: UUID
+    ) -> str:
+        model = Blueprint.model_validate(blueprint)
+        row = connection.execute(
+            "SELECT fields, applicant_id FROM platform_runtime.instances WHERE id = %s",
+            (instance_id,),
+        ).fetchone()
+        if row is None:
+            return ""
+        siblings = all_instance_tasks(PostgresTaskRepository(self._dsn), instance_id)
+        task = next((t for t in siblings if t.id == task_id), None)
+        if task is None:
+            return ""
+        items = summary_items(
+            model,
+            row[0] or {},
+            visible=shown_at(model, task, siblings, row[0] or {}),
+            exclude_classifications=EGRESS_EXCLUDED_CLASSIFICATIONS,
+            limit=EGRESS_VALUE_LIMIT,
+        )
+        present = connection.execute(
+            "SELECT to_regclass('platform_identity.human_profiles') IS NOT NULL"
+        ).fetchone()
+        profile = (
+            connection.execute(
+                "SELECT name FROM platform_identity.human_profiles WHERE platform_user_id = %s",
+                (row[1],),
+            ).fetchone()
+            if present and present[0]
+            else None
+        )
+        return detail_text(
+            str(profile[0]) if profile else None, [(i.label, i.value) for i in items]
+        )
+
+    @staticmethod
+    def _missing(connection: Any, kinds: list[str], task_id: UUID, people: list[UUID]) -> list[str]:
+        """The kinds not yet written for every handler, so the detail is read only when needed."""
+        present = set(
+            connection.execute(
+                "SELECT kind, recipient_id FROM platform_runtime.node_notifications "
+                "WHERE task_id = %s AND terminal_revision = %s",
+                (task_id, REMINDER_REVISION),
+            ).fetchall()
+        )
+        return [kind for kind in kinds if any((kind, person) not in present for person in people)]
 
     @staticmethod
     def _handlers(connection: Any, task_id: UUID, state: str, candidates: list[UUID]) -> list[UUID]:

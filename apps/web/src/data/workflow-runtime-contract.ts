@@ -3,7 +3,7 @@ export type RuntimeValue=string|number|boolean|null;
 export interface RuntimePage<T>{items:T[];next_cursor:string|null}
 export type RuntimeActionName='claim'|'release'|'complete'|'submit'|'approve'|'reject'|'return'|'transfer'|'delegate'|'add_participant'|'withdraw'|'cancel';
 export interface RuntimeFailure{code:string;category:'retryable'|'non_retryable'|'conflict'|'intervention_required'|'reconciliation_needed';recovery:'reread'|'correct_input'|'refresh_and_confirm'|'repair_required'|'reconcile';automatic_write_retry:false}
-export interface SummaryItem{label:string;value:string}
+export interface SummaryItem{id:string;label:string;value:string}
 export interface TaskSummary{applicant_name?:string|null;items:SummaryItem[]}
 export interface RuntimeSummary{id:string;business_id:string;version_id:string;deployment_id:string;business_name:string;business_status_id:string;business_status_label:string;workflow_state:'starting'|'running'|'completed'|'cancelled'|'intervention_required';integration_status:'pending'|'succeeded'|'failed'|'outcome_unknown';applicant_id:string;applicant_name?:string|null;current_node_name?:string|null;revision:number;created_at?:string;updated_at:string;time_limit?:import('./time-limit').TimeLimitStatus;summary_items?:SummaryItem[]}
 export interface RuntimeField{id:string;label:string;section:string;field_type:'text'|'integer'|'decimal'|'boolean'|'date'|'datetime'|'choice'|'file';required:boolean;readonly:boolean;validation:{minimum:number|null;maximum:number|null;min_length:number|null;max_length:number|null;choices:string[];reference?:{table_id:string;field:string}};value:RuntimeValue}
@@ -13,7 +13,7 @@ export interface RuntimeCommand{id:string;target_id:string;business_id:string;ve
 export interface TaskInput{action:RuntimeActionName;confirmed:boolean;comment:string;fields:Record<string,RuntimeValue>;target_user_id?:string|null}
 export interface TaskCommandInput extends TaskInput{confirmed:true;expected_revision:number;idempotency_key:string;target_user_id:string|null}
 export interface RuntimeDetail{summary:RuntimeSummary;fields:RuntimeField[];workflow_nodes:{id:string;name:string;kind:string}[];tasks:RuntimeTask[];next_task_cursor:string|null}
-export interface RuntimeEvent{id:string;aggregate_id:string;instance_id:string|null;business_id:string;version_id:string;actor_id:string|null;event_type:string;revision:number;command_id:string|null;trace_id:string;occurred_at:string;source:'human'|'engine'|'system';node_id:string|null;outcome:string|null;cause_event_id:string|null;engine_occurrence_id:string|null;from_status_id:string|null;to_status_id:string|null;error_code:string|null}
+export interface RuntimeEvent{id:string;aggregate_id:string;instance_id:string|null;business_id:string;version_id:string;actor_id:string|null;event_type:string;revision:number;command_id:string|null;trace_id:string;occurred_at:string;source:'human'|'engine'|'system';node_id:string|null;outcome:string|null;cause_event_id:string|null;engine_occurrence_id:string|null;from_status_id:string|null;to_status_id:string|null;error_code:string|null;comment?:string}
 export interface RuntimeDiagnostic{id:string;instance_id:string;scope:'workflow_observation'|'task_observation'|'timer_execution';revision:number;failure:RuntimeFailure|null;event_id:string;created_at:string}
 export interface RuntimeTimeline{instance_id:string;events:RuntimeEvent[];diagnostics:RuntimeDiagnostic[]}
 export interface RuntimeDeployment{id:string;business_id:string;version_id:string;business_name:string;environment:'TEST';ready:boolean}
