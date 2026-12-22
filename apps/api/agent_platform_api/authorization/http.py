@@ -1010,7 +1010,7 @@ def _route(method: str, path: str, body: bytes) -> _Route:
         or method == "GET"
         and re.fullmatch(r"/v1/release-center/conversation-receipts/[^/]+", path)
         or method == "GET"
-        and path == "/v1/release-center/my-agents"
+        and path in ("/v1/release-center/my-agents", "/v1/release-center/work-agent")
     ):
         return _Route(None)
     if method == "GET" and (

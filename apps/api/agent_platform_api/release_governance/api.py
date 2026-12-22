@@ -11,6 +11,7 @@ from agent_platform_api.agent.conversation_domain import Conversation
 from agent_platform_api.agent.runtime_administration_api import get_services
 from agent_platform_api.authorization.api import get_access
 from agent_platform_api.business.domain import Definition
+from agent_platform_api.runtime.api import QueryDependency
 
 from .domain import (
     BindChannel,
@@ -31,7 +32,7 @@ from .domain import (
     UpdateChannel,
 )
 from .repository import Kind
-from .routing import MyAgent, ReleasedConversationService, RoutedConversationRequest
+from .routing import MyAgent, ReleasedConversationService, RoutedConversationRequest, WorkAgent
 from .service import ReleaseService
 from .source import PlatformReleaseSource
 
@@ -77,6 +78,22 @@ def my_agents(
     return ReleasedConversationService(service, runtime.conversations).my_agents(
         channel, actor, uuid4()
     )
+
+
+@router.get("/work-agent", response_model=WorkAgent)
+def work_agent(
+    instance_id: UUID,
+    channel: Annotated[Literal["web", "h5"], Query()],
+    service: Service,
+    request: Request,
+    actor: Actor,
+    queries: QueryDependency,
+) -> WorkAgent:
+    runtime = get_services(request)
+    found = ReleasedConversationService(service, runtime.conversations).work_agent(
+        instance_id, channel, actor, uuid4(), queries.human
+    )
+    return WorkAgent(agent_id=found)
 
 
 @router.get("/conversation-receipts/{key}", response_model=Conversation)

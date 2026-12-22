@@ -32,7 +32,17 @@ export class MyAgentsClient {
     if (channel !== 'web' && channel !== 'h5') throw invalid();
     return decodeMyAgents(await this.transport.request('/release-center/my-agents?channel=' + channel));
   }
+  /** The first agent this person can open that covers the work item's business, or null. */
+  async workAgent(instanceId: string, channel: MyAgentChannel): Promise<string | null> {
+    if (channel !== 'web' && channel !== 'h5') throw invalid();
+    const row = await this.transport.request('/release-center/work-agent?instance_id=' + platformId(instanceId) + '&channel=' + channel);
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !('agent_id' in row)) throw workAgentError();
+    const agent = (row as { agent_id: unknown }).agent_id;
+    return agent === null ? null : platformId(agent as string);
+  }
 }
+
+const workAgentError = () => new DataError('validation', '处理这条工单的智能体回执无效');
 
 /** The agent page URL; the same form serves the web and H5 compositions. */
 export const agentPageHref = (agentId: string, channel: MyAgentChannel, extra: Record<string, string> = {}) =>

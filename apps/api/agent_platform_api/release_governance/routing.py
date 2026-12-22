@@ -15,6 +15,7 @@ from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.environment import Environment
 from agent_platform_api.request_scope import request_read_memo
+from agent_platform_api.runtime.task_service import HumanTaskService
 
 from .domain import Candidate, Channel, ReleaseError
 from .service import ReleaseService
@@ -43,6 +44,10 @@ class MyAgent(Definition):
     configuration_revision: int
     agent_version_id: UUID
     agent_hash: str
+
+
+class WorkAgent(Definition):
+    agent_id: UUID | None
 
 
 class ReleasedConversationService:
@@ -74,6 +79,31 @@ class ReleasedConversationService:
             return self.releases.binding_ready(channel, deployment, subject, trace)
         except ReleaseError as error:
             raise AccessDeniedError() from error
+
+    def work_agent(
+        self,
+        instance_id: UUID,
+        channel: Literal["web", "h5"],
+        subject: Subject,
+        trace: UUID,
+        human: HumanTaskService,
+    ) -> UUID | None:
+        """The first agent the caller can open (as in `my_agents`) that covers this instance's business version."""  # noqa: E501
+        if subject.kind is not SubjectKind.HUMAN:
+            raise AccessDeniedError()
+        with human.runtime.transaction():
+            instance = human.runtime.instance(instance_id)
+            human.authorization.require_instance_read(subject, instance, trace)
+        agents = self.conversations.entry.administration.agents
+        for agent in self.my_agents(channel, subject, trace):
+            version = agents.version(agent.agent_id, agent.agent_version_id)
+            if any(
+                (item.business_id, item.business_version_id)
+                == (instance.business_id, instance.version_id)
+                for item in version.capabilities
+            ):
+                return agent.agent_id
+        return None
 
     def my_agents(
         self, channel_kind: Literal["web", "h5", "wechat"], subject: Subject, trace: UUID

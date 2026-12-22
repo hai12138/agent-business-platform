@@ -1,8 +1,9 @@
 """Local contract probes: real Conversation creation with a synthetic release repository."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
+from types import SimpleNamespace
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
@@ -28,6 +29,8 @@ from agent_platform_api.release_governance.routing import (
     ReleasedConversationService,
     RoutedConversationRequest,
 )
+from agent_platform_api.runtime.domain import RuntimeNotFound
+from agent_platform_api.runtime.task_service import HumanTaskService
 
 
 class Conversations:
@@ -400,3 +403,86 @@ def test_a_non_empty_channel_audience_behaves_as_before_and_never_widens() -> No
     )  # the extra person is not in the entry audience
     with pytest.raises(ReleaseError, match="release_audience_widening"):
         wide.bind(widened.id, 2)
+
+
+class Human:
+    """The runtime side of `work_agent`: the instance and the caller's current read authority."""
+
+    def __init__(self, scenario: Scenario, *, instance: SimpleNamespace | None = None) -> None:
+        capability = scenario.source.version.capabilities[0]
+        self.instance = instance or SimpleNamespace(
+            id=uuid4(),
+            business_id=capability.business_id,
+            version_id=capability.business_version_id,
+        )
+        self.readable = True
+        self.runtime = SimpleNamespace(transaction=nullcontext, instance=self._instance)
+        self.authorization = SimpleNamespace(require_instance_read=self._require)
+
+    def _instance(self, identifier: UUID) -> SimpleNamespace:
+        if identifier != self.instance.id:
+            raise RuntimeNotFound("instance_not_found")
+        return self.instance
+
+    def _require(self, subject: Subject, instance: object, trace: UUID) -> None:
+        if not self.readable:
+            raise AccessDeniedError()
+
+
+def work_scenario() -> tuple[RouteScenario, Human]:
+    s = RouteScenario()
+    version = s.source.version
+    s.entry.administration = SimpleNamespace(  # type: ignore[attr-defined]
+        agents=SimpleNamespace(version=lambda agent, version_id: version)
+    )
+    s.bind(s.channel().id, 2)
+    return s, Human(s)
+
+
+def ask(
+    s: RouteScenario,
+    human: Human,
+    instance: UUID,
+    channel: Literal["web", "h5"] = "web",
+    subject: Subject | None = None,
+) -> UUID | None:
+    return s.routing.work_agent(
+        instance, channel, subject or s.actor, uuid4(), cast(HumanTaskService, human)
+    )
+
+
+def test_work_agent_returns_the_agent_that_covers_the_instance_for_this_caller() -> None:
+    s, human = work_scenario()
+    assert ask(s, human, human.instance.id) == s.source.version.agent_id
+    # an agent the caller cannot open is never returned (no h5 channel, a stranger)
+    assert ask(s, human, human.instance.id, "h5") is None
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    assert ask(s, human, human.instance.id, subject=stranger) is None
+
+
+def test_work_agent_is_none_when_no_agent_covers_the_business_version() -> None:
+    s, _human = work_scenario()
+    capability = s.source.version.capabilities[0]
+    other_business = Human(
+        s, instance=SimpleNamespace(id=uuid4(), business_id=uuid4(), version_id=uuid4())
+    )
+    assert ask(s, other_business, other_business.instance.id) is None
+    other_version = Human(
+        s,
+        instance=SimpleNamespace(
+            id=uuid4(), business_id=capability.business_id, version_id=uuid4()
+        ),
+    )
+    assert ask(s, other_version, other_version.instance.id) is None
+
+
+def test_work_agent_needs_current_read_access_and_an_existing_instance() -> None:
+    s, human = work_scenario()
+    human.readable = False  # not a participant and not a candidate of an open task
+    with pytest.raises(AccessDeniedError):
+        ask(s, human, human.instance.id)
+    human.readable = True
+    with pytest.raises(RuntimeNotFound):
+        ask(s, human, uuid4())
+    with pytest.raises(AccessDeniedError):
+        ask(s, human, human.instance.id, subject=Subject(uuid4(), SubjectKind.SERVICE))

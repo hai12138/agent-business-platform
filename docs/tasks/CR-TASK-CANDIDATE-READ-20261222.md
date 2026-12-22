@@ -14,7 +14,7 @@
 
 - **未结束任务的当前候选人可以只读查看该实例**（详情、时间线、附件的读取与列表）。任务完成或取消后（或改派给他人后），候选人失去这项访问，
   除非他本来就是实际参与人（申请人、处理人、受托人、加签人）。
-- 通知里的“查看工单”（站内通知铃铛和 SLA 到期提醒）进入个人工作页（桌面 `/my-work/instances/<id>`，手机 `/h5/instances/<id>`），不再进入管理员的运行监控 `/runtime/<id>`。
+- 通知里的“查看工单”（站内通知铃铛和 SLA 到期提醒）不进入管理员的运行监控 `/runtime/<id>`，见下面“通知链接改为打开智能体页面的工单”。
 
 ## 实现
 
@@ -41,3 +41,15 @@
   他人领取并完成后原候选人被拒；`instance_participants` 仍不含候选人；`instance_open_candidates` 与候选人一致，结束后为空。
 - `tests/test_instance_attachments.py`：候选人对附件的读使用参与人 ∪ 候选人，写（attach）只使用参与人。
 - 前端：`EntryConsistency.test.ts`（链接 URL、SLA 收件箱使用同一链接）。
+
+## 补充：通知链接改为打开智能体页面的工单
+
+`/my-work/instances/<id>` 已是被弃用的页面，不再作为通知的目标。
+- 新接口 `GET /v1/release-center/work-agent?instance_id=<id>&channel=web|h5` → `{"agent_id": <uuid>|null}`（`release_governance/api.py` + `routing.py` 的
+  `ReleasedConversationService.work_agent`，已在 `authorization/http.py` 与 `/my-agents` 一样按精确路由放行）：只允许人类调用；读取实例（不存在 404），
+  用 `require_instance_read` 校验当前读取权限（未结束任务的候选人可通过，其他人 403）；候选智能体就是 `my_agents(channel)` 对该调用者返回的智能体（顺序不变），
+  取其冻结版本里装配的能力的 `(business_id, business_version_id)` 与实例一致的第一个，没有则返回 null。
+- 前端：站内通知铃铛的节点通知、完成通知和 SLA 到期提醒的“查看工单”改为点击时解析智能体，然后 `navigate(agentPageHref(智能体, 渠道, {task}))`
+  （桌面 `/portal?agent=..&task=..`，手机 `/h5?...`；完成通知没有任务编号则不带 task）；解析期间按钮禁用；找不到智能体或失败时在弹窗里显示提示，不跳转。
+  `notificationLinks` 只保留定时任务通知的 `conversation` 链接。
+- `PublishedAgentPage`：`?task=` 指向的任务不在首批加载的任务里时，直接用有授权的 `interaction` 读取并加入列表和视图，读取失败则保持原样。

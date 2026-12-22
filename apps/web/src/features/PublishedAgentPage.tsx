@@ -256,7 +256,21 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const activeKey = activeTasks.map(item => item.id).join(',');
   useEffect(() => { void loadView(activeTasks.filter(item => !views[item.id]).map(item => item.id)); }, [activeKey]);
   useEffect(() => { if (showEnded) void loadView(endedTasks.slice(0, 30).filter(item => !views[item.id]).map(item => item.id)); }, [showEnded, endedTasks.length]);
-  const task = tasks?.find(item => item.id === taskParam);
+  // A work item opened from a notification may not be on the first loaded page: read it directly (authorized by the platform).
+  const [deepTask, setDeepTask] = useState<RuntimeTask>();
+  const task = tasks?.find(item => item.id === taskParam) ?? (deepTask?.id === taskParam ? deepTask : undefined);
+  useEffect(() => {
+    if (!taskParam || tasks === undefined || tasks.some(item => item.id === taskParam) || deepTask?.id === taskParam) return;
+    let valid = true;
+    void runtimeClient.interaction(taskParam).then(view => {
+      if (!valid || !live.current) return;
+      taskRows.current.set(view.task.id, view.task);
+      setDeepTask(view.task);
+      setTasks([...taskRows.current.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));
+      setViews(current => ({ ...current, [view.task.id]: view }));
+    }).catch(() => undefined);
+    return () => { valid = false; };
+  }, [taskParam, tasks === undefined]);
   useEffect(() => { if (task && !views[task.id]) void loadView([task.id]); }, [task?.id]);
 
   const listed = !!conversationParam && !!conversations?.some(item => item.id === conversationParam);

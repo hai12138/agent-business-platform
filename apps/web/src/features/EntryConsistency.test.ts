@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import appShell from '../ui/AppShell.tsx?raw';
 import slaRuntime from './SlaRuntime.tsx?raw';
 import localNotifications from './LocalNotifications.tsx?raw';
+import workItemLink from './WorkItemLink.tsx?raw';
 import userRuntime from './RealUserRuntime.tsx?raw';
 import agentTest from './RealAgentRuntimeTest.tsx?raw';
 import businessTesting from './BusinessTestingDetail.tsx?raw';
@@ -28,17 +29,11 @@ const sources: Record<string, string> = {
 const source = (path: string) => sources[path];
 afterEach(() => vi.restoreAllMocks());
 
-it('opens each notification in the shell of whoever reads it, and keeps a conversation on its channel', () => {
-  expect(notificationLinks({ endUser: false, mobile: false }).instance('i-1')).toBe('/my-work/instances/i-1');
-  expect(notificationLinks({ endUser: false, mobile: false }).instance('a b')).toBe('/my-work/instances/a%20b');
-  expect(notificationLinks({ endUser: false, mobile: true }).instance('i-1')).toBe('/h5/instances/i-1');
-  expect(notificationLinks({ endUser: false, mobile: true }).instance(null)).toBe('/h5');
-  expect(notificationLinks({ endUser: true, mobile: false }).instance('i-1')).toBe('/my-work/instances/i-1');
-  expect(notificationLinks({ endUser: true, mobile: true }).instance('i-1')).toBe('/h5/instances/i-1');
+it('keeps a scheduled-task conversation on its channel; work items no longer have a page link builder', () => {
   expect(notificationLinks({ endUser: true, mobile: false }).conversation('a-1', 'c-1')).toBe('/conversation/a-1?conversation=c-1');
   expect(notificationLinks({ endUser: true, mobile: true }).conversation('a-1', 'c-1')).toBe('/h5?agent=a-1&conversation=c-1');
   expect(notificationLinks({ endUser: true, mobile: true }).conversation('a-1', null)).toBe('/h5?agent=a-1');
-  expect(notificationLinks({ endUser: false, mobile: false }).instance(null)).toBe('/my-work');
+  expect('instance' in notificationLinks({ endUser: false, mobile: false })).toBe(false);
 });
 
 it('passes the context from each place the bell is mounted, and sends the admin 我的待办 to the approvals list', () => {
@@ -107,8 +102,20 @@ it('links to no retired or unmounted role page from live code', () => {
   }
 });
 
-it('opens the SLA inbox work item through the same link as the bell, never the admin runtime monitor', () => {
-  expect(slaRuntime).toContain('<Link href={instanceHref(i.occurrence.instance_id)} onClick={onNavigate}>查看工单</Link>');
+it('opens work items of the bell and the SLA inbox through the agent that handles them, never an instance page', () => {
+  expect(slaRuntime).toContain('<WorkItemLink instanceId={i.occurrence.instance_id} taskId={i.occurrence.task_id} mobile={mobile}');
   expect(slaRuntime).not.toContain("'/runtime/'+i.occurrence.instance_id");
-  expect(localNotifications).toContain('<SlaInbox onNavigate={()=>setOpen(false)} instanceHref={id=>links.instance(id)}/>');
+  expect(localNotifications).toContain('<SlaInbox onNavigate={()=>setOpen(false)} mobile={context.mobile}/>');
+  expect(localNotifications).toContain('<WorkItemLink instanceId={row.instance_id as string} taskId={row.task_id} mobile={context.mobile}');
+  expect(localNotifications).toContain('<WorkItemLink instanceId={row.intent.instance_id} taskId={row.intent.task_id} mobile={context.mobile}');
+  expect(localNotifications).not.toContain('/my-work/instances');
+  expect(localNotifications).not.toContain('links.instance');
+});
+
+it('navigates only with a resolved agent page, disables the button while resolving and reports a miss or failure inline', () => {
+  expect(workItemLink).toContain("if ('href' in result) { onNavigate(); navigate(result.href); } else onFailure(result.error);");
+  expect(workItemLink).toContain('<Button variant="secondary" disabled={busy}');
+  expect(workItemLink).toContain('setBusy(true); onFailure(');
+  expect(localNotifications).toContain('{workError&&<Alert tone="amber">{workError}</Alert>}');
+  expect(slaRuntime).toContain('{workError&&<Alert tone="amber">{workError}</Alert>}');
 });

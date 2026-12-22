@@ -53,4 +53,14 @@ describe('published agent page and platform entry', () => {
     expect(page).toContain('加载更早的消息');
     expect(page).not.toContain('runtime.operations');
   });
+
+  it('reads a deep-linked work item that is not on the first loaded page, directly through its authorized interaction', () => {
+    expect(page).toContain('const [deepTask, setDeepTask] = useState<RuntimeTask>();');
+    expect(page).toContain('tasks.some(item => item.id === taskParam) || deepTask?.id === taskParam');
+    expect(page).toContain('void runtimeClient.interaction(taskParam).then(view => {');
+    expect(page).toContain('taskRows.current.set(view.task.id, view.task);');
+    expect(page).toContain('setViews(current => ({ ...current, [view.task.id]: view }));');
+    expect(page).toContain('?? (deepTask?.id === taskParam ? deepTask : undefined)');
+    expect(page).toContain('}).catch(() => undefined);'); // a failed read keeps the current behaviour
+  });
 });
