@@ -5,7 +5,7 @@ import app from '../App.tsx?raw';
 import menu from './MyAgentsMenu.tsx?raw';
 import page from './PublishedAgentPage.tsx?raw';
 import { myAgentItems, MY_AGENTS_EMPTY } from './MyAgentsMenu';
-import { taskLine } from './PublishedAgentPage';
+import { mergeTaskRows, taskLine } from './PublishedAgentPage';
 
 describe('published agent page and platform entry', () => {
   it('labels sign-out 注销 and drops the portal and global work menu items', () => {
@@ -91,5 +91,27 @@ describe('a task that was sent back (CR-RETURN-REASON)', () => {
     expect(page).toContain('{taskStateLabel(task.state, view?.returned ?? task.summary?.returned)}');
     expect(page).toContain('{ACTIVE(item) && (view?.returned || item.summary?.returned) && <> <Badge tone="amber">被退回</Badge></>}');
     expect(page).not.toContain('ReturnedAlert'); // the one alert is the interaction card's
+  });
+});
+
+describe('the page follows work that changed (CR-AUTO-RECEIPT)', () => {
+  it('rereads at once and once more, from the task view and from the chat confirmation card', () => {
+    expect(page).toContain('onChanged={workChanged}');
+    expect(page).toContain('onExecuted={workChanged}');
+    expect(page).toContain('onExecuted={onExecuted}');
+    expect(page).toContain('const followUp = useMemo(() => createFollowUp(() => reloadWork.current(), 2500), []);');
+    expect(page).toContain('useEffect(() => () => followUp.cancel(), [followUp]);');
+  });
+  it('never blanks the list or the open task while rereading', () => {
+    expect(page).toContain('setTasks(current => current ?? [])');
+    const row = (id: string, revision = 1) => ({ id, revision }) as never;
+    const rows = new Map([['a', row('a')], ['b', row('b')], ['open', row('open')]]);
+    // more pages to come: nothing on screen disappears
+    expect([...mergeTaskRows(rows, [row('a', 2), row('c')], false, 'open').keys()]).toEqual(['a', 'b', 'open', 'c']);
+    // the whole list: what is gone is dropped, the task on screen stays
+    const complete = mergeTaskRows(rows, [row('a', 2)], true, 'open');
+    expect([...complete.keys()].sort()).toEqual(['a', 'open']);
+    expect(complete.get('a')).toEqual({ id: 'a', revision: 2 });
+    expect(page).toContain('void runtimeClient.interaction(taskParam).then(view => {');
   });
 });

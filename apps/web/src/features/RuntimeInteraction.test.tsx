@@ -78,7 +78,7 @@ it.each([
  ['pending','amber','等待处理','reread','重新读取'],['dispatching','amber','正在核实','correct_input','修正输入'],['succeeded','green','已确认','refresh_and_confirm','刷新后重新确认'],['failed','red','失败','repair_required','需要修复'],['outcome_unknown','amber','结果待核实','reconcile','核对已有执行结果'],
 ] as const)('keeps %s receipt tone and explains its recovery without claiming business completion',(state,tone,label,recovery,recoveryLabel)=>{
  const command={...receipt(state),failure:{...failure,recovery}},before=structuredClone(command),refresh=vi.fn(),tree=CommandReceipt({receipt:command,onRefresh:refresh}),html=renderToStaticMarkup(tree);
- expect(html).toContain('alert tone-'+tone);expect(html).toContain('回执 '+command.id+' · '+label);expect(html).toContain('操作未完成，请核对当前状态（错误码：'+failure.code+'） · 恢复建议：'+recoveryLabel);expect(html).not.toContain('动作结果不等于业务终态；以重新读取的业务事实为准。');expect(refresh).not.toHaveBeenCalled();click(tree,'读取处理回执');expect(refresh).toHaveBeenCalledOnce();expect(command).toEqual(before);
+ expect(html).toContain('alert tone-'+tone);expect(html).toContain('回执 '+command.id+' · '+label);expect(html).toContain('操作未完成，请核对当前状态（错误码：'+failure.code+'） · 恢复建议：'+recoveryLabel);expect(html).not.toContain('动作结果不等于业务终态；以重新读取的业务事实为准。');expect(refresh).not.toHaveBeenCalled();click(tree,'重新查询结果');expect(refresh).toHaveBeenCalledOnce();expect(command).toEqual(before);
 });
 it('explains a disabled action and retains the original Status label chain and custom field contents',async()=>{
  h.view!.actions[0]={...h.view!.actions[0],enabled:false,failure};const before=structuredClone(h.view),view=()=>capture(()=>RuntimeInteraction({taskId:id('1')}));let tree=await settle(view),html=renderToStaticMarkup(tree);
@@ -91,11 +91,11 @@ it('keeps raw choices, target IDs and explicit confirmation, then reads an unkno
  expect(Children.toArray(find<Parameters<typeof Select>[0]>(choice,Select).props.children).filter(isValidElement<{children:ReactNode}>).map(option=>option.props.children)).toEqual(['请选择','succeeded','Original choice value（虚构）']);
  expect(find<Parameters<typeof Input>[0]>(form,Input,props=>props.readOnly===true).props.value).toBe(fields[2].value);expect(button(view(),'确认转交').props.disabled).toBe(true);fill(view);expect(posts()).toHaveLength(0);check(view);click(view(),'确认转交');let tree=await settle(view);
  expect(posts()).toHaveLength(1);expect(posts()[0][2]).toEqual({action:'transfer',confirmed:true,comment:'Original comment（虚构）',target_user_id:id('8'),fields:{[id('5')]:'succeeded',[id('6')]:false},expected_revision:7,idempotency_key:expect.any(String)});expect(button(tree,'确认转交').props.disabled).toBe(true);expect(find<Parameters<typeof RuntimeFields>[0]>(tree,RuntimeFields).props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(posts()).toHaveLength(1);
- const receiptView=CommandReceipt(find<Parameters<typeof CommandReceipt>[0]>(tree,CommandReceipt).props);expect(h.request.mock.calls.filter(call=>call[0].startsWith('/runtime-commands/'))).toHaveLength(0);click(receiptView,'读取处理回执');tree=await settle(view);expect(h.request.mock.calls.filter(call=>call[0].startsWith('/runtime-commands/'))).toEqual([['/runtime-commands/'+id('9')]]);expect(posts()).toHaveLength(1);html=renderToStaticMarkup(tree);expect(html).toContain('结果待核实');expect(h.view).toEqual(before);
+ const receiptView=CommandReceipt(find<Parameters<typeof CommandReceipt>[0]>(tree,CommandReceipt).props);expect(h.request.mock.calls.filter(call=>call[0].startsWith('/runtime-commands/'))).toHaveLength(0);click(receiptView,'重新查询结果');tree=await settle(view);expect(h.request.mock.calls.filter(call=>call[0].startsWith('/runtime-commands/'))).toEqual([['/runtime-commands/'+id('9')]]);expect(posts()).toHaveLength(1);html=renderToStaticMarkup(tree);expect(html).toContain('结果待核实');expect(h.view).toEqual(before);
 });
 it('keeps a lost response locked without resubmitting or inventing a receipt',async()=>{
  h.writeError=new Error('RUNTIME_TRANSPORT_UNKNOWN');const view=await open();fill(view);check(view);click(view(),'确认转交');const tree=await settle(view),html=renderToStaticMarkup(tree);
- expect(html).toContain('操作未完成，请核对当前状态（错误码：RUNTIME_TRANSPORT_UNKNOWN）');expect(html).toContain('未取得回执时请核对实例与服务端命令，不要重复发起。');expect(html).not.toContain('读取处理回执');expect(button(tree,'确认转交').props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(posts()).toHaveLength(1);expect(h.writeError.message).toBe('RUNTIME_TRANSPORT_UNKNOWN');
+ expect(html).toContain('操作未完成，请核对当前状态（错误码：RUNTIME_TRANSPORT_UNKNOWN）');expect(html).toContain('未取得回执时请核对实例与服务端命令，不要重复发起。');expect(html).not.toContain('重新查询结果');expect(button(tree,'确认转交').props.disabled).toBe(true);button(tree,'确认转交').props.onClick?.({} as never);await settle(view);expect(posts()).toHaveLength(1);expect(h.writeError.message).toBe('RUNTIME_TRANSPORT_UNKNOWN');
 });
 it.each([422,409])('preserves the %s correction branch, inputs and reconfirmation without an automatic write',async status=>{
  h.writeError=new HttpResponseError(status,'validation','runtime_input_changed');const view=await open();fill(view);check(view);click(view(),'确认转交');let tree=await settle(view);expect(posts()).toHaveLength(1);expect(find<Parameters<typeof Textarea>[0]>(tree,Textarea).props.value).toBe('Original comment（虚构）');expect(find<Parameters<typeof RuntimeFields>[0]>(tree,RuntimeFields).props.values).toEqual({[id('5')]:'succeeded',[id('6')]:false});expect(find<Parameters<typeof Checkbox>[0]>(tree,Checkbox).props.checked).toBe(false);expect(button(tree,'确认转交').props.disabled).toBe(true);expect(renderToStaticMarkup(tree)).toContain('操作未完成，请核对当前状态（错误码：runtime_input_changed）；输入已保留，请核对后重新确认。');
@@ -298,4 +298,98 @@ it('names the state of an open returned task and keeps the ordinary label otherw
  expect(taskStateLabel('completed',returned)).not.toContain('退回');
  expect(taskStateLabel('assigned',undefined)).not.toContain('退回');
  expect(taskStateLabel('assigned',false)).not.toContain('退回');
+});
+
+/** Opens the dialog of a command the server has accepted but not finished, and confirms it. */
+async function confirmPending(changed=vi.fn()){
+ vi.useFakeTimers();h.receiptState='pending';
+ const main=()=>capture(()=>RuntimeInteraction({taskId:id('1'),onChanged:changed}));
+ await settle(main);click(main(),'转交');
+ const dialog=()=>elements(main()).find(element=>typeof element.type==='function'&&element.props.action==='transfer');
+ const view=()=>{const row=dialog()!;return capture(()=>(row.type as (props:typeof row.props)=>ReactNode)(row.props),'confirmation');};
+ await settle(view);fill(view);check(view);click(view(),'确认转交');await settle(view);
+ return {main,dialog,view,changed};
+}
+const commandReads=()=>h.request.mock.calls.filter(call=>call[0].startsWith('/runtime-commands/'));
+const receiptProps=(tree:ReactNode)=>find<Parameters<typeof CommandReceipt>[0]>(tree,CommandReceipt).props;
+const tick=async(ms:number,view:()=>ReactNode)=>{await vi.advanceTimersByTimeAsync(ms);return settle(view);};
+
+it('follows a pending command by itself, then closes the dialog, rereads the task and says it took effect',async()=>{
+ try{
+  const {main,dialog,view,changed}=await confirmPending();
+  const waiting=view();
+  expect(receiptProps(waiting)).toMatchObject({waiting:true,onRefresh:undefined});
+  expect(renderToStaticMarkup(waiting)).toContain('正在处理，请稍候');
+  expect(button(waiting,'正在处理…').props.busy).toBe(true);
+  expect(button(waiting,'返回任务').props.disabled).toBe(false);
+  h.receiptState='succeeded';h.view={...h.view!,task:{...h.view!.task,revision:8}};
+  await vi.advanceTimersByTimeAsync(500);const tree=await settle(main);
+  expect(dialog()).toBeUndefined();expect(changed).toHaveBeenCalledOnce();expect(posts()).toHaveLength(1);expect(commandReads()).toHaveLength(1);
+  const markup=renderToStaticMarkup(tree);
+  expect(markup).toContain('已转交，处理已生效');expect(markup).toContain('修订 8');expect(markup).not.toContain('skeleton');
+  await tick(5000,main);expect(commandReads()).toHaveLength(1);
+ }finally{vi.useRealTimers();}
+});
+it('keeps a failed command open with its input, and lets the reread task be confirmed again',async()=>{
+ try{
+  const {dialog,view,changed}=await confirmPending();
+  h.receiptState='failed';let tree:ReactNode=await tick(500,view);
+  expect(dialog()).toBeDefined();expect(changed).not.toHaveBeenCalled();
+  expect(find<Parameters<typeof Textarea>[0]>(tree,Textarea).props.value).toBe('Original comment（虚构）');
+  expect(receiptProps(tree).receipt?.state).toBe('failed');expect(receiptProps(tree).onRefresh).toBeUndefined();
+  expect(button(tree,'确认转交').props.disabled).toBe(true);
+  click(tree,'刷新任务并保留输入');await settle(view);check(view);tree=view();
+  expect(button(tree,'确认转交').props.disabled).toBe(false);expect(posts()).toHaveLength(1);
+  await tick(5000,view);expect(commandReads()).toHaveLength(1);
+ }finally{vi.useRealTimers();}
+});
+it('offers a manual reread after sixty seconds without a result, and that read finishes the dialog',async()=>{
+ try{
+  const {main,dialog,view,changed}=await confirmPending();
+  let tree=await tick(61500,view);
+  expect(receiptProps(tree).waiting).toBe(false);expect(receiptProps(tree).onRefresh).toBeDefined();
+  expect(renderToStaticMarkup(CommandReceipt(receiptProps(tree)))).toContain('重新查询结果');
+  expect(button(tree,'确认转交').props.disabled).toBe(true);
+  const read=commandReads().length;tree=await tick(10000,view);expect(commandReads()).toHaveLength(read);
+  h.receiptState='succeeded';receiptProps(tree).onRefresh!();await settle(main);await settle(main);
+  expect(dialog()).toBeUndefined();expect(changed).toHaveBeenCalledOnce();expect(posts()).toHaveLength(1);
+ }finally{vi.useRealTimers();}
+});
+it('stops following when the session changes mid-wait',async()=>{
+ try{
+  const {main,view,changed}=await confirmPending();
+  await tick(500,view);expect(commandReads()).toHaveLength(1);
+  accessToken.recheck();h.receiptState='succeeded';
+  await settle(main);const tree=await tick(10000,view);
+  expect(commandReads()).toHaveLength(1);expect(changed).not.toHaveBeenCalled();expect(posts()).toHaveLength(1);
+  expect(receiptProps(tree).waiting).toBe(false);
+ }finally{vi.useRealTimers();}
+});
+it('may be closed while waiting: the dialog stops reading and the card still converges once',async()=>{
+ try{
+  const {main,dialog,view,changed}=await confirmPending();
+  h.view={...h.view!,task:{...h.view!.task,pending_command_id:id('9')}};
+  click(view(),'返回任务');expect(dialog()).toBeUndefined();expect(changed).toHaveBeenCalledOnce();
+  let tree=await tick(100,main);expect(renderToStaticMarkup(tree)).toContain('正在处理，请稍候');
+  h.view={...h.view!,task:{...h.view!.task,pending_command_id:null,revision:9}};
+  await vi.advanceTimersByTimeAsync(500);await settle(main);tree=await settle(main);
+  expect(commandReads()).toHaveLength(0);expect(changed).toHaveBeenCalledTimes(2);
+  expect(renderToStaticMarkup(tree)).toContain('修订 9');expect(renderToStaticMarkup(tree)).not.toContain('正在处理');
+  await tick(5000,main);expect(changed).toHaveBeenCalledTimes(2);
+ }finally{vi.useRealTimers();}
+});
+it('waits quietly for a command already running on a loaded task, without a skeleton, and reports it once',async()=>{
+ vi.useFakeTimers();
+ try{
+  const changed=vi.fn(),main=()=>capture(()=>RuntimeInteraction({taskId:id('1'),onChanged:changed}));
+  h.view={...h.view!,task:{...h.view!.task,pending_command_id:id('9')}};
+  let tree=await settle(main);
+  for(let i=0;i<3;i++){tree=await tick(500,main);expect(renderToStaticMarkup(tree)).toContain('正在处理，请稍候');expect(renderToStaticMarkup(tree)).not.toContain('skeleton');}
+  expect(changed).not.toHaveBeenCalled();
+  h.view={...h.view!,task:{...h.view!.task,pending_command_id:null}};
+  await vi.advanceTimersByTimeAsync(500);await settle(main);tree=await settle(main);
+  expect(changed).toHaveBeenCalledOnce();expect(renderToStaticMarkup(tree)).not.toContain('正在处理');
+  const loads=h.request.mock.calls.length;await tick(5000,main);expect(h.request.mock.calls).toHaveLength(loads);
+  expect(posts()).toHaveLength(0);
+ }finally{vi.useRealTimers();}
 });

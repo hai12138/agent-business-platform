@@ -7,6 +7,7 @@ import {userError} from '../data/user-display';
 import {runtimeClient} from '../data/runtime-client';
 import type {RuntimeActionName,RuntimeCommand,RuntimeField,RuntimeValue,TaskInteraction} from '../data/workflow-runtime-contract';
 import type {RuntimeSubmission} from '../data/workflow-runtime';
+import {commandSettled,followRuntime} from '../data/poll';
 import {Badge,Alert,Button,Card,Checkbox,ErrorState,Field,Input,Modal,Select,Skeleton,Status,Textarea} from '../ui/components';
 import {RETURNED_LABEL,ReturnedAlert,taskStateLabel} from './ReturnedNotice';
 import {runtimeLabel,runtimeRecoveryLabel} from './runtime-labels';
@@ -47,7 +48,17 @@ export function useRuntimeRead<T>(read:()=>Promise<T>){
   });
   return()=>{active=false;};
  },[scope,epoch,available]);
- return {...(state.scope===scope?state:{data:undefined,error:undefined,backgroundError:undefined,loading:accessToken.isAvailable()}),reload};
+ const mounted=useRef(true),latest=useRef(0);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ /** Re-reads behind the shown content: no skeleton, and a failure changes nothing. */
+ const refresh=useCallback(async()=>{
+  if(!mounted.current||!available())return;
+  const turn=++latest.current,data=await scope.read();
+  if(!mounted.current||turn!==latest.current||!available()||cached.current.scope!==scope)return;
+  setState({scope,epoch,data,loading:false});
+  return data;
+ },[scope,epoch,available]);
+ return {...(state.scope===scope?state:{data:undefined,error:undefined,backgroundError:undefined,loading:accessToken.isAvailable()}),reload,refresh};
 }
 function useRuntimeGuard(key:unknown){
  const generation=useSyncExternalStore(accessToken.subscribe,accessToken.snapshot,accessToken.snapshot);
@@ -84,14 +95,16 @@ function ReferenceInput({reference,value,disabled,onChange}:{reference:{table_id
  useEffect(()=>{let live=true;const timer=setTimeout(()=>{void referenceOptions(reference.table_id,reference.field,value).then(rows=>{if(live)setOptions(rows);},()=>undefined);},250);return()=>{live=false;clearTimeout(timer);};},[reference.table_id,reference.field,value]);
  return <><Input disabled={disabled} list={listId} value={value} placeholder="输入关键字，从资料库中选择" onChange={event=>onChange(event.target.value)}/><datalist id={listId}>{options.map(option=><option key={option} value={option}/>)}</datalist></>;
 }
-export function CommandReceipt({receipt,error,onRefresh}:{receipt?:RuntimeCommand;error?:string;onRefresh?:()=>void}){
- return <div className="stack">{error&&<Alert tone="red">{error}</Alert>}{receipt&&<Alert tone={receipt.state==='succeeded'?'green':receipt.state==='failed'?'red':'amber'} title={receipt.state==='succeeded'?'操作已执行':receipt.state==='failed'?'操作未执行':'命令已受理，等待核实'}><p>回执 {receipt.id} · {runtimeLabel(receipt.state)}</p>{receipt.failure&&<p>{userError(receipt.failure.code)} · 恢复建议：{runtimeRecoveryLabel(receipt.failure.recovery)}</p>}</Alert>}{onRefresh&&<Button variant="secondary" onClick={onRefresh}>读取处理回执</Button>}</div>;
+export function CommandReceipt({receipt,error,onRefresh,waiting=false}:{receipt?:RuntimeCommand;error?:string;onRefresh?:()=>void;waiting?:boolean}){
+ return <div className="stack">{error&&<Alert tone="red">{error}</Alert>}{receipt&&<Alert tone={receipt.state==='succeeded'?'green':receipt.state==='failed'?'red':'amber'} title={receipt.state==='succeeded'?'操作已执行':receipt.state==='failed'?'操作未执行':waiting?'正在处理，请稍候':'命令已受理，等待核实'}><p>回执 {receipt.id} · {runtimeLabel(receipt.state)}</p>{receipt.failure&&<p>{userError(receipt.failure.code)} · 恢复建议：{runtimeRecoveryLabel(receipt.failure.recovery)}</p>}</Alert>}{onRefresh&&!waiting&&<Button variant="secondary" onClick={onRefresh}>重新查询结果</Button>}</div>;
 }
-function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteraction;action:RuntimeActionName;onClose:()=>void}){
+function TaskConfirmation({view:initialView,action,onClose,onSucceeded}:{view:TaskInteraction;action:RuntimeActionName;onClose:()=>void;onSucceeded:(action:RuntimeActionName)=>void}){
  const [view,setView]=useState(initialView),[needsRefresh,setNeedsRefresh]=useState(false);
  const option=view.actions.find(a=>a.action===action);
  const [values,setValues]=useState<Record<string,RuntimeValue>>({}),[comment,setComment]=useState(''),[target,setTarget]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState<RuntimeCommand>();
  const submission=useRef<RuntimeSubmission|undefined>(undefined);
+ // the operation now waiting for its command's result: unlike a write, it may be abandoned
+ const [waiting,setWaiting]=useState(false),polling=useRef<object|undefined>(undefined);
  const guard=useRuntimeGuard(initialView),initialGeneration=useRef(guard.generation);
  const expired=guard.generation!==initialGeneration.current,paused=expired||!accessToken.isAvailable();
  const operation=useRef<(typeof guard&{credential:number})|undefined>(undefined);
@@ -99,7 +112,7 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
   const stop=accessToken.subscribe(()=>{
    const running=operation.current;
    if(running&&(running.generation!==accessToken.snapshot()||running.epoch!==accessToken.availabilitySnapshot()||!accessToken.isAvailable())){
-    operation.current=undefined;setBusy(false);
+    operation.current=undefined;setBusy(false);setWaiting(false);
    }
   });
   return()=>{stop();operation.current=undefined;};
@@ -116,14 +129,15 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
  const finish=(running:NonNullable<typeof operation.current>)=>{if(owns(running)){operation.current=undefined;setBusy(false);}};
  const old401=(reason:unknown,running:NonNullable<typeof operation.current>)=>reason instanceof HttpResponseError&&reason.status===401&&running.credential!==accessToken.credentialSnapshot();
  const staleMessage='凭证已更新，本次请求结果未确认；输入已保留，请核对已有任务，不要重复发起。';
- const close=()=>{if(!operation.current&&guard.current())onClose();};
+ const close=()=>{if((!operation.current||operation.current===polling.current)&&guard.current()){operation.current=undefined;onClose();}};
  const targetIds=paused?[]:option?.eligible_target_ids??[];const labels=useAccountLabels(targetIds,targetIds.length>0);
  async function submit(){
   if(submission.current)return;const running=begin();if(!running)return;
-  setError('');try{
+  setError('');setReceipt(undefined);try{
    submission.current=runtimeClient.prepareTask(view,{action,confirmed,comment,target_user_id:target||null,fields:values});
    if(!owns(running))return;
-   const result=await submission.current.submit();if(owns(running))setReceipt(result);
+   const result=await submission.current.submit();if(!owns(running))return;
+   conclude(result);if(!commandSettled(result))await follow(running);
   }catch(reason){
    if(!owns(running))return;
    if(old401(reason,running)){setError(staleMessage);return;}
@@ -132,9 +146,24 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
    }else setError(runtimeError(reason)+(submission.current?'；输入已保留。未取得回执时请核对实例与服务端命令，不要重复发起。':''));
   }finally{finish(running);}
  }
+ function conclude(result:RuntimeCommand){
+  setReceipt(result);setError('');
+  if(result.state==='succeeded')onSucceeded(action);
+  // a failed command is over: the same input may be confirmed again against the reread task
+  if(result.state==='failed'){submission.current=undefined;setConfirmed(false);setNeedsRefresh(true);}
+ }
+ async function follow(running:NonNullable<typeof operation.current>){
+  const sent=submission.current;if(!sent)return;
+  polling.current=running;setWaiting(true);
+  const outcome=await followRuntime(()=>sent.refresh(),commandSettled,()=>owns(running));
+  if(!owns(running))return;
+  polling.current=undefined;setWaiting(false);
+  if(outcome.kind==='done')conclude(outcome.value);
+  else if(outcome.kind==='error')setError(old401(outcome.reason,running)?staleMessage:runtimeError(outcome.reason));
+ }
  async function refresh(){
   if(!submission.current||!receipt)return;const running=begin();if(!running)return;
-  try{const result=await submission.current.refresh();if(owns(running)){setReceipt(result);setError('');}}
+  try{const result=await submission.current.refresh();if(owns(running))conclude(result);}
   catch(reason){if(owns(running))setError(old401(reason,running)?staleMessage:runtimeError(reason));}
   finally{finish(running);}
  }
@@ -153,15 +182,39 @@ function TaskConfirmation({view:initialView,action,onClose}:{view:TaskInteractio
   <Checkbox label={'我已核对并确认'+actionLabels[action]} checked={confirmed} disabled={busy||!!submission.current||paused} onChange={event=>setConfirmed(event.target.checked)}/>
   {expired&&<Alert tone="amber">会话已变化，请关闭后重新读取任务；本次输入未提交。</Alert>}
   {needsRefresh&&<Button variant="secondary" busy={busy} onClick={()=>void refreshTask()}>刷新任务并保留输入</Button>}
-  <CommandReceipt receipt={receipt} error={error} onRefresh={receipt&&!busy?()=>void refresh():undefined}/>
-  <footer className="modal-footer"><Button variant="secondary" disabled={busy||!accessToken.isAvailable()} onClick={close}>{receipt?'返回任务':'取消'}</Button><Button variant={action==='reject'||action==='cancel'?'danger':'primary'} busy={busy} disabled={!confirmed||!!submission.current||paused||needsRefresh||!option?.enabled} onClick={()=>void submit()}>确认{actionLabels[action]}</Button></footer></div>
+  <CommandReceipt receipt={receipt} error={error} waiting={waiting} onRefresh={receipt&&!busy&&receipt.state!=='failed'?()=>void refresh():undefined}/>
+  <footer className="modal-footer"><Button variant="secondary" disabled={busy&&!waiting||!accessToken.isAvailable()} onClick={close}>{receipt?'返回任务':'取消'}</Button><Button variant={action==='reject'||action==='cancel'?'danger':'primary'} busy={busy} disabled={!confirmed||!!submission.current||paused||needsRefresh||!option?.enabled} onClick={()=>void submit()}>{waiting?'正在处理…':'确认'+actionLabels[action]}</Button></footer></div>
  </Modal>;
 }
 export function RuntimeInteraction({taskId,onChanged}:{taskId:string;onChanged?:()=>void}){
  const read=useCallback(()=>runtimeClient.interaction(taskId),[taskId]),state=useRuntimeRead(read);
  const [selection,setSelection]=useState<{view:TaskInteraction;action:RuntimeActionName}>();
  const guard=useRuntimeGuard(taskId),selected=useRef(selection);
- const select=(next:NonNullable<typeof selection>)=>{if(guard.current()){selected.current=next;setSelection(next);}};
+ const select=(next:NonNullable<typeof selection>)=>{if(guard.current()){selected.current=next;setSelection(next);setNotice(undefined);}};
+ const [notice,setNotice]=useState<{taskId:string;text:string}>(),[stalled,setStalled]=useState<string>();
+ const succeeded=(action:RuntimeActionName)=>{
+  if(!guard.current()||selected.current!==selection)return;
+  selected.current=undefined;setSelection(undefined);
+  setNotice({taskId,text:'已'+actionLabels[action]+'，处理已生效'});
+  void state.refresh().catch(()=>state.reload());
+  onChanged?.();
+ };
+ // A command still running for this task (the dialog was closed, or it was loaded that way): wait for it quietly.
+ const pending=state.data?.task.pending_command_id??null,dialogOpen=!!selection;
+ useEffect(()=>{
+  if(!pending||dialogOpen)return;
+  let live=true;
+  void followRuntime(()=>state.refresh(),view=>!!view&&!view.task.pending_command_id,()=>live&&guard.current())
+   .then(outcome=>{if(live&&(outcome.kind==='timeout'||outcome.kind==='error'))setStalled(pending);});
+  return()=>{live=false;};
+ },[pending,dialogOpen,state.refresh]);
+ const waitedFor=useRef<string|undefined>(undefined);
+ useEffect(()=>{
+  if(!state.data)return;
+  const finished=waitedFor.current===taskId&&!pending;
+  waitedFor.current=pending?taskId:undefined;
+  if(finished&&!dialogOpen)onChanged?.();
+ },[state.data,pending,taskId]);
  const close=()=>{
   if(!guard.current()||selected.current!==selection)return;
   selected.current=undefined;setSelection(undefined);
@@ -173,8 +226,10 @@ export function RuntimeInteraction({taskId,onChanged}:{taskId:string;onChanged?:
  const view=state.data;if(!view)return null;
  return <Card title={view.node_name} actions={taskStateLabel(view.task.state,view.returned)===RETURNED_LABEL?<Badge tone="amber">{RETURNED_LABEL}</Badge>:<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><TimeLimitLine status={view.task.time_limit}/>{view.returned&&<ReturnedAlert returned={view.returned}/>}<RuntimeFields instanceId={view.task.instance_id} fields={view.fields} values={{}}/><TaskKnowledgePanel taskId={view.task.id} revision={view.task.revision}/>
   <div className="actions spaced">{view.actions.map(option=><Button key={option.action} variant={option.action==='reject'?'danger':'secondary'} disabled={!option?.enabled||!accessToken.isAvailable()} title={option.failure?userError(option.failure.code):undefined} onClick={()=>select({view,action:option.action})}>{actionLabels[option.action]}</Button>)}</div>
-  {!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>任务已结束，历史记录保留。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
-  <div aria-live="polite">{state.backgroundError&&<Alert tone="amber">{state.backgroundError}</Alert>}</div>
-  {selection&&<TaskConfirmation view={selection.view} action={selection.action} onClose={close}/>}
+  {!pending&&!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>任务已结束，历史记录保留。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
+  <div aria-live="polite">{state.backgroundError&&<Alert tone="amber">{state.backgroundError}</Alert>}
+   {notice?.taskId===taskId&&<Alert tone="green">{notice.text}</Alert>}
+   {pending&&!selection&&(stalled===pending?<><Alert tone="amber">暂时没有读到处理结果。</Alert><Button variant="secondary" onClick={()=>{setStalled(undefined);state.reload();}}>重新查询结果</Button></>:<Alert tone="amber">正在处理，请稍候</Alert>)}</div>
+  {selection&&<TaskConfirmation view={selection.view} action={selection.action} onClose={close} onSucceeded={succeeded}/>}
  </Card>;
 }

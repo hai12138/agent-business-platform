@@ -1,11 +1,12 @@
 import { Markdown } from '../ui/markdown';
 import { dataQaToolError, isDataQaTool } from '../data/data-qa';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { userError } from '../data/user-display';
 import type { ConversationRuntimeClient, OfferContext, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
 import { readOnlyText } from './RuntimeInteraction';
 import { ReturnedAlert } from './ReturnedNotice';
 import { HttpResponseError } from '../data/contracts';
+import { pollUntil } from '../data/poll';
 import { Alert, Button, Card } from '../ui/components';
 import { BrowserStepCard, isBrowserTool } from './BrowserStepCard';
 import { PendingBrowserCard } from './PendingBrowserCard';
@@ -28,22 +29,17 @@ export const executionLabels: Record<OfferExecution, string> = {
 /** Polls the confirmed action's receipt; 404/409 mean it has not been executed yet. */
 export async function followReceipt(
   runtime: Pick<ConversationRuntimeClient, 'receipt'>, invocationId: string, publish: (state: OfferExecution) => void, active: () => boolean,
-  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  wait?: (ms: number) => Promise<void>,
 ): Promise<void> {
   publish('pending');
-  for (let elapsed = 0; elapsed < RECEIPT_POLL_LIMIT_MS; elapsed += RECEIPT_POLL_MS) {
-    await wait(RECEIPT_POLL_MS);
-    if (!active()) return;
-    try {
-      const receipt = await runtime.receipt(invocationId);
-      if (!active()) return;
-      if (receipt.state === 'succeeded' || receipt.state === 'failed' || receipt.state === 'outcome_unknown') { publish(receipt.state); return; }
-    } catch (reason) {
-      if (!active()) return;
-      if (!(reason instanceof HttpResponseError) || ![404, 409].includes(reason.status)) { publish('unreadable'); return; }
-    }
-  }
-  publish('timeout');
+  const outcome = await pollUntil({
+    read: () => runtime.receipt(invocationId), active, wait, interval: () => RECEIPT_POLL_MS, limit: RECEIPT_POLL_LIMIT_MS,
+    done: receipt => receipt.state === 'succeeded' || receipt.state === 'failed' || receipt.state === 'outcome_unknown',
+    onError: reason => reason instanceof HttpResponseError && [404, 409].includes(reason.status) ? 'continue' : 'stop',
+  });
+  if (outcome.kind === 'done') publish(outcome.value.state as OfferExecution);
+  else if (outcome.kind === 'timeout') publish('timeout');
+  else if (outcome.kind === 'error') publish('unreadable');
 }
 const messageOf = (reason: unknown) => reason instanceof Error ? userError(reason.message) : '操作未完成，请重试';
 const errorLabels: Record<string, string> = {
@@ -70,19 +66,19 @@ export const SESSION_FAILURE_REASONS: Record<string, string> = {
 };
 
 /** Ordered agent text, query result cards and pending-action cards of one DSH session turn. */
-export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed, onContinue, plain = false }: {
+export function SessionTurnCards({ view, runtime, busy, canCancel, onCancel, onConfirmed, onExecuted, onContinue, plain = false }: {
   onContinue?(key: string, text: string): void; plain?: boolean; view: SessionTurnView; runtime: ConversationRuntimeClient; busy: boolean; canCancel: boolean;
-  onCancel(): void; onConfirmed(invocationId: string): void;
+  onCancel(): void; onConfirmed(invocationId: string): void; onExecuted?(): void;
 }) {
   return <div className="session-turn">
-    {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} onContinue={onContinue} plain={plain} />)}
+    {view.items.map((item, index) => <SessionItemCard key={index} item={item} runtime={runtime} busy={busy} onConfirmed={onConfirmed} onExecuted={onExecuted} onContinue={onContinue} plain={plain} />)}
     {view.runStatus === 'running' && !plain && <Alert><p>智能体正在处理本轮…</p>{canCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>取消本轮</Button>}</Alert>}
     {view.runStatus === 'cancelled' && <Alert tone="amber">本轮已取消；不撤销已提交的业务事实</Alert>}
     {view.runStatus === 'failed' && <Alert tone="amber">{SESSION_FAILED}{view.errorCode && SESSION_FAILURE_REASONS[view.errorCode] ? '（' + SESSION_FAILURE_REASONS[view.errorCode] + '）' : ''}</Alert>}
   </div>;
 }
 
-function SessionItemCard({ item, runtime, busy, onConfirmed, onContinue, plain }: { onContinue?(key: string, text: string): void; plain: boolean; item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
+function SessionItemCard({ item, runtime, busy, onConfirmed, onExecuted, onContinue, plain }: { onExecuted?(): void; onContinue?(key: string, text: string): void; plain: boolean; item: SessionItem; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   if (item.kind === 'text') return plain ? <div className="published-agent-message"><Markdown text={item.text} /></div> : <div className="user-message"><strong>智能体</strong><p>{item.text}</p></div>;
   if (item.toolName === 'browser_handoff' && typeof (item.result as { takeover_id?: unknown } | undefined)?.takeover_id === 'string') return <TakeoverCard takeoverId={(item.result as { takeover_id: string }).takeover_id} onContinue={onContinue} />;
   if (item.toolName === 'schedule_task_propose' && typeof (item.result as { proposal_id?: unknown } | undefined)?.proposal_id === 'string') return <ScheduleProposalCard taskId={(item.result as { proposal_id: string }).proposal_id} />;
@@ -102,7 +98,7 @@ function SessionItemCard({ item, runtime, busy, onConfirmed, onContinue, plain }
     {item.status === 'ok' ? <QueryResult result={item.result} /> : <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '查询未完成：' + (item.errorCode ?? '等待结果')}</Alert>}
   </Card>;
   return <Card title={'待确认的操作：' + item.capabilityName}>
-    {item.offerId ? <OfferCard offerId={item.offerId} state={item.offerState} runtime={runtime} busy={busy} onConfirmed={onConfirmed} />
+    {item.offerId ? <OfferCard offerId={item.offerId} state={item.offerState} runtime={runtime} busy={busy} onConfirmed={onConfirmed} onExecuted={onExecuted} />
       : item.status === 'error' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '未能生成操作提议：' + (item.errorCode ?? '')}</Alert>
       : <p className="muted">正在生成待确认的操作…</p>}
   </Card>;
@@ -128,7 +124,7 @@ export function OfferContextView({ context, failed }: { context: OfferContext | 
   </>;
 }
 
-function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: string; state?: 'pending_confirmation' | 'confirmed'; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
+function OfferCard({ offerId, state, runtime, busy, onConfirmed, onExecuted }: { onExecuted?(): void; offerId: string; state?: 'pending_confirmation' | 'confirmed'; runtime: ConversationRuntimeClient; busy: boolean; onConfirmed(id: string): void }) {
   const [offer, setOffer] = useState<SessionOffer>();
   const [display, setDisplay] = useState<Record<string, { label: string | null; fileName: string | null }>>({});
   const [error, setError] = useState('');
@@ -137,11 +133,13 @@ function OfferCard({ offerId, state, runtime, busy, onConfirmed }: { offerId: st
   const [invocationId, setInvocationId] = useState<string>();
   const [execution, setExecution] = useState<OfferExecution>();
   const [context, setContext] = useState<OfferContext>();
+  const executed = useRef(onExecuted);
+  executed.current = onExecuted;
   const [contextFailed, setContextFailed] = useState(false);
   useEffect(() => {
     if (!invocationId) return undefined;
     let valid = true;
-    void followReceipt(runtime, invocationId, setExecution, () => valid);
+    void followReceipt(runtime, invocationId, state => { setExecution(state); if (state === 'succeeded') executed.current?.(); }, () => valid);
     return () => { valid = false; };
   }, [runtime, invocationId]);
   useEffect(() => {

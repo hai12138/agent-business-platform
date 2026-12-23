@@ -30,6 +30,8 @@ vi.mock('react', async original => {
       return h.slots[index];
     },
     useCallback: (callback: (...args: unknown[]) => unknown, deps: unknown[]) => h.capture ? callback : actual.useCallback(callback, deps),
+    // the mount flag effect has nothing to observe in a captured render
+    useEffect: (effect: () => void, deps?: unknown[]) => { if (!h.capture) actual.useEffect(effect, deps); },
     useSyncExternalStore: (...args: Parameters<typeof actual.useSyncExternalStore>) => h.capture ? args[1]() : actual.useSyncExternalStore(...args),
   };
 });
@@ -99,7 +101,7 @@ function service() {
   return { request, prepare };
 }
 beforeEach(() => { h.capture = false; h.cursor = 0; h.slots = []; h.generation = 1; h.read.data = undefined; h.read.error = undefined; h.read.loading = false; h.read.reload.mockClear(); });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it('localizes the test environment and production gate explanations without adding routes or actions', () => {
   h.read.data = [];
@@ -140,6 +142,7 @@ it('submits one confirmed immutable payload and uses only receipt reads until th
   const { request, prepare } = service();
   let resolveWrite!: (value: unknown) => void;
   request.mockImplementationOnce(() => new Promise(resolve => { resolveWrite = resolve; }));
+  vi.useFakeTimers();
   const before = structuredClone(view), render = form(); edit(render(), 'Entered value（虚构）'); confirm(render());
   const ready = render(); submit(ready); submit(ready);
   const locked = render();
@@ -155,7 +158,9 @@ it('submits one confirmed immutable payload and uses only receipt reads until th
   resolveWrite({ ...receipt, key: body.idempotency_key }); await settle();
   expect(find<Parameters<typeof CommandReceipt>[0]>(render(), CommandReceipt).props.receipt).toMatchObject({ id: commandId, version_id: versionId, state: 'pending' });
   expect(elements(render()).some(element => element.type === Link)).toBe(false);
-  find<Parameters<typeof CommandReceipt>[0]>(render(), CommandReceipt).props.onRefresh?.(); await settle();
+  // a pending start is read automatically; no manual button while it is being followed
+  expect(find<Parameters<typeof CommandReceipt>[0]>(render(), CommandReceipt).props).toMatchObject({ waiting: true, onRefresh: undefined });
+  await vi.advanceTimersByTimeAsync(500);
   expect(request.mock.calls[1]).toEqual(['/runtime-commands/' + commandId]);
   expect(find<Parameters<typeof CommandReceipt>[0]>(render(), CommandReceipt).props.receipt?.state).toBe('outcome_unknown');
   submit(render()); await settle(); expect(request).toHaveBeenCalledTimes(2);

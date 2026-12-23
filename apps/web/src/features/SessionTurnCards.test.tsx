@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConversationRuntimeClient, type SessionTurnView } from '../data/conversation-runtime';
 import { HttpResponseError } from '../data/contracts';
 import { HttpRepository } from '../data/http';
+import cardSource from './SessionTurnCards.tsx?raw';
 import { executionLabels, followReceipt, RECEIPT_POLL_LIMIT_MS, RECEIPT_POLL_MS, OfferContextView, SessionTurnCards } from './SessionTurnCards';
 
 const conversation = 'a1100000-0000-4000-8000-000000000001';
@@ -136,4 +137,9 @@ it('shows why the task came back above the application on the confirmation card'
   const offerId = 'a1100000-0000-4000-8000-000000000042';
   const client = new ConversationRuntimeClient(new HttpRepository('/api', async () => Response.json({ applicant_name: null, fields: [], returned })));
   await expect(client.sessionOfferContext(offerId)).resolves.toEqual({ applicantName: null, fields: [], returned });
+});
+
+it('tells the page when a confirmed action has been executed', () => {
+  expect(cardSource).toContain("state => { setExecution(state); if (state === 'succeeded') executed.current?.(); }");
+  expect(cardSource).toContain('onConfirmed={onConfirmed} onExecuted={onExecuted}');
 });

@@ -28,6 +28,7 @@ import { PublishedComposer, sentChips as chipsToSend, ThinkingDots, useComposerC
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
 import { taskStateLabel } from './ReturnedNotice';
+import { createFollowUp } from '../data/follow-up';
 import { InstanceAttachments } from './InstanceAttachments';
 import { AttachmentPreview } from './AttachmentPreview';
 import { userError } from '../data/user-display';
@@ -65,6 +66,11 @@ export function taskLine(item: RuntimeTask, view: TaskInteraction | undefined): 
     return [summary.applicant_name ? '申请人 ' + summary.applicant_name : '', summary.items.map(entry => entry.value).join(' · ')].filter(Boolean).join(' · ');
   }
   return (view?.summary.business_name ?? '') + ' ' + shortTime(item.updated_at);
+}
+/** A reread never blanks the list: with more pages to come it only adds and updates rows; a complete
+ *  first page also drops what is gone, except the task on screen. */
+export function mergeTaskRows(current: ReadonlyMap<string, RuntimeTask>, items: readonly RuntimeTask[], complete: boolean, open: string): Map<string, RuntimeTask> {
+  return new Map([...[...current].filter(([id]) => !complete || id === open), ...items.map(item => [item.id, item] as const)]);
 }
 export const taskReference = (view: TaskInteraction | undefined, task: RuntimeTask) => (view?.summary.business_name ?? '业务事项') + ' ' + task.instance_id.slice(0, 8);
 
@@ -202,6 +208,8 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const [pendingOpening, setPendingOpening] = useState<PendingOpening>();
   const [latest, setLatest] = useState<Latest>(), [reload, setReload] = useState(0);
   const [taskReload, setTaskReload] = useState(0);
+  const openTask = useRef(taskParam);
+  openTask.current = taskParam;
   const [taskCursor, setTaskCursor] = useState<string | null>(null);
   const taskRows = useRef(new Map<string, RuntimeTask>());
   const [owned, setOwned] = useState<Record<string, boolean>>({});
@@ -227,10 +235,10 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
       try {
         const result = await work.repository.tasks(entry, channel, undefined);
         if (!valid) return;
-        taskRows.current = new Map(result.items.map(item => [item.id, item]));
+        taskRows.current = mergeTaskRows(taskRows.current, result.items, result.next_cursor === null, openTask.current);
         setTasks([...taskRows.current.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));
         setTaskCursor(result.next_cursor);
-      } catch { if (valid) setTasks([]); }
+      } catch { if (valid) setTasks(current => current ?? []); }
     })();
     return () => { valid = false; };
   }, [work, entry, channel, taskReload]);
@@ -284,6 +292,24 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     return () => { valid = false; };
   }, [taskParam, tasks === undefined]);
   useEffect(() => { if (task && !views[task.id]) void loadView([task.id]); }, [task?.id]);
+
+  // After work changes: reread the list and the open task, and once more shortly after,
+  // because the engine creates the next task of the flow a moment later.
+  const reloadWork = useRef<() => void>(() => undefined);
+  reloadWork.current = () => {
+    setTaskReload(value => value + 1);
+    if (!taskParam) return;
+    void runtimeClient.interaction(taskParam).then(view => {
+      if (!live.current) return;
+      taskRows.current.set(view.task.id, view.task);
+      setDeepTask(current => current?.id === view.task.id ? view.task : current);
+      setTasks([...taskRows.current.values()].sort((x, y) => y.updated_at.localeCompare(x.updated_at)));
+      setViews(current => ({ ...current, [view.task.id]: view }));
+    }).catch(() => undefined);
+  };
+  const followUp = useMemo(() => createFollowUp(() => reloadWork.current(), 2500), []);
+  useEffect(() => () => followUp.cancel(), [followUp]);
+  const workChanged = useCallback(() => { reloadWork.current(); followUp.schedule(); }, [followUp]);
 
   const listed = !!conversationParam && !!conversations?.some(item => item.id === conversationParam);
   useEffect(() => {
@@ -495,8 +521,8 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
     {hero ? <div className="published-hero"><div className="published-column-narrow">{notices}<div className="published-empty"><h1>{agent.name}</h1><p>{agent.description || '输入消息开始新的对话。'}</p></div></div>{composer}</div>
       : <><div className="published-scroller" ref={scrollRef} onScroll={onScroll}><div className="published-column published-column-flow"><div className="published-scroll-content" ref={contentRef}>
         {notices}
-        {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={() => setTaskReload(value => value + 1)} />
-          : <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} optimisticFiles={optimisticFiles} preview={preview} finalView={finalView} streaming={streamLive} activeTurnId={activeTurn} onTurns={setTurns} onLatest={setLatest} onCancel={() => void cancel()} onContinue={(key, message) => { queued.current.offer(key, message); if (continueIdle) flush(); }}
+        {task ? <TaskDetail task={task} view={views[task.id]} busy={busy} onHandle={() => void handleInChat(task)} onChanged={workChanged} />
+          : <Transcript runtime={runtime} conversationId={conversationId} subjectId={subjectId} reload={reload} optimistic={optimistic} optimisticFiles={optimisticFiles} preview={preview} finalView={finalView} streaming={streamLive} activeTurnId={activeTurn} onTurns={setTurns} onLatest={setLatest} onCancel={() => void cancel()} onExecuted={workChanged} onContinue={(key, message) => { queued.current.offer(key, message); if (continueIdle) flush(); }}
               onLoaded={list => { const sent = optimisticTurn.current; if (sent && list.some(message => message.turnId === sent)) { optimisticTurn.current = undefined; setOptimistic(undefined); setOptimisticFiles([]); } }} />
         }
       </div>{!pinned && !task && <button type="button" className="published-to-bottom" onClick={() => toBottom(true)}>↓ 回到底部</button>}</div></div>{!task && composer}{!task && navigatorShown && <TurnNavigator turns={turns} scrollRef={scrollRef} />}</>}
@@ -541,7 +567,7 @@ export async function openStoredAttachment(client: Pick<AttachmentClient, 'downl
   return { blob: await client.download(row), name: attachmentName(row) };
 }
 
-function Transcript({ runtime, conversationId, subjectId, reload, optimistic, optimisticFiles, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onContinue, onLoaded }: { onContinue: (key: string, text: string) => void; onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimisticFiles: string[]; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (list: RetainedMessage[]) => void }) {
+function Transcript({ runtime, conversationId, subjectId, reload, optimistic, optimisticFiles, preview, finalView, streaming, activeTurnId, onTurns, onLatest, onCancel, onContinue, onLoaded, onExecuted }: { onExecuted: () => void; onContinue: (key: string, text: string) => void; onTurns: (turns: NavigatorTurn[]) => void; activeTurnId?: string; finalView?: { turnId: string; view: SessionTurnView }; streaming: boolean; preview?: { text: string; thinking: boolean; ended?: boolean }; runtime: ConversationRuntimeClient; conversationId: string; subjectId: string; reload: number; optimisticFiles: string[]; optimistic?: string; onLatest: (value: Latest | undefined) => void; onCancel: () => void; onLoaded: (list: RetainedMessage[]) => void }) {
   const [messages, setMessages] = useState<RetainedMessage[]>();
   const [views, setViews] = useState<Record<string, TurnView>>({});
   const [count, setCount] = useState(PAGE_TURNS), [error, setError] = useState('');
@@ -622,7 +648,7 @@ function Transcript({ runtime, conversationId, subjectId, reload, optimistic, op
       return <article key={message.id} className="published-turn" data-turn-id={message.turnId}>
         <div className="published-user-message">{message.text}</div>
         <FileChips names={(filesByTurn[message.turnId] ?? []).map(attachmentName)} onOpen={index => void openFile(filesByTurn[message.turnId][index])} />
-        {view?.session ? <SessionTurnCards plain view={view.session} runtime={runtime} busy={false} canCancel={isLast} onCancel={onCancel} onConfirmed={() => undefined} onContinue={onContinue} />
+        {view?.session ? <SessionTurnCards plain view={view.session} runtime={runtime} busy={false} canCancel={isLast} onCancel={onCancel} onConfirmed={() => undefined} onExecuted={onExecuted} onContinue={onContinue} />
           : view?.reply ? <div className="published-agent-message"><Markdown text={view.reply} /></div> : view || isLast ? null : <Skeleton />}
         {isLast && !optimistic && previewBlock}
         {!optimistic && !previewBlock && message.turnId === activeTurnId && !view?.reply && !view?.session?.items.some(item => item.kind === 'text') && <ThinkingDots />}
