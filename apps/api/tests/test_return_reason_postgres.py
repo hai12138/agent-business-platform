@@ -16,6 +16,8 @@ from test_runtime_aggregation import observe_synthetic_engine
 from test_runtime_postgres import runtime_database as runtime_database
 from test_runtime_task_effects import Record, TaskEngine
 
+from agent_platform_api.agent.errors import AgentError
+from agent_platform_api.agent.my_tasks import MyTaskList, OfferedTargets
 from agent_platform_api.authorization.domain import PermissionDomain, Subject, SubjectKind
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.persistence.migrations import MIGRATION_ROOT
@@ -155,3 +157,35 @@ def test_the_rework_task_says_who_rejected_it_and_why(flow: Flow) -> None:
     # the approver's new task after the resubmission is not "returned"
     again = flow.next_task_as("task-approve-2", "approve")
     assert flow.query.interaction(again.id, approver).returned is None
+
+
+def test_the_agents_list_shows_a_task_to_who_must_act_on_it(flow: Flow) -> None:
+    submitter, approver = flow.person(0), flow.person(1)
+    tasks = MyTaskList(flow.query)
+    instance = flow.scenario.actions.human.runtime.instance(flow.start_task.instance_id)
+    scope = frozenset({(instance.business_id, instance.version_id)})
+
+    def mine(subject: Subject) -> dict[str, Any]:
+        return tasks.read(subject, scope, OfferedTargets()).result
+
+    applicant = Subject(flow.scenario.applicant, SubjectKind.HUMAN)
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    flow.complete(flow.start_task, submitter)
+    approve = flow.next_task("approve")
+    # a candidate sees the unclaimed task; the applicant, though they may read it, does not
+    (row,) = mine(approver)["待办"]
+    assert (row["环节"], row["状态"]) == ("方案部审批", "待认领")
+    assert mine(applicant)["待办总数"] == 0
+    with pytest.raises(AgentError, match="my_tasks_access_denied"):
+        mine(stranger)
+    flow.engine.record = Record(id=approve.engine_task_id, node_id="approve")
+    flow.act(approve, approver, "claim")
+    assert mine(approver)["待办"][0]["状态"] == "待办理"
+    flow.act(approve, approver, "reject", "利率太少")
+    flow.next_task_as("task-rework", "review")
+    (row,) = mine(submitter)["待办"]
+    assert row["状态"] == "被退回，待办理"
+    assert (row["退回"]["环节"], row["退回"]["原因"]) == ("方案部审批", "利率太少")
+    assert mine(approver)["待办总数"] == 0
+    # another business version is out of the agent's scope
+    assert tasks.read(submitter, frozenset(), OfferedTargets()).result["待办总数"] == 0

@@ -69,6 +69,7 @@ from .action_projection import EnterpriseActionTarget, StartTarget, TaskTarget
 from .agent_session import (
     ACTION_TOOL_MESSAGE,
     KNOWLEDGE_TOOL_NAME,
+    LIST_MY_TASKS,
     SessionTool,
     TranscriptRecord,
     build_tools,
@@ -77,7 +78,6 @@ from .agent_session import (
     host_tool_list,
     keyword_of,
     neutral_transcript,
-    offered_fixed_tool_names,
     resolve_tool,
     tools_hash,
 )
@@ -93,10 +93,17 @@ from .invocation_domain import (
 )
 from .invocations import AgentInvocationService
 from .knowledge import AgentKnowledge
+from .my_tasks import MyTaskList, business_scope, offered_targets
 from .router import TargetSearch
 from .routing import ConversationRouting
 from .session_time import now_line, time_line
 
+TARGET_HINT = "需要且只能填写 target_id 或 keyword 之一"
+TASKS_LINE = (
+    "用户问自己的待办、需要处理的工作时，调用 list_my_tasks，不要用关键词查找；"
+    "用户说“这个”“这条”而没有指明是哪一条时，先调用 list_my_tasks，"
+    "只有一条就直接按那一条回答（用 查询目标 查详情），有多条时列出来请用户选。\n"
+)
 EMPTY_LOOKUP_NOTE = (
     "未找到匹配的流程。若用户要办理待办，直接使用对应办理工具的可选目标，不要因为未找到而停止办理。"
 )
@@ -236,6 +243,20 @@ def _stored_input(name: str, args: Any) -> dict[str, Any]:
     return stored
 
 
+def _ambiguous_target(tools: tuple[SessionTool, ...], frame: dict[str, Any]) -> bool:
+    """A targeted Query called with neither or both of target_id and keyword."""
+    tool = next((t for t in tools if t.name == frame["name"]), None)
+    args = frame["args"]
+    return bool(
+        tool
+        and tool.targeted
+        and tool.kind == "Query"
+        and isinstance(args, dict)
+        and set(args) <= set(tool.parameters["properties"])  # type: ignore[arg-type]
+        and ("target_id" in args) == ("keyword" in args)
+    )
+
+
 class DshAgentSessionWorker:
     data_qa: DataQaTools | None = None
 
@@ -264,10 +285,12 @@ class DshAgentSessionWorker:
         data_qa: DataQaTools | None = None,
         schedules: ScheduleTools | None = None,
         data_tables: DataTableTools | None = None,
+        my_tasks: MyTaskList | None = None,
     ) -> None:
         self.data_qa = data_qa
         self.schedules = schedules
         self.data_tables = data_tables
+        self.my_tasks = my_tasks
         self.analytics, self.business_names = analytics, business_names
         self.browser = browser
         self.turn_end = turn_end
@@ -375,6 +398,18 @@ class DshAgentSessionWorker:
             )
             turns.repository.save(routing_turn, accepted.revision)
             time_text, zone_label = time_line(accepted.created_at)
+            my_scope = business_scope(context) if self.my_tasks is not None else frozenset()
+            fixed = fixed_tools(
+                self.attachments is not None,
+                bool(references),
+                getattr(context.layers[1], "base_capabilities", None),
+                offered_analytics,
+                self.browser is not None,
+                offered_data_qa[1],
+                schedules=self.schedules is not None,
+                data_tables=bool(offered_spaces),
+                my_tasks=bool(my_scope),
+            )
             self.repository.add_run(
                 {
                     "id": str(run_id),
@@ -393,19 +428,7 @@ class DshAgentSessionWorker:
                     "offered_data_qa_model_ids": sorted(
                         str(model) for model in offered_data_qa[0].values()
                     ),
-                    "tools_hash": tools_hash(
-                        tools,
-                        fixed_tools(
-                            self.attachments is not None,
-                            bool(references),
-                            getattr(context.layers[1], "base_capabilities", None),
-                            offered_analytics,
-                            self.browser is not None,
-                            offered_data_qa[1],
-                            schedules=self.schedules is not None,
-                            data_tables=bool(offered_spaces),
-                        ),
-                    ),
+                    "tools_hash": tools_hash(tools, fixed),
                     "trace_id": str(accepted.trace_id),
                     "created_at": now.isoformat(),
                     "time_line": time_text,
@@ -415,17 +438,7 @@ class DshAgentSessionWorker:
             history = self.repository.history(conversation.id, accepted.created_at)
         schemas = tuple(tool_schema(t.name, t.description, t.parameters) for t in tools)
         schemas += tuple(
-            tool_schema(str(t["name"]), str(t["description"]), t["parameters"])
-            for t in fixed_tools(
-                self.attachments is not None,
-                bool(references),
-                getattr(context.layers[1], "base_capabilities", None),
-                offered_analytics,
-                self.browser is not None,
-                offered_data_qa[1],
-                schedules=self.schedules is not None,
-                data_tables=bool(offered_spaces),
-            )
+            tool_schema(str(t["name"]), str(t["description"]), t["parameters"]) for t in fixed
         )
         state: dict[str, Any] = {
             "step": 0,
@@ -445,6 +458,9 @@ class DshAgentSessionWorker:
             "data_space_catalog": space_catalog,
             "agent_id": getattr(context.layers[1], "agent_id", None),
             "evidence": bool(self.evidence_link and self.evidence_link(conversation.id)),
+            "fixed": fixed,
+            "my_scope": my_scope,
+            "my_targets": offered_targets(tools, context) if my_scope else None,
         }
         status, error = "completed", None
         try:
@@ -560,16 +576,7 @@ class DshAgentSessionWorker:
         if policy is None:
             raise AgentError("agent_session_unconfigured")
         records = [TranscriptRecord(**item) for item in history]
-        offered = offered_fixed_tool_names(
-            self.attachments is not None,
-            bool(state["knowledge"]),
-            state["base"],
-            state["analytics"],
-            self.browser is not None,
-            state["data_qa"],
-            schedules=self.schedules is not None,
-            data_tables=bool(state["data_spaces"]),
-        )
+        offered = frozenset(str(t["name"]) for t in state["fixed"])
         start = {
             "session_id": str(run_id),
             "model": model.name,
@@ -580,6 +587,7 @@ class DshAgentSessionWorker:
             + (EVALUATION_LINE if state["evaluation"] else "")
             + state["time_line"]
             + "\n"
+            + (TASKS_LINE if LIST_MY_TASKS in offered else "")
             + (ATTACHMENT_LINE if "list_attachments" in offered else "")
             + (KNOWLEDGE_LINE if KNOWLEDGE_TOOL_NAME in offered else "")
             + (ANALYTICS_LINE if QUERY_TOOL_NAME in offered else "")
@@ -596,19 +604,7 @@ class DshAgentSessionWorker:
                 else ""
             )
             + context.layers[1].instruction,
-            "tools": host_tool_list(tools)
-            + list(
-                fixed_tools(
-                    self.attachments is not None,
-                    bool(state["knowledge"]),
-                    state["base"],
-                    state["analytics"],
-                    self.browser is not None,
-                    state["data_qa"],
-                    schedules=self.schedules is not None,
-                    data_tables=bool(state["data_spaces"]),
-                )
-            ),
+            "tools": host_tool_list(tools) + list(state["fixed"]),
             "seed": [],
             "transcript": neutral_transcript(records),
             "text": text,
@@ -828,6 +824,14 @@ class DshAgentSessionWorker:
                     run_id=run_id,
                     owner_id=subject.id,
                 )
+            elif name == LIST_MY_TASKS:
+                if args or self.my_tasks is None:
+                    raise AgentError("session_tool_input_invalid")
+                tasks = self.my_tasks.read(subject, state["my_scope"], state["my_targets"])
+                found = state.setdefault("found", {})
+                for tool_name, ids in tasks.found.items():
+                    found.setdefault(tool_name, set()).update(ids)
+                result, kept = tasks.result, tasks.ledger
             elif name == "list_attachments":
                 if args or self.attachments is None:
                     raise AgentError("session_tool_input_invalid")
@@ -882,26 +886,25 @@ class DshAgentSessionWorker:
         tools: tuple[SessionTool, ...],
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        if frame["name"] in offered_fixed_tool_names(
-            self.attachments is not None,
-            bool(state["knowledge"]),
-            state["base"],
-            state["analytics"],
-            self.browser is not None,
-            state["data_qa"],
-            schedules=self.schedules is not None,
-            data_tables=bool(state["data_spaces"]),
-        ):
+        if frame["name"] in {t["name"] for t in state["fixed"]}:
             return self._attachment_tool(
                 frame, run_id, turn_id, conversation_id, subject, trace, state
             )
         found: dict[str, set[str]] = state.setdefault("found", {})
-        tool, target = resolve_tool(
-            tools,
-            frame["name"],
-            frame["args"],
-            {name: frozenset(ids) for name, ids in found.items()},
-        )
+        try:
+            tool, target = resolve_tool(
+                tools,
+                frame["name"],
+                frame["args"],
+                {name: frozenset(ids) for name, ids in found.items()},
+            )
+        except AgentError as failure:
+            if str(failure) == "session_tool_input_invalid" and _ambiguous_target(tools, frame):
+                hint = TARGET_HINT
+                if any(t["name"] == LIST_MY_TASKS for t in state["fixed"]):
+                    hint += "；查用户自己的待办请用 list_my_tasks"
+                raise AgentError(hint) from failure
+            raise
         lookup = tool.kind == "Query" and tool.targeted and target is None
         keyword = keyword_of(frame["args"]) if lookup else ""
         search: TargetSearch | None = None

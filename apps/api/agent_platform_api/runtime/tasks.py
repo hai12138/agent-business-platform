@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
@@ -32,6 +33,25 @@ class TaskSummary(Definition):
     items: tuple[SummaryItem, ...] = ()
     # sent back by a rejection or return; the reason is only in the task interaction
     returned: bool = Field(default=False, exclude_if=lambda value: not value)
+
+
+def handler_ids(
+    state: str,
+    candidate_ids: Iterable[UUID],
+    participants: Iterable[tuple[UUID, str, UUID | None]],
+) -> set[UUID]:
+    """Who is expected to act on an open task now: the candidates of an unclaimed one, else its
+    active participants and the delegates of delegated ones. `participants` are (user, state,
+    delegate). Reminders and the agent's to-do list share this."""
+    if state == "unclaimed":
+        return set(candidate_ids)
+    return {
+        person
+        for user, participant_state, delegate in participants
+        if participant_state in ("active", "delegated")
+        for person in ((user,) if participant_state == "active" else (delegate,))
+        if person is not None
+    }
 
 
 class TaskParticipant(Definition):

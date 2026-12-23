@@ -29,6 +29,7 @@ from agent_platform_api.agent.agent_session_worker import DshAgentSessionWorker,
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.agent.gateway_authentication import VerifiedForward
 from agent_platform_api.agent.invocations import AgentInvocationService
+from agent_platform_api.agent.my_tasks import MyTaskList
 from agent_platform_api.agent.router import AgentRouter
 from agent_platform_api.agent.routing import ConversationRouting
 from agent_platform_api.agent.turn import ConversationTurns
@@ -299,3 +300,56 @@ def test_worker_drives_a_real_turn_through_session_rows_invocation_receipt_and_c
             "UPDATE platform_agent.invocations SET tool_call_id=NULL WHERE id=%s", (result[0][1],)
         )
     assert Jsonb and AgentError
+
+
+def test_list_my_tasks_reads_the_persons_own_work_and_records_counts_only(
+    session_invocation_database: str, entry_authority: EntryAuthorityScenario
+) -> None:
+    dsn = session_invocation_database
+    scenario, turn, routing, invocations, _source = build(dsn, entry_authority)
+    migrations = MIGRATION_ROOT
+    with psycopg.connect(dsn) as connection:
+        connection.execute((migrations / "0097_agent_session_attachment_calls.up.sql").read_text())
+        connection.execute((migrations / "0176_session_list_my_tasks_calls.up.sql").read_text())
+
+    class TasksHost(Host):
+        def run_turn(self, start: Any, *, on_http: Any, on_tool: Any, cancelled: Any) -> Any:
+            self.start = start
+            on_http({"type": "http_request", "id": "h1", "url": "u", "body": "{}"})
+            self.result = on_tool(
+                {"type": "tool_request", "id": "t1", "name": "list_my_tasks", "args": {}}
+            )
+            on_http({"type": "http_request", "id": "h2", "url": "u", "body": "{}"})
+            return {"end": {"aborted": False}, "steps": 2}
+
+    answers = iter([reply("我来看一下"), reply("好")])
+    host = TasksHost()
+    DshAgentSessionWorker(
+        enabled=frozenset({scenario.conversation.id}),
+        routing=routing,
+        repository=PostgresAgentSessionRepository(dsn),
+        host=host,  # type: ignore[arg-type]
+        steps=lambda *_a, **_k: next(answers),
+        invocations=invocations,
+        dispatcher=None,  # type: ignore[arg-type]
+        model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
+        entry=lambda _c: (uuid4(), 1, "d" * 64),
+        my_tasks=MyTaskList(scenario.queries.queries),
+    ).run(turn.id)
+
+    assert [t["name"] for t in host.start["tools"]][-1] == "list_my_tasks"
+    listed = host.result["result"]
+    assert listed["待办总数"] == len(listed["待办"])
+    stored = rows(
+        dsn,
+        "SELECT tool_name,status,result FROM platform_conversation.session_attachment_calls "
+        "WHERE turn_id=%s",
+        turn.id,
+    )
+    assert [r[:2] for r in stored] == [("list_my_tasks", "ok")]
+    assert set(stored[0][2]) == {"待办总数", "task_ids"}
+    assert stored[0][2]["待办总数"] == listed["待办总数"]
+    with psycopg.connect(dsn) as connection:
+        connection.execute("SET session_replication_role = replica")  # rows are insert-only
+        connection.execute("DELETE FROM platform_conversation.session_attachment_calls")
+        connection.execute((migrations / "0097_agent_session_attachment_calls.down.sql").read_text())

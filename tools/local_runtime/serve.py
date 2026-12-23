@@ -545,6 +545,7 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
             AgentSessionHost,
         )
         from agent_platform_api.agent.agent_session_worker import DshAgentSessionWorker
+        from agent_platform_api.agent.my_tasks import MyTaskList
         from agent_platform_api.persistence.agent_session_repository import (
             PostgresAgentSessionRepository,
         )
@@ -586,6 +587,7 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
             evidence_link=session_repository.is_runtime_test_conversation,
             attachments=getattr(app.state, "agent_attachments", None),
             knowledge=getattr(app.state, "agent_knowledge", None),
+            my_tasks=MyTaskList(services.invocations.queries.queries),
         )
         from agent_platform_api.launcher_extras import session_extras
 

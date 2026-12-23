@@ -117,6 +117,7 @@ KEYWORD_PARAMETER: dict[str, JsonValue] = {
         "仅用于查询：用户要查的流程不在可选目标中时，"
         "用单号、申请人或字段内容查找；与 target_id 二选一。"
         "办理待办（认领、批准、驳回、提交、完成等）不要先查找，直接使用对应办理工具的可选目标。"
+        "查用户自己的待办不要用查找（有 list_my_tasks 时用它）。"
     ),
 }
 
@@ -352,6 +353,17 @@ CURRENT_TIME_TOOL: dict[str, JsonValue] = {
 }
 
 
+LIST_MY_TASKS = "list_my_tasks"
+LIST_MY_TASKS_TOOL: dict[str, JsonValue] = {
+    "name": LIST_MY_TASKS,
+    "description": (
+        "列出当前用户现在需要办理的待办（环节、申请人、摘要、时限、是否被退回及原因、可办理的操作）。"
+        "其中“查询目标”“办理目标”只用于调用其他工具，向用户不说ID。"
+    ),
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+
+
 SEARCH_KNOWLEDGE_TOOL: dict[str, JsonValue] = {
     "name": "search_knowledge",
     "description": "检索本智能体知识库，返回带出处的原文片段。",
@@ -378,6 +390,7 @@ def fixed_tools(
     data_qa: tuple[dict[str, Any], ...] = (),
     schedules: bool = False,
     data_tables: bool = False,
+    my_tasks: bool = False,
 ) -> tuple[dict[str, JsonValue], ...]:
     """Fixed tools. Legacy (None): the clock always, attachment/knowledge tools when configured.
 
@@ -414,6 +427,7 @@ def fixed_tools(
             if data_qa and not (analytics and listed is not None and "process_analytics" in listed)
             else ()
         ),
+        *((LIST_MY_TASKS_TOOL,) if my_tasks else ()),
     )
 
 
@@ -426,6 +440,7 @@ def offered_fixed_tool_names(
     data_qa: tuple[dict[str, Any], ...] = (),
     schedules: bool = False,
     data_tables: bool = False,
+    my_tasks: bool = False,
 ) -> frozenset[str]:
     return frozenset(
         str(tool["name"])
@@ -438,6 +453,7 @@ def offered_fixed_tool_names(
             data_qa,
             schedules=schedules,
             data_tables=data_tables,
+            my_tasks=my_tasks,
         )
     )
 

@@ -29,6 +29,7 @@ from .summary import (
     summary_items,
 )
 from .task_repository import all_instance_tasks
+from .tasks import handler_ids
 from .visibility import shown_at
 
 logger = logging.getLogger(__name__)
@@ -276,17 +277,8 @@ class ReminderWorker:
 
     @staticmethod
     def _handlers(connection: Any, task_id: UUID, state: str, candidates: list[UUID]) -> list[UUID]:
-        if state == "unclaimed":
-            people = set(candidates)
-        else:
-            people = {
-                value
-                for user, participant_state, delegate in connection.execute(
-                    HANDLERS_SQL, (task_id,)
-                ).fetchall()
-                for value in ((user,) if participant_state == "active" else (delegate,))
-                if value is not None
-            }
+        rows = [] if state == "unclaimed" else connection.execute(HANDLERS_SQL, (task_id,))
+        people = handler_ids(state, candidates, rows)
         if not people:
             return []
         return sorted(

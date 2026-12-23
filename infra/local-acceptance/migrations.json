@@ -673,6 +673,10 @@
     {
       "path": "migrations/platform/0175_wechat_binding_unbound_reason.up.sql",
       "sha256": "b9fff1586bf0f959ad2ea5e8f7594328071c89f0a46f37d58a7f4f290335aa2c"
+    },
+    {
+      "path": "migrations/platform/0176_session_list_my_tasks_calls.up.sql",
+      "sha256": "96ea32095e287741c9ffa66c01d560b4166fa41d3b9a61822f09b3c78aea1f3b"
     }
   ],
   "chain": [
@@ -1434,6 +1438,10 @@
     {
       "path": "migrations/platform/0175_wechat_binding_unbound_reason.up.sql",
       "sha256": "b9fff1586bf0f959ad2ea5e8f7594328071c89f0a46f37d58a7f4f290335aa2c"
+    },
+    {
+      "path": "migrations/platform/0176_session_list_my_tasks_calls.up.sql",
+      "sha256": "96ea32095e287741c9ffa66c01d560b4166fa41d3b9a61822f09b3c78aea1f3b"
     }
   ],
   "excluded": [
