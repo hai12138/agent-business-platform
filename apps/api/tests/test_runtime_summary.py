@@ -260,3 +260,21 @@ def test_a_returned_reminder_keeps_the_whole_reason_and_cuts_the_summary() -> No
     assert assigned_message("采购", "返工", instance, "", reason) == (
         f"【退回待办】采购·返工｜{reason}{number}"
     )
+
+
+def test_a_capability_result_carries_only_the_summary_values_it_declares() -> None:
+    from agent_platform_api.agent.capability_queries import _declared_summary
+    from agent_platform_api.runtime.query_models import RuntimeSummary
+    from agent_platform_api.runtime.tasks import SummaryItem
+
+    declared, other = uuid4(), uuid4()
+    summary = RuntimeSummary.model_construct(
+        summary_items=(
+            SummaryItem(id=declared, label="事项", value="a"),
+            SummaryItem(id=other, label="金额", value="1"),
+        )
+    )
+    candidate: Any = SimpleNamespace(declaration=SimpleNamespace(output_fields=(declared,)))
+    assert [i.id for i in _declared_summary(summary, candidate).summary_items or ()] == [declared]
+    nothing: Any = SimpleNamespace(declaration=SimpleNamespace(output_fields=()))
+    assert _declared_summary(summary, nothing).summary_items is None
