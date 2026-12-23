@@ -2,10 +2,12 @@
 
 Each value is mapped to its field in the frozen business version. The decision is
 `decide_analyst_egress` for the agent model's destination, the field's classification, the
-platform policies and the Business policies. Business allow policies are narrowed to the field's
-own `egress_policy` reference when it has one; deny policies always apply. Allowed values stay;
-everything else becomes "已屏蔽" and is listed in `withheld`, and a field missing from the
-blueprint is withheld.
+platform policies and the Business policies (CR-SESSION-EGRESS-INHERIT-20261223): a Public or
+Internal field without a Business rule inherits the platform rule, an existing Business rule still
+has to allow and a deny always applies; Sensitive and Restricted need an explicit Business allow;
+untouched auto-created Business rules are not rules. A field whose `egress_policy` references a
+Business rule is decided by exactly that rule (plus denies). Allowed values stay; everything else
+becomes "已屏蔽" and is listed in `withheld`, and a field missing from the blueprint is withheld.
 """
 
 from collections.abc import Callable
@@ -19,6 +21,7 @@ from agent_platform_api.capability.egress import (
     AnalystEgressRequest,
     EgressPolicy,
     decide_analyst_egress,
+    is_auto_business_policy,
 )
 
 from .agent_session import SessionTool
@@ -113,6 +116,7 @@ class QueryResultEgress:
         )
         # A platform rule is mandatory already and followed by id: its reference version is
         # authoring evidence, the decision below always uses the current revision.
+        inherit = False
         if reference is not None and not (
             referenced is not None and referenced.scope == "platform"
         ):
@@ -125,6 +129,11 @@ class QueryResultEgress:
                     and (not reference.version.isdigit() or item.revision == int(reference.version))
                 )
             )
+        else:
+            business_policies = tuple(
+                item for item in business_policies if not is_auto_business_policy(item)
+            )
+            inherit = field.classification in ("Public", "Internal")
         decision = decide_analyst_egress(
             AnalystEgressRequest(
                 business_id=business,
@@ -132,5 +141,6 @@ class QueryResultEgress:
                 classifications=(field.classification,),
             ),
             platform + business_policies,
+            business_optional=inherit,
         )
         return decision.allowed

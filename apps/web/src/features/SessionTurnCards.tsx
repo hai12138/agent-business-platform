@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { userError } from '../data/user-display';
 import type { ConversationRuntimeClient, OfferContext, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
 import { readOnlyText } from './RuntimeInteraction';
+import { SessionQueryResult } from './SessionQueryResult';
 import { ReturnedAlert } from './ReturnedNotice';
 import { HttpResponseError } from '../data/contracts';
 import { pollUntil } from '../data/poll';
@@ -95,22 +96,13 @@ function SessionItemCard({ item, runtime, busy, onConfirmed, onExecuted, onConti
       : item.toolName === 'show_chart' ? <ProcessChartCard spec={item.result} /> : <ProcessMetricsCard resultId={(item.result as { result_id?: unknown } | undefined)?.result_id} />}
   </Card>;
   if (item.toolKind === 'Query') return <Card title={'查询结果：' + item.capabilityName}>
-    {item.status === 'ok' ? <QueryResult result={item.result} /> : <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '查询未完成：' + (item.errorCode ?? '等待结果')}</Alert>}
+    {item.status === 'ok' ? <SessionQueryResult result={item.result} /> : <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '查询未完成：' + (item.errorCode ?? '等待结果')}</Alert>}
   </Card>;
   return <Card title={'待确认的操作：' + item.capabilityName}>
     {item.offerId ? <OfferCard offerId={item.offerId} state={item.offerState} runtime={runtime} busy={busy} onConfirmed={onConfirmed} onExecuted={onExecuted} />
       : item.status === 'error' ? <Alert tone="amber">{errorLabels[item.errorCode ?? ''] ?? '未能生成操作提议：' + (item.errorCode ?? '')}</Alert>
       : <p className="muted">正在生成待确认的操作…</p>}
   </Card>;
-}
-
-function QueryResult({ result }: { result: unknown }) {
-  const data = (result && typeof result === 'object' ? result : {}) as { fields?: { id: string; label: string; value: unknown }[]; withheld?: string[] };
-  const rows = Array.isArray(data.fields) ? data.fields : [];
-  return <div>
-    {rows.length > 0 ? <dl>{rows.map(field => <div key={field.id}><dt>{field.label}</dt><dd>{field.value === null || field.value === undefined ? '—' : String(field.value)}</dd></div>)}</dl> : <pre>{JSON.stringify(result, null, 1)}</pre>}
-    {!!data.withheld?.length && <p className="muted">已屏蔽字段：{data.withheld.join('、')}</p>}
-  </div>;
 }
 
 /** 申请人 and 申请内容 above the values an offer submits; a failed read never blocks confirming. */

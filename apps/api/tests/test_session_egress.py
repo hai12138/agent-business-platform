@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
 
@@ -11,7 +11,7 @@ from agent_platform_api.agent.session_egress import WITHHELD, QueryResultEgress
 from agent_platform_api.capability.egress import EgressPolicy
 
 BUSINESS, VERSION, DESTINATION = uuid4(), uuid4(), uuid4()
-POLICY = SimpleNamespace(resource_id=uuid4(), version="1")
+POLICY: Any = SimpleNamespace(resource_id=uuid4(), version="1")
 
 
 def field(classification: str, egress: Any = None) -> Any:
@@ -108,7 +108,9 @@ def test_without_a_destination_or_mandatory_policies_nothing_is_sent() -> None:
     with pytest.raises(AgentError):
         egress(fields, [policy("platform", ALL)], destination=None)(result(fields), tool(), POLICY)
     out: Any = egress(fields, [policy("platform", ALL)])(result(fields), tool(), POLICY)
-    assert out["fields"][0]["value"] == WITHHELD
+    assert out["fields"][0]["value"] == "值0"  # no Business rule: inherits the platform rule
+    bare: Any = egress(fields, [policy("business", ALL)])(result(fields), tool(), POLICY)
+    assert bare["fields"][0]["value"] == WITHHELD  # the platform rule stays mandatory
     other_destination: Any = egress(
         fields, [policy("platform", ALL), policy("business", ALL)], destination=uuid4()
     )(result(fields), tool(), POLICY)
@@ -159,3 +161,82 @@ def test_a_capability_result_carries_only_the_summary_values_it_declares() -> No
     assert [i.id for i in _declared_summary(summary, candidate).summary_items or ()] == [declared]
     nothing: Any = SimpleNamespace(declaration=SimpleNamespace(output_fields=()))
     assert _declared_summary(summary, nothing).summary_items is None
+
+
+def auto_rule(destination: UUID = DESTINATION) -> EgressPolicy:
+    """The per-destination Public rule older versions created by themselves, still untouched."""
+    identity = uuid5(NAMESPACE_URL, f"s6-dsh-core:{destination}:{BUSINESS}")
+    return policy("business", ("Public",), id=identity, destinations=(destination,))
+
+
+def values(fields: list[Any], policies: list[EgressPolicy]) -> list[str]:
+    out: Any = egress(fields, policies)(result(fields), tool(), POLICY)
+    return [item["value"] for item in out["fields"]]
+
+
+PLATFORM = ("Public", "Internal")
+
+
+def test_internal_fields_inherit_the_platform_rule_and_a_real_business_rule_still_tightens() -> (
+    None
+):
+    fields = [field("Internal"), field("Public")]
+    shown, hidden = ["值0", "值1"], [WITHHELD, "值1"]
+    platform = policy("platform", PLATFORM)
+    assert values(fields, [platform, auto_rule()]) == shown  # the production shape
+    assert values(fields, [platform]) == shown
+    edited = auto_rule().model_copy(update={"revision": 2})  # the user's own rule now
+    assert values(fields, [platform, edited]) == hidden
+    deny = policy("business", ("Internal",), effect="deny")
+    assert values(fields, [platform, deny]) == hidden
+    assert values(fields, [platform, auto_rule(), deny]) == hidden
+    assert values(fields, [policy("platform", ("Public",)), auto_rule()]) == hidden
+    elsewhere = policy("platform", PLATFORM, destinations=(uuid4(),))
+    assert values(fields, [elsewhere]) == [WITHHELD, WITHHELD]
+
+
+@pytest.mark.parametrize("classification", ["Sensitive", "Restricted"])
+def test_sensitive_and_restricted_need_an_explicit_business_allow(classification: str) -> None:
+    fields = [field(classification)]
+    platform = policy("platform", ALL)
+    assert values(fields, [platform]) == [WITHHELD]
+    assert values(fields, [platform, auto_rule()]) == [WITHHELD]
+    assert values(fields, [platform, policy("business", PLATFORM)]) == [WITHHELD]
+    allow = policy("business", ALL)
+    assert values(fields, [platform, allow]) == ["值0"]
+    assert values(fields, [platform, allow, auto_rule()]) == ["值0"]  # an auto rule is no rule
+
+
+@pytest.mark.parametrize("classification", ["Internal", "Sensitive"])
+def test_an_unresolved_business_reference_stays_withheld(classification: str) -> None:
+    gone = SimpleNamespace(resource_id=uuid4(), version="1")
+    fields = [field(classification, gone)]
+    platform = policy("platform", ALL)
+    assert values(fields, [platform]) == [WITHHELD]
+    assert values(fields, [platform, auto_rule()]) == [WITHHELD]
+    assert values(fields, [platform, policy("business", ALL)]) == [WITHHELD]
+    stale = policy("business", ALL, revision=3)
+    mismatched = [field(classification, SimpleNamespace(resource_id=stale.id, version="2"))]
+    assert values(mismatched, [platform, stale]) == [WITHHELD]
+
+
+def test_a_platform_reference_inherits_like_no_reference_for_public_and_internal() -> None:
+    platform = policy("platform", ALL)
+    reference = SimpleNamespace(resource_id=platform.id, version="1")
+    fields = [field("Internal", reference), field("Sensitive", reference)]
+    assert values(fields, [platform, auto_rule()]) == ["值0", WITHHELD]
+
+
+def test_inherited_summary_items_and_the_single_field_decision_follow() -> None:
+    internal, sensitive = field("Internal"), field("Sensitive")
+    rules = [policy("platform", ALL), auto_rule()]
+    data: Any = result([internal, sensitive])
+    data["summary"]["summary_items"] = [
+        {"id": str(internal.id), "label": "事项", "value": "采购笔记本"},
+        {"id": str(sensitive.id), "label": "身份证", "value": "110101199001011234"},
+    ]
+    governed = egress([internal, sensitive], rules)
+    out: Any = governed(data, tool(), POLICY)
+    assert [i["value"] for i in out["summary"]["summary_items"]] == ["采购笔记本", WITHHELD]
+    assert governed.allows(internal, BUSINESS, POLICY)
+    assert not governed.allows(sensitive, BUSINESS, POLICY)

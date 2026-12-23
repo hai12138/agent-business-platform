@@ -848,6 +848,7 @@ def test_system_prefix_keeps_candidate_lists_short_and_id_free() -> None:
     from agent_platform_api.agent.agent_session_worker import SYSTEM_PREFIX
 
     assert "至多 10 个" in SYSTEM_PREFIX and "不要向用户显示ID" in SYSTEM_PREFIX
+    assert "不要输出 JSON、字段代码、英文状态值或内部编号" in SYSTEM_PREFIX
 
 
 def _start_action() -> tuple[Any, tuple[Any, ...]]:

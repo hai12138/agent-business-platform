@@ -28,7 +28,8 @@ it('renders agent text, a query card with withheld fields and a pending action c
   expect(html).not.toContain('query_1');
   expect(html).not.toContain('offer_2');
   expect(html).toContain('张三');
-  expect(html).toContain('已屏蔽字段：手机');
+  expect(html).toContain('以下字段按数据外发规则没有发给智能体：手机。');
+  expect(html).not.toContain('已屏蔽');
   expect(html).toContain('需你在此确认后才会执行');
   expect(html).toContain('确认办理');
   expect(html).not.toContain('取消本轮');
