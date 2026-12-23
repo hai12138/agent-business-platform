@@ -23,6 +23,7 @@ from agent_platform_api.runtime.reminders import (
     detail_text,
     due_soon_message,
     overdue_message,
+    return_text,
 )
 from agent_platform_api.runtime.summary import effective_summary_ids, summary_items
 from agent_platform_api.runtime.tasks import HumanTask, SummaryItem
@@ -232,9 +233,30 @@ def test_an_action_projection_carries_no_summary_values() -> None:
         summary_items=(SummaryItem(id=dropped, label="身份证", value="110101"),)
     )
     interaction = TaskInteraction.model_construct(
-        summary=summary, fields=(SimpleNamespace(id=kept), SimpleNamespace(id=dropped))
+        summary=summary,
+        fields=(SimpleNamespace(id=kept), SimpleNamespace(id=dropped)),
+        returned=SimpleNamespace(items=()),
     )
     narrowed = _narrowed(interaction, frozenset({kept}))
     assert isinstance(narrowed, TaskInteraction)
     assert narrowed.summary.summary_items is None
+    assert narrowed.returned is None
     assert [f.id for f in narrowed.fields] == [kept]
+
+
+def test_a_returned_reminder_keeps_the_whole_reason_and_cuts_the_summary() -> None:
+    instance = uuid4()
+    number = f"（流程编号 {str(instance)[:8]}）"
+    reason = return_text("张三", "利率太少\r\n请  重新谈\n")
+    assert reason == "张三 退回：利率太少 请 重新谈"
+    assert return_text(None, "x" * 300) == "处理人 退回：" + "x" * 99 + "…"
+    detail = detail_text("李四", [("事项", "字" * 150), ("金额", "1")])
+    long = return_text("张三", "长" * 100)
+    message = assigned_message("采购", "返工", instance, detail, long)
+    assert message.startswith(f"【退回待办】采购·返工｜{long}｜申请人 李四｜事项：")
+    assert message.endswith("…" + number)
+    body = message.removeprefix("【退回待办】采购·返工｜").removesuffix(number)
+    assert len(body) == NOTIFICATION_DETAIL_LIMIT
+    assert assigned_message("采购", "返工", instance, "", reason) == (
+        f"【退回待办】采购·返工｜{reason}{number}"
+    )

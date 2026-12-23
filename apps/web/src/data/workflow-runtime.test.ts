@@ -114,3 +114,16 @@ it('decodes the handling comment a timeline event carries and leaves events with
  expect(value.events[0].comment).toBe('同意');
  expect('comment' in value.events[1]).toBe(false);
 });
+
+it('decodes why a task is back, leaves it absent for an older server and rejects a malformed one',async()=>{
+ const returned={node_id:'approve',node_name:'审批',action:'reject',outcome:null,items:[{handler_name:null,comment:'利率太少',at:now}]};
+ const summary={id:instance,business_id:id,version_id:id,deployment_id:id,business_name:'采购',business_status_id:id,business_status_label:'处理中',workflow_state:'running',integration_status:'pending',applicant_id:id,revision:1,updated_at:now};
+ const view={task,summary,node_name:'返工',fields:[],actions:[]};
+ const read=(body:unknown)=>new RuntimeRepository(new HttpRepository('/api',async()=>Response.json(body))).interaction(id);
+ expect((await read({...view,returned})).returned).toEqual(returned);
+ expect('returned' in await read(view)).toBe(false);
+ for(const bad of [{...returned,action:'approve'},{...returned,items:[]},{...returned,items:[{comment:1,at:now}]}])await expect(read({...view,returned:bad})).rejects.toThrow();
+ const rows=await new RuntimeService(new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({items:[{...task,summary:{items:[],returned:true}}],next_cursor:null})))).tasks();
+ expect(rows[0].summary?.returned).toBe(true);
+ await expect(new RuntimeService(new RuntimeRepository(new HttpRepository('/api',async()=>Response.json({items:[{...task,summary:{items:[],returned:'yes'}}],next_cursor:null})))).tasks()).rejects.toThrow();
+});

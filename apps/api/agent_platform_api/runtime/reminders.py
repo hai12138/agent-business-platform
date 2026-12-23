@@ -18,8 +18,10 @@ from zoneinfo import ZoneInfo
 
 from agent_platform_api.business.domain import TIME_LIMIT_UNIT_SECONDS, Blueprint
 from agent_platform_api.persistence.connection import platform_connection
+from agent_platform_api.persistence.runtime_repository import PostgresRuntimeRepository
 from agent_platform_api.persistence.task_repository import PostgresTaskRepository
 
+from .returns import returned_from
 from .summary import (
     EGRESS_EXCLUDED_CLASSIFICATIONS,
     EGRESS_VALUE_LIMIT,
@@ -62,6 +64,7 @@ def lead_time(seconds: int) -> timedelta:
 
 
 NOTIFICATION_DETAIL_LIMIT = 200
+RETURN_COMMENT_LIMIT = 100
 
 
 def detail_text(applicant: str | None, items: list[tuple[str, str]]) -> str:
@@ -75,7 +78,20 @@ def detail_text(applicant: str | None, items: list[tuple[str, str]]) -> str:
     return shorten("｜" + "｜".join(parts), NOTIFICATION_DETAIL_LIMIT) if parts else ""
 
 
-def assigned_message(business: str, node: str, instance_id: UUID, detail: str = "") -> str:
+def return_text(handler: str | None, comment: str) -> str:
+    """Who sent the work back and why, on one line."""
+    reason = shorten(" ".join(comment.split()), RETURN_COMMENT_LIMIT)
+    return f"{handler or '处理人'} 退回：{reason}"
+
+
+def assigned_message(
+    business: str, node: str, instance_id: UUID, detail: str = "", returned: str = ""
+) -> str:
+    if returned:
+        # the reason always fits; the applicant and summary are what gets cut
+        room = max(NOTIFICATION_DETAIL_LIMIT - len(returned), 0)
+        rest = shorten(detail, room) if detail and room > 1 else ""
+        return f"【退回待办】{business}·{node}｜{returned}{rest}（流程编号 {str(instance_id)[:8]}）"
     head = f"{business}·{node}{detail}" if detail else f"{business}·{node}，请及时处理"
     return f"【新待办】{head}（流程编号 {str(instance_id)[:8]}）"
 
@@ -88,6 +104,19 @@ def due_soon_message(
 
 def overdue_message(business: str, node: str, instance_id: UUID, detail: str = "") -> str:
     return f"【已超时】{business}·{node}已超过办理时限{detail}（流程编号 {str(instance_id)[:8]}）"
+
+
+def _person_name(connection: Any, user_id: UUID) -> str | None:
+    present = connection.execute(
+        "SELECT to_regclass('platform_identity.human_profiles') IS NOT NULL"
+    ).fetchone()
+    if not present or not present[0]:
+        return None
+    row = connection.execute(
+        "SELECT name FROM platform_identity.human_profiles WHERE platform_user_id = %s",
+        (user_id,),
+    ).fetchone()
+    return str(row[0]) if row else None
 
 
 def time_limit_seconds(blueprint: dict[str, Any], node_id: str) -> int | None:
@@ -160,7 +189,8 @@ class ReminderWorker:
             detail = self._detail(connection, blueprint, task_id, instance_id)
             for kind in missing:
                 if kind == "task_assigned":
-                    message = assigned_message(business, node, instance_id, detail)
+                    returned = self._returned(connection, blueprint, task_id, instance_id)
+                    message = assigned_message(business, node, instance_id, detail, returned)
                 elif kind == "task_overdue":
                     message = overdue_message(business, node, instance_id, detail)
                 else:
@@ -185,6 +215,30 @@ class ReminderWorker:
             logger.warning("reminder detail unavailable for one task", exc_info=True)
             return ""
 
+    def _returned(
+        self, connection: Any, blueprint: dict[str, Any], task_id: UUID, instance_id: UUID
+    ) -> str:
+        """The reason line of a returned task; empty otherwise or when it cannot be read."""
+        try:
+            with connection.transaction():
+                siblings = all_instance_tasks(PostgresTaskRepository(self._dsn), instance_id)
+                task = next((t for t in siblings if t.id == task_id), None)
+                if task is None:
+                    return ""
+                returned = returned_from(
+                    Blueprint.model_validate(blueprint),
+                    task,
+                    siblings,
+                    PostgresRuntimeRepository(self._dsn).return_commands(instance_id),
+                )
+                if returned is None:
+                    return ""
+                last = returned.commands[-1]
+                return return_text(_person_name(connection, last.actor_id), last.comment)
+        except Exception:  # noqa: BLE001 - a reminder never fails because of its reason
+            logger.warning("return reason unavailable for one task", exc_info=True)
+            return ""
+
     def _read_detail(
         self, connection: Any, blueprint: dict[str, Any], task_id: UUID, instance_id: UUID
     ) -> str:
@@ -206,20 +260,7 @@ class ReminderWorker:
             exclude_classifications=EGRESS_EXCLUDED_CLASSIFICATIONS,
             limit=EGRESS_VALUE_LIMIT,
         )
-        present = connection.execute(
-            "SELECT to_regclass('platform_identity.human_profiles') IS NOT NULL"
-        ).fetchone()
-        profile = (
-            connection.execute(
-                "SELECT name FROM platform_identity.human_profiles WHERE platform_user_id = %s",
-                (row[1],),
-            ).fetchone()
-            if present and present[0]
-            else None
-        )
-        return detail_text(
-            str(profile[0]) if profile else None, [(i.label, i.value) for i in items]
-        )
+        return detail_text(_person_name(connection, row[1]), [(i.label, i.value) for i in items])
 
     @staticmethod
     def _missing(connection: Any, kinds: list[str], task_id: UUID, people: list[UUID]) -> list[str]:

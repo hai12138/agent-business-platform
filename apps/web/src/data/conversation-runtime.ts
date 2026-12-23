@@ -1,6 +1,8 @@
 import { DataError } from './contracts';
 import { userCommandDisplay } from './user-display';
 import { platformId } from './access';
+import { returnInfo } from './workflow-runtime';
+import type { ReturnInfo } from './workflow-runtime-contract';
 import { decodeRuntimeField, decodeRuntimeProjection } from './workflow-runtime';
 import type { RuntimeAction, RuntimeField, RuntimeValue } from './workflow-runtime-contract';
 import { decodeConversationInteraction, type ConversationInteractionChoice } from './conversation-interaction';
@@ -24,7 +26,7 @@ export type SessionItem =
   | { kind: 'text'; text: string }
   | { kind: 'tool'; toolName: string; capabilityName: string; toolKind: 'Query' | 'Action'; status: 'ok' | 'error' | 'denied' | 'pending'; result: unknown; errorCode?: string; offerId?: string; offerState?: 'pending_confirmation' | 'confirmed' };
 export interface SessionTurnView { isSession: boolean; runStatus: 'running' | 'completed' | 'cancelled' | 'failed'; errorCode?: string; items: SessionItem[] }
-export interface OfferContext { applicantName: string | null; fields: { id: string; label: string; value: string | number | boolean | null; fileName: string | null; isFile: boolean }[] }
+export interface OfferContext { returned?: ReturnInfo; applicantName: string | null; fields: { id: string; label: string; value: string | number | boolean | null; fileName: string | null; isFile: boolean }[] }
 export interface SessionOffer { id: string; integrityHash: string; conversationRevision: number; fields: Record<string, unknown>; comment: string }
 
 export interface RuntimeTurn { id: string; conversationId: string; revision: number }
@@ -187,7 +189,7 @@ export class ConversationRuntimeClient {
     const invalid = () => new DataError('validation', '申请内容无效');
     if (!Array.isArray(row.fields) || (row.applicant_name !== null && typeof row.applicant_name !== 'string')) throw invalid();
     return {
-      applicantName: row.applicant_name, fields: row.fields.map(entry => {
+      ...returnInfo(row.returned), applicantName: row.applicant_name, fields: row.fields.map(entry => {
         const item = object(entry), value = item.value;
         if (typeof item.label !== 'string' || (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) || (item.file_name !== undefined && item.file_name !== null && typeof item.file_name !== 'string')) throw invalid();
         return { id: platformId(item.id), label: item.label, value: value as string | number | boolean | null, fileName: item.file_name ?? null, isFile: item.is_file === true };

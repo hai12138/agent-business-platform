@@ -25,6 +25,8 @@ from .query_models import (
     DeploymentPage,
     InstanceDetail,
     InstancePage,
+    ReturnInfo,
+    ReturnItem,
     RuntimeAction,
     RuntimeField,
     RuntimeNode,
@@ -35,6 +37,7 @@ from .query_models import (
     TaskInteraction,
     TaskPage,
 )
+from .returns import ReturnCommand, returned_from
 from .rules import evaluate_rule
 from .summary import summary_items
 from .task_action_service import TaskActionService
@@ -172,7 +175,14 @@ class RuntimeQueries:
         """Applicant and key values for the open tasks of a page, read once per instance."""
         name_of = getattr(self.human.people, "person_name", None)
         cache: dict[
-            UUID, tuple[BusinessInstance, Blueprint, tuple[HumanTask, ...], str | None]
+            UUID,
+            tuple[
+                BusinessInstance,
+                Blueprint,
+                tuple[HumanTask, ...],
+                str | None,
+                tuple[ReturnCommand, ...],
+            ],
         ] = {}
         result: list[HumanTask] = []
         for task in tasks:
@@ -187,16 +197,20 @@ class RuntimeQueries:
                 name = name_of(instance.applicant_id) if name_of else None
                 cache[task.instance_id] = (
                     instance, blueprint, all_instance_tasks(self.human.tasks, instance.id), name,
+                    self._return_commands(instance.id),
                 )  # fmt: skip
-            instance, blueprint, siblings, name = cache[task.instance_id]
+            instance, blueprint, siblings, name, commands = cache[task.instance_id]
             items = summary_items(
                 blueprint,
                 instance.fields,
                 visible=shown_at(blueprint, task, siblings, instance.fields),
             )
-            result.append(
-                task.model_copy(update={"summary": TaskSummary(applicant_name=name, items=items)})
+            summary = TaskSummary(
+                applicant_name=name,
+                items=items,
+                returned=returned_from(blueprint, task, siblings, commands) is not None,
             )
+            result.append(task.model_copy(update={"summary": summary}))
         return result
 
     def instances(
@@ -365,6 +379,34 @@ class RuntimeQueries:
                 diagnostics=self.diagnostics.current(instance.id) if scope is None else (),
             )
 
+    def _return_commands(self, instance_id: UUID) -> tuple[ReturnCommand, ...]:
+        read = getattr(self.human.runtime, "return_commands", None)
+        return read(instance_id) if read else ()
+
+    def _returned(
+        self, blueprint: Blueprint, task: HumanTask, siblings: tuple[HumanTask, ...]
+    ) -> ReturnInfo | None:
+        returned = returned_from(blueprint, task, siblings, self._return_commands(task.instance_id))
+        if returned is None:
+            return None
+        name_of = getattr(self.human.people, "person_name", None)
+        nodes = blueprint.workflow.nodes if blueprint.workflow else ()
+        node_id = returned.source.node_id
+        return ReturnInfo(
+            node_id=node_id,
+            node_name=next((n.name for n in nodes if n.id == node_id), node_id),
+            action=returned.completing.action,
+            outcome=returned.completing.outcome,
+            items=tuple(
+                ReturnItem(
+                    handler_name=name_of(command.actor_id) if name_of else None,
+                    comment=command.comment,
+                    at=command.at,
+                )
+                for command in returned.commands
+            ),
+        )
+
     def _commented(
         self, instance_id: UUID, events: tuple[RuntimeEvent, ...]
     ) -> tuple[RuntimeTimelineEvent, ...]:
@@ -469,12 +511,8 @@ class RuntimeQueries:
                         failure=failure,
                     )
                 )
-            shown = shown_at(
-                blueprint,
-                task,
-                all_instance_tasks(self.human.tasks, instance.id),
-                instance.fields,
-            )
+            siblings = all_instance_tasks(self.human.tasks, instance.id)
+            shown = shown_at(blueprint, task, siblings, instance.fields)
             fields = self.fields(
                 blueprint,
                 instance.fields,
@@ -489,6 +527,7 @@ class RuntimeQueries:
                 node_name=node.name,
                 fields=fields,
                 actions=tuple(options),
+                returned=self._returned(blueprint, task, siblings),
             )
 
     def summary(

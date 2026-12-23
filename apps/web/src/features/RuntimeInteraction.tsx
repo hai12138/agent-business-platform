@@ -7,7 +7,8 @@ import {userError} from '../data/user-display';
 import {runtimeClient} from '../data/runtime-client';
 import type {RuntimeActionName,RuntimeCommand,RuntimeField,RuntimeValue,TaskInteraction} from '../data/workflow-runtime-contract';
 import type {RuntimeSubmission} from '../data/workflow-runtime';
-import {Alert,Button,Card,Checkbox,ErrorState,Field,Input,Modal,Select,Skeleton,Status,Textarea} from '../ui/components';
+import {Badge,Alert,Button,Card,Checkbox,ErrorState,Field,Input,Modal,Select,Skeleton,Status,Textarea} from '../ui/components';
+import {RETURNED_LABEL,ReturnedAlert,taskStateLabel} from './ReturnedNotice';
 import {runtimeLabel,runtimeRecoveryLabel} from './runtime-labels';
 import {FileFieldInput} from './FileFieldInput';
 import {referenceOptions} from '../data/data-spaces';
@@ -170,7 +171,7 @@ export function RuntimeInteraction({taskId,onChanged}:{taskId:string;onChanged?:
  if(state.loading)return <Skeleton/>;
  if(state.error)return <ErrorState message={state.error} onRetry={state.reload}/>;
  const view=state.data;if(!view)return null;
- return <Card title={view.node_name} actions={<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><TimeLimitLine status={view.task.time_limit}/><RuntimeFields instanceId={view.task.instance_id} fields={view.fields} values={{}}/><TaskKnowledgePanel taskId={view.task.id} revision={view.task.revision}/>
+ return <Card title={view.node_name} actions={taskStateLabel(view.task.state,view.returned)===RETURNED_LABEL?<Badge tone="amber">{RETURNED_LABEL}</Badge>:<Status value={runtimeLabel(view.task.state)}/>}><p className="muted">任务 {view.task.id} · 修订 {view.task.revision}</p><TimeLimitLine status={view.task.time_limit}/>{view.returned&&<ReturnedAlert returned={view.returned}/>}<RuntimeFields instanceId={view.task.instance_id} fields={view.fields} values={{}}/><TaskKnowledgePanel taskId={view.task.id} revision={view.task.revision}/>
   <div className="actions spaced">{view.actions.map(option=><Button key={option.action} variant={option.action==='reject'?'danger':'secondary'} disabled={!option?.enabled||!accessToken.isAvailable()} title={option.failure?userError(option.failure.code):undefined} onClick={()=>select({view,action:option.action})}>{actionLabels[option.action]}</Button>)}</div>
   {!view.actions.some(a=>a.enabled)&&(view.task.state==='completed'||view.task.state==='cancelled'?<Alert>任务已结束，历史记录保留。</Alert>:<Alert tone="amber">当前没有可执行动作。请核对任务状态、归属与现有业务授权。</Alert>)}
   <div aria-live="polite">{state.backgroundError&&<Alert tone="amber">{state.backgroundError}</Alert>}</div>

@@ -164,18 +164,23 @@ class Flow:
             self.act(task, actor, "claim")
         self.act(task, actor, "complete", comment)
 
-    def next_task(self, node: str) -> HumanTask:
-        instance = self.scenario.actions.human.runtime.instance(self.start_task.instance_id)
+    def observation(self, engine_task_id: str, node: str) -> TaskObservation:
+        return TaskObservation(
+            engine_task_id=engine_task_id,
+            process_instance_id="process",
+            definition_id="definition",
+            node_id=node,
+        )
+
+    def next_task_as(self, engine_task_id: str, node: str) -> HumanTask:
         return self.scenario.actions.human.observe(
-            instance.id,
-            TaskObservation(
-                engine_task_id=f"task-{node}",
-                process_instance_id="process",
-                definition_id="definition",
-                node_id=node,
-            ),
+            self.start_task.instance_id,
+            self.observation(engine_task_id, node),
             trace_id=uuid4(),
         )
+
+    def next_task(self, node: str) -> HumanTask:
+        return self.next_task_as(f"task-{node}", node)
 
 
 def _grant(

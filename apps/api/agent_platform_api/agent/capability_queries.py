@@ -593,6 +593,8 @@ class BusinessCapabilityQueries:
             return interaction.model_copy(
                 update={
                     "summary": _declared_summary(interaction.summary, candidate),
+                    # free text of another handler is not a declared output
+                    "returned": None,
                     "fields": tuple(
                         field
                         for field in interaction.fields

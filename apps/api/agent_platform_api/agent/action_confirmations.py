@@ -346,7 +346,11 @@ class ConversationActions:
                     file_name=name,
                 )
             )
-        return OfferContext(applicant_name=interaction.summary.applicant_name, fields=tuple(fields))
+        return OfferContext(
+            applicant_name=interaction.summary.applicant_name,
+            fields=tuple(fields),
+            returned=interaction.returned,
+        )
 
     def offer_egress_summary(
         self, identifier: UUID, *, subject: Subject, trace_id: UUID

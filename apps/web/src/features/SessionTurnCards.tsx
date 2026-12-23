@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { userError } from '../data/user-display';
 import type { ConversationRuntimeClient, OfferContext, SessionItem, SessionOffer, SessionTurnView } from '../data/conversation-runtime';
 import { readOnlyText } from './RuntimeInteraction';
+import { ReturnedAlert } from './ReturnedNotice';
 import { HttpResponseError } from '../data/contracts';
 import { Alert, Button, Card } from '../ui/components';
 import { BrowserStepCard, isBrowserTool } from './BrowserStepCard';
@@ -119,8 +120,9 @@ function QueryResult({ result }: { result: unknown }) {
 /** 申请人 and 申请内容 above the values an offer submits; a failed read never blocks confirming. */
 export function OfferContextView({ context, failed }: { context: OfferContext | undefined; failed: boolean }) {
   if (failed) return <p className="muted">申请内容暂时无法读取，请到待办页查看。</p>;
-  if (!context || (!context.applicantName && context.fields.length === 0)) return null;
+  if (!context || (!context.applicantName && context.fields.length === 0 && !context.returned)) return null;
   return <>
+    {context.returned && <ReturnedAlert returned={context.returned} />}
     {context.applicantName && <p>申请人：{context.applicantName}</p>}
     {context.fields.length > 0 && <><p>申请内容</p><dl>{context.fields.map(field => <div key={field.id}><dt>{field.label}</dt><dd>{field.isFile ? field.fileName ?? '已附加文件' : readOnlyText(field.value)}</dd></div>)}</dl><p>本次提交</p></>}
   </>;

@@ -1,6 +1,7 @@
 """Confirmed Conversation task actions use the original My Work command and task."""
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -68,7 +69,7 @@ from agent_platform_api.persistence.identity_repository import PostgresIdentityR
 from agent_platform_api.persistence.role_repository import PostgresPlatformRoleRepository
 from agent_platform_api.role.service import PlatformRoleService
 from agent_platform_api.runtime.admission import DispatchAdmission
-from agent_platform_api.runtime.query_models import TaskInteraction
+from agent_platform_api.runtime.query_models import ReturnInfo, ReturnItem, TaskInteraction
 from agent_platform_api.runtime.task_dispatch import TaskDispatcher
 
 pytestmark = [
@@ -558,13 +559,23 @@ def test_a_task_offer_carries_its_application_context_and_hides_sensitive_values
         subject=owner,
         trace_id=uuid4(),
     )
+    assert confirmations.offer_context(offer.id, subject=owner, trace_id=uuid4()).returned is None
+    reason = ReturnInfo(
+        node_id="approve",
+        node_name="审批",
+        action="reject",
+        items=(ReturnItem(comment="利率太少", at=datetime.now(UTC)),),
+    )
     # the scenario's instance holds no values: give the current view some
     real = queries.interaction
 
     def valued(task_id: UUID, subject: Subject) -> TaskInteraction:
         view = real(task_id, subject)
         return view.model_copy(
-            update={"fields": tuple(f.model_copy(update={"value": "已填"}) for f in view.fields)}
+            update={
+                "fields": tuple(f.model_copy(update={"value": "已填"}) for f in view.fields),
+                "returned": reason,
+            }
         )
 
     queries.interaction = valued  # type: ignore[method-assign]
@@ -583,6 +594,7 @@ def test_a_task_offer_carries_its_application_context_and_hides_sensitive_values
     confirmations.read_offer = lambda identifier, **_kw: submitted  # type: ignore[method-assign]
     context = confirmations.offer_context(offer.id, subject=owner, trace_id=uuid4())
     assert [(f.id, f.value) for f in context.fields] == filled
+    assert context.returned == reason
     summary = confirmations.offer_egress_summary(offer.id, subject=owner, trace_id=uuid4())
     assert all(label for label, _ in summary)
     app = create_app(

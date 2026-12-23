@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -19,7 +20,13 @@ from agent_platform_api.persistence.role_repository import PostgresBusinessRoleR
 from agent_platform_api.role.service import BusinessRoleService
 from agent_platform_api.runtime.dispatch import RuntimeDispatcher
 from agent_platform_api.runtime.domain import BusinessStart
-from agent_platform_api.runtime.query_models import InstanceDetail, InstancePage, TaskInteraction
+from agent_platform_api.runtime.query_models import (
+    InstanceDetail,
+    InstancePage,
+    ReturnInfo,
+    ReturnItem,
+    TaskInteraction,
+)
 from agent_platform_api.runtime.service import RuntimeService
 from agent_platform_api.runtime.tasks import TaskObservation
 
@@ -139,6 +146,22 @@ def test_exact_target_query_uses_s3_facts_and_rejects_another_version(
     assert tuple(str(field.id) for field in result.fields) == (field_id,)
     assert result.fields[0].value == "Visible test input"
     assert len(testing.queries.instance_detail(instance.id, scenario.subject).fields) == 2
+    if isinstance(result, TaskInteraction):
+        # why the task came back is another handler's free text: it never goes with the result
+        read = testing.queries.interaction
+        reason = ReturnInfo(
+            node_id="approve",
+            node_name="审批",
+            action="reject",
+            items=(ReturnItem(comment="利率太少", at=datetime.now(UTC)),),
+        )
+        testing.queries.interaction = lambda *a: read(*a).model_copy(  # type: ignore[method-assign]
+            update={"returned": reason}
+        )
+        again = queries.query(published.id, request, subject=scenario.subject, trace_id=uuid4())
+        assert isinstance(again, TaskInteraction) and again.returned is None
+        assert again.model_dump(mode="json").keys() == result.model_dump(mode="json").keys()
+        testing.queries.interaction = read  # type: ignore[method-assign]
     original = tuple(
         p
         for p in scenario.access.policy_snapshot().policies

@@ -9,6 +9,7 @@ import {RealWorkItems} from './RealRuntime';
 import type {RuntimeCommand,RuntimeFailure,RuntimeField,TaskInteraction} from '../data/workflow-runtime-contract';
 import {Alert,Button,Checkbox,Field,Input,Modal,Select,Textarea} from '../ui/components';
 import {CommandReceipt,RuntimeFields,RuntimeInteraction,runtimeError,readOnlyText} from './RuntimeInteraction';
+import {ReturnedAlert,taskStateLabel} from './ReturnedNotice';
 
 const h=vi.hoisted(()=>({capture:false,cursor:0,clock:0,cleanups:new Set<()=>void>(),lane:'main',states:{} as Record<string,unknown[]>,effects:[] as (()=>void)[],request:vi.fn<(path:string,method?:string,body?:unknown)=>Promise<unknown>>(),view:undefined as TaskInteraction|undefined,writeError:undefined as Error|undefined,receiptState:'outcome_unknown' as RuntimeCommand['state'],lastKey:'',labels:vi.fn<(ids:readonly string[],enabled:boolean)=>ReadonlyMap<string,AccountLabel>>()}));
 vi.mock('../data/access',async original=>{const actual=await original<typeof import('../data/access')>();return {...actual,accessToken:new actual.MemoryAccessToken(()=>h.clock)};});
@@ -38,6 +39,7 @@ function interaction():TaskInteraction{return {
  node_name:'Original node（虚构）',fields:structuredClone(fields),actions:[{action:'transfer',enabled:true,confirmation:true,requires_reason:true,requires_input:true,eligible_target_ids:[id('8')],failure:null}],
 };}
 function receipt(state:RuntimeCommand['state']='outcome_unknown'):RuntimeCommand{return {id:id('9'),target_id:id('1'),business_id:id('3'),version_id:id('4'),actor_id:id('8'),kind:'task',key:h.lastKey,request_hash:'a'.repeat(64),state,revision:1,error_code:null,trace_id:id('9'),created_at:now,updated_at:now,failure:null};}
+const html=(node:ReactNode)=>renderToStaticMarkup(node);
 function capture(render:()=>ReactNode,lane='main'){h.capture=true;h.cursor=0;h.lane=lane;try{return render();}finally{h.capture=false;}}
 function elements(node:ReactNode):ReactElement<Record<string,unknown>>[]{return Children.toArray(node).flatMap(child=>isValidElement<Record<string,unknown>>(child)?[child,...['children','actions','footer'].flatMap(key=>elements(child.props[key] as ReactNode))]:[]);}
 function find<T>(node:ReactNode,type:unknown,predicate:(props:T)=>boolean=()=>true):ReactElement<T>{const found=elements(node).find(element=>element.type===type&&predicate(element.props as T));if(!found)throw new Error('Expected actual runtime component missing');return found as ReactElement<T>;}
@@ -269,4 +271,31 @@ it('shows read-only values as people read them',()=>{
   expect(readOnlyText('')).toBe('—');
   expect(readOnlyText(0)).toBe('0');
   expect(readOnlyText('采购笔记本')).toBe('采购笔记本');
+});
+
+const returned={node_id:'approve',node_name:'方案部审批',action:'reject' as const,outcome:'rejected',items:[{handler_name:'王经理',comment:'利率太少',at:now}]};
+it('shows why a task came back above its fields, and the returned badge only while it is open',async()=>{
+ const render=async(state:'assigned'|'completed')=>{
+  h.states={};h.effects=[];h.view={...interaction(),task:{...interaction().task,state},returned};
+  return settle(()=>capture(()=>RuntimeInteraction({taskId:id('1')})));
+ };
+ const open=await render('assigned');
+ const openCard=open as ReactElement<{actions:ReactElement;children:ReactNode}>;
+ expect(html(openCard.props.actions)).toContain('被退回，待处理');
+ const markup=html(find<Parameters<typeof ReturnedAlert>[0]>(open,ReturnedAlert));
+ for(const text of ['alert tone-amber','已被退回：方案部审批','王经理 · ','退回原因：利率太少','处理结果：rejected'])expect(markup).toContain(text);
+ const order=elements(open).map(element=>element.type);
+ expect(order.indexOf(ReturnedAlert)).toBeGreaterThan(-1);
+ expect(order.indexOf(ReturnedAlert)).toBeLessThan(order.indexOf(RuntimeFields));
+ const finished=await render('completed') as ReactElement<{actions:ReactElement;children:ReactNode}>;
+ expect(html(finished.props.actions)).not.toContain('被退回');
+ expect(elements(finished).some(element=>element.type===ReturnedAlert)).toBe(true);
+ h.states={};h.effects=[];h.view=interaction();
+ expect(elements(await settle(()=>capture(()=>RuntimeInteraction({taskId:id('1')})))).some(element=>element.type===ReturnedAlert)).toBe(false);
+});
+it('names the state of an open returned task and keeps the ordinary label otherwise',()=>{
+ for(const state of ['unclaimed','assigned','in_progress'] as const)expect(taskStateLabel(state,returned)).toBe('被退回，待处理');
+ expect(taskStateLabel('completed',returned)).not.toContain('退回');
+ expect(taskStateLabel('assigned',undefined)).not.toContain('退回');
+ expect(taskStateLabel('assigned',false)).not.toContain('退回');
 });

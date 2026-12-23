@@ -126,3 +126,14 @@ it('decodes the offer context strictly', async () => {
   await expect(client({ applicant_name: 2, fields: [] }).sessionOfferContext(offerId)).rejects.toMatchObject({ code: 'validation' });
   await expect(client({ applicant_name: null, fields: [{ id: offerId, label: 1, value: 1 }] }).sessionOfferContext(offerId)).rejects.toMatchObject({ code: 'validation' });
 });
+
+it('shows why the task came back above the application on the confirmation card', async () => {
+  const returned = { node_id: 'approve', node_name: '方案部审批', action: 'reject' as const, outcome: null, items: [{ handler_name: '王经理', comment: '利率太少', at: '2026-12-23T08:00:00Z' }] };
+  const html = renderToStaticMarkup(<OfferContextView failed={false} context={{ returned, applicantName: '张三', fields: [{ id: offer, label: '事项', value: '采购', fileName: null, isFile: false }] }} />);
+  expect(html.indexOf('退回原因：利率太少')).toBeGreaterThan(-1);
+  expect(html.indexOf('退回原因：利率太少')).toBeLessThan(html.indexOf('申请内容'));
+  expect(renderToStaticMarkup(<OfferContextView failed={false} context={{ returned, applicantName: null, fields: [] }} />)).toContain('已被退回：方案部审批');
+  const offerId = 'a1100000-0000-4000-8000-000000000042';
+  const client = new ConversationRuntimeClient(new HttpRepository('/api', async () => Response.json({ applicant_name: null, fields: [], returned })));
+  await expect(client.sessionOfferContext(offerId)).resolves.toEqual({ applicantName: null, fields: [], returned });
+});

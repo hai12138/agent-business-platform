@@ -30,6 +30,8 @@ class TaskSummary(Definition):
 
     applicant_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
     items: tuple[SummaryItem, ...] = ()
+    # sent back by a rejection or return; the reason is only in the task interaction
+    returned: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class TaskParticipant(Definition):

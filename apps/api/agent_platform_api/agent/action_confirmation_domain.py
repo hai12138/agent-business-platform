@@ -10,6 +10,7 @@ from pydantic import Field, model_validator
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.business.domain import Definition
 from agent_platform_api.runtime.domain import FieldValue
+from agent_platform_api.runtime.query_models import ReturnInfo
 
 from .action_projection import EnterpriseActionTarget, StartTarget, TaskTarget
 from .domain import AssembledCapability
@@ -93,6 +94,7 @@ class OfferContext(Definition):
 
     applicant_name: str | None = None
     fields: tuple[OfferContextField, ...] = ()
+    returned: ReturnInfo | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActionConfirmationRequest(Definition):

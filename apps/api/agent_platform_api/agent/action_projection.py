@@ -71,6 +71,7 @@ def _narrowed(
     }
     if isinstance(interaction, TaskInteraction):
         update["summary"] = interaction.summary.model_copy(update={"summary_items": None})
+        update["returned"] = None
     return interaction.model_copy(update=update)
 
 

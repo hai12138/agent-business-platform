@@ -27,12 +27,12 @@ import { prefersReducedMotion, splitPartial, useRevealedText } from './stream-re
 import { PublishedComposer, sentChips as chipsToSend, ThinkingDots, useComposerChips, withoutChips } from './PublishedComposer';
 import { InstanceTimeline } from './RealRuntime';
 import { RuntimeInteraction } from './RuntimeInteraction';
+import { taskStateLabel } from './ReturnedNotice';
 import { InstanceAttachments } from './InstanceAttachments';
 import { AttachmentPreview } from './AttachmentPreview';
 import { userError } from '../data/user-display';
 import { ContinueQueue } from '../data/browser-continue';
 import { SessionTurnCards } from './SessionTurnCards';
-import { runtimeLabel } from './runtime-labels';
 import { randomId } from '../data/webcrypto';
 
 const PAGE_TURNS = 20;
@@ -421,7 +421,7 @@ function AgentPage({ agent, runtime, subjectId, userName, channel, mobile, conve
   const taskItem = (item: RuntimeTask) => {
     const view = views[item.id];
     return <Link key={item.id} className={'published-item' + (item.id === taskParam ? ' active' : '') + (ACTIVE(item) ? '' : ' muted')} href={agentPageHref(agent.agentId, channel, { task: item.id })}>
-      <span>{view?.node_name ?? '待办'}</span><small title={taskLine(item, view)}>{taskLine(item, view)}</small></Link>;
+      <span>{view?.node_name ?? '待办'}{ACTIVE(item) && (view?.returned || item.summary?.returned) && <> <Badge tone="amber">被退回</Badge></>}</span><small title={taskLine(item, view)}>{taskLine(item, view)}</small></Link>;
   };
   const side = <>
     <div className="published-side-head"><strong>{agent.name}</strong></div>
@@ -507,7 +507,7 @@ function TaskDetail({ task, view, busy, onHandle, onChanged }: { task: RuntimeTa
   const [timeline, setTimeline] = useState(false);
   const active = ACTIVE(task);
   return <section className="published-task">
-    <header className="published-task-head"><h1>{view?.node_name ?? '待办'}</h1><Badge tone={active ? 'amber' : 'muted'}>{runtimeLabel(task.state)}</Badge>
+    <header className="published-task-head"><h1>{view?.node_name ?? '待办'}</h1><Badge tone={active ? 'amber' : 'muted'}>{taskStateLabel(task.state, view?.returned ?? task.summary?.returned)}</Badge>
       {active && <Button disabled={busy} onClick={onHandle}>在对话中办理</Button>}</header>
     <div className="published-task-card">
       {view && <dl className="record-details"><div><dt>业务事项</dt><dd>{taskReference(view, task)}</dd></div>{view.summary.applicant_name && <div><dt>申请人</dt><dd>{view.summary.applicant_name}</dd></div>}{view.summary.created_at && <div><dt>发起时间</dt><dd>{shortTime(view.summary.created_at)}</dd></div>}{!!view.summary.summary_items?.length && <div><dt>摘要</dt><dd>{view.summary.summary_items.map(entry => entry.label + '：' + entry.value).join('；')}</dd></div>}<div><dt>业务状态</dt><dd>{view.summary.business_status_label}</dd></div><div><dt>更新时间</dt><dd>{shortTime(task.updated_at)}</dd></div></dl>}

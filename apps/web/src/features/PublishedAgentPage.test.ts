@@ -85,3 +85,11 @@ describe('what an approver sees of a work item (CR-APPROVER-VISIBILITY)', () => 
     expect(page).not.toContain('该待办已结束，不能再办理。');
   });
 });
+
+describe('a task that was sent back (CR-RETURN-REASON)', () => {
+  it('says so in the task header and tags the open item in the sidebar, without a second alert', () => {
+    expect(page).toContain('{taskStateLabel(task.state, view?.returned ?? task.summary?.returned)}');
+    expect(page).toContain('{ACTIVE(item) && (view?.returned || item.summary?.returned) && <> <Badge tone="amber">被退回</Badge></>}');
+    expect(page).not.toContain('ReturnedAlert'); // the one alert is the interaction card's
+  });
+});

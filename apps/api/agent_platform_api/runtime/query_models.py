@@ -76,12 +76,29 @@ class RuntimeAction(Definition):
     failure: RuntimeFailure | None = None
 
 
+class ReturnItem(Definition):
+    handler_name: str | None = None
+    comment: str
+    at: datetime
+
+
+class ReturnInfo(Definition):
+    """Why this task is back: the step that rejected or returned the work."""
+
+    node_id: str
+    node_name: str
+    action: str
+    outcome: str | None = None
+    items: tuple[ReturnItem, ...]
+
+
 class TaskInteraction(Definition):
     task: HumanTask
     summary: RuntimeSummary
     node_name: str
     fields: tuple[RuntimeField, ...]
     actions: tuple[RuntimeAction, ...]
+    returned: ReturnInfo | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class InstancePage(Definition):

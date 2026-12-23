@@ -18,6 +18,7 @@ from agent_platform_api.runtime.domain import (
     WorkflowDeployment,
 )
 from agent_platform_api.runtime.event_order import causal_order
+from agent_platform_api.runtime.returns import RETURNING_ACTIONS, ReturnCommand
 
 from .business_repository import PostgresBusinessRepository
 from .connection import platform_connection, require_standalone_dispatch
@@ -334,6 +335,25 @@ class PostgresRuntimeRepository:
                 (instance_id,),
             ).fetchall()
         return {row[0]: row[1] for row in rows}
+
+    def return_commands(self, instance_id: UUID) -> tuple[ReturnCommand, ...]:
+        """Every succeeded reject/return command of one instance, oldest first."""
+        with platform_connection(self._dsn) as connection:
+            rows = connection.execute(
+                """SELECT t.task_id, t.payload->'request'->>'action', t.payload->>'event_type',
+                          t.payload->>'outcome', t.payload->'request'->>'comment',
+                          c.actor_id, c.created_at
+                   FROM platform_runtime.task_commands t
+                   JOIN platform_runtime.commands c ON c.id = t.id
+                   WHERE t.instance_id = %s AND c.state = 'succeeded'
+                     AND t.payload->'request'->>'action' = ANY(%s)
+                   ORDER BY c.created_at, t.id""",
+                (instance_id, list(RETURNING_ACTIONS)),
+            ).fetchall()
+        return tuple(
+            ReturnCommand(row[0], row[1], row[2], row[3], row[4] or "", row[5], row[6])
+            for row in rows
+        )
 
     def outbox(self) -> tuple[RuntimeEvent, ...]:
         with platform_connection(self._dsn, row_factory=dict_row) as connection:
