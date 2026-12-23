@@ -563,7 +563,7 @@ it('lists classified fields with levels, readable rules and preselects the busin
   const tree = await mountEgress(ctxFor(draft));
   const page = html(tree);
   expect(page).toContain('敏感数据外发规则');
-  expect(page).toContain('以下字段包含个人或敏感信息，需要指定适用的外发规则。外发规则决定这些数据能否发送到外部模型或系统；所选规则只允许公开数据外发时，这些字段不会被发送。');
+  expect(page).toContain('以下字段包含个人或敏感信息，需要指定适用的外发规则。字段分级仅作标记。智能体对话中，提问人有权查看的字段都会发送给所选模型，不按分级屏蔽。');
   expect(page).toContain('候选人姓名');
   expect(page).toContain('期望薪资');
   expect(page).not.toContain('报销金额');

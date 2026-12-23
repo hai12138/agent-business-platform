@@ -101,7 +101,7 @@ export function EgressSection({ ctx }: { ctx: WizardContext }) {
   const nameOfPolicy = (id: string) => candidates?.find(item => item.id === id)?.description ?? id.slice(0, 8);
   return <Card title="敏感数据外发规则" actions={!readOnly && !pendingProposal && <Button variant="secondary" disabled={!preferred || busy || !!state.pending} onClick={() => setChoices(Object.fromEntries(needing.map(field => [field.id, preferred!.id])))}>全部使用本业务规则</Button>}>
     <div id={EGRESS_SECTION_ID}>
-      <p className="muted">以下字段包含个人或敏感信息，需要指定适用的外发规则。外发规则决定这些数据能否发送到外部模型或系统；所选规则只允许公开数据外发时，这些字段不会被发送。</p>
+      <p className="muted">以下字段包含个人或敏感信息，需要指定适用的外发规则。字段分级仅作标记。智能体对话中，提问人有权查看的字段都会发送给所选模型，不按分级屏蔽。</p>
       {loadError && <Alert tone="amber">{loadError}</Alert>}
       {notice && <Alert tone="red">{notice}</Alert>}
       {state.message && <Alert tone={state.conflict ? 'red' : 'blue'}>{state.message}</Alert>}

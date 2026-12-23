@@ -165,9 +165,9 @@ def _start_sync_worker(app: FastAPI, dsn: str, event: Event, finite: Finite) -> 
         _loop("dataset_sync", sync_step, event, finite)
 
 
-def session_extras(app: FastAPI, egress: object | None, dsn: str, event: Event) -> dict[str, Any]:
+def session_extras(app: FastAPI, dsn: str, event: Event) -> dict[str, Any]:
     """Extra agent-session worker arguments: process analytics and the browser sandbox if set up."""
-    arguments = analytics_session_args(app, egress)
+    arguments = analytics_session_args(app)
     arguments.update(browser_session_args(dsn))
     event("browser_sandbox", "init", "enabled" if "browser" in arguments else "disabled")
     arguments["schedules"] = ScheduleTools(ScheduledTasks(dsn))

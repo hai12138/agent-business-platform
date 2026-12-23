@@ -284,6 +284,9 @@ They may correlate by IDs but have different audiences, retention and authorizat
 
 Data Egress Policy is the mandatory boundary governing which classified data may reach a model,
 provider, plugin, capability or external destination. Lower-level policies can only narrow it.
+CR-MODEL-FIELD-UNMASK-20261223 (Human-approved 2026-12-23): for the field values and attachments an
+Agent session, process analytics or data QA hands a model, classification is a label only; the asking
+person's own access is the boundary.
 
 ## Approved content provider accounting — 2026-10-31
 

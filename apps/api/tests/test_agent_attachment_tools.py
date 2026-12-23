@@ -13,7 +13,7 @@ from test_runtime_postgres import runtime_database as runtime_database  # noqa: 
 
 from agent_platform_api.agent import attachment_bridge
 from agent_platform_api.agent.agent_session import ATTACHMENT_TOOL_NAMES, ATTACHMENT_TOOLS
-from agent_platform_api.agent.attachment_bridge import AgentAttachments, _Withheld
+from agent_platform_api.agent.attachment_bridge import AgentAttachments
 from agent_platform_api.authorization.errors import AccessDeniedError
 from agent_platform_api.content.domain import ContentError
 from agent_platform_api.content.instance_attachments import AttachFile
@@ -64,9 +64,7 @@ def bridge(
 def read(value: AgentAttachments, offset: int = 0, instance=None) -> dict:  # type: ignore[no-untyped-def]
     if instance is not None:
         value._instance_file = instance  # type: ignore[method-assign]
-    return value.read(
-        uuid4(), SimpleNamespace(id=uuid4()), uuid4(), None, None, str(uuid4()), offset
-    )  # type: ignore[arg-type]
+    return value.read(uuid4(), SimpleNamespace(id=uuid4()), uuid4(), str(uuid4()), offset)  # type: ignore[arg-type]
 
 
 def text_file(size: int) -> tuple[SimpleNamespace, bytes]:
@@ -105,14 +103,6 @@ def test_images_are_unsupported_and_foreign_ids_not_found() -> None:
 
     with pytest.raises(Exception, match="attachment_not_found"):
         read(bridge(record, b"x", None), instance=missing)
-
-
-def test_instance_files_are_withheld_when_egress_or_field_reference_denies() -> None:
-    def withheld(*_a):  # type: ignore[no-untyped-def]
-        raise _Withheld()
-
-    result = read(bridge(SimpleNamespace(media_type="text/plain"), b"x", None), instance=withheld)
-    assert result == {"withheld": True, "reason": "已屏蔽"}
 
 
 def test_attach_for_action_is_not_the_public_attach_signature(scenario: Scenario) -> None:

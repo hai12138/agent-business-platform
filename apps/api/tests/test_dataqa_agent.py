@@ -303,7 +303,7 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
     name = tool_name_of(BUSINESS)
     offered = {name: BUSINESS}
     args = {"metrics": ["total"], "group_by": ["orders.created_at__month"]}
-    result, ledger = tools.run(name, args, user_subject(user), offered, 0, None, conversation)
+    result, ledger = tools.run(name, args, user_subject(user), offered, 0, conversation)
     assert (
         result["行数"] == ledger["rows"]
         and result["列"][-1] == {"列键": "total", "名称": "合计"}
@@ -332,7 +332,7 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
     total = sum(float(r[-1]) for r in result["数据"])
     assert total == pytest.approx(truth[regions[0]])  # the user's row rule restricts rows
     other_tools, _, _ = tools_for(lab, {VERSION: blueprint}, other, allowed)
-    nothing, _ = other_tools.run(name, args, user_subject(other), offered, 0, None, conversation)
+    nothing, _ = other_tools.run(name, args, user_subject(other), offered, 0, conversation)
     assert nothing["数据"] == [] and nothing["行数"] == 0
     assert nothing["数据权限"].startswith("已按你的数据权限过滤")
     assert (
@@ -350,7 +350,7 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
     )
     denied_tools, _, _ = tools_for(lab, {VERSION: blueprint}, other, [])
     with pytest.raises(AgentError, match="dataqa_access_denied：你没有使用这个问数模型的权限"):
-        denied_tools.run(name, args, user_subject(other), offered, 0, None, conversation)
+        denied_tools.run(name, args, user_subject(other), offered, 0, conversation)
     with pytest.raises(
         AgentError, match="dataqa_invalid_selection：选择了无效的过滤字段 orders.created_at__year"
     ):
@@ -364,25 +364,22 @@ def test_run_as_the_end_user_with_row_rules_ledger_and_errors(lab: SimpleNamespa
             offered,
             0,
             None,
-            None,
         )
     with pytest.raises(AgentError, match="dataqa_invalid_selection：选择了无效的指标 zzz"):
-        tools.run(name, {"metrics": ["zzz"]}, user_subject(user), offered, 0, None, None)
+        tools.run(name, {"metrics": ["zzz"]}, user_subject(user), offered, 0, None)
     with pytest.raises(
         AgentError, match="dataqa_model_unavailable：该问数模型不在当前智能体的装配范围内"
     ):
-        tools.run("query_data_00000000", args, user_subject(user), offered, 0, None, None)
+        tools.run("query_data_00000000", args, user_subject(user), offered, 0, None)
     with pytest.raises(AgentError, match="dataqa_call_limit：本轮问数查询次数已达上限"):
-        tools.run(name, args, user_subject(user), offered, 6, None, None)
+        tools.run(name, args, user_subject(user), offered, 6, None)
     with pytest.raises(AgentError, match="dataqa_input_invalid：查询参数不符合要求"):
-        tools.run(
-            name, {"metrics": ["total"], "bogus": 5}, user_subject(user), offered, 0, None, None
-        )
+        tools.run(name, {"metrics": ["total"], "bogus": 5}, user_subject(user), offered, 0, None)
     with psycopg.connect(lab.meta, autocommit=True) as c:
         c.execute("ALTER TABLE platform_dataqa.publication DISABLE TRIGGER publication_guard")
         c.execute("DELETE FROM platform_dataqa.publication")
     with pytest.raises(AgentError, match="dataqa_not_published"):
-        tools.run(name, args, user_subject(user), offered, 0, None, None)
+        tools.run(name, args, user_subject(user), offered, 0, None)
     chart, spec = tools.chart(
         {
             "result_id": result["结果编号"],
@@ -473,9 +470,9 @@ def test_values_of_sensitive_columns_never_reach_the_model_and_cells_are_json_sa
         )
     finally:
         module.validate_choice = original  # type: ignore[attr-defined]
-    assert result["数据"] == [["已屏蔽", 1.5], ["已屏蔽", 2]] and result["已屏蔽列"] == ["密级"]
-    payload = repr(result) + repr(ledger)
-    assert "绝密" not in payload
+    # classified columns reach the model (CR-MODEL-FIELD-UNMASK); the ledger still holds no values
+    assert result["数据"] == [["绝密甲", 1.5], ["绝密乙", 2]] and "已屏蔽列" not in result
+    assert "绝密" not in repr(ledger)
     assert FORBIDDEN.isdisjoint(flat_keys(result)) and "2026-12-03T00:00:00" not in repr(
         result
     )  # no ISO instant for the model

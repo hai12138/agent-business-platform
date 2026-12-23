@@ -69,7 +69,6 @@ from .action_projection import EnterpriseActionTarget, StartTarget, TaskTarget
 from .agent_session import (
     ACTION_TOOL_MESSAGE,
     KNOWLEDGE_TOOL_NAME,
-    ResultFilter,
     SessionTool,
     TranscriptRecord,
     build_tools,
@@ -96,7 +95,6 @@ from .invocations import AgentInvocationService
 from .knowledge import AgentKnowledge
 from .router import TargetSearch
 from .routing import ConversationRouting
-from .session_egress import QueryResultEgress
 from .session_time import now_line, time_line
 
 EMPTY_LOOKUP_NOTE = (
@@ -253,7 +251,6 @@ class DshAgentSessionWorker:
         dispatcher: QueryDispatcher,
         model: Callable[[LayeredContext], SessionModel],
         entry: Callable[[UUID], tuple[UUID, int, str]],
-        egress: ResultFilter | None,
         offers: ConversationActions | None = None,
         cancelled: Callable[[UUID], bool] | None = None,
         evaluation_link: Callable[[UUID], bool] | None = None,
@@ -283,7 +280,7 @@ class DshAgentSessionWorker:
             invocations,
             dispatcher,
         )
-        self.model, self.entry, self.egress = model, entry, egress
+        self.model, self.entry = model, entry
         self.offers = offers
         self.evaluation_link = evaluation_link
         self.evidence_link = evidence_link
@@ -562,7 +559,6 @@ class DshAgentSessionWorker:
         policy = context.layers[1].model_policy
         if policy is None:
             raise AgentError("agent_session_unconfigured")
-        state["policy"] = policy
         records = [TranscriptRecord(**item) for item in history]
         offered = offered_fixed_tool_names(
             self.attachments is not None,
@@ -780,7 +776,6 @@ class DshAgentSessionWorker:
                         subject,
                         state["data_qa_map"],
                         state["analytics_calls"] - 1,
-                        state.get("policy"),
                         conversation_id,
                     )
                 kept = ledger
@@ -794,7 +789,6 @@ class DshAgentSessionWorker:
                     subject,
                     frozenset(UUID(b[0]) for b in state["analytics"]),
                     state["analytics_calls"] - 1,
-                    state.get("policy"),
                 )
                 kept = ledger
             elif name in SCHEDULE_TOOL_NAMES:
@@ -849,14 +843,10 @@ class DshAgentSessionWorker:
                     raise AgentError("session_tool_input_invalid")
                 if self.attachments is None:
                     raise AgentError("session_tool_input_invalid")
-                if self.egress is None or not isinstance(self.egress, QueryResultEgress):
-                    raise AgentError("session_result_egress_unconfigured")
                 result = self.attachments.read(
                     conversation_id,
                     subject,
                     trace,
-                    state["policy"],
-                    self.egress,
                     args["attachment_id"],
                     offset,
                 )
@@ -918,7 +908,7 @@ class DshAgentSessionWorker:
         search_failure: str | None = None
         if lookup:
             try:
-                search = self._search(tool, keyword, subject, trace, state)
+                search = self._search(tool, keyword, subject, trace)
             except Exception as failure:  # noqa: BLE001 -- finite code only
                 search_failure = (
                     str(failure)[:120]
@@ -1010,19 +1000,13 @@ class DshAgentSessionWorker:
         )
 
     def _search(
-        self, tool: SessionTool, keyword: str, subject: Subject, trace: UUID, state: dict[str, Any]
+        self, tool: SessionTool, keyword: str, subject: Subject, trace: UUID
     ) -> TargetSearch:
-        """Keyword lookup over the instances the user can see. A projection matches only through
-        the same egress filter every query result passes, so removed fields never match."""
+        """Keyword lookup over the instances the user can see, matching what a query would show."""
         needle = keyword.casefold()
-        egress = self.egress
-        if egress is None:
-            raise AgentError("session_result_egress_unconfigured")
 
         def matches(projection: Any) -> bool:
-            # The egress filter without the size bound: nothing here reaches the model, and one
-            # large older instance must not fail the whole lookup.
-            data = egress(projection.model_dump(mode="json"), tool, state["policy"])
+            data = projection.model_dump(mode="json")
             return any(needle in text.casefold() for text in _values(data))
 
         with platform_shared_latch():
@@ -1067,7 +1051,7 @@ class DshAgentSessionWorker:
                 )
             receipt = self.invocations.receipt(invocation.id, subject=subject, trace_id=trace)
             data = receipt.result.model_dump(mode="json")["data"]
-            filtered = filter_result(data, tool, state["policy"], self.egress)
+            filtered = filter_result(data)
             result |= {"status": "ok", "result": filtered, "invocation_id": str(invocation.id)}
         except AgentError as failure:
             result |= {"status": "error", "error_code": str(failure)[:120]}
@@ -1112,9 +1096,7 @@ class DshAgentSessionWorker:
                 ),
             )
             value = queries.complete_enterprise(pending)
-            filtered = filter_result(
-                value.model_dump(mode="json"), tool, state["policy"], self.egress
-            )
+            filtered = filter_result(value.model_dump(mode="json"))
             # The ledger id travels inside the result (EnterpriseQueryResult.invocation_id); the
             # `invocation_id` column is reserved for platform_agent invocations by a DB guard.
             result |= {"status": "ok", "result": filtered}

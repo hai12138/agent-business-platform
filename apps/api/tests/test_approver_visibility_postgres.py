@@ -15,6 +15,8 @@ from test_runtime_aggregation import observe_synthetic_engine
 from test_runtime_postgres import runtime_database as runtime_database
 from test_runtime_task_effects import Record, TaskEngine
 
+from agent_platform_api.agent.agent_session import filter_result
+from agent_platform_api.agent.attachment_bridge import AgentAttachments
 from agent_platform_api.authorization.application import AccessApplication
 from agent_platform_api.authorization.casbin_adapter import CasbinAuthorizationEngine
 from agent_platform_api.authorization.domain import (
@@ -300,6 +302,39 @@ def test_each_step_sees_the_application_and_the_later_step_sees_the_comment(flow
         flow.query.instance_detail(boss.instance_id, Subject(uuid4(), SubjectKind.HUMAN))
 
 
+def received(view: Any) -> dict[str, Any]:
+    """What a session query hands the model: the person's own view, through the session filter."""
+    data: Any = filter_result(view.model_dump(mode="json"))
+    return {f["id"]: f["value"] for f in data["fields"]}
+
+
+def test_the_agent_gets_the_persons_own_view_and_nothing_more(
+    flow: Flow,
+) -> None:
+    submitter, approver = flow.person(0), flow.person(1)
+    flow.complete(flow.start_task, submitter)
+    approve = flow.next_task("approve")
+    got = received(flow.query.interaction(approve.id, approver))
+    # every value the approver's own view holds goes to the model (CR-MODEL-FIELD-UNMASK) ...
+    assert (got[TITLE], got[AMOUNT]) == ("采购笔记本", 1_000_000)
+    # ... while "仅限指定节点查看" still keeps the field from the approver
+    assert SECRET not in got
+    flow.complete(approve, approver)
+    boss = flow.next_task("boss")
+    flow.complete(boss, flow.person(2))
+    # own_nodes: the submitter's agent gets the submit step's fields only
+    assert set(received(flow.query.instance_detail(boss.instance_id, submitter))) == {
+        TITLE, CONTRACT, SECRET,
+    }  # fmt: skip
+    stranger = Subject(uuid4(), SubjectKind.HUMAN)
+    for read in (
+        lambda: flow.query.instance_detail(boss.instance_id, stranger),
+        lambda: flow.query.interaction(approve.id, stranger),
+    ):
+        with pytest.raises(AccessDeniedError):
+            read()
+
+
 def test_an_approver_downloads_the_upstream_file_but_not_a_restricted_one(flow: Flow) -> None:
     submitter, approver = flow.person(0), flow.person(1)
     access = AccessApplication(
@@ -364,3 +399,11 @@ def test_an_approver_downloads_the_upstream_file_but_not_a_restricted_one(flow: 
         service.download(instance, attached["密件"], approver, uuid4())
     with pytest.raises(AccessDeniedError):
         service.download(instance, attached["合同"], outsider, uuid4())
+
+    # the agent's read_attachment has the same authority and nothing else
+    bridge = AgentAttachments.__new__(AgentAttachments)
+    bridge.dsn, bridge.instances = flow.dsn, service
+    assert bridge._instance_file(approver, uuid4(), attached["合同"])[1] == "合同".encode()
+    for reader, identity in ((approver, attached["密件"]), (outsider, attached["合同"])):
+        with pytest.raises(AccessDeniedError):
+            bridge._instance_file(reader, uuid4(), identity)

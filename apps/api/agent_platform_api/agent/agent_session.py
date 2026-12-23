@@ -6,7 +6,7 @@ capability layer the router uses; a tool call is only a request that the platfor
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
@@ -15,7 +15,6 @@ from pydantic import JsonValue
 
 from agent_platform_api.analytics.tools import analytics_tools
 from agent_platform_api.browser.tools import browser_tools
-from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.business.version import snapshot_hash
 from agent_platform_api.data_spaces.tools import DATA_TABLE_TOOLS
 from agent_platform_api.schedules.tools import SCHEDULE_TOOLS
@@ -563,16 +562,9 @@ def sanitize_tool_name(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", name)[:64]
 
 
-ResultFilter = Callable[[JsonValue, SessionTool, ResourceReference], JsonValue]
-
-
-def filter_result(
-    data: JsonValue, tool: SessionTool, policy: ResourceReference, egress: ResultFilter | None
-) -> JsonValue:
-    """Fail closed: a result reaches the model only through an injected, bounded egress filter."""
-    if egress is None:
-        raise AgentError("session_result_egress_unconfigured")
-    filtered = egress(data, tool, policy)
-    if len(json.dumps(filtered, ensure_ascii=False).encode()) > MAX_TOOL_RESULT_BYTES:
+def filter_result(data: JsonValue) -> JsonValue:
+    """A tool result reaches the model whole (CR-MODEL-FIELD-UNMASK-20261223); only its size is
+    bounded. What it contains is what the asking person may see."""
+    if len(json.dumps(data, ensure_ascii=False).encode()) > MAX_TOOL_RESULT_BYTES:
         raise AgentError("session_tool_result_too_large")
-    return filtered
+    return data

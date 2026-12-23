@@ -146,7 +146,9 @@ def lab(syncing: SimpleNamespace) -> SimpleNamespace:  # noqa: F811
         c.execute((ROOT / "migrations/platform/0132_dataqa_live_ledger.up.sql").read_text())
         c.execute((ROOT / "migrations/platform/0133_dataqa_explore.up.sql").read_text())
         c.execute((ROOT / "migrations/platform/0140_dataqa_process_ledger_path.up.sql").read_text())
-        c.execute((ROOT / "migrations/platform/0141_dataqa_ledger_process_sources.up.sql").read_text())
+        c.execute(
+            (ROOT / "migrations/platform/0141_dataqa_ledger_process_sources.up.sql").read_text()
+        )
     config(syncing)
     assert run(syncing)["state"] == "completed"
     body = content()
@@ -463,8 +465,19 @@ def test_query_results_are_marked_and_recorded_in_the_ledger_without_values(
             "SELECT count(*) FROM platform_dataqa.query_ledger WHERE preview"
         ).fetchone() == (1,)
 
+    # -- routes ---------------------------------------------------------------------------------------
+    # a classified column: the page still refuses to filter on it, the agent's query does not
+    on_secret = QueryInput(
+        metrics=["rows"],
+        group_by=["orders.secret"],
+        filters=[FilterInput(field="orders.secret", op="ne", value="nothing")],
+    )
+    with pytest.raises(QaError, match="filter_field_restricted"):
+        app.query(BUSINESS, on_secret, preview=False)
+    asked = app.query(BUSINESS, on_secret, preview=False, for_model=True)
+    assert asked["rows"] and all(row[0] for row in asked["rows"])
 
-# -- routes ---------------------------------------------------------------------------------------
+
 def test_routes_end_to_end_and_mapping(lab: SimpleNamespace) -> None:
     from agent_platform_api.authorization.http import _route
 

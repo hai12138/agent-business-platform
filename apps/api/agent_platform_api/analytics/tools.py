@@ -5,7 +5,6 @@ execution layer as the HTTP API; the call ledger keeps inputs and result summari
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
@@ -188,19 +187,9 @@ def analytics_tools(businesses: tuple[tuple[Any, ...], ...]) -> tuple[dict[str, 
     )
 
 
-# (business, field ids, model policy) -> the field ids the policy does not allow to the model
-EgressCheck = Callable[[UUID, tuple[str, ...], Any], frozenset[str]]
-WITHHELD = "已屏蔽"
-
-
 class AnalyticsTools:
-    def __init__(
-        self,
-        service: ProcessAnalytics,
-        results: ResultStore,
-        egress: EgressCheck | None = None,
-    ) -> None:
-        self._service, self._results, self._egress = service, results, egress
+    def __init__(self, service: ProcessAnalytics, results: ResultStore) -> None:
+        self._service, self._results = service, results
 
     def field_notes(self, business: UUID, subject: Subject) -> tuple[tuple[str, str], ...]:
         """(field id, 中文名) of the fields this caller may group or filter by."""
@@ -232,19 +221,18 @@ class AnalyticsTools:
         subject: Subject,
         businesses: frozenset[UUID],
         calls: int,
-        policy: Any = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """(result for the model, ledger summary without values)."""
         if calls >= MAX_CALLS_PER_TURN:
             raise AgentError("analytics_call_limit")
         if name == QUERY_TOOL_NAME:
-            return self._query(args, subject, businesses, policy)
+            return self._query(args, subject, businesses)
         if name == CHART_TOOL_NAME:
             return self._chart(args, subject)
         raise AgentError("session_tool_not_registered")
 
     def _query(
-        self, args: dict[str, Any], subject: Subject, businesses: frozenset[UUID], policy: Any
+        self, args: dict[str, Any], subject: Subject, businesses: frozenset[UUID]
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         try:
             business = UUID(str(args.get("business")))
@@ -262,18 +250,6 @@ class AnalyticsTools:
             raise AgentError("analytics_access_denied") from error
         stored = self._results.put(subject.id, business, result)
         shown = result.rows[:MAX_ROWS_TO_MODEL]
-        withheld: list[str] = []
-        if result.field_columns:
-            if self._egress is None:
-                raise AgentError("session_result_egress_unconfigured")
-            blocked = self._egress(business, tuple(set(result.field_columns.values())), policy)
-            masked = {
-                index
-                for index, column in enumerate(result.columns)
-                if result.field_columns.get(column["key"]) in blocked
-            }
-            withheld = [result.columns[i]["label"] for i in sorted(masked)]
-            shown = [[WITHHELD if i in masked else v for i, v in enumerate(row)] for row in shown]
         summary = {
             "result_id": str(stored.result_id),
             "business_id": str(business),
@@ -301,7 +277,6 @@ class AnalyticsTools:
             "列": [{"列键": c["key"], "名称": c["label"]} for c in result.columns],
             "数据": shown,
             "口径": scope,
-            **({"已屏蔽列": withheld} if withheld else {}),
             **(
                 {"未显示行数": len(result.rows) - len(shown)}
                 if len(shown) < len(result.rows)

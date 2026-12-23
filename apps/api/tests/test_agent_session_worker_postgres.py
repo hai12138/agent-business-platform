@@ -212,7 +212,6 @@ def test_worker_drives_a_real_turn_through_session_rows_invocation_receipt_and_c
         dispatcher=Gateway(),
         model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
         entry=lambda _c: (uuid4(), 1, "d" * 64),
-        egress=lambda data, _t, _p: data,
     )
     worker.run(turn.id)
 

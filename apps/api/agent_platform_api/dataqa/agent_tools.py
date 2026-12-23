@@ -3,8 +3,8 @@
 
 The schema comes from the model's CURRENT published version, so a newly published version
 changes the next turn's tool. The query runs as the conversing end user through the same path as
-the HTTP API (who may use, tenant, row rules); values of Sensitive / Restricted columns never go
-to the model."""
+the HTTP API (who may use, tenant, row rules). Column classification does not restrict the model
+(CR-MODEL-FIELD-UNMASK-20261223)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from agent_platform_api.agent.errors import AgentError
 from agent_platform_api.analytics.execution import QueryResult
 from agent_platform_api.analytics.results import ResultStore
-from agent_platform_api.analytics.tools import MAX_ROWS_TO_MODEL, WITHHELD, AnalyticsTools
+from agent_platform_api.analytics.tools import MAX_ROWS_TO_MODEL, AnalyticsTools
 from agent_platform_api.authorization.domain import Subject
 from agent_platform_api.authorization.errors import AccessDeniedError
 
@@ -59,15 +59,6 @@ def _live_note(model: DataQaModel, facts: dict[str, Any]) -> str:
     if model.cache_seconds > 0:
         note += f"{model.cache_seconds} 秒内重复提问可能复用结果。"
     return note
-
-
-def _filterable(references: list[str], facts: dict[str, Any]) -> list[str]:
-    """Fields a question may filter on: Sensitive and Restricted ones never."""
-    return [
-        field
-        for field in filter_fields_of(references)
-        if DataQaApplication._field_level(facts, field) not in ("Sensitive", "Restricted")  # noqa: SLF001
-    ]
 
 
 def tool_name_of(model_id: UUID) -> str:
@@ -143,7 +134,7 @@ class DataQaTools:
             _, model = published
             facts = self._facts(model)
             references = _dimension_references(model, facts)
-            fields = _filterable(references, facts)
+            fields = filter_fields_of(references)
             parameters = dict(tool_schema(model, references, fields)["parameters"])
             parameters["additionalProperties"] = False
             metrics = "；".join(
@@ -172,7 +163,6 @@ class DataQaTools:
         subject: Subject,
         offered: dict[str, UUID],
         calls: int,
-        policy: Any = None,
         conversation_id: UUID | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """(result for the model, ledger summary without values)."""
@@ -187,7 +177,7 @@ class DataQaTools:
         _, model = published
         facts = self._facts(model)
         references = _dimension_references(model, facts)
-        fields = _filterable(references, facts)
+        fields = filter_fields_of(references)
         reason = validate_choice(args, [m.name for m in model.metrics], references, fields)
         if reason is not None:
             raise _failure("invalid_selection", reason)
@@ -200,7 +190,12 @@ class DataQaTools:
         app = self._application()
         try:
             result = app.query(
-                model_id, selection, preview=False, subject=subject, session=conversation_id
+                model_id,
+                selection,
+                preview=False,
+                subject=subject,
+                session=conversation_id,
+                for_model=True,
             )
         except AccessDeniedError as error:
             raise _failure("access_denied", "你没有使用这个问数模型的权限") from error
@@ -208,7 +203,6 @@ class DataQaTools:
             raise _failure(error.code, error.message) from error
         columns = [{"key": c["key"], "label": c["label"]} for c in result["columns"]]
         rows = [[_plain(v) for v in row] for row in result["rows"]]
-        masked = set(result["masked_columns"])
         by_key = {c["key"]: c for c in result["columns"]}
         op_text = {
             "eq": "＝",
@@ -249,16 +243,11 @@ class DataQaTools:
                 columns=columns,
                 rows=rows,
                 caption=caption,
-                field_columns={},
                 model_version_id=result["caption"].get("model_version_id"),
             ),
         )
         shown = rows[:MAX_ROWS_TO_MODEL]
-        indexes = {i for i, c in enumerate(columns) if c["key"] in masked}
-        shown = [
-            [WITHHELD if i in indexes else (NO_DATA if v is None else v) for i, v in enumerate(row)]
-            for row in shown
-        ]
+        shown = [[NO_DATA if v is None else v for v in row] for row in shown]
         summary = {
             "result_id": str(stored.result_id),
             "business_id": str(model_id),
@@ -268,7 +257,6 @@ class DataQaTools:
             "model_version_id": result["caption"].get("model_version_id"),
             "kind": "data_qa",
         }
-        withheld = [columns[i]["label"] for i in sorted(indexes)]
         scope: dict[str, Any] = {
             "指标": caption["metrics"],
             "分组": caption["dimensions"],
@@ -286,7 +274,6 @@ class DataQaTools:
             "列": [{"列键": c["key"], "名称": c["label"]} for c in columns],
             "数据": shown,
             "口径": scope,
-            **({"已屏蔽列": withheld} if withheld else {}),
             **({"数据权限": ROWS_FILTERED} if result.get("row_rules_applied") else {}),
             **(
                 {"说明": EMPTY_UNDER_RULES}

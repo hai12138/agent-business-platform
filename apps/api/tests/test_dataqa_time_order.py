@@ -211,6 +211,10 @@ def test_a_sensitive_or_restricted_field_cannot_filter_and_ordering_must_name_an
         with pytest.raises(QaError) as error:
             DataQaApplication._check_request(MODEL, facts_with(level), selection, request)  # noqa: SLF001
         assert error.value.code == "filter_field_restricted"
+        # the agent's query as the same person may filter on it (CR-MODEL-FIELD-UNMASK)
+        DataQaApplication._check_request(  # noqa: SLF001
+            MODEL, facts_with(level), selection, request, for_model=True
+        )
     allowed = QueryInput.model_validate(
         {
             "metrics": ["readings_count"],

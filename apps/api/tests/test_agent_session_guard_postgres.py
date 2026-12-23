@@ -1,7 +1,6 @@
 """Provider ledger guard branches for agent-session/1 (migration 0089 tail)."""
 
 from collections.abc import Iterator
-from typing import Any
 from uuid import uuid4
 
 import psycopg
@@ -124,53 +123,3 @@ def test_existing_admissions_still_work_with_the_session_branch_installed(
     shared = start_as_requester(session_routed)
     grant_business_egress(shared)
     session_routed.ledger.repository.admit(admission_for(shared, business=None))
-
-
-def test_query_result_egress_uses_stored_policies_and_only_tightens(session_routed: Case) -> None:
-    from types import SimpleNamespace
-
-    from agent_platform_api.agent.session_egress import WITHHELD, QueryResultEgress
-    from agent_platform_api.capability.egress import EgressPolicy
-    from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
-
-    shared = start_as_requester(session_routed)
-    grant_business_egress(shared)
-    ledger = session_routed.ledger
-    repository = PostgresEgressRepository(ledger.source.source.dsn)
-    repository.save(
-        EgressPolicy(
-            id=uuid4(),
-            revision=1,
-            scope="business",
-            business_id=shared.business,
-            environment="TEST",
-            destinations=ledger.egress.destinations,
-            classifications=("Public", "Internal", "Sensitive", "Restricted"),
-        ),
-        expected=None,
-        actor_id=ledger.source.subject.id,
-        trace_id=uuid4(),
-    )
-    public = SimpleNamespace(id=uuid4(), classification="Public", egress_policy=None)
-    sensitive = SimpleNamespace(id=uuid4(), classification="Sensitive", egress_policy=None)
-    reference = SimpleNamespace(business_id=shared.business, business_version_id=uuid4())
-    tool = SimpleNamespace(capability=SimpleNamespace(reference=reference))
-    egress = QueryResultEgress(
-        lambda _b, _v: (public, sensitive),
-        repository.policies,
-        lambda _p: ledger.egress.destinations[0],
-    )
-    data = {
-        "fields": [
-            {"id": str(public.id), "label": "公开", "value": "a"},
-            {"id": str(sensitive.id), "label": "敏感", "value": "b"},
-        ]
-    }
-    out: Any = egress(data, tool, object())  # type: ignore[arg-type]
-    platform = {
-        c for p in repository.policies() if p.scope == "platform" for c in p.classifications
-    }
-    kept_sensitive = "Sensitive" in platform
-    assert out["fields"][0]["value"] == "a"
-    assert (out["fields"][1]["value"] == "b") == kept_sensitive
-    assert (WITHHELD in out["fields"][1]["value"]) == (not kept_sensitive)

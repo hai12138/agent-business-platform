@@ -66,7 +66,6 @@ class DatabaseResultStore(ResultStore):
             "columns": result.columns,
             "rows": result.rows,
             "caption": result.caption,
-            "field_columns": result.field_columns,
         }
         with psycopg.connect(self._writer) as connection:
             connection.execute(
@@ -96,6 +95,5 @@ class DatabaseResultStore(ResultStore):
             columns=payload["columns"],
             rows=payload["rows"],
             caption=payload["caption"],
-            field_columns=payload.get("field_columns", {}),
         )
         return StoredResult(result_id, owner_id, row[0], result)

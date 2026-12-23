@@ -129,20 +129,20 @@ def test_workers_run_in_named_daemon_threads_with_the_same_tick_events(
 def test_session_extras_merge_analytics_and_browser_and_record_the_sandbox(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    egress, app, calls = object(), SimpleNamespace(), list[Any]()
+    app, calls = SimpleNamespace(), list[Any]()
 
-    def analytics(a: Any, e: Any) -> dict[str, int]:
-        calls.append((a, e))
+    def analytics(a: Any) -> dict[str, int]:
+        calls.append(a)
         return {"analytics": 1}
 
     monkeypatch.setattr(extras, "analytics_session_args", analytics)
     monkeypatch.setattr(extras, "browser_session_args", lambda dsn: {"browser": dsn})
     event = Recorder()
-    assert extras.session_extras(app, egress, "d", event) == {"analytics": 1, "browser": "d"}
-    assert calls == [(app, egress)]
+    assert extras.session_extras(app, "d", event) == {"analytics": 1, "browser": "d"}
+    assert calls == [app]
     assert event.of("browser_sandbox") == [("init", "enabled", {})]
     monkeypatch.setattr(extras, "browser_session_args", lambda dsn: {})
-    assert extras.session_extras(app, egress, "d", event) == {"analytics": 1}
+    assert extras.session_extras(app, "d", event) == {"analytics": 1}
     assert event.of("browser_sandbox")[-1] == ("init", "disabled", {})
 
 

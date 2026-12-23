@@ -165,7 +165,8 @@ separately admitted to TEST after matching tests. Neither step grants PROD readi
   Human Task.
 - Data Egress Policy constrains what data can leave a boundary, which model/provider/capability may
   receive it and under what deployment rules. Agent or deployment configuration may tighten but
-  never loosen mandatory platform policy.
+  never loosen mandatory platform policy. Field values the asking person may see are not masked from
+  the model (CR-MODEL-FIELD-UNMASK-20261223).
 - Unknown identity, authorization, policy, result or callback state fails closed. Security
   revocation affects the next action without deleting historical facts.
 

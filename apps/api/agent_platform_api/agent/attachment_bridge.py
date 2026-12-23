@@ -7,7 +7,6 @@ from uuid import UUID
 from psycopg.rows import dict_row
 
 from agent_platform_api.authorization.domain import Subject
-from agent_platform_api.business.domain import ResourceReference
 from agent_platform_api.content.domain import ContentError
 from agent_platform_api.content.extraction import extract_document
 from agent_platform_api.content.instance_attachment_service import InstanceAttachmentService
@@ -19,7 +18,6 @@ from agent_platform_api.persistence.instance_attachment_repository import (
 from agent_platform_api.runtime.service import RuntimeService
 
 from .errors import AgentError
-from .session_egress import WITHHELD, QueryResultEgress
 
 READ_CHARS = 20000
 READABLE_TYPES = (
@@ -130,8 +128,6 @@ class AgentAttachments:
         conversation: UUID,
         subject: Subject,
         trace: UUID,
-        policy: ResourceReference,
-        egress: QueryResultEgress,
         attachment: str,
         offset: int,
     ) -> dict[str, Any]:
@@ -144,11 +140,9 @@ class AgentAttachments:
             if file_id is not None:
                 record, data = self.content.download(file_id, subject, trace)
             else:
-                record, data = self._instance_file(subject, trace, policy, egress, identity)
+                record, data = self._instance_file(subject, trace, identity)
         except ContentError:
             raise AgentError("attachment_not_found") from None
-        except _Withheld:
-            return {"withheld": True, "reason": WITHHELD}
         if record.media_type not in READABLE_TYPES:
             return {"unsupported": True, "media_type": record.media_type}
         text = extract_document(record, data).text
@@ -160,14 +154,8 @@ class AgentAttachments:
             "truncated": end < len(text),
         }
 
-    def _instance_file(
-        self,
-        subject: Subject,
-        trace: UUID,
-        policy: ResourceReference,
-        egress: QueryResultEgress,
-        identity: UUID,
-    ) -> tuple[Any, bytes]:
+    def _instance_file(self, subject: Subject, trace: UUID, identity: UUID) -> tuple[Any, bytes]:
+        """An instance attachment the asking person may open; nothing else restricts it."""
         with platform_connection(self.dsn) as connection:
             row = connection.execute(
                 "SELECT a.instance_id FROM platform_content.instance_attachment a "
@@ -179,25 +167,7 @@ class AgentAttachments:
             raise ContentError("attachment_not_found", 404)
         instance_id = row[0]
         record = self.instances.get(instance_id, identity, subject, trace)
-        instance = self.runtime.repository.instance(instance_id)
-        blueprint = self.runtime.versions.version(
-            instance.business_id, instance.version_id
-        ).blueprint
-        field = next(
-            (
-                item
-                for item in blueprint.fields
-                if item.field_type == "file" and instance.fields.get(str(item.id)) == str(identity)
-            ),
-            None,
-        )
-        if field is None or not egress.allows(field, instance.business_id, policy):
-            raise _Withheld()
         return self.instances.download_file(instance_id, record.id, subject, trace)
-
-
-class _Withheld(Exception):
-    pass
 
 
 def attachment_result(value: Any) -> str:

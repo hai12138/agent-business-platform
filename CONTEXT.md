@@ -354,5 +354,6 @@ _Avoid_: Technical Trace, Business Timeline
 
 **Data Egress Policy**:
 The mandatory policy governing which classified data may reach a model, provider, capability or
-external destination.
+external destination. It does not mask the field values an Agent session, process analytics or data QA
+hands a model for a person who may see them (CR-MODEL-FIELD-UNMASK-20261223).
 _Avoid_: Model preference, prompt instruction

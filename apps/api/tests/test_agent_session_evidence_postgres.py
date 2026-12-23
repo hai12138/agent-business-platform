@@ -150,7 +150,6 @@ def session_worker(setup: Any, dsn: str, evaluations: Any) -> DshAgentSessionWor
         dispatcher=None,  # type: ignore[arg-type]
         model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
         entry=lambda _c: (uuid4(), 1, "d" * 64),
-        egress=lambda data, _t, _p: data,
         evaluation_link=lambda conversation: (
             evaluations.repository.conversation_link(conversation) is not None
         ),
@@ -300,7 +299,6 @@ def query_session_worker(setup: Any, dsn: str, host: Any) -> DshAgentSessionWork
         dispatcher=Gateway(),  # type: ignore[arg-type]
         model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
         entry=lambda _c: (uuid4(), 1, "d" * 64),
-        egress=lambda data, _t, _p: data,
         evaluation_link=lambda conversation: (
             setup.services.routing_evaluations.repository.conversation_link(conversation)
             is not None

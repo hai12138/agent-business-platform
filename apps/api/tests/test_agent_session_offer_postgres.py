@@ -178,7 +178,6 @@ def make_worker(scenario: StartActionScenario, host: Any) -> tuple[Any, Conversa
         dispatcher=None,  # type: ignore[arg-type]
         model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
         entry=lambda _c: (uuid4(), 1, "d" * 64),
-        egress=lambda data, _t, _p: data,
         offers=actions,
     )
     return worker, actions

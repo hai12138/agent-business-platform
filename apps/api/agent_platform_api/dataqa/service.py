@@ -457,7 +457,9 @@ class DataQaApplication:
         preview: bool,
         subject: Subject | None = None,
         session: UUID | None = None,
+        for_model: bool = False,
     ) -> dict[str, Any]:
+        """`for_model`: the agent's query as the same person; classified fields may filter."""
         version_id: UUID | None = None
         if preview:
             business = self.modeling.perform(
@@ -535,6 +537,8 @@ class DataQaApplication:
                     "limit": selection.limit,
                     "order_by": [o.model_dump() for o in selection.order_by],
                     "top_n": selection.top_n,
+                    # the page refuses classified filters, so it must not reuse such a result
+                    **({"for_model": True} if for_model else {}),
                 },
                 self.modeling.service.repository.business_tenant(business_id),
                 row_values,
@@ -556,7 +560,7 @@ class DataQaApplication:
                 **{p.alias: process_facts(p) for p in model.processes},
             }
             classifications = self._classifications(model, facts, selection)
-            self._check_request(model, facts, selection, request)
+            self._check_request(model, facts, selection, request, for_model=for_model)
             if path == "process":
                 if no_rows:
                     outcome = QueryOutcome([], [], [], data_as_of, 0)
@@ -1036,11 +1040,16 @@ class DataQaApplication:
 
     @staticmethod
     def _check_request(
-        model: DataQaModel, facts: Any, selection: QueryInput, request: QueryRequest
+        model: DataQaModel,
+        facts: Any,
+        selection: QueryInput,
+        request: QueryRequest,
+        *,
+        for_model: bool = False,
     ) -> None:
-        """Refusals that hold on every path: a sensitive field never filters (its existence would
-        leak), a time question needs a time field, and ordering names an asked column."""
-        for condition in selection.filters:
+        """Refusals before running: on the page a sensitive field never filters (its existence
+        would leak); a time question needs a time field, and ordering names an asked column."""
+        for condition in () if for_model else selection.filters:
             level = DataQaApplication._field_level(facts, condition.field)
             if level in ("Sensitive", "Restricted"):
                 raise QaError("filter_field_restricted", "敏感或受限字段不能作为筛选条件")

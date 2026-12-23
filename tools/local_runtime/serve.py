@@ -545,11 +545,9 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
             AgentSessionHost,
         )
         from agent_platform_api.agent.agent_session_worker import DshAgentSessionWorker
-        from agent_platform_api.agent.session_egress import QueryResultEgress
         from agent_platform_api.persistence.agent_session_repository import (
             PostgresAgentSessionRepository,
         )
-        from agent_platform_api.persistence.egress_repository import PostgresEgressRepository
         from agent_platform_api.provider_execution.agent_session import (
             ProviderStepExecutor,
             session_model,
@@ -560,11 +558,6 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
         session_repository = PostgresAgentSessionRepository(dsn)
         runtime = RUNTIME_HOLDER["runtime"]
         governed = RUNTIME_HOLDER["governed"]
-
-        def session_destination(reference):
-            scope = governed._scope(runtime, reference)
-            model = runtime.policy(scope.registry_id) if scope is not None else None
-            return None if model is None else model.destination.resource_id
 
         from agent_platform_api.agent.agent_session_read import AgentSessionReader
 
@@ -589,15 +582,6 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
             dispatcher=queries,
             model=lambda context: session_model(runtime, context.layers[1].model_policy),
             entry=session_repository.entry_configuration,
-            egress=QueryResultEgress(
-                lambda business, version: (
-                    services.invocations.queries.queries.human.versions.version(
-                        business, version
-                    ).blueprint.fields
-                ),
-                PostgresEgressRepository(dsn).policies,
-                session_destination,
-            ),
             evaluation_link=evaluation_link,
             evidence_link=session_repository.is_runtime_test_conversation,
             attachments=getattr(app.state, "agent_attachments", None),
@@ -605,7 +589,7 @@ def worker_loop(app, endpoint: str, context_key: bytes, dsn: str) -> None:
         )
         from agent_platform_api.launcher_extras import session_extras
 
-        session_args.update(session_extras(app, session_args["egress"], dsn, event))
+        session_args.update(session_extras(app, dsn, event))
         evaluations.sessions = DshAgentSessionWorker(
             enabled=None,
             routing=ConversationRouting(

@@ -7,7 +7,7 @@ import datetime as dt
 import math
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import UUID
@@ -123,7 +123,6 @@ class QueryResult:
     columns: list[dict[str, str]]
     rows: list[list[Any]]
     caption: dict[str, Any]
-    field_columns: dict[str, str] = field(default_factory=dict)  # column key -> field id
     model_version_id: str | None = None
 
 
@@ -455,7 +454,6 @@ class ProcessAnalytics:
         catalog = self.load_catalog(scope.business_id)
         visible = self._visible(scope, catalog, published)
         request, labels, dimension_labels = self._request(query, catalog, visible, published)
-        by_column = {f"instance__{f.column}": f.field_id for f in catalog.fields}
         sql = self._compile(catalog, request, published)
         scoped = rewrite_sql(sql, scope, catalog, visible)
         columns, rows = self._run(scoped)
@@ -463,7 +461,6 @@ class ProcessAnalytics:
         names = {**labels}
         return QueryResult(
             columns=[{"key": c, "label": names.get(c, c)} for c in columns],
-            field_columns={c: by_column[c] for c in columns if c in by_column},
             rows=rows,
             model_version_id=str(published.version_id) if published else None,
             caption={

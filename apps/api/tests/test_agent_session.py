@@ -141,18 +141,15 @@ def test_transcript_is_bounded_by_count_and_bytes_and_starts_at_a_user_entry() -
     ]
 
 
-def test_frames_are_closed_and_results_need_an_egress_filter() -> None:
+def test_frames_are_closed_and_results_are_only_size_bounded() -> None:
     assert host_frame('{"type":"http_request","id":"h1"}')["id"] == "h1"
     with pytest.raises(AgentError):
         host_frame('{"type":"shell"}')
-    tool = build_tools(context([capability("Query")], []))[0]
+    # CR-MODEL-FIELD-UNMASK: whatever the person may see goes through unchanged
+    data = {"fields": [{"id": "a", "label": "身份证", "value": "110101199001011234"}]}
+    assert filter_result(data) == data
     with pytest.raises(AgentError):
-        filter_result({"a": 1}, tool, object(), None)
-    assert filter_result(
-        {"a": 1, "b": 2}, tool, object(), lambda data, _t, _p: {"a": data["a"]}
-    ) == {"a": 1}  # type: ignore[index]
-    with pytest.raises(AgentError):
-        filter_result({}, tool, object(), lambda _d, _t, _p: "x" * 70000)
+        filter_result({"a": "x" * 70000})
 
 
 def admission(max_tokens: int = 1024) -> Any:
@@ -549,7 +546,6 @@ def make_worker(
         dispatcher=SimpleNamespace(dispatch=lambda _i: None),
         model=lambda _c: SessionModel("deepseek-chat", 512, "c" * 64),
         entry=lambda _c: (uuid4(), 1, "d" * 64),
-        egress=lambda data, _t, _p: data,
         **extra,
     )
     return worker, turns, records
@@ -1261,7 +1257,7 @@ class _Projection:
 
 
 def _keyword_worker(
-    frames: list[dict[str, Any]], matches: dict[UUID, dict[str, Any]], *, egress: Any = None
+    frames: list[dict[str, Any]], matches: dict[UUID, dict[str, Any]]
 ) -> tuple[Any, Any, Any, list[Any], list[Any]]:
     """A worker whose lookup sees `matches` (id -> projection data); returns the queries it ran."""
     query, runtime = _targeted_query(1)
@@ -1283,8 +1279,6 @@ def _keyword_worker(
         query=query,
         runtime=runtime,
     )
-    if egress is not None:
-        worker.egress = egress
 
     def search(reference: Any, keyword: str, *, matches: Any, **_: Any) -> Any:
         searches.append(keyword)
@@ -1394,23 +1388,40 @@ def test_no_match_returns_an_empty_list_with_scanned_and_more() -> None:
     assert not executed
 
 
-def test_a_value_only_in_an_egress_removed_field_never_matches() -> None:
-    hidden, shown = uuid4(), uuid4()
-
-    def egress(data: Any, _tool: Any, _policy: Any) -> Any:
-        return {key: value for key, value in data.items() if key != "身份证"}
-
+def test_a_classified_value_matches_like_any_other() -> None:
+    wanted, other = uuid4(), uuid4()
     worker, turns, records, executed, _ = _keyword_worker(
         [
             {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
             {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "110101"}},
         ],
-        {hidden: {"身份证": "110101199001011234"}, shown: {"备注": "普通"}},
-        egress=egress,
+        {wanted: {"身份证": "110101199001011234"}, other: {"备注": "普通"}},
     )
     worker.run(turns.turn.id)
-    assert records.rows["add_tool_result"][0]["result"]["matches"] == []
-    assert not executed
+    assert executed and executed[0][1].target_id == wanted
+
+
+def test_a_session_query_hands_the_model_sensitive_and_restricted_values_whole() -> None:
+    wanted = uuid4()
+    worker, turns, records, _, _ = _keyword_worker(
+        [
+            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
+            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "张三"}},
+        ],
+        {wanted: {"申请人": "张三"}},
+    )
+    data = {
+        "fields": [
+            {"id": str(uuid4()), "label": "身份证（敏感）", "value": "110101199001011234"},
+            {"id": str(uuid4()), "label": "成本（受限）", "value": 700000},
+        ]
+    }
+    worker.invocations.receipt = lambda *_a, **_k: SimpleNamespace(
+        result=SimpleNamespace(model_dump=lambda mode="json": {"data": data})
+    )
+    worker.run(turns.turn.id)
+    result = records.rows["add_tool_result"][0]
+    assert result["status"] == "ok" and result["result"] == data
 
 
 def test_a_failing_search_is_recorded_as_an_error_result() -> None:
@@ -1448,23 +1459,6 @@ def test_one_large_candidate_does_not_fail_the_lookup() -> None:
     worker.run(turns.turn.id)
     assert executed and executed[0][1].target_id == wanted
     assert records.rows["add_tool_result"][0]["status"] == "ok"
-
-
-def test_a_lookup_without_an_egress_filter_fails_closed() -> None:
-    worker, turns, records, executed, _ = _keyword_worker(
-        [
-            {"type": "http_request", "id": "h1", "url": "u", "body": "{}"},
-            {"type": "tool_request", "id": "t1", "name": "query_1", "args": {"keyword": "x"}},
-        ],
-        {uuid4(): {"单号": "x"}},
-    )
-    worker.egress = None
-    worker.run(turns.turn.id)
-    result = records.rows["add_tool_result"][0]
-    assert (
-        result["status"] == "error" and result["error_code"] == "session_result_egress_unconfigured"
-    )
-    assert not executed
 
 
 def test_the_run_records_the_capabilities_and_models_it_actually_offered() -> None:

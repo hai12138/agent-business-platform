@@ -385,10 +385,7 @@ def test_errors_row_cap_other_tenant_and_node_metric_rules(stack: Any) -> None:
 
 def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: Any) -> None:
     store = ResultStore()
-    blocked_ids: set[str] = set()
-    tools = AnalyticsTools(
-        service(stack), store, lambda _b, fields, _p: frozenset(blocked_ids & set(fields))
-    )
+    tools = AnalyticsTools(service(stack), store)
     declared = analytics_tools(((str(BUSINESS), "测试业务"),))
     assert [t["name"] for t in declared] == ["query_process_metrics", "show_chart"]
     assert declared[0]["parameters"]["properties"]["business"]["enum"] == [str(BUSINESS)]
@@ -457,42 +454,17 @@ def test_agent_tools_run_as_the_user_and_keep_values_out_of_the_ledger(stack: An
             frozenset({BUSINESS}),
             0,
         )
-    # an egress policy that blocks one field masks it for the model only
-    blocked_ids.add(F_NOTE)
-    masked, _ledger = tools.run(
+    # field values the person may group by reach the model whole (CR-MODEL-FIELD-UNMASK)
+    grouped, _ledger = tools.run(
         "query_process_metrics",
         {"business": str(BUSINESS), "metrics": ["instance_count"], "group_by": [f"field:{F_NOTE}"]},
         USERS[CLAIMER],
         frozenset({BUSINESS}),
         0,
     )
-    assert masked["数据"] == [["已屏蔽", 1]] and masked["已屏蔽列"] == ["备注"]
-    shown = store.get(uuid.UUID(masked["结果编号"]), CLAIMER)
-    assert shown is not None and shown.result.rows == [
-        ["ok", 1]
-    ]  # the user's table keeps the value
-    blocked_ids.clear()
-    open_data, _ = tools.run(
-        "query_process_metrics",
-        {"business": str(BUSINESS), "metrics": ["instance_count"], "group_by": [f"field:{F_NOTE}"]},
-        USERS[CLAIMER],
-        frozenset({BUSINESS}),
-        0,
-    )
-    assert open_data["数据"] == [["ok", 1]] and "已屏蔽列" not in open_data
-    unconfigured = AnalyticsTools(service(stack), ResultStore(), None)
-    with pytest.raises(AgentError):  # field values never reach the model without an egress decision
-        unconfigured.run(
-            "query_process_metrics",
-            {
-                "business": str(BUSINESS),
-                "metrics": ["instance_count"],
-                "group_by": [f"field:{F_NOTE}"],
-            },
-            USERS[CLAIMER],
-            frozenset({BUSINESS}),
-            0,
-        )
+    assert grouped["数据"] == [["ok", 1]] and "已屏蔽列" not in grouped
+    shown = store.get(uuid.UUID(grouped["结果编号"]), CLAIMER)
+    assert shown is not None and shown.result.rows == [["ok", 1]]
     with pytest.raises(AgentError):
         tools.run(
             "query_process_metrics",
